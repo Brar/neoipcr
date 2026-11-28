@@ -106,11 +106,22 @@ test_that("calculate_department_data usage_density_rate_table has expected struc
   expect_true("factor" %in% names(udr))
   expect_true("days" %in% names(udr))
   expect_true("rate" %in% names(udr))
-  # Rows for: cvc, pvc, vs, inv, niv, human_milk, probiotic, kangaroo_care,
-  # ab, a, w, r. The Not classified row stands only where the risk time has
-  # substance-days of an AWaRe category the metadata names none of, of which
-  # the fixture has none.
-  expect_equal(nrow(udr), 12L)
+  # The table holds thirteen factors: cvc, pvc, vs, inv, niv, ab, a, w, r,
+  # nc, human_milk, probiotic, kangaroo_care.
+  expect_equal(nrow(udr), 13L)
+})
+
+test_that("the department's usage density table holds the not-classified factor at 0 with its interval", {
+  # The fixture's substances all carry an AWaRe category: the factor holds
+  # 0 days over the fixture's 47 patient-days, and the row stands there with
+  # the exact Poisson interval of that zero.
+  ds <- make_calc_test_ds()
+  udr <- calculate_department_data(ds, use_cache = FALSE)$usage_density_rate_table
+  row <- udr[udr$factor == "nc", ]
+  expect_equal(nrow(row), 1L)
+  expect_equal(row$days, 0L)
+  expect_equal(row$ci_lower, 0)
+  expect_equal(row$ci_upper, qgamma(0.975, 1) / 47 * 100)
 })
 
 test_that("the department's usage density table and the reference's show the same factor for a risk time carrying a further days column", {

@@ -213,9 +213,9 @@ check_ds_and_try_get_table <- function(
 #'  Set to FALSE for department-level reports to simplify output.
 #'
 #' @returns A table containing usage density rates of the time dependent risk
-#'  factors: one row per factor, at 0 where no stay had it, and a Not
-#'  classified (`nc`) row only where the dataset holds substance-days its
-#'  AWaRe metadata gives no category. With `include_quartiles`, the
+#'  factors: one row per factor, at 0 where no stay had it, the Not
+#'  classified (`nc`) row of the substance-days its AWaRe metadata gives
+#'  no category always included. With `include_quartiles`, the
 #'  departments' quartiles (`q1`, `q2`, `q3`) and their bootstrap intervals
 #'  (`q1_ci_lower` to `q3_ci_upper`): a department enters every factor's
 #'  quartiles with at least 50 of its patient-days, at 0 where it had none of
@@ -295,13 +295,11 @@ get_usage_density_rate_table <- function(
     r <- add_class(r, "neoipcr_tbl_udr_ref")
 
   # The factors the table holds, in the order it shows them: the display
-  # levels, among the AWaRe categories only those the dataset shows, then
-  # any factor the risk time carries beyond them — the levels the
-  # department table gives its factor. One the risk time lacks stands in
-  # the table at 0.
+  # levels, then any factor the risk time carries beyond them: the levels
+  # the department table gives its factor. One the risk time lacks stands
+  # in the table at 0.
   expected_levels <- union(
-    setdiff(usage_density_display_levels,
-            setdiff(aware_levels, .aware_display_levels(risk_time$nc_days))),
+    usage_density_display_levels,
     setdiff(unique(r$factor), usage_density_display_levels))
   missing <- setdiff(expected_levels, r$factor)
   if (length(missing) > 0L)
@@ -335,8 +333,9 @@ get_usage_density_rate_table <- function(
 #'  with an entry keeps its row, at 0 known days where its entries record
 #'  none, and a substance the AWaRe metadata gives no category carries `"nc"`
 #'  in `aware` where the others carry their option's code. `ci_lower` and
-#'  `ci_upper` give a row its Poisson interval where its days are above 0; a
-#'  row of 0 known days carries no interval, its two bounds `NA`. With
+#'  `ci_upper` give the row's exact Poisson interval over the pooled
+#'  patient-days, a count of 0 included; where the pooled patient-days are
+#'  0, both bounds are `NA`. With
 #'  `include_quartiles`, the departments' quartiles of the rate per 100
 #'  patient-days (`q1`, `q2`, `q3`) and their bootstrap intervals
 #'  (`q1_ci_lower` to `q3_ci_upper`): a department enters a row's quartiles
@@ -398,13 +397,7 @@ get_antibiotic_utilization_table <- function(
   r <- dplyr::bind_rows(atc5_totals, substance_totals) |>
     dplyr::mutate(
       pooled = .data$n / patient_days * 100) |>
-    (\(d) dplyr::bind_cols(d, poisson_ci_cols(d$n, patient_days, multiplier = 100)))() |>
-    # A row of no days carries no interval: its exact Poisson interval would
-    # be the single point 0, so the table leaves both bounds empty there.
-    dplyr::mutate(
-      dplyr::across(
-        c("ci_lower", "ci_upper"),
-        ~ ifelse(.data$n == 0L, NA_real_, .x)))
+    (\(d) dplyr::bind_cols(d, poisson_ci_cols(d$n, patient_days, multiplier = 100)))()
 
   if (include_quartiles) {
     # The departments' quartiles over patient-days: every department with the

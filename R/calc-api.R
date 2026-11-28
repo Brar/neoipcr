@@ -310,7 +310,6 @@ calculate_department_data <- function(x, use_cache = TRUE) {
   sr <- x |>
     get_surgery_risk(use_cache = use_cache)
 
-  aware_categories <- .aware_display_levels(rt$nc_days)
   usage_density_rate_table <- rt |>
     dplyr::select(!"patient_days" & tidyselect::ends_with("_days")) |>
     tidyr::pivot_longer(
@@ -331,14 +330,12 @@ calculate_department_data <- function(x, use_cache = TRUE) {
           factor = stringr::str_remove(.data$factor, "_rate$")),
       dplyr::join_by("factor")) |>
     dplyr::mutate(
-      # The display levels in the table's order, of the AWaRe categories
-      # only those the dataset shows, then any factor the risk time adds
-      # beyond them; a category left out turns NA and leaves the table.
+      # The display levels in the table's order, then any factor the risk
+      # time adds beyond them.
       factor = factor(
         .data$factor,
         levels = union(
-          setdiff(usage_density_display_levels,
-                  setdiff(aware_levels, aware_categories)),
+          usage_density_display_levels,
           setdiff(unique(.data$factor), usage_density_display_levels)))
     ) |>
     dplyr::filter(!is.na(.data$factor)) |>

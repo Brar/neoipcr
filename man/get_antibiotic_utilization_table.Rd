@@ -22,8 +22,9 @@ and ATC5 group, with hierarchical row structure: every substance and group
 with an entry keeps its row, at 0 known days where its entries record
 none, and a substance the AWaRe metadata gives no category carries \code{"nc"}
 in \code{aware} where the others carry their option's code. \code{ci_lower} and
-\code{ci_upper} give a row its Poisson interval where its days are above 0; a
-row of 0 known days carries no interval, its two bounds \code{NA}. With
+\code{ci_upper} give the row's exact Poisson interval over the pooled
+patient-days, a count of 0 included; where the pooled patient-days are
+0, both bounds are \code{NA}. With
 \code{include_quartiles}, the departments' quartiles of the rate per 100
 patient-days (\code{q1}, \code{q2}, \code{q3}) and their bootstrap intervals
 (\code{q1_ci_lower} to \code{q3_ci_upper}): a department enters a row's quartiles

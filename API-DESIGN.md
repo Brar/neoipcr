@@ -91,7 +91,7 @@ Where a row's return-class slug is scheduled for rename by task 1.2 (the class-s
 | 21 | `get_secondary_bsi_rate_table` | [R/calc-tables.R](R/calc-tables.R) | `(x, use_cache, include_quartiles)` | `neoipcr_tbl_sec_bsi` / `_ref` *(not in task 1.2 rename scope — see §12)* | internal-stable | stable | — | Slug `_sec_bsi` not listed in task 1.2 rename table. |
 | 22 | `neoipc_poisson_ci` | [R/ci.R](R/ci.R) | `(events, exposure, multiplier = 1000, conf.level = 0.95)` | `list(rate, lower, upper)` | external-stable | stable | `neoipc_poisson_ci` → `neoipcr_poisson_ci` (D-D) | Existing prefix `neoipc_` doesn't match package name `neoipcr`. Well-documented; has `@examples`. |
 | 23 | `neoipc_wilson_ci` | [R/ci.R](R/ci.R) | `(x, n, conf.level = 0.95)` | `list(proportion, lower, upper)` | external-stable | stable | `neoipc_wilson_ci` → `neoipcr_wilson_ci` (D-D) | Existing prefix `neoipc_` doesn't match package name `neoipcr`. Well-documented; has `@examples`. |
-| 24 | `bootstrap_quantile_ci` | [R/ci.R](R/ci.R) | `(events, exposure, type, multiplier, B, conf.level, seed)` | `tibble` (6 cols) | external-stable | experimental | `bootstrap_quantile_ci` → `neoipcr_bootstrap_quantile_ci` (D-D) | The bootstrap intervals of the departments' quartiles in the reference tables: `.department_quartiles()`, which gives the five infectious-agent tables their quartiles, and six table builders call it (the usage densities, the antibiotic utilization, the reference surgery rates, both incidence-density tables, and the secondary-BSI rates). Experimental: the quartiles' interval that §13.1.4 defines is an order-statistic interval, not this bootstrap, which keeps the departments fixed rather than resampling them. |
+| 24 | `bootstrap_quantile_ci` | [R/ci.R](R/ci.R) | `(events, exposure, type, multiplier, B, conf.level, seed)` | `tibble` (6 cols) | external-stable | experimental | `bootstrap_quantile_ci` → `neoipcr_bootstrap_quantile_ci` (D-D) | The bootstrap intervals of the departments' quartiles in the reference tables: `.department_quartiles()` calls `bootstrap_quantile_ci()` to give the infectious-agent tables and the usage-density, utilization, both incidence-density, and secondary-BSI tables their quartiles, and the reference surgery builder calls it directly. Experimental: the quartiles' interval that §13.1.4 defines is an order-statistic interval, not this bootstrap, which keeps the departments fixed rather than resampling them. |
 | 25 | `get_infectious_agents` | [R/infectious-agents.R](R/infectious-agents.R) | `(ids = NULL)` | `tibble` (`id`, `name`, `concept_id`, `concept_name`) | external-stable | stable | — | Each code of the NeoIPC infectious-agent list with its English name and the concept it names; the lineage and the flags stay internal (§7.5). No `locale` argument while D-F and D-H are pending. A code the list lacks returns no row, under a warning of class `neoipcr_unknown_infectious_agent_code`; `ids` that are no codes are refused (`neoipcr_invalid_infectious_agent_ids`). Roxygen model for accessors over package data (§11). |
 | 26 | `is_valid_ichi_code` | [R/ichi.R](R/ichi.R) | `(code)` | `logical` | external-stable | experimental | — | Syntax validator only. Bundling ICHI code list blocked by WHO licensing (see §7). |
 | 27 | `print.neoipcr_dhis2_conopt` | [R/dhis2-connect.R](R/dhis2-connect.R) | `(x, ...)` S3 method | `invisible(x)` | external-stable | stable | — | Dispatch class: `neoipcr_dhis2_conopt` → `neoipcr_dhis2_connection_options`. |
@@ -226,7 +226,7 @@ The four main classes span two shapes: dataset lists (`neoipcr_ds`, `neoipcr_rep
 **Invariants** (in addition to §4.2):
 
 - Computed via `calculate_reference_data()`. Requires `country_key` to be present in metadata (warns otherwise).
-- Every table's quartiles, their intervals, and their display test take, row by row, the departments and the test of §13.1.1 — a department enters with a positive denominator of the row at or above the minimum (50 days, 5 counts), at 0 without the row's events, and the quartiles are shown where at least 5 departments enter and their median denominator exceeds `scale / pooled` — and give the number of departments that enter a row's quartiles as `quartile_departments`. The surgery table excepted, which the rework by procedure group takes over.
+- Every table's quartiles, their intervals, and their display test take, row by row, the departments and the test of §13.1.1 — a department enters with a positive denominator of the row at or above the minimum (50 days, 5 counts), at 0 without the row's events, and the quartiles are shown where at least 5 departments enter and their median denominator exceeds `scale / pooled` — and give the number of departments that enter a row's quartiles as `quartile_departments`. The surgery table's quartiles (§4.4) and the secondary-BSI table's follow-up quartiles (above) keep rules of their own.
 - Inheritance contract: any generic that dispatches on `neoipcr_rep_ds` also applies to `neoipcr_ref_ds`. Only quartile-specific code paths need `inherits(x, "neoipcr_ref_ds")` checks.
 
 **Predicates**: `is_neoipcr_ref_ds()`, `check_neoipcr_ref_ds()`, `check_neoipcr_ds_or_ref_ds()` — in [R/types-check.R](R/types-check.R).
@@ -1721,9 +1721,8 @@ skin-to-skin contact.
 1 row per factor in `factor` (`cvc`, `pvc`, `vs`, `inv`, `niv`, `ab`, `a`, `w`, `r`, `human_milk`, `probiotic`, and
 `kangaroo_care`), with `n`, `pooled`, `ci_lower`, `ci_upper`, and the quartile columns (a department's table: `days`,
 `rate`, `ci_lower`, and `ci_upper`), each row's denominator (patient-days, or all substance-days for the Access share),
-and the number of departments that enter the row's quartiles (§13.1.6), a row for the Access share, in the reference and
-the department tables alike, and, where the dataset holds days of a substance its AWaRe classification gives no
-category, a row for those substance-days not classified.
+and the number of departments that enter the row's quartiles (§13.1.6), and a row each for the substance-days not
+classified and the Access share, in the reference and the department tables alike.
 
 | Measure | Counted | Over | Scale | Interval | Flag | Quartiles |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -1800,10 +1799,10 @@ days or antibiotic days lack an entry. `aware` holds a substance's AWaRe categor
 and is `NA` on a group's row; the reports print it as Access, Watch, Reserve, or Not classified. Every substance and
 group with an entry keeps its row, at 0 known days where all its entries lack days. Antifungal use is not recorded.
 
-Because a rate of zero is a figure the reports ask for, the table names every substance and group entered,
-including those recorded with no known days, whose row at zero carries no interval (§13.1.4, item 2). The row's
-existence therefore discloses that some department in the network recorded that substance at all, a property to
-weigh when a substance is used at a single site.
+Because a rate of zero is a figure the reports ask for, the table keeps every substance and group
+entered, including those recorded with no known days, standing at zero. The row's existence therefore
+discloses that some department in the network recorded that substance at all, a property to weigh
+when a substance is used at a single site.
 
 ### §13.8. Infectious-Agent Tables
 

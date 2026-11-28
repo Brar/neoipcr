@@ -18,9 +18,9 @@ Set to FALSE for department-level reports to simplify output.}
 }
 \value{
 A table containing usage density rates of the time dependent risk
-factors: one row per factor, at 0 where no stay had it, and a Not
-classified (\code{nc}) row only where the dataset holds substance-days its
-AWaRe metadata gives no category. With \code{include_quartiles}, the
+factors: one row per factor, at 0 where no stay had it, the Not
+classified (\code{nc}) row of the substance-days its AWaRe metadata gives
+no category always included. With \code{include_quartiles}, the
 departments' quartiles (\code{q1}, \code{q2}, \code{q3}) and their bootstrap intervals
 (\code{q1_ci_lower} to \code{q3_ci_upper}): a department enters every factor's
 quartiles with at least 50 of its patient-days, at 0 where it had none of

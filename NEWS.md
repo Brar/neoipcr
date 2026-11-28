@@ -176,10 +176,12 @@ section above it for the next changes.
   from the utilization table or failed the quartiles. A substance without an AWaRe category counts in
   a category of its own, "Not classified" (`nc_days` beside `a_days`, `w_days`, and `r_days`), which
   the risk-density table holds as a row and the substance and category totals name like Access,
-  Watch, and Reserve; the category totals always hold a row for each of the four categories, at 0
-  known days where no entry names it. The risk-density table holds its Not classified row only where
-  the dataset has such days.
-* Every table that gives department quartiles, the surgery table excepted, takes them, their
+  Watch, and Reserve; ungrouped, the category totals always hold a row for each of the four
+  categories, at 0 known days where no entry names it, and grouped, a department without
+  entries holds none. The risk-density table always holds its Not classified row, reading 0
+  where nothing is unclassified.
+* Every table that gives department quartiles, the surgery table's quartiles and the
+  secondary-BSI table's follow-up quartiles excepted, takes them, their
   intervals, and their gate over the same departments: those whose own denominator of the row is
   positive and reaches the minimum, 50 of a day denominator or 5 of a count denominator, a department
   at a rate of 0 where it holds none of the row's events. The incidence densities gain the

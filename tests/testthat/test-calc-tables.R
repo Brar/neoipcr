@@ -159,12 +159,23 @@ test_that("usage_density_rate_table CVC days match fixture", {
   expect_equal(cvc_row$n, 9L)
 })
 
-test_that("usage_density_rate_table has 12 factor rows", {
+test_that("usage_density_rate_table has 13 factor rows", {
   result <- get_usage_density_rate_table(calc_ds, use_cache = FALSE,
     include_quartiles = FALSE)
-  # The fixture's substance-days all carry an AWaRe category, so no Not
-  # classified row stands.
-  expect_equal(nrow(result), 12L)
+  expect_equal(nrow(result), 13L)
+})
+
+test_that("the usage density table holds the not-classified factor at 0 with its interval", {
+  # The fixture's substances all carry an AWaRe category: the factor holds
+  # 0 days over the fixture's 47 patient-days, and the row stands there with
+  # the exact Poisson interval of that zero.
+  result <- get_usage_density_rate_table(calc_ds, use_cache = FALSE,
+    include_quartiles = FALSE)
+  row <- result[result$factor == "nc", ]
+  expect_equal(nrow(row), 1L)
+  expect_equal(row$n, 0L)
+  expect_equal(row$ci_lower, 0)
+  expect_equal(row$ci_upper, qgamma(0.975, 1) / 47 * 100)
 })
 
 # --- Numerical spot-checks per table ---
@@ -2584,8 +2595,8 @@ test_that("the utilization table keeps a substance whose entries have no days, a
   expect_equal(row$row_id, "J01CA04")
   expect_equal(row$n, 0L)
   expect_equal(row$pooled, 0)
-  expect_true(is.na(row$ci_lower))
-  expect_true(is.na(row$ci_upper))
+  expect_equal(row$ci_lower, 0)
+  expect_equal(row$ci_upper, qgamma(0.975, 1) / 500 * 100)
   group <- t[t$row_type == "atc5", ]
   expect_true(is.na(group$row_id))
   expect_equal(group$n, 0L)
@@ -2825,6 +2836,41 @@ test_that("the incidence density and device-associated tables count the same inf
     idr$n[idr$inf == "bsi"], daidr$n[daidr$dev == "cvc"])
 })
 
+test_that("the incidence density table's pooled rows count the infections of a department whose stay has no surveillance end", {
+  # Three departments, department 1 with two pneumonias, department 2 with
+  # one, and department 3 with one pneumonia and one NEC, whose stay has
+  # no surveillance-end form: the department holds no risk time, and the
+  # NEC counts lie entirely in it. The table's pooled rows are the
+  # ungrouped chain's counts, and the departments' grouped counts sum to
+  # them.
+  ds <- make_infection_calc_test_ds(
+    forms = tibble::tibble(
+      event_type_key = c("hap", "hap", "hap", "hap", "nec"),
+      department_key = c(1L, 1L, 2L, 3L, 3L)),
+    patient_days = c(100L, 100L, 100L))
+  end3 <- ds$events$event_key[
+    ds$events$event_type_key == "end" &
+      ds$events$enrollment_department_key == 3L]
+  ds$surveillanceEndData <- ds$surveillanceEndData[
+    !ds$surveillanceEndData$event_key %in% end3, ]
+
+  t <- get_incidence_density_rate_table(ds, use_cache = FALSE)
+  ungrouped <- neoipcr:::get_incidence_density_rates(ds, use_cache = FALSE)
+  row <- match(as.character(t$inf), ungrouped$inf)
+  expect_equal(t$n, as.integer(ungrouped$n[row]))
+  expect_equal(t$pooled, ungrouped$rate[row])
+  expect_equal(t$n[t$inf == "hap"], 4L)
+  expect_equal(t$n[t$inf == "nec"], 1L)
+  # The grouped counts of the departments, department 3 over 0 patient-days
+  # included, sum to the pooled rows.
+  grouped <- neoipcr:::get_incidence_density_rates(
+    ds, group_cols = "enrollment_department_key", use_cache = FALSE)
+  summed <- grouped |>
+    dplyr::summarise(n = sum(.data$n), .by = "inf")
+  row <- match(as.character(t$inf), summed$inf)
+  expect_equal(summed$n[row], t$n)
+})
+
 test_that("on a stay split across departments, the departments' days sum to the utilization and usage-density tables' pooled rows", {
   # make_split_department_calc_ds(): the one stay of 100 patient-days in
   # department 2, its surveillance end recording 3 CVC, 2 PVC, 2
@@ -2851,7 +2897,7 @@ test_that("on a stay split across departments, the departments' days sum to the 
   udr <- get_usage_density_rate_table(ds, use_cache = FALSE)
   derived_days <- c(
     cvc = 3L, pvc = 2L, vs = 2L, inv = 1L, niv = 1L, ab = 5L,
-    a = 3L, w = 0L, r = 0L,
+    a = 3L, w = 0L, r = 0L, nc = 0L,
     human_milk = 8L, probiotic = 6L, kangaroo_care = 4L)
   expect_equal(as.character(udr$factor), names(derived_days))
   expect_equal(udr$n, as.integer(derived_days))
