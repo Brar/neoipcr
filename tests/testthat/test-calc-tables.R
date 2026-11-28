@@ -2746,6 +2746,85 @@ test_that("on a stay split across departments, the departments' infection counts
   expect_equal(dt$n[dt$dev == "cvc"], 1L)
 })
 
+test_that("a department holding infections but no risk time feeds the incidence density table's pooled figures and stays out of the quartiles", {
+  # make_infection_calc_test_ds(): two departments, one sepsis each, then
+  # department 2's surveillance-end form removed. Its stay carries no
+  # patient-days, so the department has no risk-time row, but its infection
+  # still belongs to it: the grid that feeds the rate tables keys on the
+  # departments of the risk time and the counts together, the missing side
+  # standing at 0. Department 2 contributes its infection to the pooled
+  # figures and stays out of the quartiles at 0 patient-days; department 1,
+  # at 100 patient-days, enters them alone.
+  ds <- make_infection_calc_test_ds(
+    forms = tibble::tibble(
+      event_type_key = c("bsi", "bsi"),
+      department_key = c(1L, 2L)),
+    findings = tibble::tibble(form = 1:2, pathogen_key = c(934L, 1807L)),
+    patient_days = c(100L, 100L))
+  end2 <- ds$events$event_key[
+    ds$events$event_type_key == "end" &
+      ds$events$enrollment_department_key == 2L]
+  ds$surveillanceEndData <- ds$surveillanceEndData[
+    !ds$surveillanceEndData$event_key %in% end2, ]
+
+  # The grid holds department 2 beside department 1, its type rows over 0
+  # patient-days.
+  grouped <- neoipcr:::get_incidence_density_rates(
+    ds, group_cols = "enrollment_department_key", use_cache = FALSE)
+  expect_equal(sort(unique(grouped$enrollment_department_key)), c(1L, 2L))
+  dept2 <- grouped[grouped$enrollment_department_key == 2L, ]
+  expect_equal(as.character(dept2$inf), c("bsi", "hap", "nec", "si"))
+  expect_equal(as.numeric(dept2$patient_days), rep(0, 4))
+  expect_equal(dept2$n, c(1L, 0L, 0L, 1L))
+
+  t <- get_incidence_density_rate_table(ds, use_cache = FALSE)
+  bsi <- t[t$inf == "bsi", ]
+  # The headline count is the ungrouped count, and the pooled row stands
+  # over the same infections and the same denominator.
+  ungrouped <- neoipcr:::get_incidence_density_rates(ds, use_cache = FALSE)
+  expect_equal(bsi$n, 2L)
+  expect_equal(bsi$n, as.integer(ungrouped$n[ungrouped$inf == "bsi"]))
+  expect_equal(bsi$pooled, 2 / 100 * 1000)
+  # The grouped figures sum to the pooled row.
+  summed <- grouped |>
+    dplyr::summarise(
+      n = sum(.data$n),
+      total = sum(.data$patient_days),
+      .by = "inf")
+  row <- match(as.character(t$inf), summed$inf)
+  expect_equal(summed$n[row], t$n)
+  expect_equal(summed$total[row], rep(100L, 4L))
+  # Only department 1's 100 patient-days reach the minimum; department 2
+  # stays out with its 0.
+  expect_equal(t$quartile_departments, rep(1L, 4L))
+  expect_true(all(is.na(t$q1)))
+})
+
+test_that("the incidence density and device-associated tables count the same infections while one stay is un-ended", {
+  # The same fixture as the union test: two departments, one sepsis each,
+  # department 2's surveillance-end form absent. Both sepsis forms are the
+  # fixture's device-associated default, on a central venous catheter, so
+  # the two tables count the same two infections.
+  ds <- make_infection_calc_test_ds(
+    forms = tibble::tibble(
+      event_type_key = c("bsi", "bsi"),
+      department_key = c(1L, 2L)),
+    findings = tibble::tibble(form = 1:2, pathogen_key = c(934L, 1807L)),
+    patient_days = c(100L, 100L))
+  end2 <- ds$events$event_key[
+    ds$events$event_type_key == "end" &
+      ds$events$enrollment_department_key == 2L]
+  ds$surveillanceEndData <- ds$surveillanceEndData[
+    !ds$surveillanceEndData$event_key %in% end2, ]
+
+  idr <- get_incidence_density_rate_table(ds, use_cache = FALSE)
+  daidr <- get_dev_ass_incidence_density_rate_table(ds, use_cache = FALSE)
+  expect_equal(idr$n[idr$inf == "bsi"], 2L)
+  expect_equal(daidr$n[daidr$dev == "cvc"], 2L)
+  expect_equal(
+    idr$n[idr$inf == "bsi"], daidr$n[daidr$dev == "cvc"])
+})
+
 test_that("on a stay split across departments, the departments' days sum to the utilization and usage-density tables' pooled rows", {
   # make_split_department_calc_ds(): the one stay of 100 patient-days in
   # department 2, its surveillance end recording 3 CVC, 2 PVC, 2

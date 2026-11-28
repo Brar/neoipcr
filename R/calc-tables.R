@@ -294,16 +294,15 @@ get_usage_density_rate_table <- function(
   if(include_quartiles)
     r <- add_class(r, "neoipcr_tbl_udr_ref")
 
-  # The factors the table holds: `ab` names the antibiotics' days, and `nc`,
-  # when the risk time holds days of an unclassified substance, those of an
-  # entry the list does not classify. The table holds every expected factor:
-  # one the risk time lacks stands in it at 0.
-  expected_levels <- c(
-    "cvc","pvc",
-    "vs","inv","niv",
-    "ab","a","w","r",
-    if (risk_time$nc_days > 0) "nc",
-    "human_milk","probiotic","kangaroo_care")
+  # The factors the table holds, in the order it shows them: the display
+  # levels, among the AWaRe categories only those the dataset shows, then
+  # any factor the risk time carries beyond them — the levels the
+  # department table gives its factor. One the risk time lacks stands in
+  # the table at 0.
+  expected_levels <- union(
+    setdiff(usage_density_display_levels,
+            setdiff(aware_levels, .aware_display_levels(risk_time$nc_days))),
+    setdiff(unique(r$factor), usage_density_display_levels))
   missing <- setdiff(expected_levels, r$factor)
   if (length(missing) > 0L)
     r <- r |>
@@ -592,7 +591,7 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
     dplyr::reframe(
       dplyr::across(
         tidyselect::everything(),
-        ~stats::quantile(.x, prob = c(.25,.5,.75), na.rm = TRUE))) |>
+        ~stats::quantile(.x, probs = quartile_probs, na.rm = TRUE))) |>
     dplyr::bind_cols(tibble::tibble(name = c("q1","q2","q3"))) |>
     tidyr::pivot_wider(values_from = !"name") |>
     tidyr::pivot_longer(
@@ -600,6 +599,10 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
       names_pattern = "^(.+)_(q(?:1|2|3))$",
       names_to = c("pro_cat",".value"))
 
+  # The surgery table's quartile entry and gate are its own documented ones:
+  # every department of the risk population enters its quartiles, and a row
+  # drops them below five departments or where the patients in which its rate
+  # gives one procedure reach the departments' median.
   r <- r |>
     dplyr::inner_join(quartiles, dplyr::join_by("pro_cat")) |>
     dplyr::mutate(

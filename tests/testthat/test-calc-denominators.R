@@ -224,3 +224,8 @@ test_that("a substance without an AWaRe category counts as not classified", {
   expect_equal(nrow(row), 1L)
   expect_equal(row$days, 2L)
 })
+
+test_that("the usage tables show the not-classified AWaRe category only above zero days of it", {
+  expect_equal(neoipcr:::.aware_display_levels(0L), c("a", "w", "r"))
+  expect_equal(neoipcr:::.aware_display_levels(1L), c("a", "w", "r", "nc"))
+})

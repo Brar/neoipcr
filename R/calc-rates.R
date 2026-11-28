@@ -91,9 +91,11 @@ get_incidence_density_rates <- function(
   if(use_cache && !is.null(r <- get_cached(x, cache_key)))
     return(r)
 
-  # The grid of the groups' risk time and every infection type, so that a
-  # group without infections of a type holds that type's row with a count
-  # of 0, and no row lacks an infection type.
+  # The grid of every group and every infection type: the groups are those
+  # the risk time and the counts each carry, so that a group without
+  # infections of a type holds that type's row with a count of 0, a group
+  # whose stays hold no surveillance-end form holds its counts over 0
+  # patient-days, and no row lacks an infection type or a denominator.
   risk_time <- get_risk_time(x, group_cols, use_cache)
   counts <- x$events |>
     dplyr::filter(.data$event_type_key %in% c("bsi","nec","hap")) |>
@@ -113,7 +115,12 @@ get_incidence_density_rates <- function(
       dplyr::left_join(counts, by = "inf")
   } else {
     dplyr::cross_join(
-      dplyr::select(risk_time, tidyselect::all_of(group_cols)),
+      dplyr::bind_rows(
+        dplyr::select(risk_time, tidyselect::all_of(group_cols)),
+        counts |>
+          dplyr::select(tidyselect::all_of(group_cols)) |>
+          dplyr::distinct()) |>
+        dplyr::distinct(),
       tibble::tibble(inf = incidence_density_types)) |>
       dplyr::left_join(counts, by = c(group_cols, "inf"))
   }
@@ -125,11 +132,11 @@ get_incidence_density_rates <- function(
   r <- if (is.null(group_cols))
     dplyr::bind_cols(r, risk_days)
   else
-    dplyr::left_join(r, risk_days, by = group_cols)
+    dplyr::left_join(r, risk_days, by = group_cols) |>
+    dplyr::mutate(patient_days = dplyr::coalesce(.data$patient_days, 0L))
 
   r |>
     dplyr::mutate(
-      n = tidyr::replace_na(.data$n, 0),
       rate = .data$n / .data$patient_days * 1000) |>
     cache(x, cache_key)
 }

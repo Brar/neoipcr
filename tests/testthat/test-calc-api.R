@@ -113,6 +113,21 @@ test_that("calculate_department_data usage_density_rate_table has expected struc
   expect_equal(nrow(udr), 12L)
 })
 
+test_that("the department's usage density table and the reference's show the same factor for a risk time carrying a further days column", {
+  # get_risk_time sums every `*_days` column the surveillance-end forms
+  # carry, so a column the display levels name nothing for reaches both
+  # tables' pivots: the two tables must treat that factor alike.
+  ds <- make_split_department_calc_ds()
+  ds$surveillanceEndData$surfactant_days <- 5L
+  dept <- calculate_department_data(
+    ds, use_cache = FALSE)$usage_density_rate_table
+  ref <- get_usage_density_rate_table(ds, use_cache = FALSE)
+  expect_true("surfactant" %in% as.character(dept$factor))
+  expect_equal(as.character(ref$factor), as.character(dept$factor))
+  expect_equal(ref$n[ref$factor == "surfactant"], 5L)
+  expect_equal(dept$days[dept$factor == "surfactant"], 5L)
+})
+
 test_that("calculate_department_data incidence_density_rate_table has structure", {
   ds <- make_calc_test_ds()
   result <- calculate_department_data(ds, use_cache = FALSE)
@@ -663,6 +678,29 @@ test_that("get_benchmark_data joins a table only where the versions of its rate 
                        matching$value[[table]], label = table)
     }
   }
+})
+
+test_that("the benchmark holds the antibiotic group of no ATC5 code as one row carrying both datasets' days", {
+  # The fixture's metadata gives J01CA04, the substance its antibiotic
+  # entries record, no ATC5 group, so every antibiotic utilization table
+  # built from the fixture holds one group row whose `row_id` is NA.
+  ds <- make_calc_test_ds()
+  other <- ds
+  other$substanceDays$days <- c(4L, 4L, 4L)
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  ref <- calculate_reference_data(other, use_cache = FALSE)
+  own_no_code <- own$antibiotic_utilization_table[
+    is.na(own$antibiotic_utilization_table$row_id), ]
+  ref_no_code <- ref$antibiotic_utilization_table[
+    is.na(ref$antibiotic_utilization_table$row_id), ]
+  expect_equal(nrow(own_no_code), 1L)
+  expect_equal(nrow(ref_no_code), 1L)
+  benchmark <- get_benchmark_data(own = own, ref = ref)
+  joined <- benchmark$antibiotic_utilization_table
+  no_code <- joined[is.na(joined$row_id), ]
+  expect_equal(nrow(no_code), 1L)
+  expect_equal(no_code$n_own, own_no_code$n)
+  expect_equal(no_code$n_ref, ref_no_code$n)
 })
 
 test_that("a release of the infectious-agent list makes a calculated dataset incomparable only for the tables that read what it changed", {

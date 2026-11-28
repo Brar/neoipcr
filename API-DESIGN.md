@@ -1800,6 +1800,11 @@ days or antibiotic days lack an entry. `aware` holds a substance's AWaRe categor
 and is `NA` on a group's row; the reports print it as Access, Watch, Reserve, or Not classified. Every substance and
 group with an entry keeps its row, at 0 known days where all its entries lack days. Antifungal use is not recorded.
 
+Because a rate of zero is a figure the reports ask for, the table names every substance and group entered,
+including those recorded with no known days, whose row at zero carries no interval (§13.1.4, item 2). The row's
+existence therefore discloses that some department in the network recorded that substance at all, a property to
+weigh when a substance is used at a single site.
+
 ### §13.8. Infectious-Agent Tables
 
 Five tables report what the microbiology of the nosocomial infections found. Three have infectious agents as their

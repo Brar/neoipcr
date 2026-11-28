@@ -195,6 +195,23 @@ get_procedures <- function(x, group_cols = NULL, use_cache = TRUE) {
 # the not-classified category of `.aware_level()`.
 aware_levels <- c("a", "w", "r", "nc")
 
+# The factors the usage density tables show, in the order they show them:
+# the catheters' and the ventilations' days, the antibiotics' days standing
+# over their substance entries, the AWaRe categories, and the care factors.
+# Of the AWaRe categories a dataset shows only those that
+# `.aware_display_levels()` names.
+usage_density_display_levels <- c(
+  "cvc", "pvc", "vs", "inv", "niv", "ab",
+  aware_levels,
+  "human_milk", "probiotic", "kangaroo_care")
+
+# The AWaRe categories the usage density tables show: the three of the
+# classification, and the not classified one only where the risk time holds
+# days of an unclassified substance.
+.aware_display_levels <- function(nc_days) {
+  if (nc_days > 0L) aware_levels else aware_levels[1:3]
+}
+
 # The AWaRe category a substance's option carries, with "Not classified" for
 # a substance the AWaRe classification names no category of — a substance
 # with none, or with an option-set value that is neither Access, Watch, nor

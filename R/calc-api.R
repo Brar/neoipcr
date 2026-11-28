@@ -310,9 +310,7 @@ calculate_department_data <- function(x, use_cache = TRUE) {
   sr <- x |>
     get_surgery_risk(use_cache = use_cache)
 
-  # The not-classified category stands in the table only where the risk time
-  # holds days of an unclassified substance, as in the reference table.
-  aware_categories <- if (rt$nc_days > 0) c("a", "w", "r", "nc") else c("a", "w", "r")
+  aware_categories <- .aware_display_levels(rt$nc_days)
   usage_density_rate_table <- rt |>
     dplyr::select(!"patient_days" & tidyselect::ends_with("_days")) |>
     tidyr::pivot_longer(
@@ -333,17 +331,15 @@ calculate_department_data <- function(x, use_cache = TRUE) {
           factor = stringr::str_remove(.data$factor, "_rate$")),
       dplyr::join_by("factor")) |>
     dplyr::mutate(
-      # The named factors in the table's order, then any factor the risk time
-      # adds beyond them; an AWaRe category the condition above leaves out
-      # turns NA and leaves the table.
+      # The display levels in the table's order, of the AWaRe categories
+      # only those the dataset shows, then any factor the risk time adds
+      # beyond them; a category left out turns NA and leaves the table.
       factor = factor(
         .data$factor,
         levels = union(
-          c("cvc","pvc","vs","inv","niv","human_milk","probiotic",
-            "kangaroo_care","ab", aware_categories),
-          setdiff(unique(.data$factor),
-                  c("cvc","pvc","vs","inv","niv","human_milk","probiotic",
-                    "kangaroo_care","ab", aware_levels))))
+          setdiff(usage_density_display_levels,
+                  setdiff(aware_levels, aware_categories)),
+          setdiff(unique(.data$factor), usage_density_display_levels)))
     ) |>
     dplyr::filter(!is.na(.data$factor)) |>
     (\(d) dplyr::bind_cols(d, poisson_ci_cols(d$days, rt$patient_days, multiplier = 100)))() |>
@@ -691,8 +687,10 @@ get_benchmark_data <- function(...) {
       } else {
         output$antibiotic_utilization_table <-
           output$antibiotic_utilization_table |>
+          # The row of the group with no ATC5 code carries no `row_id`,
+          # and each dataset holds that row once: the two NA keys join.
           dplyr::full_join(tbl, dplyr::join_by("row_id"),
-                           suffix = c("", ".y")) |>
+                           na_matches = "na", suffix = c("", ".y")) |>
           dplyr::mutate(
             atc5_group = dplyr::coalesce(
               .data$atc5_group, .data$atc5_group.y),
