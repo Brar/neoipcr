@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: neoipcr 0.1.0\n"
 "Report-Msgid-Bugs-To: https://github.com/NeoIPC/neoipcr/issues\n"
-"POT-Creation-Date: 2026-11-28 09:53+0100\n"
+"POT-Creation-Date: 2026-11-28 15:45+0100\n"
 "PO-Revision-Date: 2025-05-27 16:56+0200\n"
 "Last-Translator: Brar Piening <brar.piening@charite.de>\n"
 "Language-Team: NeoIPC-Support <NeoIPC-Support@charite.de>\n"
@@ -20,59 +20,88 @@ msgstr ""
 msgid "No dataset to benchmark: pass at least one calculated dataset."
 msgstr ""
 
-#: R/calc-api.R:979 R/calc-procedure-categories.R:45
+#: R/calc-api.R:1100 R/calc-procedure-categories.R:45
 msgid "Procedure category"
 msgstr ""
 
-#: R/calc-api.R:979
+#: R/calc-api.R:1100
 msgid "N"
 msgstr ""
 
-#: R/calc-api.R:979
+#: R/calc-api.R:1100
 msgid "Pooled"
 msgstr ""
 
-#: R/calc-api.R:979
+#: R/calc-api.R:1100
 msgid "Q1"
 msgstr "Q₁"
 
-#: R/calc-api.R:979
+#: R/calc-api.R:1100
 msgid "Q2"
 msgstr "Q₂"
 
-#: R/calc-api.R:979
+#: R/calc-api.R:1100
 msgid "Q3"
 msgstr "Q₃"
 
-#: R/calc-api.R:1238 R/infectious-agents.R:43
+#: R/calc-api.R:1359 R/infectious-agents.R:43
 msgid "Not in the list: %s."
 msgstr ""
 
-#: R/calc-api.R:1239
+#: R/calc-api.R:1360
 msgid ""
 "The infectious-agent tables count such a code in their Totals only, and no "
 "resistance category applies to it."
 msgstr ""
 
-#: R/calc-api.R:1372
+#: R/calc-api.R:1493
 msgid "the unnamed dataset"
 msgstr ""
 
-#: R/calc-api.R:1375
+#: R/calc-api.R:1496
 msgid "Left empty for %s: %s."
 msgstr ""
 
-#: R/calc-api.R:1383
+#: R/calc-api.R:1504
 msgid ""
 "%s was calculated before calculated datasets carried the versions of their "
 "rate definitions; calculate it again from its raw dataset to compare it."
 msgstr ""
 
-#: R/calc-api.R:1394
+#: R/calc-api.R:1515
 msgid ""
 "Each such table keeps the rows of the datasets joined into it; a figure "
 "takes no rows from a dataset for which it is left empty, and any other such "
 "table leaves that dataset's columns empty."
+msgstr ""
+
+#: R/calc-api.R:2268
+msgid "The calculated dataset has no slot %s."
+msgstr ""
+
+#: R/calc-api.R:2280
+msgid "%s has no measure %s."
+msgstr ""
+
+#: R/calc-api.R:2286
+msgid "A withheld coordinate of %s must name its row by its key columns, %s."
+msgstr ""
+
+#: R/calc-api.R:2293
+msgid "%s has no part %s."
+msgstr ""
+
+#: R/calc-api.R:2299
+msgid ""
+"A withheld coordinate of %s must name its rows by their key columns, %s."
+msgstr ""
+
+#: R/calc-api.R:2306
+msgid "%s has no rows to key a withheld cell by."
+msgstr ""
+
+#: R/calc-api.R:2311
+msgid "%s holds a single count, not a measure %s."
 msgstr ""
 
 #: R/calc-procedure-categories.R:45
@@ -548,80 +577,80 @@ msgid ""
 "patient, enrolment, and event tiers, and %s among %s."
 msgstr ""
 
-#: R/types-check.R:126
+#: R/types-check.R:132
 msgid "%s() requires a %s with import options attached."
 msgstr ""
 
-#: R/types-check.R:128
+#: R/types-check.R:134
 msgid "The dataset must have been imported via %s."
 msgstr ""
 
-#: R/types-check.R:130 R/types-check.R:243
+#: R/types-check.R:136 R/types-check.R:249
 msgid "%s is %s."
 msgstr ""
 
-#: R/types-check.R:143 R/types-check.R:212
+#: R/types-check.R:149 R/types-check.R:218
 msgid "`%s` is %s; need one of %s."
 msgstr ""
 
-#: R/types-check.R:154
+#: R/types-check.R:160
 msgid "%s() requires specific import options."
 msgstr ""
 
-#: R/types-check.R:156
+#: R/types-check.R:162
 msgid "Re-import via %s with the required options set."
 msgstr ""
 
-#: R/types-check.R:165
+#: R/types-check.R:171
 msgid ""
 "The infectious-agent figures read each finding's %s, which the findings "
 "carry under %s only: a rare infectious agent can single out a patient in a "
 "pseudonymized dataset, so the %s tier leaves it out."
 msgstr ""
 
-#: R/types-check.R:193
+#: R/types-check.R:199
 msgid "%s() needs a dataset imported by this version of neoipcr."
 msgstr ""
 
-#: R/types-check.R:195 R/types-check.R:244
+#: R/types-check.R:201 R/types-check.R:250
 msgid "Import the dataset again with this version of neoipcr; see %s."
 msgstr ""
 
-#: R/types-check.R:202
+#: R/types-check.R:208
 msgid "%s is %s; its import tiers cannot be read."
 msgstr ""
 
-#: R/types-check.R:229
+#: R/types-check.R:235
 msgid "Its events table lacks %s."
 msgstr ""
 
-#: R/types-check.R:231
+#: R/types-check.R:237
 msgid "The plain hierarchy keys of an older neoipcr cannot supply the pair."
 msgstr ""
 
-#: R/types-check.R:242
+#: R/types-check.R:248
 msgid "%s() needs a dataset that carries its validation summary."
 msgstr ""
 
-#: R/types-check.R:265
+#: R/types-check.R:271
 msgid ""
 "%s() needs a dataset whose reconciliation summary is the one an import "
 "writes."
 msgstr ""
 
-#: R/types-check.R:267
+#: R/types-check.R:273
 msgid "%s is not a data frame."
 msgstr ""
 
-#: R/types-check.R:269
+#: R/types-check.R:275
 msgid "%s has the column %s."
 msgstr ""
 
-#: R/types-check.R:271
+#: R/types-check.R:277
 msgid "%s has the columns %s."
 msgstr ""
 
-#: R/types-check.R:274
+#: R/types-check.R:280
 msgid "An import writes %s, or no column where it reconciled nothing; see %s."
 msgstr ""
 

@@ -2650,7 +2650,7 @@ test_that("a withheld index begins as an empty frame of the coordinate columns",
 test_that("the withheld index holds coordinates only, with no column for a value", {
   index <- neoipcr:::withheld_index() |>
     neoipcr:::withheld_mark("birth_weight_figure", part = "density")
-  expect_false("value" %in% names(index))
+  expect_named(index, c("cell", "table", "part", "key_column", "key_value"))
 })
 
 test_that("withheld_mark records a part of a table that has no row key", {
@@ -2818,16 +2818,15 @@ test_that("get_benchmark_data carries each dataset's withheld coordinates under 
   ds <- make_calc_test_ds()
   own <- calculate_department_data(ds, use_cache = FALSE)
   ref <- calculate_reference_data(ds, use_cache = FALSE)
-  own$withheld <- neoipcr:::withheld_mark(NULL, "n_patient_days",
-                                         part = "pooled_mean")
-  ref$withheld <- neoipcr:::withheld_mark(NULL, "birth_weight_figure",
-                                         part = "location_parameters")
+  own <- withhold_cells(own, "n_patients", part = "total")
+  ref <- withhold_cells(ref, "birth_weight_figure",
+                        part = "location_parameters")
 
   benchmark <- get_benchmark_data(own = own, ref = ref)
   expect_named(benchmark$withheld, c("own", "ref"))
 
   expect_true(neoipcr:::withheld_is_withheld(
-    benchmark$withheld$own, "n_patient_days", part = "pooled_mean"))
+    benchmark$withheld$own, "n_patients", part = "total"))
   expect_true(neoipcr:::withheld_is_withheld(
     benchmark$withheld$ref, "birth_weight_figure", part = "location_parameters"))
   expect_false(neoipcr:::withheld_is_withheld(
@@ -2838,10 +2837,12 @@ test_that("a dataset without a withheld index contributes no withheld entry to t
   ds <- make_calc_test_ds()
   own <- calculate_department_data(ds, use_cache = FALSE)
   ref <- calculate_reference_data(ds, use_cache = FALSE)
-  # As a dataset serialized before the slot existed: no `withheld` element.
+  # NEOIPC-PERMANENT(dataset-format): a dataset serialized before the
+  # `withheld` slot existed carries no element there, and a file on disk
+  # outlives the code that wrote it; the benchmark gives it no entry.
+  # As such a dataset: no `withheld` element.
   ref$withheld <- NULL
-  own$withheld <- neoipcr:::withheld_mark(NULL, "n_patient_days",
-                                         part = "pooled_mean")
+  own <- withhold_cells(own, "n_patient_days", part = "total")
 
   benchmark <- get_benchmark_data(own = own, ref = ref)
 
@@ -2856,6 +2857,207 @@ test_that("calculate_reference_data and calculate_department_data carry an empty
     expect_true("withheld" %in% names(calculated))
     expect_identical(calculated$withheld, neoipcr:::withheld_index())
   }
+})
+
+# --- Withholding cells: blanking, coverage, and the guard --------------------
+
+test_that("a withheld row covers every figure under it and a whole-table mark every row", {
+  # A reader asking about one figure of a withheld row must never hear "not
+  # withheld": a mark answers for everything its coordinate names.
+  row <- neoipcr:::withheld_mark(
+    NULL, "incidence_density_rate_table", keys = c(inf = "bsi"))
+  expect_true(neoipcr:::withheld_is_withheld(
+    row, "incidence_density_rate_table", part = "n", keys = c(inf = "bsi")))
+  expect_true(neoipcr:::withheld_is_withheld(
+    row, "incidence_density_rate_table", part = "ci_upper",
+    keys = c(inf = "bsi")))
+  expect_false(neoipcr:::withheld_is_withheld(
+    row, "incidence_density_rate_table", part = "n", keys = c(inf = "hap")))
+  part <- neoipcr:::withheld_mark(
+    NULL, "incidence_density_rate_table", part = "n", keys = c(inf = "bsi"))
+  expect_false(neoipcr:::withheld_is_withheld(
+    part, "incidence_density_rate_table", keys = c(inf = "bsi")))
+  whole <- neoipcr:::withheld_mark(NULL, "incidence_density_rate_table")
+  expect_true(neoipcr:::withheld_is_withheld(
+    whole, "incidence_density_rate_table", part = "n", keys = c(inf = "hap")))
+})
+
+test_that("withheld_mark takes a factor key by its label and refuses any other type", {
+  # A factor taken by `as.character()` stores its integer code where the row
+  # shows a name, and a double would store "1e+05" where it shows 100000.
+  index <- neoipcr:::withheld_mark(
+    NULL, "incidence_density_rate_table",
+    keys = c(inf = factor("bsi", levels = c("si", "bsi"))))
+  expect_identical(index$key_value, "bsi")
+  expect_true(neoipcr:::withheld_is_withheld(
+    index, "incidence_density_rate_table", keys = c(inf = "bsi")))
+  expect_error(neoipcr:::withheld_mark(NULL, "n_infections", keys = c(inf_type = 1L)),
+               class = "neoipcr_withheld_keys")
+})
+
+test_that("withhold_cells blanks the row's measures and keeps what places the row", {
+  own <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
+  before <- own$incidence_density_rate_table
+  bi <- which(as.character(before$inf) == "bsi")
+  # The withheld row must have held a value before, or the NA below proves
+  # nothing: a green run on an empty fixture cell would not show blanking.
+  expect_false(any(is.na(unlist(
+    before[bi, c("n", "pooled", "ci_lower", "ci_upper")]))))
+  own <- withhold_cells(own, "incidence_density_rate_table",
+                        keys = c(inf = "bsi"))
+
+  row <- own$incidence_density_rate_table
+  i <- which(as.character(row$inf) == "bsi")
+  expect_true(all(is.na(unlist(row[i, c("n", "pooled", "ci_lower", "ci_upper")]))))
+  expect_equal(as.character(row$inf), as.character(before$inf))
+  expect_equal(row$n[-i], before$n[-i])
+  expect_true(neoipcr:::withheld_is_withheld(
+    own$withheld, "incidence_density_rate_table", part = "n",
+    keys = c(inf = "bsi")))
+  expect_error(check_neoipcr_rep_ds(own), NA)
+})
+
+test_that("withhold_cells blanks one named measure under a part coordinate", {
+  own <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
+  bi <- which(as.character(own$incidence_density_rate_table$inf) == "bsi")
+  expect_false(is.na(own$incidence_density_rate_table$ci_upper[bi]))
+  own <- withhold_cells(own, "incidence_density_rate_table", part = "ci_upper",
+                        keys = c(inf = "bsi"))
+  row <- own$incidence_density_rate_table
+  i <- which(as.character(row$inf) == "bsi")
+  expect_true(is.na(row$ci_upper[i]))
+  expect_false(is.na(row$pooled[i]))
+})
+
+test_that("withhold_cells blanks a figure part's measures and keeps its axis", {
+  own <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
+  expect_false(all(is.na(own$birth_weight_figure$density$density)))
+  own <- withhold_cells(own, "birth_weight_figure", part = "density")
+  density <- own$birth_weight_figure$density
+  expect_true(all(is.na(density$density)))
+  expect_gt(nrow(density), 0L)
+  expect_false(any(is.na(density$birth_weight)))
+  other <- own$birth_weight_figure$frequency
+  expect_false(any(is.na(other$n)))
+})
+
+test_that("withhold_cells blanks a whole row's measures and a whole keyless slot", {
+  own <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
+  bi <- which(own$n_infections$inf_type == "bsi")
+  expect_false(is.na(own$n_infections$total[bi]))
+  own <- withhold_cells(own, "n_infections", keys = c(inf_type = "bsi"))
+  n_inf <- own$n_infections
+  i <- which(n_inf$inf_type == "bsi")
+  expect_true(all(is.na(n_inf$total[i])))
+  expect_false(any(is.na(n_inf$total[-i])))
+  expect_false(any(is.na(n_inf$inf_type)))
+  own2 <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
+  expect_false(all(is.na(unlist(own2$n_surgical_patients))))
+  own2 <- withhold_cells(own2, "n_surgical_patients")
+  expect_true(all(is.na(unlist(own2$n_surgical_patients))))
+})
+
+test_that("withhold_cells refuses an unknown part, an unknown key column, and an unknown slot", {
+  own <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
+  expect_error(
+    withhold_cells(own, "incidence_density_rate_table", part = "nope",
+                   keys = c(inf = "bsi")),
+    class = "neoipcr_withheld_part")
+  expect_error(
+    withhold_cells(own, "incidence_density_rate_table",
+                   keys = c(inf = "bsi", department_key = "D1")),
+    class = "neoipcr_withheld_keys")
+  expect_error(withhold_cells(own, "no_such_slot"),
+               class = "neoipcr_withheld_table")
+})
+
+test_that("withhold_cells refuses a part naming a key column and blanks a whole count-table mark", {
+  own <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
+  # A key column places the row and is never blanked, so naming it as a part is
+  # refused rather than left valued under a vacuous guard.
+  expect_error(
+    withhold_cells(own, "incidence_density_rate_table", part = "inf",
+                   keys = c(inf = "bsi")),
+    class = "neoipcr_withheld_part")
+  # A whole-table mark on a reference count tibble (every column numeric, so a
+  # table not a figure with an axis) blanks its every measure, the first
+  # included, and the guard then sees none.
+  ref <- calculate_reference_data(make_calc_test_ds(), use_cache = FALSE)
+  expect_false(is.na(ref$n_patients$total))
+  ref <- withhold_cells(ref, "n_patients")
+  expect_true(all(is.na(unlist(ref$n_patients))))
+  expect_error(check_neoipcr_rep_ds(ref), NA)
+})
+
+test_that("a dataset checked or built with a marked cell still holding a value is refused", {
+  # The invariant behind the guard: the only way a mark covers a value is a
+  # mark that did not come from `withhold_cells()` — a stale index restored
+  # from an old file, or hand-written state.
+  own <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
+  own$withheld <- neoipcr:::withheld_mark(
+    own$withheld, "incidence_density_rate_table", keys = c(inf = "bsi"))
+  expect_error(check_neoipcr_rep_ds(own), class = "neoipcr_withheld_value")
+  own$withheld <- neoipcr:::withheld_index()
+  expect_error(check_neoipcr_rep_ds(own), NA)
+})
+
+test_that("get_benchmark_data keeps a withheld reference row apart from one the reference lacks", {
+  # A withheld reference row must not read as a row the reference lacks: the
+  # join would fill a reference count of 0 and fix_zero_event_ci would add a
+  # zero-event interval, printing a reference rate the reference never gave.
+  ds <- make_calc_test_ds()
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  plain <- get_benchmark_data(own = own, ref = ref)
+  withheld_ref <- withhold_cells(
+    ref, "incidence_density_rate_table", keys = c(inf = "bsi"))
+  merged <- get_benchmark_data(own = own, ref = withheld_ref)
+
+  idrt <- merged$incidence_density_rate_table
+  i <- which(as.character(idrt$inf) == "bsi")
+  expect_true(is.na(idrt$n_ref[i]))
+  expect_true(is.na(idrt$ci_lower_ref[i]))
+  expect_true(is.na(idrt$ci_upper_ref[i]))
+  # Apart from the withheld row, the tables are the plain merge: a withheld
+  # row changes its own reference figures, not the rows around it.
+  expect_equal(idrt[-i, ], plain$incidence_density_rate_table[-i, ])
+  expect_equal(plain$incidence_density_rate_table$n_ref[i],
+               ref$incidence_density_rate_table$n[
+                 as.character(ref$incidence_density_rate_table$inf) == "bsi"])
+})
+
+test_that("withholding the reference's whole table leaves its rows missing without inventing rows", {
+  ds <- make_calc_test_ds()
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  plain <- get_benchmark_data(own = own, ref = ref)
+  # The reference's own columns must have held values before, so the NA below
+  # shows the withholding, not an empty merge.
+  expect_false(all(is.na(plain$incidence_density_rate_table$n_ref)))
+  merged <- get_benchmark_data(
+    own = own,
+    ref = withhold_cells(ref, "incidence_density_rate_table"))
+  idrt <- merged$incidence_density_rate_table
+  expect_true(all(is.na(c(idrt$n_ref, idrt$pooled_ref, idrt$ci_lower_ref,
+                          idrt$ci_upper_ref))))
+  # No row is invented or dropped: the merge keeps the plain rows, only the
+  # reference's figures go missing.
+  expect_equal(nrow(idrt), nrow(plain$incidence_density_rate_table))
+})
+
+test_that(".assert_benchmark_cells_blank refuses a benchmark whose join refilled a withheld cell", {
+  # The masking pass runs first, so the assert never fires in the pipeline; it
+  # is the backstop for a masking regression. Driven directly: the merged table
+  # shows a value (`n_ref`) under a withheld reference row, which must abort.
+  ds <- list(
+    withheld = neoipcr:::withheld_mark(
+      NULL, "incidence_density_rate_table", keys = c(inf = "bsi")),
+    incidence_density_rate_table = tibble::tibble(inf = "bsi", n = 0L))
+  benchmark <- list(
+    incidence_density_rate_table = tibble::tibble(inf = "bsi", n_ref = 5L))
+  expect_error(
+    neoipcr:::.assert_benchmark_cells_blank(benchmark, ds, "_ref"),
+    class = "neoipcr_withheld_value")
 })
 
 test_that("get_benchmark_data gives a row of the resistance rates the reference lacks no department in its quartiles where the reference's departments enter those of the rows they hold", {

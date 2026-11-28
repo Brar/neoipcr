@@ -27,8 +27,12 @@ contributes no entry to it — and the counts and tables are merged with the
 names as column suffixes. \code{withheld} lists, under a dataset's name, the
 coordinates of the cells that dataset withholds and never their values, so
 a withheld cell is told from one the dataset lacks only by its standing in
-the index. \code{not_comparable} holds one row per table and dataset not
-joined: \code{table}, the table's slot, and \code{dataset}, the dataset's name.
+the index; a dataset that withholds nothing contributes no entry, so the
+slot serializes to \verb{[]} when no dataset suppresses a cell and to an object
+keyed by dataset name otherwise, as \code{validationSummary} and
+\code{reconciliationSummary} do. \code{not_comparable} holds one row per table and
+dataset not joined: \code{table}, the table's slot, and \code{dataset}, the dataset's
+name.
 }
 \description{
 Creates a NeoIPC benchmark data set from department report datasets and a

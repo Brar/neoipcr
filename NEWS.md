@@ -14,6 +14,17 @@ section above it for the next changes.
 
 # neoipcr (development version)
 
+* A calculated dataset carries a `withheld` index recording the cells the report
+  suppresses by their coordinate — their table, part, and row-key column and value,
+  never the count behind them — so a consumer is told that a cell was withheld
+  rather than that nothing was found for it. The new `withhold_cells()` records a
+  coordinate and blanks the cell's measures to `NA`, keeping the columns that place
+  the row and a figure's axis; the dataset check and `write_json()` then refuse a
+  dataset whose index marks a cell that still holds a value, so a suppressed count
+  cannot leave the package through a stored or serialized dataset. `get_benchmark_data()`
+  keeps a withheld reference row figureless, so its absent count is never read as the
+  zero of a row the reference lacks. A dataset serialized before the slot existed
+  carries no index and is accepted without one.
 * Events and the form-data tables carry their hierarchy keys as a symmetric pair over the organisation-unit chain:
   the side the record's own organisation unit shows, `event_department_key` with its `event_hospital_key`,
   `event_country_key`, and `event_world_bank_class_key`, beside the stay's side, `enrollment_department_key` and its

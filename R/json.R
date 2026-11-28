@@ -28,6 +28,11 @@
 #' @return The JSON string. Returned invisibly when `file` is non-NULL.
 #' @export
 write_json <- function(x, file = NULL, pretty = FALSE) {
+  # A calculated dataset must not serialize a value under a withheld
+  # coordinate: the index says the report withholds the cell, and the file
+  # would carry what the report hides.
+  if (inherits(x, "neoipcr_rep_ds"))
+    .assert_withheld_cells_blank(x)
   json <- jsonlite::toJSON(
     x,
     auto_unbox = TRUE,

@@ -131,3 +131,49 @@ test_that("a dataset that withholds nothing serializes its empty index as an emp
   # today; its wire form is the JSON empty array "[]".
   expect_identical(as.character(write_json(neoipcr:::withheld_index())), "[]")
 })
+
+test_that("a withheld dataset serializes the coordinates and never the blanked figures", {
+  # The reporting service binds a serialized dataset: it must see the
+  # coordinates, and the write itself proves the invariant — the guard runs
+  # before the first byte. The index block carries no column that could hold
+  # a value.
+  ds <- withhold_cells(
+    calculate_department_data(make_calc_test_ds(), use_cache = FALSE),
+    "incidence_density_rate_table", keys = c(inf = "bsi"))
+  json <- write_json(ds)
+  parsed <- jsonlite::fromJSON(json)
+
+  expect_equal(parsed$withheld$table, "incidence_density_rate_table")
+  expect_equal(parsed$withheld$key_column, "inf")
+  expect_equal(parsed$withheld$key_value, "bsi")
+  expect_named(parsed$withheld,
+               c("cell", "table", "part", "key_column", "key_value"))
+})
+
+test_that("write_json refuses a dataset that marks a cell it still holds a value for", {
+  # The guard sits where the dataset is serialized: a mark that did not come
+  # from `withhold_cells()` must not turn into a file that carries the
+  # withheld count beside its coordinate.
+  ds <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
+  ds$withheld <- neoipcr:::withheld_mark(
+    ds$withheld, "incidence_density_rate_table", keys = c(inf = "bsi"))
+  expect_error(write_json(ds), class = "neoipcr_withheld_value")
+})
+
+test_that("the benchmark serializes its withheld accounts as an empty array or an object keyed by dataset", {
+  # `validationSummary` and `reconciliationSummary` take the same two shapes:
+  # no dataset carrying the slot gives the JSON empty array, one carrying it
+  # gives an object under its name.
+  ds <- make_calc_test_ds()
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  empty_json <- as.character(write_json(get_benchmark_data(own = own, ref = ref)))
+  expect_match(empty_json, '"withheld"\\s*:\\s*\\[\\]')
+
+  marked <- get_benchmark_data(
+    own = withhold_cells(own, "n_patients", part = "total"),
+    ref = ref)
+  parsed <- jsonlite::fromJSON(as.character(write_json(marked)))
+  expect_equal(names(parsed$withheld), "own")
+  expect_equal(parsed$withheld$own$table, "n_patients")
+})
