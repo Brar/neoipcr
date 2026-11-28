@@ -903,6 +903,202 @@ test_that(".kish_effective_number is the squared sum over the sum of squares", {
                "at least one positive")
 })
 
+# --- the department figure's choice of design effect ------------------------------
+
+test_that(".department_design_effect keeps a design effect of 1 for a share of patients", {
+  got <- neoipcr:::.department_design_effect(
+    own = list(effect = 9, df = 4), network = 25, has_reference = TRUE,
+    counts_patients_once = TRUE)
+  expect_equal(got$effect, 1)
+  expect_equal(got$source, "patients_once")
+  expect_equal(got$df, NA_real_)
+  # The share carries no degrees of freedom: §13.1.2 keeps its flag on the
+  # effective denominator alone, so the discarded design effect's own
+  # degrees of freedom must not reach the degrees-of-freedom flag.
+  expect_true(is.na(got$own_df))
+  expect_false(neoipcr:::.figure_flags(df = got$own_df)$df_low)
+})
+
+test_that(".department_design_effect keeps its own when the degrees of freedom carry", {
+  own <- list(effect = 7.5, df = 12.4)
+  got <- neoipcr:::.department_design_effect(
+    own = own, network = 25, has_reference = TRUE)
+  expect_equal(got$effect, 7.5)
+  expect_equal(got$source, "own")
+  # With a reference or without, 8 or more degrees of freedom keep their own.
+  got_no_ref <- neoipcr:::.department_design_effect(
+    own = own, network = NULL, has_reference = FALSE, counts_days = TRUE,
+    denominator = 1000, kish = 400)
+  expect_equal(got_no_ref$effect, 7.5)
+})
+
+test_that(".department_design_effect declines an own design effect it cannot read", {
+  # A degenerate engine result carries NA effect and degrees of freedom: it
+  # is not a design effect of its own, and the figure takes the network's.
+  got <- neoipcr:::.department_design_effect(
+    own = list(effect = NA_real_, df = NA_real_), network = 3,
+    has_reference = TRUE)
+  expect_equal(got$effect, 3)
+  expect_equal(got$source, "network")
+})
+
+test_that("the degrees-of-freedom flag tests the figure's own degrees of freedom", {
+  # The API design's §13.1.2: a department's figure whose own design effect
+  # rests below 8 degrees of freedom carries the flag even where the figure
+  # then takes the network's or the fallback design effect, so the ladder
+  # hands the own degrees of freedom along with its choice.
+  with_network <- neoipcr:::.department_design_effect(
+    own = list(effect = 42, df = 4), network = 25, has_reference = TRUE,
+    counts_days = TRUE, denominator = 1000, kish = 2.6)
+  expect_equal(with_network$source, "network")
+  expect_equal(with_network$own_df, 4)
+  expect_true(neoipcr:::.figure_flags(df = with_network$own_df)$df_low)
+
+  kept_own <- neoipcr:::.department_design_effect(
+    own = list(effect = 7.5, df = 12.4), network = 25, has_reference = TRUE)
+  expect_equal(kept_own$source, "own")
+  expect_equal(kept_own$own_df, 12.4)
+  expect_false(neoipcr:::.figure_flags(df = kept_own$own_df)$df_low)
+
+  # Where the figure has no design effect of its own there is nothing for
+  # the flag to test.
+  no_own <- neoipcr:::.department_design_effect(
+    own = NULL, network = 25, has_reference = TRUE)
+  expect_true(is.na(no_own$own_df))
+})
+
+test_that(".department_design_effect takes the network's where its own leaves too little", {
+  # A 0, a share of 100%, a figure from a single patient and a figure below 8
+  # degrees of freedom take the network's design effect where a reference
+  # stores one.
+  for (case in list(
+    list(own = NULL, is_zero = TRUE),
+    list(own = NULL, is_full_share = TRUE),
+    list(own = NULL, is_zero = FALSE, n_patients = 1),
+    list(own = list(effect = 42, df = 1), is_zero = FALSE))) {
+    got <- do.call(neoipcr:::.department_design_effect, c(
+      case, list(network = 25, has_reference = TRUE, counts_days = TRUE,
+                 denominator = 1000, kish = 2.6)))
+    expect_equal(got$effect, 25)
+    expect_equal(got$source, "network")
+  }
+})
+
+test_that(".department_design_effect falls back without a reference by the row's kind", {
+  # A 0 of a row that counts days takes Kish's effective number of the
+  # department's patients: S / kish.
+  kish <- (500 + 300 + 200)^2 / (500^2 + 300^2 + 200^2)
+  days <- neoipcr:::.department_design_effect(
+    own = NULL, network = NULL, has_reference = FALSE, counts_days = TRUE,
+    is_zero = TRUE, denominator = 1000, kish = kish)
+  expect_equal(days$effect, 1000 / kish)
+  expect_equal(days$source, "fallback")
+
+  # A 0 of a row that does not count days counts its events as independent.
+  other <- neoipcr:::.department_design_effect(
+    own = NULL, network = NULL, has_reference = FALSE, counts_days = FALSE,
+    is_zero = TRUE, denominator = 800, n_patients = 4)
+  expect_equal(other$effect, 1)
+  expect_equal(other$source, "fallback")
+
+  # The mean days per exposed patient and the operations per patient operated
+  # on take an effective count equal to their number of patients, 1 for one.
+  mean_days <- neoipcr:::.department_design_effect(
+    own = NULL, network = NULL, has_reference = FALSE,
+    effective_count_patients = TRUE, is_zero = FALSE,
+    numerator = 260, n_patients = 8)
+  expect_equal(mean_days$effect, 260 / 8)
+  single <- neoipcr:::.department_design_effect(
+    own = NULL, network = NULL, has_reference = FALSE,
+    effective_count_patients = TRUE, is_zero = FALSE,
+    numerator = 45, n_patients = 1)
+  expect_equal(single$effect, 45)
+})
+
+test_that(".department_design_effect takes the larger of fallback and own without a reference", {
+  # The API design's §13.1.4 item 4: without a reference, a figure of 2 or
+  # more patients with a design effect of its own takes the larger of that
+  # fallback and its own.
+  kish <- (500 + 300 + 200)^2 / (500^2 + 300^2 + 200^2)
+  fallback_larger <- neoipcr:::.department_design_effect(
+    own = list(effect = 50, df = 2.3), network = NULL, has_reference = FALSE,
+    counts_days = TRUE, denominator = 1000, kish = kish, n_patients = 3)
+  expect_equal(fallback_larger$effect, 1000 / kish)
+  expect_equal(fallback_larger$source, "fallback")
+
+  own_larger <- neoipcr:::.department_design_effect(
+    own = list(effect = 4000, df = 2.3), network = NULL, has_reference = FALSE,
+    counts_days = TRUE, denominator = 1000, kish = kish, n_patients = 3)
+  expect_equal(own_larger$effect, 4000)
+  expect_equal(own_larger$source, "own")
+})
+
+test_that(".department_design_effect reads a reference storing no number as none", {
+  # network = NA is a reference that stores no number for the row: the
+  # figure falls as a row without a reference does, rather than carrying an
+  # NA effect into the effective value its flag would have to test.
+  got <- neoipcr:::.department_design_effect(
+    own = NULL, network = NA_real_, has_reference = TRUE, is_zero = TRUE)
+  expect_equal(got$source, "fallback")
+  expect_equal(got$effect, 1)
+  # Were the NA let through, the effective value it leaves would carry no
+  # proof of a count up to the threshold; the flag refuses to read it as
+  # enough.
+  expect_true(neoipcr:::.figure_flags(effective_value = NA_real_)$sparse_data)
+})
+
+test_that(".department_design_effect asks its callers for the values a branch needs", {
+  # Zero defaults once let a caller forget these and take 1 as the design
+  # effect of a row counting days of nothing, or 9 on nothing: each branch
+  # now refuses where it needs what the call left out.
+  expect_error(neoipcr:::.department_design_effect(
+    own = NULL, network = NULL, has_reference = FALSE, counts_days = TRUE,
+    is_zero = TRUE, denominator = 1000))                      # no kish
+  expect_error(neoipcr:::.department_design_effect(
+    own = NULL, network = NULL, has_reference = FALSE, counts_days = TRUE,
+    is_zero = TRUE, kish = 400))                             # no denominator
+  expect_error(neoipcr:::.department_design_effect(
+    own = NULL, network = NULL, has_reference = FALSE,
+    effective_count_patients = TRUE, is_zero = FALSE, numerator = 260))
+  expect_error(neoipcr:::.department_design_effect(
+    own = NULL, network = NULL, has_reference = FALSE,
+    effective_count_patients = TRUE, is_zero = FALSE, n_patients = 8))
+  # The own-versus-fallback comparison needs the patient count too.
+  expect_error(neoipcr:::.department_design_effect(
+    own = list(effect = 42, df = 4), network = NULL, has_reference = FALSE,
+    counts_days = TRUE, denominator = 1000, kish = 400))
+  # No effect a figure takes sits below 1: a reference storing one, or a
+  # row whose fallback comes below it, contradicts its own row.
+  expect_error(neoipcr:::.department_design_effect(
+    own = NULL, network = 0.5, has_reference = TRUE))
+  expect_error(neoipcr:::.department_design_effect(
+    own = NULL, network = NULL, has_reference = FALSE, counts_days = TRUE,
+    is_zero = TRUE, denominator = 100, kish = 400))
+})
+
+test_that(".department_design_effect takes nothing that is not a finite number at or above 1", {
+  # The refusal covers the non-finite as much as the small: a value that is
+  # no value divides nothing, and one without bound divides the counts away
+  # - either way the effective value and the flags are left without a
+  # figure to read.
+  expect_error(neoipcr:::.department_design_effect(
+    own = NULL, network = Inf, has_reference = TRUE))
+  expect_error(neoipcr:::.department_design_effect(
+    own = NULL, network = NULL, has_reference = FALSE, counts_days = TRUE,
+    is_zero = TRUE, denominator = 1e308, kish = 1e-308))
+  expect_error(neoipcr:::.department_design_effect(
+    own = NULL, network = NULL, has_reference = FALSE, counts_days = TRUE,
+    is_zero = TRUE, denominator = NaN, kish = 400))
+  expect_error(neoipcr:::.department_design_effect(
+    own = list(effect = Inf, df = 20), network = NULL, has_reference = FALSE,
+    counts_days = TRUE, denominator = 1000, kish = 400, n_patients = 3))
+  # No number stands with a reference: a NaN stored for the row reads as
+  # none, as NA does, and the figure falls rather than taking it.
+  expect_equal(neoipcr:::.department_design_effect(
+    own = NULL, network = NaN, has_reference = TRUE, is_zero = TRUE)$source,
+    "fallback")
+})
+
 # --- the flags -------------------------------------------------------------------
 
 test_that(".figure_flags marks the effective value below 16, never at 16", {
@@ -1042,6 +1238,18 @@ test_that("a denominator shared by 46,342 clusters keeps the multiplicity in dou
   expect_equal(round(got$df, 6), 46341)  # G - 1 in exact arithmetic
   expect_gte(got$effect, 1)
   expect_true(is.finite(got$variance))
+})
+
+test_that("a wired figure over no positive denominator counts contributors by role and flags its few patients when own", {
+  own <- neoipcr:::.wired_rate_figure(0, 0, role = "own")
+  ref <- neoipcr:::.wired_rate_figure(0, 0, role = "reference")
+
+  expect_true(own$no_interval)
+  expect_true(own$sparse_data)
+  expect_equal(own$n_contributing_patients, 0L)
+  expect_true(own$few_patients)
+  expect_true(is.na(ref$n_contributing_patients))
+  expect_false(ref$few_patients)
 })
 
 test_that("an interval is never empty and a share stays inside its bounds", {

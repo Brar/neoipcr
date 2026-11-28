@@ -856,6 +856,133 @@ bootstrap_quantile_ci <- function(events, exposure,
   !is.na(df) && round(df, 6) < 8
 }
 
+#' The design effect a department's figure takes
+#'
+#' The choice of §13.1.4 item 4: a share whose denominator counts the
+#' department's patients once takes 1, since its patients are its clusters
+#' and leave no clustering to correct for. A figure of 0, a share of 100%, a
+#' figure from a single patient and one whose own design effect rests below 8
+#' degrees of freedom take the network's where a reference stores it, and
+#' otherwise the fallback for rows without a reference: Kish's effective
+#' number of the patients for a row that counts days, an effective count
+#' equal to the number of patients for the mean days per exposed patient and
+#' the operations per patient operated on, and 1 otherwise. A figure of 2 or
+#' more patients with a design effect of its own, without a reference, takes
+#' the larger of that fallback and its own, so that no interval falls below
+#' the figure's own estimate.
+#'
+#' @param own Named list `list(effect, df)` or `NULL` where the figure has
+#'   no design effect of its own.
+#' @param network Numeric scalar or `NULL`. The reference's design effect
+#'   for the row and the department dataset's birth-weight class, already
+#'   fallen back to the reference's whole range where it stores none for the
+#'   class.
+#' @param has_reference Logical. Whether a reference dataset feeds this
+#'   figure.
+#' @param counts_days Logical. Whether the row counts days over
+#'   patient-days (a share of days, an AWaRe or ATC group's use rate).
+#' @param effective_count_patients Logical. Whether the measure takes an
+#'   effective count equal to its number of patients (mean days per exposed
+#'   patient, operations per patient operated on).
+#' @param counts_patients_once Logical. Whether the denominator counts each
+#'   patient once.
+#' @param is_zero,is_full_share Logical. Whether the figure is a 0 or a
+#'   share of 100%.
+#' @param denominator,numerator Numeric scalars or `NULL`. The figure's raw
+#'   totals, `denominator` required on the fallback of a row that counts
+#'   days and `numerator` on that of a measure whose effective count is its
+#'   number of patients.
+#' @param n_patients Integer or `NULL`. The department's patients with a
+#'   positive denominator of the row, required wherever a fallback or the
+#'   figure's own effect decides.
+#' @param kish Numeric scalar or `NULL`. The department's Kish effective
+#'   number of its patients, required when `counts_days` is `TRUE`.
+#'
+#' @returns A named list: `effect`, the design effect the figure takes; `df`,
+#'   the degrees of freedom of that effect (a number only with `source`
+#'   `"own"`, `NA` otherwise); `own_df`, the degrees of freedom of the
+#'   figure's own design effect as given, which the flag of §13.1.2 tests
+#'   whatever effect the figure takes save a share of patients, which keeps
+#'   the flag on its effective denominator alone and so carries `NA` here;
+#'   and `source` (`"own"`, `"network"`, `"fallback"` or `"patients_once"`).
+#'
+#' @noRd
+.department_design_effect <- function(own = NULL,
+                                      network = NULL,
+                                      has_reference = TRUE,
+                                      counts_days = FALSE,
+                                      effective_count_patients = FALSE,
+                                      counts_patients_once = FALSE,
+                                      is_zero = FALSE,
+                                      is_full_share = FALSE,
+                                      denominator = NULL,
+                                      numerator = NULL,
+                                      n_patients = NULL,
+                                      kish = NULL) {
+  # The effect a figure takes is a finite number of at least 1: Kish's
+  # effective number never exceeds the denominator, the patients never
+  # exceed the numerator of the measures that count them, and the engines
+  # never return less. What comes back otherwise is a caller handing in
+  # what its own row contradicts - and neither no value nor a value without
+  # bound divides a figure into an effective value its flags could read.
+  take <- function(effect, df, own_df, source) {
+    if (!is.finite(effect) || effect < 1) {
+      rlang::abort("The design effect a figure takes must be at least 1.",
+                   .internal = TRUE)
+    }
+    list(effect = effect, df = df, own_df = own_df, source = source)
+  }
+  if (counts_patients_once) {
+    # The share's patients are its clusters, each a 0 or a 1: it carries no
+    # degrees of freedom, and §13.1.2 keeps its flag on the effective
+    # denominator alone - no own degrees of freedom, had one come with it,
+    # reach the flag here.
+    return(take(1, NA_real_, NA_real_, "patients_once"))
+  }
+  own_df <- if (!is.null(own)) own$df else NA_real_
+  own_ok <- !is.null(own) && !is_zero && !is_full_share &&
+    !is.na(own$effect) && !is.na(own$df)
+  if (own_ok && !.df_below8(own$df)) {
+    return(take(own$effect, own$df, own_df, "own"))
+  }
+  # A reference storing no number for the row is a row without a reference:
+  # an NA design effect widens nothing, and the effective value it leaves
+  # the figure with is no value to flag on.
+  if (has_reference && !is.null(network) && !is.na(network)) {
+    return(take(network, NA_real_, own_df, "network"))
+  }
+  fallback <- if (counts_days) {
+    if (is.null(kish)) {
+      rlang::abort("`kish` is required for a row that counts days.",
+                   .internal = TRUE)
+    }
+    if (is.null(denominator)) {
+      rlang::abort("`denominator` is required for a row that counts days.",
+                   .internal = TRUE)
+    }
+    denominator / kish
+  } else if (effective_count_patients) {
+    if (is.null(numerator) || is.null(n_patients)) {
+      rlang::abort(
+        "`numerator` and `n_patients` are required for the measures whose effective count is their number of patients.",
+        .internal = TRUE)
+    }
+    numerator / max(n_patients, 1L)
+  } else {
+    1
+  }
+  if (own_ok) {
+    if (is.null(n_patients)) {
+      rlang::abort("`n_patients` is required beside a figure's own design effect.",
+                   .internal = TRUE)
+    }
+    if (n_patients >= 2 && own$effect > fallback) {
+      return(take(own$effect, own$df, own_df, "own"))
+    }
+  }
+  take(fallback, NA_real_, own_df, "fallback")
+}
+
 #' The flags that tell how much an interval carries
 #'
 #' The sparse-data flag marks a figure whose effective count, effective
@@ -954,4 +1081,154 @@ bootstrap_quantile_ci <- function(events, exposure,
          operations_per_patient = 1,
          mean_days_exposed = 1,
          agents_per_infection = 100)
+}
+
+#' The figure, interval, effective value and flags of one wired table row
+#'
+#' One row's figure from the cluster vectors that make it up: the design
+#' effect of [.department_design_effect()] over the clusters - the
+#' department's patients for its own figure, the departments for a pooled
+#' one -, the exact gamma interval of [.gamma_rate_ci()] on the counts and
+#' the exposure each divided by that effect, and the flags of
+#' [.figure_flags()]. Clusters whose denominator is 0 hold nothing of the
+#' row and are dropped before the effect is taken. The interval of a measure
+#' that cannot pass `cap` is cut at it, since the true value cannot lie
+#' beyond the whole. A pooled figure that carries no interval - a 0, a share
+#' that reaches its whole, a pool of fewer than two departments - stores no
+#' limits and is always flagged; a department's own 0 or full share keeps an
+#' interval over its fallback or network effect.
+#'
+#' @param y Numeric vector >= 0. Each cluster's numerator of the row.
+#' @param w Numeric vector >= 0. Each cluster's denominator of the row, same
+#'   length as `y`.
+#' @param multiplier Numeric scalar. Scaling factor of the rate.
+#' @param role `"own"` for a department's figure, `"reference"` for a pooled
+#'   one.
+#' @param counts_days Logical. Whether the row counts days over
+#'   patient-days, as in [.department_design_effect()].
+#' @param kish Numeric scalar or `NULL`. The Kish effective number for the
+#'   fallback, required for a day-count row without a reference.
+#' @param cap Numeric scalar or `NULL`. The measure's whole, where the
+#'   figure cannot exceed it: 100 for a share of days.
+#'
+#' @returns A one-row tibble: `pooled`, `ci_lower`, `ci_upper`,
+#'   `effective_value`, `ci_df`, `no_interval`, `sparse_data`, `df_low`,
+#'   `few_patients` and `n_contributing_patients` (`NA` for a pooled
+#'   figure).
+#'
+#' @noRd
+.wired_rate_figure <- function(y, w,
+                               multiplier = 1,
+                               role = c("own", "reference"),
+                               counts_days = FALSE,
+                               kish = NULL,
+                               cap = NULL) {
+  role <- rlang::arg_match(role)
+  check_number_decimal(multiplier, min = .Machine$double.eps)
+  if (length(y) != length(w)) {
+    rlang::abort(gettextf("%s and %s must have the same length.", "`y`", "`w`"))
+  }
+  kept <- w > 0
+  if (!any(kept)) {
+    # No cluster carries a denominator - the dataset may hold nothing at all:
+    # the figure estimates nothing, and it stores that as no figure rather
+    # than dividing by zero.
+    return(tibble::tibble(
+      pooled = NA_real_, ci_lower = NA_real_, ci_upper = NA_real_,
+      effective_value = NA_real_, ci_df = NA_real_,
+      no_interval = TRUE, sparse_data = TRUE, df_low = FALSE,
+      few_patients = identical(role, "own"),
+      n_contributing_patients = if (identical(role, "own")) 0L else NA_integer_))
+  }
+  y <- y[kept]
+  w <- w[kept]
+  S <- sum(w)
+  Y <- sum(y)
+  pooled <- Y / S * multiplier
+  n_contrib <- as.integer(sum(kept))
+
+  de <- .design_effect(y, w, family = "poisson")
+  is_zero <- Y == 0
+  is_full <- !is.null(cap) && pooled >= cap
+  if (role == "own") {
+    dd <- .department_design_effect(
+      own = if (identical(de$status, "ok"))
+        list(effect = de$effect, df = de$df) else NULL,
+      counts_days = counts_days,
+      is_zero = is_zero,
+      is_full_share = is_full,
+      denominator = S,
+      numerator = Y,
+      n_patients = n_contrib,
+      kish = kish)
+    effect <- dd$effect
+    ci_df <- dd$df
+    df_flag <- dd$own_df
+    no_interval <- FALSE
+  } else {
+    # A pooled figure takes the design effect of the departments as clusters;
+    # its degrees of freedom are the pooled interval's own, and the
+    # department-choice engine has nothing to fall back to here.
+    effect <- if (identical(de$status, "ok")) de$effect else 1
+    ci_df <- de$df
+    df_flag <- de$df
+    no_interval <- is_zero || is_full || length(y) < 2L
+  }
+
+  if (no_interval) {
+    lower <- NA_real_
+    upper <- NA_real_
+  } else {
+    ci <- .gamma_rate_ci(Y / effect, S / effect, multiplier = multiplier)
+    lower <- ci$lower
+    upper <- ci$upper
+    if (!is.null(cap)) {
+      lower <- max(lower, 0)
+      upper <- min(upper, cap)
+    }
+  }
+  effective <- if (counts_days) S / effect else Y / effect
+  flags <- .figure_flags(
+    effective_value = effective,
+    df = df_flag,
+    n_patients = if (role == "own") n_contrib else NULL,
+    no_interval = no_interval)
+
+  tibble::tibble(
+    pooled = pooled,
+    ci_lower = lower,
+    ci_upper = upper,
+    effective_value = effective,
+    ci_df = ci_df,
+    no_interval = no_interval,
+    sparse_data = flags$sparse_data,
+    df_low = flags$df_low,
+    few_patients = flags$few_patients,
+    n_contributing_patients = if (role == "own") n_contrib else NA_integer_)
+}
+
+#' The zero-row shape of [.wired_rate_figure()]'s columns
+#'
+#' A table built on data holding nothing has no row to wire; this is the
+#' column set its figures would have carried, so the empty table still has
+#' the columns the wired table has.
+#'
+#' @param key Character scalar. Name of the leading key column.
+#'
+#' @returns A zero-row tibble.
+#'
+#' @noRd
+.wired_figure_columns <- function(key = "factor") {
+  tibble::tibble(
+    !!key := character(),
+    pooled = double(),
+    ci_lower = double(),
+    ci_upper = double(),
+    effective_value = double(),
+    ci_df = double(),
+    no_interval = logical(),
+    sparse_data = logical(),
+    df_low = logical(),
+    few_patients = logical(),
+    n_contributing_patients = integer())
 }

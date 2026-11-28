@@ -2688,18 +2688,90 @@ test_that("get_benchmark_data gives a row of the resistance rates the reference 
     joined <- benchmark[[slot]]
     gcr <- joined[joined$abr == "3gcr", ]
     lacking <- !gcr$node_id %in% source$node_id[source$abr == "3gcr"]
-    expect_identical(sort(gcr$node_id[lacking]),
-                     if (slot == ontology)
-                       c("LPSN|genus/klebsiella",
-                         "LPSN|species/klebsiella-pneumoniae")
-                     else character(),
-                     label = slot)
-    expect_identical(gcr$quartile_departments_ref,
-                     dplyr::if_else(lacking, 0L, 5L), label = slot)
-    vre <- joined[joined$abr == "vre", ]
-    expect_gt(nrow(vre), 0L)
-    expect_identical(vre$quartile_departments_ref, rep(0L, nrow(vre)),
-                     label = slot)
+     expect_identical(sort(gcr$node_id[lacking]),
+                      if (slot == ontology)
+                        c("LPSN|genus/klebsiella",
+                          "LPSN|species/klebsiella-pneumoniae")
+                      else character(),
+                      label = slot)
+     expect_identical(gcr$quartile_departments_ref,
+                      dplyr::if_else(lacking, 0L, 5L), label = slot)
+     vre <- joined[joined$abr == "vre", ]
+     expect_gt(nrow(vre), 0L)
+     expect_identical(vre$quartile_departments_ref, rep(0L, nrow(vre)),
+                      label = slot)
+   }
+ })
+
+# Interval wiring on the joined benchmark: the reference side keeps what the
+# reference table stored about its intervals through the `_ref` suffix, and a
+# pooled interval over one department says so instead of pretending to span
+# departments.
+
+test_that("a reference's pooled figure from one department prints no interval; the department's own figure keeps its own", {
+  ds <- make_cluster_interval_test_ds(departments = 5)
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  bm <- get_benchmark_data(own = own, ref = ref)
+  udr <- bm$usage_density_rate_table
+  ab <- udr[udr$factor == "ab", ]
+
+  expect_true(ab$no_interval_ref)
+  expect_true(all(is.na(c(ab$ci_lower_ref, ab$ci_upper_ref))))
+  expect_true(ab$sparse_data_ref)
+  expect_false(ab$no_interval_own)
+  expect_false(is.na(ab$ci_upper_own))
+})
+
+test_that("the benchmark joins the open quartile bounds and the zero-department count through", {
+  own <- calculate_department_data(
+    make_cluster_interval_test_ds(departments = 4), use_cache = FALSE)
+  ref <- calculate_reference_data(
+    make_cluster_interval_test_ds(), use_cache = FALSE)
+  bm <- get_benchmark_data(own = own, ref = ref)
+  udr <- bm$usage_density_rate_table
+  cvc <- udr[udr$factor == "cvc", ]
+
+  expect_true("q2_ci_lower_open_ref" %in% names(udr))
+  expect_true(cvc$q2_ci_lower_open_ref)
+  expect_true(is.na(cvc$q2_ci_lower_ref))
+  expect_equal(cvc$zero_departments_ref, 3L)
+})
+
+test_that("the benchmark prints no interval on a row its table printed without one, zero-event denominators notwithstanding", {
+  ds <- make_calc_test_ds()
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  bm <- get_benchmark_data(own = own, ref = ref)
+  for (table in c("usage_density_rate_table", "incidence_density_rate_table")) {
+    tbl <- bm[[table]]
+    for (sfx in c("_own", "_ref")) {
+      flag <- tbl[[paste0("no_interval", sfx)]]
+      lower <- tbl[[paste0("ci_lower", sfx)]]
+      upper <- tbl[[paste0("ci_upper", sfx)]]
+      expect_false(any(flag & !is.na(lower) & !is.na(upper)),
+                   label = paste(table, sfx))
+    }
+  }
+  # The rows this settles are present: a pooled zero in the reference side
+  # of both tables.
+  expect_true(any(bm$usage_density_rate_table$no_interval_ref))
+  expect_true(any(bm$incidence_density_rate_table$no_interval_ref))
+})
+
+test_that("the benchmark keeps no contributing-patient count for the reference side, which stored none", {
+  ds <- make_calc_test_ds()
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  bm <- get_benchmark_data(own = own, ref = ref)
+  for (table in c("usage_density_rate_table", "antibiotic_utilization_table",
+                  "incidence_density_rate_table")) {
+    tbl <- bm[[table]]
+    # A pooled figure has no count of contributing patients to lose: the
+    # reference table stores NA, and the join must not turn that into a 0.
+    expect_true(all(is.na(tbl$n_contributing_patients_ref)), label = table)
+    # A department's own figures keep their counts through the join.
+    expect_true(all(!is.na(tbl$n_contributing_patients_own)), label = table)
   }
 })
 
@@ -2737,4 +2809,76 @@ test_that("the calculation pipeline leaves a split stay's infection and days in 
     ds, group_cols = "enrollment_department_key", use_cache = FALSE)
   expect_equal(risk_time$enrollment_department_key, 2L)
   expect_equal(risk_time$patient_days, 100L)
+})
+
+test_that("a benchmark's backfilled zero share rests on its row's family, capped at the measure's whole", {
+  # One department of two patient-days using no sparfloxacin: the
+  # reference's substance row joins down to a 0 over those two days. The
+  # gamma rate family puts that zero's upper at 184.4 per 100 and the
+  # exact-Poisson machinery of `stats::poisson.test()` at 149.8 - a single
+  # substance cannot pass the patient-days' whole either way - and the row's
+  # family is the gamma rate one the table itself prints with, so the cap at
+  # 100 decides.
+  own_ds <- make_clustered_calc_test_ds(tibble::tibble(
+    patient_key = 1L, department_key = 1L, patient_days = 2L, ab_days = 0L))
+  own <- calculate_department_data(own_ds, use_cache = FALSE)
+  ref <- calculate_reference_data(
+    make_cluster_interval_abx_test_ds(), use_cache = FALSE)
+  bm <- get_benchmark_data(own = own, ref = ref)
+  abx <- bm$antibiotic_utilization_table
+  spar <- abx[abx$row_id == "J01MA09" & abx$row_type == "substance", ]
+
+  expect_equal(spar$n_own, 0L)
+  expect_equal(spar$ci_lower_own, 0)
+  expect_equal(spar$ci_upper_own, 100)
+})
+
+test_that("a benchmark's backfilled zero ATC5 header passes the substance rows' cap, its zero substances staying capped", {
+  # The department used neither of two co-administered carbapenems, so the
+  # reference's J01DH header row joins down to a 0 over its two patient-days.
+  # The header aggregates substance-days, which count a shared day per
+  # substance and so answer to no 100-patient-days' whole: its backfilled
+  # upper stands at the gamma rate interval's own 184.4. The substance rows
+  # behind it each stand under the whole and keep the cap at 100.
+  ref_ds <- make_clustered_calc_test_ds(tibble::tribble(
+    ~patient_key, ~department_key, ~patient_days, ~ab_days,
+    1L, 1L, 2L, 2L,
+    2L, 2L, 2L, 2L),
+    substances = tibble::tribble(
+      ~stay, ~substance_code, ~days,
+      1L, "J01DH56", 2L,
+      1L, "J01DH02", 2L,
+      2L, "J01DH56", 2L,
+      2L, "J01DH02", 2L))
+  own_ds <- make_clustered_calc_test_ds(tibble::tribble(
+    ~patient_key, ~department_key, ~patient_days, ~ab_days,
+    1L, 1L, 2L, 1L),
+    substances = tibble::tribble(
+      ~stay, ~substance_code, ~days,
+      1L, "J01CA04", 1L))
+  bm <- get_benchmark_data(
+    own = calculate_department_data(own_ds, use_cache = FALSE),
+    ref = calculate_reference_data(ref_ds, use_cache = FALSE))
+  abx <- bm$antibiotic_utilization_table
+  header <- dplyr::filter(abx, .data$row_id == "J01DH",
+                          .data$row_type == "atc5")
+  carb <- dplyr::filter(abx, .data$row_id == "J01DH56",
+                        .data$row_type == "substance")
+
+  expect_equal(header$n_own, 0L)
+  expect_equal(header$ci_lower_own, 0)
+  expect_gt(header$ci_upper_own, 100)
+  expect_equal(carb$n_own, 0L)
+  expect_equal(carb$ci_upper_own, 100)
+})
+
+test_that("the zero-event backfill refuses a cap vector that stands to no row", {
+  tbl <- tibble::tibble(n_own = 0L, ci_lower_own = NA_real_,
+                        ci_upper_own = NA_real_)
+
+  expect_error(
+    neoipcr:::fix_zero_event_ci(
+      tbl, "_own", tibble::tibble(total_own = 2),
+      family = "rate", cap = c(100, 100)),
+    "one whole per row")
 })

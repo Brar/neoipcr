@@ -223,6 +223,26 @@ get_usage_density_rate_table <- function(
     return(r)
 
   risk_time <- get_risk_time(x, use_cache = use_cache)
+  # The clusters of every row's figure: the departments for a reference
+  # table, whose figures are pooled over departments and whose quartiles
+  # rest on them, and the patients for a department's own table, whose
+  # clustering the interval corrects for is the days within its patients.
+  # A reference pooled from a single department is pooled still, so the
+  # reference table decides, not how many departments the data holds.
+  reference <- include_quartiles
+  # A department of no risk time enters nothing: its rate is 0/0, which the
+  # quartiles refuse, and the engine drops a zero denominator anyway.
+  departments <- get_risk_time(
+    x, group_cols = "enrollment_department_key", use_cache = use_cache) |>
+    dplyr::filter(.data$patient_days > 0)
+  clusters <- if (reference)
+    departments
+    else get_risk_time(x, group_cols = "patient_key", use_cache = use_cache)
+  cluster_days <- clusters$patient_days
+  kish <- if (!reference && any(cluster_days > 0))
+    .kish_effective_number(cluster_days[cluster_days > 0]) else NULL
+  wired_role <- if (reference) "reference" else "own"
+
   r <- risk_time |>
     dplyr::select(!"patient_days" & tidyselect::ends_with("_days")) |>
     tidyr::pivot_longer(
@@ -231,31 +251,44 @@ get_usage_density_rate_table <- function(
       values_to = "n") |>
     dplyr::mutate(
       factor = stringr::str_remove(.data$factor, "_days$"),
-      .before = 1) |>
-    dplyr::full_join(
-      risk_time |>
-        dplyr::select(tidyselect::ends_with("_rate")) |>
-        tidyr::pivot_longer(
-          cols = tidyselect::ends_with("_rate"),
-          names_to = "factor",
-          values_to = "pooled") |>
-        dplyr::mutate(
-          factor = stringr::str_remove(.data$factor, "_rate$")),
-      dplyr::join_by("factor"))
+      .before = 1)
+  cluster_rows <- clusters |>
+    dplyr::select(!"patient_days" & tidyselect::ends_with("_days")) |>
+    tidyr::pivot_longer(
+      cols = tidyselect::ends_with("_days"),
+      names_to = "factor",
+      values_to = "y") |>
+    dplyr::mutate(factor = stringr::str_remove(.data$factor, "_days$"))
+  facs <- unique(cluster_rows$factor)
+  # A device or care row is present on a day or it is not - and the invasive
+  # and non-invasive ventilation tallies are exclusive, a day counted in
+  # both being the data error the surveillance-end rules flag - while the
+  # total antibiotic day counts a day once however many substances ran on it,
+  # so those rows answer to the 100 per 100 patient-days' whole. The AWaRe rows
+  # do not: the reporting aggregates substance-days into the categories, and
+  # a shared day stands in each substance's tally, so an `a`, `w` or `r`
+  # figure can pass the whole. Only the bounded rows take the cap.
+  aware_facs <- c("a", "w", "r")
+  wired <- if (length(facs) > 0L)
+    dplyr::bind_cols(
+      tibble::tibble(factor = facs),
+      dplyr::bind_rows(lapply(facs, \(f)
+        .wired_rate_figure(cluster_rows$y[cluster_rows$factor == f],
+                           cluster_days,
+                           multiplier = 100, role = wired_role,
+                           counts_days = TRUE, kish = kish,
+                           cap = if (f %in% aware_facs) NULL else 100))))
+    else .wired_figure_columns("factor")
   r <- r |>
-    dplyr::bind_cols(poisson_ci_cols(r$n, risk_time$patient_days, multiplier = 100)) |>
+    dplyr::full_join(wired, dplyr::join_by("factor")) |>
     add_class("neoipcr_tbl_udr")
 
   if(include_quartiles) {
-    dept_risk_time <- get_risk_time(
-      x,
-      group_cols = "enrollment_department_key",
-      use_cache = use_cache)
-
+    dept_risk_time <- departments
     n_deps <- length(dept_risk_time$patient_days)
     median_patient_days <- stats::median(dept_risk_time$patient_days)
 
-    # Pivot dept-level data to long format for bootstrap
+    # Pivot dept-level data to long format for the order-statistic intervals
     dept_rates <- dept_risk_time |>
       dplyr::select("enrollment_department_key", "patient_days",
                      tidyselect::ends_with("_days") & !"patient_days") |>
@@ -299,26 +332,34 @@ get_usage_density_rate_table <- function(
           NA,
           .data$q3))
 
-    # Bootstrap CIs for quartiles where gate passes
-    # .y carries the group key through bind_rows for key-based join
-    boot_cis <- r |>
-      dplyr::group_by(.data$factor) |>
-      dplyr::group_map(~ {
-        ci <- if (.x$drop_quartiles[1]) {
-          tibble::tibble(q1_ci_lower = NA_real_, q1_ci_upper = NA_real_,
-                         q2_ci_lower = NA_real_, q2_ci_upper = NA_real_,
-                         q3_ci_lower = NA_real_, q3_ci_upper = NA_real_)
-        } else {
-          d <- dept_rates |> dplyr::filter(.data$factor == .y$factor)
-          bootstrap_quantile_ci(d$events, d$patient_days,
-                                type = "poisson", multiplier = 100)
-        }
-        dplyr::bind_cols(.y, ci)
-      }) |>
-      dplyr::bind_rows()
+    # Order-statistic intervals for the quartiles: the bounds are ranks of
+    # the entering departments' rates, open where the rank does not exist.
+    q_na <- tibble::tibble(
+      q1_ci_lower = NA_real_, q1_ci_upper = NA_real_,
+      q2_ci_lower = NA_real_, q2_ci_upper = NA_real_,
+      q3_ci_lower = NA_real_, q3_ci_upper = NA_real_,
+      q1_ci_lower_open = TRUE, q1_ci_upper_open = TRUE,
+      q2_ci_lower_open = TRUE, q2_ci_upper_open = TRUE,
+      q3_ci_lower_open = TRUE, q3_ci_upper_open = TRUE,
+      q1_zero_note = FALSE,
+      zero_departments = NA_integer_,
+      entering_departments = NA_integer_)
+    q_cis <- dplyr::bind_cols(
+      tibble::tibble(factor = r$factor),
+      if (nrow(r) > 0L)
+        dplyr::bind_rows(lapply(seq_len(nrow(r)), function(i) {
+          if (isTRUE(r$drop_quartiles[i])) {
+            q_na
+          } else {
+            d <- dept_rates |> dplyr::filter(.data$factor == r$factor[i])
+            .order_statistic_quartile_ci(d$events, d$patient_days,
+                                         multiplier = 100)
+          }
+        }))
+      else dplyr::slice(q_na, 0L))
 
     r <- r |>
-      dplyr::left_join(boot_cis, by = "factor") |>
+      dplyr::left_join(q_cis, by = "factor") |>
       dplyr::select(!"drop_quartiles") |>
       add_class("neoipcr_tbl_udr_ref")
   }
@@ -330,15 +371,20 @@ get_usage_density_rate_table <- function(
     "human_milk","probiotic","kangaroo_care")
 
   missing <- setdiff(expected_levels, r$factor)
-  if(length(missing) > 0)
+  if(length(missing) > 0) {
+    # Every level absent from the data still prints its row: a 0 over the
+    # denominator that is the same for every level of this table, capped as
+    # its wired sibling would be - the AWaRe rows with no whole to cap at.
     r <- r |>
     dplyr::bind_rows(
-      tibble::tibble(
-        factor = missing,
-        n = 0L,
-        pooled = NA_real_,
-        ci_lower = NA_real_,
-        ci_upper = NA_real_))
+      dplyr::bind_cols(
+        tibble::tibble(factor = missing, n = 0L),
+        dplyr::bind_rows(lapply(missing, \(f)
+          .wired_rate_figure(rep(0, length(cluster_days)), cluster_days,
+                             multiplier = 100, role = wired_role,
+                             counts_days = TRUE, kish = kish,
+                             cap = if (f %in% aware_facs) NULL else 100)))))
+  }
 
   r |>
     dplyr::mutate(factor = factor(.data$factor, levels = expected_levels)) |>
@@ -364,8 +410,6 @@ get_antibiotic_utilization_table <- function(
   if (!is.null(r <- x |> check_ds_and_try_get_table(
     cache_key, use_cache, include_quartiles)))
     return(r)
-
-  patient_days <- get_risk_time(x, use_cache = use_cache)$patient_days
 
   # ATC5-level totals
   atc5_totals <- summarise_substance_days(x, level = "atc5", use_cache = use_cache) |>
@@ -393,34 +437,99 @@ get_antibiotic_utilization_table <- function(
       aware = .data$WHO_AWARE) |>
     dplyr::select(!c("WHO_AWARE", "ATC5"))
 
-  # Combine and compute rates + CIs
-  r <- dplyr::bind_rows(atc5_totals, substance_totals) |>
-    dplyr::filter(.data$n > 0L) |>
-    dplyr::mutate(
-      pooled = .data$n / patient_days * 100) |>
-    (\(d) dplyr::bind_cols(d, poisson_ci_cols(d$n, patient_days, multiplier = 100)))()
+  # The clusters of every row's figure: the departments for a reference
+  # table, whose figures are pooled over departments and whose quartiles
+  # rest on them, and the patients for a department's own table, whose
+  # clustering the interval corrects for is the days within its patients.
+  # A reference pooled from a single department is pooled still, so the
+  # reference table decides, not how many departments the data holds.
+  reference <- include_quartiles
+  # A department of no risk time enters nothing: its rate is 0/0, which the
+  # quartiles refuse, and the engine drops a zero denominator anyway.
+  departments <- get_risk_time(
+    x, group_cols = "enrollment_department_key", use_cache = use_cache) |>
+    dplyr::filter(.data$patient_days > 0)
+  cluster_col <- if (reference) "enrollment_department_key" else "patient_key"
+  clusters <- if (reference)
+    departments
+    else get_risk_time(x, group_cols = "patient_key", use_cache = use_cache)
+  cluster_days <- clusters$patient_days
+  kish <- if (!reference && any(cluster_days > 0))
+    .kish_effective_number(cluster_days[cluster_days > 0]) else NULL
+  wired_role <- if (reference) "reference" else "own"
+
+  # Combine, compute rates over the wired engine per row
+  totals <- dplyr::bind_rows(atc5_totals, substance_totals) |>
+    dplyr::filter(.data$n > 0L)
+  rows <- unique(totals$row_id)
+
+  # The numerator per cluster and row, zero where a cluster used none.
+  # Substance codes and ATC5 group codes never collide - a substance code is
+  # its group's code plus two more characters - so a row arrives once per
+  # cluster, which the grouping pins rather than merges.
+  cluster_num <- dplyr::bind_rows(
+    summarise_substance_days(
+      x, level = "atc5", group_cols = cluster_col, use_cache = use_cache) |>
+      dplyr::rename(y = "days", row_id = "code"),
+    summarise_substance_days(
+      x, level = "substance", group_cols = cluster_col, use_cache = use_cache) |>
+      dplyr::rename(y = "days", row_id = "code")) |>
+    dplyr::group_by(.data$row_id,
+                    dplyr::across(tidyselect::all_of(cluster_col))) |>
+    dplyr::summarise(y = dplyr::first(.data$y), .groups = "drop")
+  grid <- if (length(rows) > 0L)
+    tidyr::expand_grid(row_id = rows,
+                       !!cluster_col := clusters[[cluster_col]]) |>
+      dplyr::left_join(cluster_num, by = c("row_id", cluster_col)) |>
+      dplyr::mutate(y = tidyr::replace_na(.data$y, 0L))
+  # A single substance runs at most on every patient-day, so its row answers
+  # to the 100 per 100 patient-days' whole. An ATC5 header sums its
+  # substances' days, which count a shared day once per substance, so the
+  # header's figure can pass the whole and takes no cap.
+  atc5_rows <- unique(atc5_totals$row_id)
+  wired <- if (length(rows) > 0L)
+    dplyr::bind_cols(
+      tibble::tibble(row_id = rows),
+      dplyr::bind_rows(lapply(rows, \(id)
+        .wired_rate_figure(grid$y[grid$row_id %in% id], cluster_days,
+                           multiplier = 100, role = wired_role,
+                           counts_days = TRUE, kish = kish,
+                           cap = if (id %in% atc5_rows) NULL else 100))))
+    else .wired_figure_columns("row_id")
+
+  r <- totals |>
+    dplyr::full_join(wired, dplyr::join_by("row_id"))
 
   if (include_quartiles) {
-    # Department-level aggregation for quartiles
+    # Department-level aggregation for quartiles: every department enters
+    # every row, at zero use where it used none.
     dept_substance <- summarise_substance_days(
       x, level = "substance", group_cols = "enrollment_department_key",
       use_cache = use_cache) |>
-      dplyr::rename(n = "days", row_id = "code") |>
-      dplyr::mutate(row_type = "substance")
+      dplyr::rename(n = "days", row_id = "code")
 
     dept_atc5 <- summarise_substance_days(
       x, level = "atc5", group_cols = "enrollment_department_key",
       use_cache = use_cache) |>
-      dplyr::rename(n = "days", row_id = "code") |>
-      dplyr::mutate(row_type = "atc5")
+      dplyr::rename(n = "days", row_id = "code")
 
-    dept_patient_days <- get_risk_time(
-      x, group_cols = "enrollment_department_key", use_cache = use_cache) |>
+    dept_rates <- tidyr::expand_grid(
+        row_id = rows,
+        enrollment_department_key = departments$enrollment_department_key) |>
+      dplyr::left_join(
+        dplyr::bind_rows(dept_substance, dept_atc5) |>
+          dplyr::select("row_id", "enrollment_department_key", "n") |>
+          dplyr::group_by(.data$row_id, .data$enrollment_department_key) |>
+          dplyr::summarise(n = dplyr::first(.data$n), .groups = "drop"),
+        by = c("row_id", "enrollment_department_key")) |>
+      dplyr::mutate(n = tidyr::replace_na(.data$n, 0L))
+
+    dept_patient_days <- departments |>
       dplyr::select("enrollment_department_key", "patient_days")
 
-    dept_rates <- dplyr::bind_rows(dept_substance, dept_atc5) |>
-      dplyr::inner_join(dept_patient_days,
-                        dplyr::join_by("enrollment_department_key")) |>
+    dept_rates <- dept_rates |>
+      dplyr::inner_join(
+        dept_patient_days, dplyr::join_by("enrollment_department_key")) |>
       dplyr::mutate(rate = .data$n / .data$patient_days * 100)
 
     n_deps <- nrow(dept_patient_days)
@@ -445,40 +554,53 @@ get_antibiotic_utilization_table <- function(
         q2 = dplyr::if_else(.data$drop_quartiles, NA, .data$q2),
         q3 = dplyr::if_else(.data$drop_quartiles, NA, .data$q3))
 
-    # Bootstrap CIs for quartiles where gate passes
-    if (nrow(r) > 0L) {
-      boot_cis <- r |>
-        dplyr::group_by(.data$row_id) |>
-        dplyr::group_map(~ {
-          ci <- if (.x$drop_quartiles[1]) {
-            tibble::tibble(q1_ci_lower = NA_real_, q1_ci_upper = NA_real_,
-                           q2_ci_lower = NA_real_, q2_ci_upper = NA_real_,
-                           q3_ci_lower = NA_real_, q3_ci_upper = NA_real_)
+    # Order-statistic intervals for the quartiles: the bounds are ranks of
+    # the entering departments' rates, open where the rank does not exist.
+    q_na <- tibble::tibble(
+      q1_ci_lower = NA_real_, q1_ci_upper = NA_real_,
+      q2_ci_lower = NA_real_, q2_ci_upper = NA_real_,
+      q3_ci_lower = NA_real_, q3_ci_upper = NA_real_,
+      q1_ci_lower_open = TRUE, q1_ci_upper_open = TRUE,
+      q2_ci_lower_open = TRUE, q2_ci_upper_open = TRUE,
+      q3_ci_lower_open = TRUE, q3_ci_upper_open = TRUE,
+      q1_zero_note = FALSE,
+      zero_departments = NA_integer_,
+      entering_departments = NA_integer_)
+    q_cis <- dplyr::bind_cols(
+      tibble::tibble(row_id = r$row_id),
+      if (nrow(r) > 0L)
+        dplyr::bind_rows(lapply(seq_len(nrow(r)), function(i) {
+          if (isTRUE(r$drop_quartiles[i])) {
+            q_na
           } else {
-            d <- dept_rates |> dplyr::filter(.data$row_id == .y$row_id)
-            bootstrap_quantile_ci(d$n, d$patient_days,
-                                  type = "poisson", multiplier = 100)
+            d <- dept_rates |> dplyr::filter(.data$row_id %in% r$row_id[i])
+            .order_statistic_quartile_ci(d$n, d$patient_days,
+                                         multiplier = 100)
           }
-          dplyr::bind_cols(.y, ci)
-        }) |>
-        dplyr::bind_rows()
+        }))
+      else dplyr::slice(q_na, 0L))
 
-      r <- r |>
-        dplyr::left_join(boot_cis, by = "row_id")
-    }
-
-    r <- r |> dplyr::select(!"drop_quartiles")
+    r <- r |>
+      dplyr::left_join(q_cis, by = "row_id") |>
+      dplyr::select(!"drop_quartiles")
   }
 
   # Sort: by ATC5 group, then ATC5 header before substances, then by code
   r |>
     dplyr::arrange(.data$atc5_group, .data$row_type, .data$row_id) |>
     dplyr::select("row_id", "atc5_group", "row_type", "display_name", "aware",
-                  "n", "pooled", "ci_lower", "ci_upper",
+                  "n", "pooled", "ci_lower", "ci_upper", "effective_value",
+                  "ci_df", "no_interval", "sparse_data", "df_low",
+                  "few_patients", "n_contributing_patients",
                   tidyselect::any_of(c("q1", "q2", "q3",
                     "q1_ci_lower", "q1_ci_upper",
                     "q2_ci_lower", "q2_ci_upper",
-                    "q3_ci_lower", "q3_ci_upper"))) |>
+                    "q3_ci_lower", "q3_ci_upper",
+                    "q1_ci_lower_open", "q1_ci_upper_open",
+                    "q2_ci_lower_open", "q2_ci_upper_open",
+                    "q3_ci_lower_open", "q3_ci_upper_open",
+                    "q1_zero_note", "zero_departments",
+                    "entering_departments"))) |>
     cache(x, cache_key)
 }
 
@@ -670,31 +792,89 @@ get_incidence_density_rate_table <- function(
     cache_key, use_cache, include_quartiles)))
     return(r)
 
+  expected_levels <- c("si","bsi","hap","nec")
+  # The clusters of every row's figure, as in the usage table: departments
+  # for a reference table, whose figures are pooled even from a single
+  # department, and patients for a department's own one.
+  reference <- include_quartiles
+  # A department of no risk time enters nothing: its rate is 0/0, which the
+  # quartiles refuse, and the engine drops a zero denominator anyway.
+  departments <- get_risk_time(
+    x, group_cols = "enrollment_department_key", use_cache = use_cache) |>
+    dplyr::filter(.data$patient_days > 0)
+  group_col <- if (reference) "enrollment_department_key" else "patient_key"
+  days_by_cluster <- if (reference)
+    departments
+    else get_risk_time(x, group_cols = "patient_key", use_cache = use_cache)
+  wired_role <- if (reference) "reference" else "own"
+
+  # Every cluster times every infection type, the clusters that hold no
+  # infection of a type entered for it at 0.
+  rates_by_cluster <- tidyr::expand_grid(
+      !!group_col := days_by_cluster[[group_col]],
+      inf = expected_levels) |>
+    dplyr::left_join(
+      x |>
+        get_incidence_density_rates(group_cols = group_col,
+                                    use_cache = use_cache) |>
+        dplyr::filter(!is.na(.data$inf)) |>
+        dplyr::select(tidyselect::all_of(c(group_col, "inf", "n"))),
+      by = c(group_col, "inf")) |>
+    dplyr::mutate(
+      n = as.integer(tidyr::replace_na(.data$n, 0L))) |>
+    dplyr::inner_join(
+      days_by_cluster |>
+        dplyr::select(tidyselect::all_of(c(group_col, "patient_days"))),
+      by = group_col)
+
+  infs <- unique(rates_by_cluster$inf)
+  wired <- if (length(infs) > 0L)
+    dplyr::bind_cols(
+      tibble::tibble(inf = infs),
+      dplyr::bind_rows(lapply(infs, \(i) {
+        j <- rates_by_cluster$inf == i
+        .wired_rate_figure(as.numeric(rates_by_cluster$n[j]),
+                           rates_by_cluster$patient_days[j],
+                           multiplier = 1000, role = wired_role)
+      })))
+    else .wired_figure_columns("inf")
+
   r <- x |>
     get_incidence_density_rates(use_cache = use_cache) |>
-    dplyr::rename("pooled" = "rate")
-  r <- r |>
-    dplyr::bind_cols(poisson_ci_cols(r$n, r$patient_days, multiplier = 1000)) |>
+    dplyr::select(!"rate") |>
+    dplyr::full_join(wired, dplyr::join_by("inf")) |>
     dplyr::select(!"patient_days") |>
+    # A type the data holds none of still prints its row: its count is 0,
+    # not missing, over the wired figure the grid gave it.
+    dplyr::mutate(n = as.integer(tidyr::replace_na(.data$n, 0L))) |>
     add_class("neoipcr_tbl_idr")
 
   if(include_quartiles) {
-    # Calculate quartiles only when needed
-    pat_days <- x |>
-      get_risk_time(
-        group_cols = "enrollment_department_key",
-        use_cache = use_cache) |>
-      dplyr::pull("patient_days")
-
+    # Calculate quartiles only when needed; they rest on the departments,
+    # whether or not the row figures cluster by them.
+    pat_days <- departments$patient_days
     n_deps <- length(pat_days)
     median_patient_days <- stats::median(pat_days)
 
-    dept_rates <- x |>
-      get_incidence_density_rates(
-        group_cols = "enrollment_department_key",
-        use_cache = use_cache) |>
+    dept_rates <- tidyr::expand_grid(
+        enrollment_department_key = departments$enrollment_department_key,
+        inf = expected_levels) |>
+      dplyr::left_join(
+        x |>
+          get_incidence_density_rates(
+            group_cols = "enrollment_department_key",
+            use_cache = use_cache) |>
+          dplyr::filter(!is.na(.data$inf)) |>
+          dplyr::select(tidyselect::all_of(
+            c("enrollment_department_key", "inf", "n"))),
+        by = c("enrollment_department_key", "inf")) |>
       dplyr::mutate(
-        rate = tidyr::replace_na(.data$rate, 0))
+        n = as.integer(tidyr::replace_na(.data$n, 0L))) |>
+      dplyr::inner_join(
+        departments |>
+          dplyr::select("enrollment_department_key", "patient_days"),
+        by = "enrollment_department_key") |>
+      dplyr::mutate(rate = .data$n / .data$patient_days * 1000)
 
     r <- r |>
       dplyr::full_join(
@@ -726,43 +906,52 @@ get_incidence_density_rate_table <- function(
           NA,
           .data$q3))
 
-    # Bootstrap CIs for quartiles where gate passes
-    if (nrow(r) > 0L) {
-      boot_cis <- r |>
-        dplyr::group_by(.data$inf) |>
-        dplyr::group_map(~ {
-          if (.x$drop_quartiles[1]) {
-            ci <- tibble::tibble(q1_ci_lower = NA_real_, q1_ci_upper = NA_real_,
-                           q2_ci_lower = NA_real_, q2_ci_upper = NA_real_,
-                           q3_ci_lower = NA_real_, q3_ci_upper = NA_real_)
+    # Order-statistic intervals for the quartiles: the bounds are ranks of
+    # the entering departments' rates, open where the rank does not exist.
+    q_na <- tibble::tibble(
+      q1_ci_lower = NA_real_, q1_ci_upper = NA_real_,
+      q2_ci_lower = NA_real_, q2_ci_upper = NA_real_,
+      q3_ci_lower = NA_real_, q3_ci_upper = NA_real_,
+      q1_ci_lower_open = TRUE, q1_ci_upper_open = TRUE,
+      q2_ci_lower_open = TRUE, q2_ci_upper_open = TRUE,
+      q3_ci_lower_open = TRUE, q3_ci_upper_open = TRUE,
+      q1_zero_note = FALSE,
+      zero_departments = NA_integer_,
+      entering_departments = NA_integer_)
+    q_cis <- dplyr::bind_cols(
+      tibble::tibble(inf = r$inf),
+      if (nrow(r) > 0L)
+        dplyr::bind_rows(lapply(seq_len(nrow(r)), function(i) {
+          if (isTRUE(r$drop_quartiles[i])) {
+            q_na
           } else {
-            d <- dept_rates |> dplyr::filter(.data$inf == .y$inf)
-            ci <- bootstrap_quantile_ci(d$n, d$patient_days,
-                                  type = "poisson", multiplier = 1000)
+            d <- dept_rates |> dplyr::filter(.data$inf == r$inf[i])
+            .order_statistic_quartile_ci(d$n, d$patient_days,
+                                         multiplier = 1000)
           }
-          dplyr::bind_cols(.y, ci)
-        }) |>
-        dplyr::bind_rows()
-
-      r <- r |> dplyr::left_join(boot_cis, by = "inf")
-    }
+        }))
+      else dplyr::slice(q_na, 0L))
 
     r <- r |>
+      dplyr::left_join(q_cis, by = "inf") |>
       dplyr::select(!"drop_quartiles") |>
       add_class("neoipcr_tbl_idr_ref")
   }
 
-  expected_levels <- c("si","bsi","hap","nec")
   missing <- setdiff(expected_levels, r$inf)
-  if(length(missing) > 0)
+  if(length(missing) > 0) {
+    # Every infection type absent from the data still prints its row: a 0
+    # over the denominator that is the same for every type.
+    zero_figure <- .wired_rate_figure(
+      rep(0, length(days_by_cluster$patient_days)),
+      days_by_cluster$patient_days,
+      multiplier = 1000, role = wired_role)
     r <- r |>
     dplyr::bind_rows(
-      tibble::tibble(
-        inf = missing,
-        n = 0L,
-        pooled = NA_real_,
-        ci_lower = NA_real_,
-        ci_upper = NA_real_))
+      dplyr::bind_cols(
+        tibble::tibble(inf = missing, n = 0L),
+        dplyr::slice(zero_figure, rep(1L, length(missing)))))
+  }
 
   r |>
     dplyr::mutate(

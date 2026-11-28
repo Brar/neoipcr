@@ -2455,3 +2455,372 @@ test_that("the secondary-BSI rate's quartiles take only the departments that fol
   expect_equal(nec$pooled, 100)
   expect_true(all(is.na(c(nec$q1, nec$q2, nec$q3))))
 })
+
+# ---------------------------------------------------------------------------
+# Interval wiring of the report tables. The engine of R/ci.R carries what an
+# interval may say (test-ci.R); these tests pin what the builders must print
+# with it: the effective value, interval degrees of freedom, flags and
+# open-sided quartile bounds each figure stores beside its limits.
+
+test_that("a pooled 0 and a pooled full share print no interval, always flagged", {
+  # Department 1: four patients with 100 days each, 40 of antibiotic days,
+  # and none of central line; department 2 the same; so `pvc` pools to 0 over
+  # positive days and `ab` to 100% of the days.
+  ds <- make_clustered_calc_test_ds(tibble::tribble(
+    ~patient_key, ~department_key, ~patient_days, ~ab_days,
+    1L, 1L, 100L, 100L,
+    2L, 1L, 100L, 100L,
+    3L, 2L, 100L, 100L,
+    4L, 2L, 100L, 100L))
+  r <- get_usage_density_rate_table(ds, use_cache = FALSE,
+                                    include_quartiles = TRUE)
+
+  pvc <- r[r$factor == "pvc", ]
+  expect_equal(pvc$pooled, 0)
+  expect_true(pvc$no_interval)
+  expect_true(pvc$sparse_data)
+  expect_true(all(is.na(c(pvc$ci_lower, pvc$ci_upper))))
+
+  ab <- r[r$factor == "ab", ]
+  expect_equal(ab$pooled, 100)
+  expect_true(ab$no_interval)
+  expect_true(ab$sparse_data)
+  expect_true(all(is.na(c(ab$ci_lower, ab$ci_upper))))
+})
+
+test_that("a department's full share prints an upper limit that does not pass its whole", {
+  # Department 5 of the golden scenario: one patient of 200 days, all on
+  # antibiotics - a department figure of 100%, which keeps its interval.
+  ds <- make_cluster_interval_test_ds(departments = 5)
+  r <- get_usage_density_rate_table(ds, use_cache = FALSE,
+                                    include_quartiles = FALSE)
+  ab <- r[r$factor == "ab", ]
+
+  expect_equal(ab$pooled, 100)
+  expect_false(ab$no_interval)
+  expect_lte(ab$ci_upper, 100)
+  expect_gte(ab$ci_lower, 0)
+})
+
+test_that("every figure stores its effective value, interval degrees of freedom and flags", {
+  ds <- make_cluster_interval_test_ds()
+  r <- get_usage_density_rate_table(ds, use_cache = FALSE,
+                                    include_quartiles = TRUE)
+
+  expect_true(all(c("effective_value", "ci_df", "no_interval", "sparse_data",
+                    "df_low") %in% names(r)))
+  ab <- r[r$factor == "ab", ]
+  expect_false(is.na(ab$effective_value))
+  expect_false(ab$no_interval)
+})
+
+test_that("a department's figure counts the patients contributing to its row", {
+  # Department 4 of the golden scenario: two patients of 300 and 10 days.
+  ds <- make_cluster_interval_test_ds(departments = 4)
+  r <- get_usage_density_rate_table(ds, use_cache = FALSE,
+                                    include_quartiles = FALSE)
+  ab <- r[r$factor == "ab", ]
+
+  expect_equal(ab$n_contributing_patients, 2L)
+})
+
+test_that("a figure on fewer than nine patients is flagged, one on nine is not", {
+  four <- get_usage_density_rate_table(
+    make_cluster_interval_test_ds(departments = 4),
+    use_cache = FALSE, include_quartiles = FALSE)
+  nine <- get_usage_density_rate_table(
+    make_cluster_interval_test_ds(departments = 2),
+    use_cache = FALSE, include_quartiles = FALSE)
+
+  expect_true(four[four$factor == "ab", ]$few_patients)
+  expect_false(nine[nine$factor == "ab", ]$few_patients)
+})
+
+test_that("a department's 0 on days without a reference rests on Kish's effective number of its patients", {
+  # Department 4: days of 300 and 10 over two patients, no central line
+  # anywhere. A 0 is never its own design effect, so the row falls back to
+  # Kish's effective number of the patients as its effective denominator.
+  ds <- make_cluster_interval_test_ds(departments = 4)
+  r <- get_usage_density_rate_table(ds, use_cache = FALSE,
+                                    include_quartiles = FALSE)
+  cvc <- r[r$factor == "cvc", ]
+  kish <- neoipcr:::.kish_effective_number(c(300, 10))
+
+  expect_equal(cvc$effective_value, kish, tolerance = 1e-9)
+  expect_true(cvc$sparse_data)
+})
+
+test_that("a 0 on days keeps an upper limit the raw days could not give, capped at the measure's whole", {
+  # Department 4's cvc row again: over Kish's effective number, barely one
+  # patient's worth, the 0's interval reaches past the 100 days per 100 and
+  # is cut there - while the raw 310 days would put the upper at 1.19,
+  # understating what the clustering of its days in two patients hides.
+  ds <- make_cluster_interval_test_ds(departments = 4)
+  r <- get_usage_density_rate_table(ds, use_cache = FALSE,
+                                    include_quartiles = FALSE)
+  cvc <- r[r$factor == "cvc", ]
+
+  expect_equal(cvc$pooled, 0)
+  expect_equal(cvc$ci_upper, 100)
+  expect_gt(cvc$ci_upper,
+            neoipcr:::.gamma_rate_ci(0, 310, multiplier = 100)$upper)
+  expect_true(cvc$sparse_data)
+})
+
+test_that("a department's Reserve row at 0 keeps its upper limit on the Kish fallback", {
+  # The usage table holds the AWaRe categories among its fixed levels, so
+  # department 4's Reserve row exists at 0 over its two patients' days on the
+  # same fallback its other zero-day rows print - the aggregates themselves
+  # arrive with the days columns that feed `a`, `w` and `r`; the padding of
+  # the level at 0 stands without them. An AWaRe row counts a substance-day
+  # per substance used on a day, so it is no share bounded by the patient-
+  # days' whole: its upper is the interval over the Kish-fallen denominator,
+  # free to pass 100 per 100 patient-days.
+  ds <- make_cluster_interval_test_ds(departments = 4)
+  r <- get_usage_density_rate_table(ds, use_cache = FALSE,
+                                    include_quartiles = FALSE)
+  reserve <- r[r$factor == "r", ]
+
+  expect_equal(reserve$pooled, 0)
+  expect_gt(reserve$ci_upper, 100)
+  expect_equal(reserve$effective_value,
+               neoipcr:::.kish_effective_number(c(300, 10)),
+               tolerance = 1e-9)
+  expect_equal(reserve$ci_upper,
+               neoipcr:::.gamma_rate_ci(0, reserve$effective_value,
+                                        multiplier = 100)$upper)
+  expect_true(reserve$sparse_data)
+})
+
+test_that("an AWaRe row counting each substance on a shared day keeps its interval past 100 per 100 patient-days", {
+  # Two departments, each one patient of two days on two Watch substances
+  # over both days: the Watch row holds four substance-days over two
+  # patient-days per department, 200 per 100 over the reference - past the
+  # patient-days' whole, which for this row is no ceiling. The reference
+  # figure therefore keeps its interval, bounded above at or over its own
+  # figure rather than dropped or clipped.
+  ds <- make_clustered_calc_test_ds(tibble::tribble(
+    ~patient_key, ~department_key, ~patient_days, ~ab_days,
+    1L, 1L, 2L, 2L,
+    2L, 2L, 2L, 2L),
+    substances = tibble::tribble(
+      ~stay, ~substance_code, ~days,
+      1L, "J01MA09", 2L,
+      1L, "J01XA02", 2L,
+      2L, "J01MA09", 2L,
+      2L, "J01XA02", 2L))
+  r <- get_usage_density_rate_table(ds, use_cache = FALSE)
+  watch <- r[r$factor == "w", ]
+
+  expect_equal(watch$pooled, 200)
+  expect_false(watch$no_interval)
+  expect_gte(watch$ci_upper, 200)
+  expect_false(is.na(watch$ci_lower))
+})
+
+test_that("a department's own AWaRe row over 100 keeps an interval above its figure", {
+  # The same co-administration in one department's own table: the row is no
+  # full share of the patient-days, so its upper stays at or above the
+  # figure rather than clipping to 100 below it.
+  ds <- make_clustered_calc_test_ds(tibble::tribble(
+    ~patient_key, ~department_key, ~patient_days, ~ab_days,
+    1L, 1L, 2L, 2L),
+    substances = tibble::tribble(
+      ~stay, ~substance_code, ~days,
+      1L, "J01MA09", 2L,
+      1L, "J01XA02", 2L))
+  r <- get_usage_density_rate_table(ds, use_cache = FALSE,
+                                    include_quartiles = FALSE)
+  watch <- r[r$factor == "w", ]
+
+  expect_equal(watch$pooled, 200)
+  expect_gte(watch$ci_upper, watch$pooled)
+  expect_gt(watch$ci_upper, 100)
+})
+
+test_that("an ATC5 header of co-administered substances keeps its interval past 100 per 100 patient-days, its substance rows capped", {
+  # Two substances of one ATC5 group over both days of each department's
+  # patient: the header's group days double-count the shared days and pass
+  # the whole, while each substance stands at 100 per 100 - a full share
+  # whose reference figure prints no interval.
+  ds <- make_clustered_calc_test_ds(tibble::tribble(
+    ~patient_key, ~department_key, ~patient_days, ~ab_days,
+    1L, 1L, 2L, 2L,
+    2L, 2L, 2L, 2L),
+    substances = tibble::tribble(
+      ~stay, ~substance_code, ~days,
+      1L, "J01DH56", 2L,
+      1L, "J01DH02", 2L,
+      2L, "J01DH56", 2L,
+      2L, "J01DH02", 2L))
+  r <- get_antibiotic_utilization_table(ds, use_cache = FALSE)
+  header <- r[r$row_type == "atc5" & r$row_id == "J01DH", ]
+  substance <- r[r$row_type == "substance" & r$row_id == "J01DH56", ]
+
+  expect_equal(header$pooled, 200)
+  expect_false(header$no_interval)
+  expect_gte(header$ci_upper, 200)
+  expect_equal(substance$pooled, 100)
+  expect_true(substance$no_interval)
+})
+
+test_that("the pooled interval widens when episodes cluster in patients", {
+  # Both variants hold six infections over 1490 patient-days; the clustered
+  # one piles all six onto one patient, so the spread of infection counts
+  # across patients - and the interval's debt to it - is larger.
+  spread <- get_incidence_density_rate_table(
+    make_cluster_interval_test_ds(variant = "spread"),
+    use_cache = FALSE, include_quartiles = FALSE)
+  clustered <- get_incidence_density_rate_table(
+    make_cluster_interval_test_ds(variant = "clustered"),
+    use_cache = FALSE, include_quartiles = FALSE)
+  s <- spread[spread$inf == "bsi", ]
+  c6 <- clustered[clustered$inf == "bsi", ]
+
+  expect_equal(c6$pooled, s$pooled)
+  expect_lt(c6$ci_lower, s$ci_lower)
+  expect_gt(c6$ci_upper, s$ci_upper)
+})
+
+test_that("a quartile bound its rank needs more departments than entered is stored open, with the zero-department count", {
+  # Five departments enter the golden scenario's rows: too few to bound Q2
+  # from either side or Q1 from below, so those limits print open (`NA`) with
+  # their open flags true, not as numbers a resample invented.
+  ds <- make_cluster_interval_test_ds()
+  r <- get_usage_density_rate_table(ds, use_cache = FALSE,
+                                    include_quartiles = TRUE)
+  cvc <- r[r$factor == "cvc", ]
+  ab <- r[r$factor == "ab", ]
+
+  expect_true(all(c("q1_ci_lower_open", "q1_ci_upper_open",
+                    "q2_ci_lower_open", "q2_ci_upper_open",
+                    "q3_ci_lower_open", "q3_ci_upper_open",
+                    "q1_zero_note", "zero_departments") %in% names(r)))
+  expect_true(cvc$q1_ci_lower_open)
+  expect_true(is.na(cvc$q1_ci_lower))
+  expect_true(cvc$q2_ci_lower_open)
+  expect_true(is.na(cvc$q2_ci_lower))
+  expect_equal(cvc$zero_departments, 3L)
+  expect_true(ab$q2_ci_lower_open)
+  expect_true(is.na(ab$q2_ci_lower))
+})
+
+# The substance table on the same engine: a substance's days are a share of
+# the network's patient-days, so its interval takes the departments (for a
+# reference) or the patients (for a department's own table) as clusters, and
+# a share's limits stay inside the measure's whole.
+
+test_that("a substance's full share of days keeps its upper limit at the measure's whole", {
+  ds <- make_cluster_interval_abx_test_ds(departments = 5)
+  r <- get_antibiotic_utilization_table(ds, use_cache = FALSE,
+                                        include_quartiles = FALSE)
+  tdz <- r[r$row_id == "J01DI03" & r$row_type == "substance", ]
+
+  expect_equal(tdz$pooled, 100)
+  expect_equal(tdz$ci_upper, 100)
+  expect_gt(tdz$ci_lower, 0)
+})
+
+test_that("concentrating a substance's days in fewer patients widens its pooled interval", {
+  stays <- tibble::tribble(
+    ~patient_key, ~department_key, ~patient_days,
+    1L, 1L, 100L, 2L, 1L, 120L, 3L, 1L, 80L, 4L, 1L, 100L)
+  spread <- make_clustered_calc_test_ds(stays, substances = tibble::tibble(
+    stay = 1:4, substance_code = "J01MA09", days = c(20, 20, 20, 20)))
+  clustered <- make_clustered_calc_test_ds(stays, substances = tibble::tibble(
+    stay = 1:4, substance_code = "J01MA09", days = c(80, 0, 0, 0)))
+  s <- get_antibiotic_utilization_table(spread, use_cache = FALSE,
+                                        include_quartiles = FALSE)
+  c_ <- get_antibiotic_utilization_table(clustered, use_cache = FALSE,
+                                         include_quartiles = FALSE)
+  rs <- s[s$row_id == "J01MA09" & s$row_type == "substance", ]
+  rc <- c_[c_$row_id == "J01MA09" & c_$row_type == "substance", ]
+
+  expect_equal(rs$pooled, rc$pooled)
+  expect_gt(rc$ci_upper - rc$ci_lower, rs$ci_upper - rs$ci_lower)
+})
+
+test_that("the substance table's reference figures come from the wired engine, department clusters and all", {
+  ds <- make_cluster_interval_abx_test_ds()
+  r <- get_antibiotic_utilization_table(ds, use_cache = FALSE,
+                                        include_quartiles = TRUE)
+  amx <- r[r$row_id == "J01CA04" & r$row_type == "substance", ]
+  expect_true(all(c("effective_value", "ci_df", "no_interval", "sparse_data",
+                    "df_low", "few_patients") %in% names(r)))
+
+  expected <- .wired_rate_figure(c(80, 90, 80, 15, 200),
+                                 c(400, 360, 220, 310, 200),
+                                 multiplier = 100, role = "reference",
+                                 counts_days = TRUE, cap = 100)
+  expect_equal(amx$ci_lower, expected$ci_lower)
+  expect_equal(amx$ci_upper, expected$ci_upper)
+  expect_equal(amx$effective_value, expected$effective_value)
+})
+
+test_that("a substance standing in one department keeps its zero-department count and open bounds", {
+  ds <- make_cluster_interval_abx_test_ds()
+  r <- get_antibiotic_utilization_table(ds, use_cache = FALSE,
+                                        include_quartiles = TRUE)
+  spar <- r[r$row_id == "J01MA09" & r$row_type == "substance", ]
+
+  expect_equal(spar$zero_departments, 4L)
+  expect_equal(spar$q1, 0)
+  expect_true(spar$q1_ci_lower_open)
+  expect_true(is.na(spar$q1_ci_lower))
+})
+
+test_that("a department without a single patient-day enters no quartile and breaks no table", {
+  # Department 6 of this scenario holds a stay of no risk time at all. Its
+  # rate over its denominator is 0/0, which `stats::quantile()` refuses
+  # outright; it enters no quartile of any table and no department count.
+  stays <- tibble::tribble(
+    ~patient_key, ~department_key, ~patient_days, ~cvc_days, ~ab_days,
+    1L, 1L, 100L, 10L,  20L,
+    2L, 1L, 120L, 10L,  20L,
+    3L, 1L,  80L, 10L,  20L,
+    4L, 1L, 100L, 10L,  20L,
+    5L, 2L,  40L,  4L,  10L,
+    6L, 2L,  40L,  4L,  10L,
+    7L, 2L,  40L,  4L,  10L,
+    8L, 2L,  40L,  4L,  10L,
+    9L, 2L,  40L,  4L,  10L,
+   10L, 2L,  40L,  4L,  10L,
+   11L, 2L,  40L,  4L,  10L,
+   12L, 2L,  40L,  4L,  10L,
+   13L, 2L,  40L,  4L,  10L,
+   14L, 3L,  60L,  0L,  20L,
+   14L, 3L,  40L,  0L,  20L,
+   15L, 3L,  50L,  0L,  15L,
+   16L, 3L,  70L,  0L,  25L,
+   17L, 4L, 300L,  0L,   5L,
+   18L, 4L,  10L,  0L,  10L,
+   19L, 5L, 200L,  0L, 200L,
+   20L, 6L,   0L,  0L,   0L)
+  forms <- tibble::tribble(~event_type_key, ~stay,
+                           "bsi",  1L, "bsi",  5L, "bsi",  8L,
+                           "bsi", 11L, "bsi", 14L, "bsi", 20L)
+  ds <- make_clustered_calc_test_ds(stays, forms = forms)
+  udr <- get_usage_density_rate_table(ds, use_cache = FALSE,
+                                      include_quartiles = TRUE)
+  idr <- get_incidence_density_rate_table(ds, use_cache = FALSE,
+                                          include_quartiles = TRUE)
+  substances <- dplyr::bind_rows(
+    tibble::tibble(stay = seq_len(nrow(stays)),
+                   substance_code = "J01CA04", days = stays$ab_days),
+    tibble::tibble(stay = which(stays$department_key == 1L),
+                   substance_code = "J01MA09", days = 20L))
+  abx <- get_antibiotic_utilization_table(
+    make_clustered_calc_test_ds(stays, substances = substances),
+    use_cache = FALSE, include_quartiles = TRUE)
+
+  cvc <- udr[udr$factor == "cvc", ]
+  expect_equal(cvc$entering_departments, 5L)
+  expect_equal(cvc$zero_departments, 3L)
+  bsi <- idr[idr$inf == "bsi", ]
+  expect_equal(bsi$entering_departments, 5L)
+  expect_equal(bsi$zero_departments, 1L)
+  spar <- abx[abx$row_id == "J01MA09" & abx$row_type == "substance", ]
+  expect_equal(spar$entering_departments, 5L)
+  expect_equal(spar$zero_departments, 4L)
+})
+

@@ -310,34 +310,17 @@ calculate_department_data <- function(x, use_cache = TRUE) {
   sr <- x |>
     get_surgery_risk(use_cache = use_cache)
 
-  usage_density_rate_table <- rt |>
-    dplyr::select(!"patient_days") |>
-    tidyr::pivot_longer(
-      cols = tidyselect::everything(),
-      names_to = c("factor","name"),
-      names_pattern = "^(.+)_([^_]+)$") |>
-    tidyr::pivot_wider() |>
+  # The department's own usage table: the wired builder's, whose rows carry
+  # their own intervals over the department's patients; the report's shape
+  # of it names the columns `days` and `rate` and keeps its own factor
+  # order, so the builder's table is renamed and releveled onto it.
+  usage_density_rate_table <-
+    get_usage_density_rate_table(x, use_cache, include_quartiles = FALSE) |>
+    dplyr::rename(days = "n", rate = "pooled") |>
     dplyr::mutate(
-      factor = factor(.data$factor,
+      factor = factor(as.character(.data$factor),
         levels = c("cvc","pvc","vs","inv","niv","human_milk","probiotic",
-                   "kangaroo_care","ab","a","w","r"))
-    ) |>
-    (\(d) dplyr::bind_cols(d, poisson_ci_cols(d$days, rt$patient_days, multiplier = 100)))() |>
-    (\(r) {
-      expected_levels <- c("cvc","pvc","vs","inv","niv","human_milk","probiotic",
-                           "kangaroo_care","ab","a","w","r")
-      missing <- setdiff(expected_levels, as.character(r$factor))
-      if (length(missing) > 0)
-        r <- r |>
-          dplyr::bind_rows(
-            tibble::tibble(
-              factor = factor(missing, levels = levels(r$factor)),
-              days = 0L,
-              rate = NA_real_,
-              ci_lower = NA_real_,
-              ci_upper = NA_real_))
-      r
-    })() |>
+                   "kangaroo_care","ab","a","w","r"))) |>
     dplyr::arrange(.data$factor)
 
   # Extract infection counts for metadata
@@ -638,8 +621,11 @@ get_benchmark_data <- function(...) {
             dplyr::across(
               dplyr::starts_with("days_"),
               ~tidyr::replace_na(.x, 0L)),
+            # A row that joined from one side keeps the other side's absent
+            # contributing-patient count absent: a pooled figure stores none.
             dplyr::across(
-              dplyr::starts_with("n_"),
+              c(dplyr::starts_with("n_"),
+                -dplyr::starts_with("n_contributing_patients")),
               ~tidyr::replace_na(.x, 0L)),
             dplyr::across(
               c(dplyr::starts_with("rate_"), dplyr::starts_with("pooled_"),
@@ -648,10 +634,14 @@ get_benchmark_data <- function(...) {
               ~tidyr::replace_na(.x, NA_real_))
           )
 
+        # Only the rows bounded by the patient-days' whole take the cap:
+        # the AWaRe rows aggregate substance-days and can pass 100 per 100.
         output$usage_density_rate_table <- fix_zero_event_ci(
           output$usage_density_rate_table, suffixes,
           denominator_tbl = denominators$n_patient_days,
-          multiplier = 100)
+          multiplier = 100, family = "rate",
+          cap = ifelse(output$usage_density_rate_table$factor %in%
+                         c("a", "w", "r"), NA_real_, 100))
       }
     }
     if (!is.na(joins[["antibiotic_utilization_table"]])) {
@@ -680,8 +670,11 @@ get_benchmark_data <- function(...) {
               .data$aware, .data$aware.y)) |>
           dplyr::select(!tidyselect::ends_with(".y")) |>
           dplyr::mutate(
+            # A row that joined from one side keeps the other side's absent
+            # contributing-patient count absent: a pooled figure stores none.
             dplyr::across(
-              dplyr::starts_with("n_"),
+              c(dplyr::starts_with("n_"),
+                -dplyr::starts_with("n_contributing_patients")),
               ~ tidyr::replace_na(.x, 0L)),
             dplyr::across(
               c(dplyr::starts_with("pooled_"),
@@ -690,10 +683,15 @@ get_benchmark_data <- function(...) {
                 dplyr::starts_with("ci_upper_")),
               ~ tidyr::replace_na(.x, NA_real_)))
 
+        # Only the single substances are bounded by the patient-days'
+        # whole; an ATC5 header sums substance-days and can pass 100 per 100.
         output$antibiotic_utilization_table <- fix_zero_event_ci(
           output$antibiotic_utilization_table, suffixes,
           denominator_tbl = denominators$n_patient_days,
-          multiplier = 100)
+          multiplier = 100, family = "rate",
+          cap = ifelse(
+            output$antibiotic_utilization_table$row_type == "substance",
+            100, NA_real_))
 
         # Re-sort after merge: ATC5 group, then header before substances
         output$antibiotic_utilization_table <-
@@ -741,7 +739,12 @@ get_benchmark_data <- function(...) {
           output$incidence_density_rate_table |>
           dplyr::full_join(tbl, dplyr::join_by("inf")) |>
           dplyr::mutate(
-            dplyr::across(dplyr::starts_with("n_"), ~tidyr::replace_na(.x, 0)),
+            # A row that joined from one side keeps the other side's absent
+            # contributing-patient count absent: a pooled figure stores none.
+            dplyr::across(
+              c(dplyr::starts_with("n_"),
+                -dplyr::starts_with("n_contributing_patients")),
+              ~tidyr::replace_na(.x, 0)),
             dplyr::across(
               c(dplyr::starts_with("pooled_"), dplyr::starts_with("q"),
                 dplyr::starts_with("ci_lower_"), dplyr::starts_with("ci_upper_")),
@@ -751,7 +754,7 @@ get_benchmark_data <- function(...) {
         output$incidence_density_rate_table <- fix_zero_event_ci(
           output$incidence_density_rate_table, suffixes,
           denominator_tbl = denominators$n_patient_days,
-          multiplier = 1000)
+          multiplier = 1000, family = "rate")
       }
     }
     if (!is.na(joins[["dev_ass_incidence_density_rate_table"]])) {
@@ -990,14 +993,28 @@ ensure_quartile_cols <- function(df) {
   df
 }
 
-# Recompute Poisson CIs for zero-event rows created by full_join or
+# Recompute the intervals of zero-event rows created by full_join or
 # upstream missing-level backfill.  A rate of 0 with a known denominator
-# has a valid CI (lower = 0, upper > 0). A denominator left empty, where the
-# dataset's counts were not joined, gives none.
+# has a valid interval (lower = 0, upper > 0) in its row's own family: the
+# exact gamma rate interval the wired tables print with for a rate or a
+# share of time, exact Poisson for the count tables that use it. `cap` is
+# the measure's whole, which a share's upper cannot pass, given per row as
+# a scalar or a vector standing to the table's rows; an `NA` whole leaves
+# the upper free for a row that is no share - an AWaRe or ATC5 aggregate of
+# substance-days, which count a shared day once per substance. A
+# denominator left empty, where the
+# dataset's counts were not joined, gives none. A row whose table already
+# decided it prints no interval keeps that: the flag says the row has no
+# interval on purpose, and a recomputed bound here would contradict it.
 fix_zero_event_ci <- function(tbl, suffixes, denominator_tbl,
                               denom_prefix = "total",
                               n_prefix = "n",
-                              multiplier = 100) {
+                              multiplier = 100,
+                              family = c("poisson", "rate"),
+                              cap = NULL) {
+  family <- rlang::arg_match(family)
+  if (!is.null(cap) && length(cap) > 1L && length(cap) != nrow(tbl))
+    rlang::abort("`cap` must be a single whole or one whole per row of `tbl`.")
   for (sfx in suffixes[suffixes != ""]) {
     n_col  <- paste0(n_prefix, sfx)
     ci_lo  <- paste0("ci_lower", sfx)
@@ -1006,9 +1023,25 @@ fix_zero_event_ci <- function(tbl, suffixes, denominator_tbl,
     if (all(c(n_col, ci_lo) %in% names(tbl)) &&
         d_col %in% names(denominator_tbl)) {
       zero <- !is.na(tbl[[n_col]]) & tbl[[n_col]] == 0 & is.na(tbl[[ci_lo]])
+      flag_col <- paste0("no_interval", sfx)
+      if (flag_col %in% names(tbl)) {
+        zero <- zero & !(tbl[[flag_col]] %in% TRUE)
+      }
       if (any(zero) && isTRUE(denominator_tbl[[d_col]] > 0)) {
-        ci <- neoipc_poisson_ci(0, denominator_tbl[[d_col]],
+        ci <- if (family == "rate")
+          .gamma_rate_ci(0, denominator_tbl[[d_col]], multiplier = multiplier)
+          else neoipc_poisson_ci(0, denominator_tbl[[d_col]],
                                  multiplier = multiplier)
+        if (!is.null(cap)) {
+          # `cap` stands per row: an `NA` row whole leaves the upper free,
+          # for a row - an AWaRe or ATC5 aggregate of substance-days, which
+          # count a shared day once per substance - that answers to no whole.
+          cap_row <- rep_len(cap, nrow(tbl))[which(zero)]
+          upper <- rep(ci$upper, length(cap_row))
+          bounded <- !is.na(cap_row)
+          upper[bounded] <- pmin(upper[bounded], cap_row[bounded])
+          ci$upper <- upper
+        }
         tbl[[ci_lo]][zero] <- ci$lower
         tbl[[ci_hi]][zero] <- ci$upper
       }
