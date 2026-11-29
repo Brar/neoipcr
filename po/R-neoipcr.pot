@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: neoipcr 0.0.0.9008\n"
 "Report-Msgid-Bugs-To: https://github.com/NeoIPC/neoipcr/issues\n"
-"POT-Creation-Date: 2026-11-28 15:45+0100\n"
+"POT-Creation-Date: 2026-11-29 07:32+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -16,85 +16,85 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
 
-#: R/calc-api.R:553
+#: R/calc-api.R:557
 msgid "No dataset to benchmark: pass at least one calculated dataset."
 msgstr ""
 
-#: R/calc-api.R:1100
+#: R/calc-api.R:1104
 #: R/calc-procedure-categories.R:45
 msgid "Procedure category"
 msgstr ""
 
-#: R/calc-api.R:1100
+#: R/calc-api.R:1104
 msgid "N"
 msgstr ""
 
-#: R/calc-api.R:1100
+#: R/calc-api.R:1104
 msgid "Pooled"
 msgstr ""
 
-#: R/calc-api.R:1100
+#: R/calc-api.R:1104
 msgid "Q1"
 msgstr ""
 
-#: R/calc-api.R:1100
+#: R/calc-api.R:1104
 msgid "Q2"
 msgstr ""
 
-#: R/calc-api.R:1100
+#: R/calc-api.R:1104
 msgid "Q3"
 msgstr ""
 
-#: R/calc-api.R:1359
+#: R/calc-api.R:1363
 #: R/infectious-agents.R:43
 msgid "Not in the list: %s."
 msgstr ""
 
-#: R/calc-api.R:1360
+#: R/calc-api.R:1364
 msgid "The infectious-agent tables count such a code in their Totals only, and no resistance category applies to it."
 msgstr ""
 
-#: R/calc-api.R:1493
+#: R/calc-api.R:1497
 msgid "the unnamed dataset"
 msgstr ""
 
-#: R/calc-api.R:1496
+#: R/calc-api.R:1500
 msgid "Left empty for %s: %s."
 msgstr ""
 
-#: R/calc-api.R:1504
+#: R/calc-api.R:1508
 msgid "%s was calculated before calculated datasets carried the versions of their rate definitions; calculate it again from its raw dataset to compare it."
 msgstr ""
 
-#: R/calc-api.R:1515
+#: R/calc-api.R:1519
 msgid "Each such table keeps the rows of the datasets joined into it; a figure takes no rows from a dataset for which it is left empty, and any other such table leaves that dataset's columns empty."
 msgstr ""
 
-#: R/calc-api.R:2268
+#: R/calc-api.R:2270
 msgid "The calculated dataset has no slot %s."
 msgstr ""
 
-#: R/calc-api.R:2280
+#: R/calc-api.R:2282
 msgid "%s has no measure %s."
 msgstr ""
 
-#: R/calc-api.R:2286
+#: R/calc-api.R:2288
 msgid "A withheld coordinate of %s must name its row by its key columns, %s."
 msgstr ""
 
-#: R/calc-api.R:2293
+#: R/calc-api.R:2295
 msgid "%s has no part %s."
 msgstr ""
 
-#: R/calc-api.R:2299
+#: R/calc-api.R:2301
 msgid "A withheld coordinate of %s must name its rows by their key columns, %s."
 msgstr ""
 
-#: R/calc-api.R:2306
+#: R/calc-api.R:2308
 msgid "%s has no rows to key a withheld cell by."
 msgstr ""
 
-#: R/calc-api.R:2311
+#: R/calc-api.R:2313
 msgid "%s holds a single count, not a measure %s."
 msgstr ""
 
