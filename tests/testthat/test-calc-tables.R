@@ -389,7 +389,7 @@ test_that("secondary_bsi_rate_table has 3 types, all zero", {
   # nec, hap, ssi — no secondary BSI data in fixture
   expect_equal(nrow(result), 3L)
   expect_true(all(result$n == 0L))
-  expect_true(all(is.nan(result$pooled)))
+  expect_identical(result$pooled, rep(NA_real_, 3L))
 })
 
 # --- Reference surgery rate table ---
@@ -2751,8 +2751,12 @@ test_that("on a stay split across departments, the departments' infection counts
   cvc <- dt[dt$dev == "cvc", ]
   expect_equal(cvc$n, 1L)
   expect_equal(cvc$pooled, 1000 / 3)
-  # The department stays out of every device's quartiles - 3 CVC days are
-  # below the minimum of 50 - and stays in the pooled count and rate.
+  # The 3 CVC days stay below the minimum of 50, out of every device's
+  # quartiles. The table publishes its count and rate from the ungrouped
+  # chain, which does not key on departments, so this fixture shows nothing
+  # of the grouped device-associated grid dropping a department for want of
+  # risk time; only the incidence-density grid, keyed on both sides, carries
+  # a department whose stays hold no risk time.
   expect_equal(dt$quartile_departments, rep(0L, nrow(dt)))
   expect_equal(dt$n[dt$dev == "cvc"], 1L)
 })
@@ -2761,7 +2765,7 @@ test_that("a department holding infections but no risk time feeds the incidence 
   # make_infection_calc_test_ds(): two departments, one sepsis each, then
   # department 2's surveillance-end form removed. Its stay carries no
   # patient-days, so the department has no risk-time row, but its infection
-  # still belongs to it: the grid that feeds the rate tables keys on the
+  # still belongs to it: the incidence-density table's grid keys on the
   # departments of the risk time and the counts together, the missing side
   # standing at 0. Department 2 contributes its infection to the pooled
   # figures and stays out of the quartiles at 0 patient-days; department 1,
@@ -2787,6 +2791,9 @@ test_that("a department holding infections but no risk time feeds the incidence 
   expect_equal(as.character(dept2$inf), c("bsi", "hap", "nec", "si"))
   expect_equal(as.numeric(dept2$patient_days), rep(0, 4))
   expect_equal(dept2$n, c(1L, 0L, 0L, 1L))
+  # Over 0 patient-days the grouped rate is NA, not a division to read; the
+  # pooled row stands over the departments' risk time together.
+  expect_identical(dept2$rate, rep(NA_real_, 4))
 
   t <- get_incidence_density_rate_table(ds, use_cache = FALSE)
   bsi <- t[t$inf == "bsi", ]

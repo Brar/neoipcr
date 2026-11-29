@@ -396,7 +396,7 @@ get_antibiotic_utilization_table <- function(
   # where all its entries lack days.
   r <- dplyr::bind_rows(atc5_totals, substance_totals) |>
     dplyr::mutate(
-      pooled = .data$n / patient_days * 100) |>
+      pooled = .data$n / dplyr::na_if(patient_days, 0L) * 100) |>
     (\(d) dplyr::bind_cols(d, poisson_ci_cols(d$n, patient_days, multiplier = 100)))()
 
   if (include_quartiles) {

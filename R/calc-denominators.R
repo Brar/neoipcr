@@ -157,7 +157,8 @@ get_risk_time <- function(x, group_cols = NULL, use_cache = TRUE) {
     dplyr::mutate(
       dplyr::across(
         !tidyselect::all_of(c(group_cols,"patient_days")),
-        ~ .x / .data$patient_days * 100,
+        ~ dplyr::if_else(
+          .data$patient_days == 0L, NA_real_, .x / .data$patient_days * 100),
         .names = "{.col}_rate")) |>
     dplyr::rename_with(~ stringr::str_remove_all(.x, "days_")) |>
     cache(x, cache_key)

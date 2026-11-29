@@ -123,7 +123,7 @@ test_that("each secondary-BSI rate carries the share of the type's infections fo
   # A type without infections has nothing to follow up.
   nec <- pooled[pooled$event_type_key == "nec", ]
   expect_equal(nec$total_n, 0L)
-  expect_true(is.nan(nec$followup_rate))
+  expect_identical(nec$followup_rate, NA_real_)
 
   by_dept <- neoipcr:::get_secondary_bsi_rates(
     ds, group_cols = "enrollment_department_key", use_cache = FALSE) |>
@@ -134,7 +134,7 @@ test_that("each secondary-BSI rate carries the share of the type's infections fo
   expect_equal(by_dept$followup_n, c(1L, 1L, 0L))
   expect_equal(by_dept$followup_rate, c(50, 100, 0))
   expect_equal(by_dept$n, c(1L, 0L, 0L))
-  expect_equal(by_dept$rate, c(100, 0, NaN))
+  expect_identical(by_dept$rate, c(100, 0, NA_real_))
 })
 
 test_that("an infection recorded outside its stay counts for the stay's department", {

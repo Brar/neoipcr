@@ -1009,16 +1009,19 @@ ensure_quartile_cols <- function(df) {
   df
 }
 
-# Recompute Poisson CIs for zero-event rows created by full_join or
-# upstream missing-level backfill.  A rate of 0 with a known denominator
-# has a valid CI (lower = 0, upper > 0). A denominator left empty, where the
-# dataset's counts were not joined, gives none.
+# Repair a row a benchmark backfills: `full_join` or an upstream missing-level
+# fill leaves a row one dataset holds with a count of 0 and no rate or
+# interval on the other's side. Where that side's own denominator is known
+# and above 0, the row is a rate of 0 with its Poisson interval over those
+# patient-days, not an empty cell. Where the denominator is 0 or absent, the
+# rate and its bounds stay empty: a 0 rate would claim an exposure not there.
 fix_zero_event_ci <- function(tbl, suffixes, denominator_tbl,
                               denom_prefix = "total",
                               n_prefix = "n",
                               multiplier = 100) {
   for (sfx in suffixes[suffixes != ""]) {
     n_col  <- paste0(n_prefix, sfx)
+    pooled_col <- paste0("pooled", sfx)
     ci_lo  <- paste0("ci_lower", sfx)
     ci_hi  <- paste0("ci_upper", sfx)
     d_col  <- paste0(denom_prefix, sfx)
@@ -1028,6 +1031,8 @@ fix_zero_event_ci <- function(tbl, suffixes, denominator_tbl,
       if (any(zero) && isTRUE(denominator_tbl[[d_col]] > 0)) {
         ci <- neoipc_poisson_ci(0, denominator_tbl[[d_col]],
                                  multiplier = multiplier)
+        if (pooled_col %in% names(tbl))
+          tbl[[pooled_col]][zero] <- 0
         tbl[[ci_lo]][zero] <- ci$lower
         tbl[[ci_hi]][zero] <- ci$upper
       }

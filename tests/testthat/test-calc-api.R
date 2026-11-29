@@ -714,6 +714,84 @@ test_that("the benchmark holds the antibiotic group of no ATC5 code as one row c
   expect_equal(no_code$n_ref, ref_no_code$n)
 })
 
+test_that("the benchmark holds a substance the other dataset lacks as a rate of 0 over its own patient-days, with its interval", {
+  # The department used J01CA04 only; the reference recorded J01CR02. Each
+  # side backfills a row the other holds to a count of 0 over its own
+  # patient-days, so the rate is 0 with its Poisson interval, not an empty
+  # cell, and both directions carry it.
+  mk <- function(code) {
+    ds <- make_calc_test_ds()
+    ds$substanceDays$substance_code <- code
+    ds
+  }
+  own <- calculate_department_data(mk("J01CA04"), use_cache = FALSE)
+  ref <- calculate_reference_data(mk("J01CR02"), use_cache = FALSE)
+  ant <- get_benchmark_data(own = own, ref = ref)$antibiotic_utilization_table
+
+  # The reference recorded J01CR02, the department never used it.
+  cr02 <- ant[ant$row_id %in% "J01CR02", ]
+  expect_identical(cr02$n_own, 0L)
+  expect_identical(cr02$pooled_own, 0)
+  expect_identical(cr02$ci_lower_own, 0)
+  expect_equal(cr02$ci_upper_own,
+               neoipcr::neoipc_poisson_ci(0L, own$n_patient_days$total,
+                                            multiplier = 100)$upper)
+
+  # The department used J01CA04, the reference never recorded it.
+  ca04 <- ant[ant$row_id %in% "J01CA04", ]
+  expect_identical(ca04$n_ref, 0L)
+  expect_identical(ca04$pooled_ref, 0)
+  expect_identical(ca04$ci_lower_ref, 0)
+  expect_equal(ca04$ci_upper_ref,
+               neoipcr::neoipc_poisson_ci(0L, ref$n_patient_days$total,
+                                            multiplier = 100)$upper)
+})
+
+test_that("the benchmark keeps a backfilled rate and its bounds empty where that side has no patient-days", {
+  # The department's stays end at 0 patient-days; the reference recorded
+  # J01CR02 over its own patient-days. The department holds no denominator
+  # to carry a rate, so its backfilled reference row stays empty: a pooled
+  # 0 and its interval would claim an exposure the department does not have.
+  own_ds <- make_calc_test_ds()
+  own_ds$substanceDays$substance_code <- "J01CA04"
+  own_ds$surveillanceEndData$patient_days <- 0L
+  ref_ds <- make_calc_test_ds()
+  ref_ds$substanceDays$substance_code <- "J01CR02"
+  own <- calculate_department_data(own_ds, use_cache = FALSE)
+  ref <- calculate_reference_data(ref_ds, use_cache = FALSE)
+  ant <- get_benchmark_data(own = own, ref = ref)$antibiotic_utilization_table
+
+  cr02 <- ant[ant$row_id %in% "J01CR02", ]
+  expect_identical(cr02$n_own, 0L)
+  expect_true(is.na(cr02$pooled_own))
+  expect_true(is.na(cr02$ci_lower_own))
+  expect_true(is.na(cr02$ci_upper_own))
+})
+
+test_that("the benchmark fills the intervals of a third dataset's rows, not only the first two", {
+  # Three datasets, each on a substance the others lack. The third dataset's
+  # own and reference columns backfill to a 0 rate over their patient-days,
+  # with their intervals, as the second dataset's do.
+  mk <- function(code) {
+    ds <- make_calc_test_ds()
+    ds$substanceDays$substance_code <- code
+    ds
+  }
+  own <- calculate_department_data(mk("J01CA04"), use_cache = FALSE)
+  ref <- calculate_reference_data(mk("J01CR02"), use_cache = FALSE)
+  old <- calculate_reference_data(mk("J01CF01"), use_cache = FALSE)
+  ant <- get_benchmark_data(own = own, ref = ref, old = old)$antibiotic_utilization_table
+
+  cf01 <- ant[ant$row_id %in% "J01CF01", ]
+  expect_identical(cf01$n_old, 9L)
+  expect_identical(cf01$pooled_own, 0)
+  expect_identical(cf01$ci_lower_own, 0)
+  expect_gt(cf01$ci_upper_own, 0)
+  expect_identical(cf01$pooled_ref, 0)
+  expect_identical(cf01$ci_lower_ref, 0)
+  expect_gt(cf01$ci_upper_ref, 0)
+})
+
 test_that("a release of the infectious-agent list makes a calculated dataset incomparable only for the tables that read what it changed", {
   ds <- make_calc_test_ds()
   own <- calculate_department_data(ds, use_cache = FALSE)

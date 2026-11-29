@@ -30,6 +30,14 @@ get_dev_ass_incidence_density_rates <- function(
     dplyr::group_by(dplyr::across(tidyselect::all_of(
       c(group_cols,"dev")))) |>
     dplyr::summarise(n = dplyr::n(), .groups = "drop") |>
+    # A group the risk time lacks drops out here: the counts right-join onto
+    # it, so a department whose stays hold no surveillance-end form leaves the
+    # device-associated grid. The incidence-density grid keys on the
+    # departments of the risk time and the counts together and keeps such a
+    # department over 0 patient-days instead. Under the report pipeline's
+    # period filter, with the surveillance period set, no enrolment without a
+    # surveillance-end event remains, and every form that remains carries a
+    # risk-time row, so report data reaches both grids with its risk time.
     dplyr::right_join(
       get_risk_time(x, group_cols, use_cache) |>
         dplyr::select(
@@ -59,6 +67,8 @@ get_dev_ass_incidence_density_rates <- function(
           !tidyselect::all_of(c(group_cols)),
           names_to = "dev",
           values_to = "n") |>
+        # The ventilation grid joins onto the risk time the same way, so the
+        # same constraint on a group without risk time holds.
         dplyr::right_join(
           get_risk_time(x, group_cols, use_cache) |>
             dplyr::select(
@@ -71,7 +81,8 @@ get_dev_ass_incidence_density_rates <- function(
           by = c(group_cols,"dev"))) |>
     dplyr::mutate(
       n = tidyr::replace_na(.data$n, 0),
-      rate = .data$n / .data$days * 1000) |>
+      rate = dplyr::if_else(
+        .data$days == 0, NA_real_, .data$n / .data$days * 1000)) |>
     cache(x, cache_key)
 }
 
@@ -137,7 +148,9 @@ get_incidence_density_rates <- function(
 
   r |>
     dplyr::mutate(
-      rate = .data$n / .data$patient_days * 1000) |>
+      rate = dplyr::if_else(
+        .data$patient_days == 0L, NA_real_,
+        .data$n / .data$patient_days * 1000)) |>
     cache(x, cache_key)
 }
 
@@ -752,8 +765,10 @@ get_secondary_bsi_rates <- function(x, group_cols = NULL, use_cache = TRUE) {
   r |>
     dplyr::mutate(
       event_type_key = as.character(.data$event_type_key),
-      rate = .data$n / .data$followup_n * 100,
-      followup_rate = .data$followup_n / .data$total_n * 100) |>
+      rate = dplyr::if_else(
+        .data$followup_n == 0L, NA_real_, .data$n / .data$followup_n * 100),
+      followup_rate = dplyr::if_else(
+        .data$total_n == 0L, NA_real_, .data$followup_n / .data$total_n * 100)) |>
     cache(x, cache_key)
 }
 
