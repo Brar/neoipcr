@@ -210,7 +210,18 @@ validation_rules <- list(
        context = "infection_type", fun = validation_rule_61),
   list(id = 62L, level = "enrollment", event_types = "end",
        context = c("substance_code", "substance", "substance_days", "ab_days"),
-       fun = validation_rule_62))
+       fun = validation_rule_62),
+  # The rule numbers skip 63 to 65: the ids keep their gaps.
+  list(id = 66L, level = "event", event_types = "pro", severity = "warning",
+       context = c("wound_class", "procedure_code"),
+       fun = validation_rule_66),
+  list(id = 67L, level = "event", event_types = "pro", severity = "warning",
+       context = "procedure_code", fun = validation_rule_67),
+  list(id = 68L, level = "event", event_types = "pro", severity = "warning",
+       context = "procedure_code", fun = validation_rule_68),
+  list(id = 69L, level = "event", event_types = "pro", severity = "warning",
+       context = c("procedure_description", "procedure_code"),
+       fun = validation_rule_69))
 
 # How long an enrolment may stay active after its enrolment date before
 # rules 43 and 44 question it. A neonatal stay past four months is
@@ -866,7 +877,7 @@ validation_summary <- function(findings)
 #' | 4 | `enrollment_key` | `admOccurredAt`, `endOccurredAt` |
 #' | 5, 6 | `enrollment_key` | `status` |
 #' | 7, 8, 9, 10, 11 | `event_key` | `enrollment_status`, `end_status`, and the form's own status as `bsi_status`, `nec_status`, `hap_status`, `pro_status` or `ssi_status` |
-#' | 12, 13, 14, 15 | `event_key` | `enrolledAt`, `admOccurredAt`, `endOccurredAt`, and the event's date as `bsiOccurredAt`, `necOccurredAt`, `hapOccurredAt` or `proOccurredAt` |
+#' | 12, 13, 14, 15 | `event_key` | `enrolledAt`, `admOccurredAt`, `endOccurredAt` (missing when the stay has no surveillance-end date), and the event's date as `bsiOccurredAt`, `necOccurredAt`, `hapOccurredAt`, or `proOccurredAt` |
 #' | 17 | `enrollment_key` | `enrolledAt_this`, `endOccurredAt_this`, `enrolledAt_other`, `endOccurredAt_other` — one finding for each enrolment of an overlapping pair, naming the other's dates, so each overlap appears once from either side and an enrolment that overlaps two others appears twice |
 #' | 18 | `enrollment_key` | `patient_days`, `patient_days_calculated` |
 #' | 19 | `event_key` | `infection_type` |
