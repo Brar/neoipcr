@@ -14,6 +14,10 @@ section above it for the next changes.
 
 # neoipcr (development version)
 
+* Validation rules 12 to 15 now judge the beginning of the enrolment window on a stay without its surveillance-end
+  date: an event dated earlier than the enrolment date or the admission event is reported whether or not the stay
+  has that date, and an event after the window is judged only where it does. A finding whose stay lacks the
+  surveillance-end date keeps all four declared context fields, with `endOccurredAt` left missing.
 * A rate over a zero denominator is now `NA_real_` where it was the `Inf` or
   `NaN` of a division by zero: the risk time's per-day rates, the antibiotic
   utilization table's pooled rate, the incidence-density and
