@@ -268,8 +268,33 @@ section above it for the next changes.
   the clustering of episodes within patients and within departments, on counts, on a share, and on
   a mean; Kish's effective number of a department's patients; and the sparse-data,
   low-degrees-of-freedom, and few-patients flags beside the measure minima that cut a
-  lower limit. None of it is exported, and the quartile figures take the bootstrap
-  interval.
+  lower limit. None of it is exported. The reference surgery rate, device-associated incidence
+  density, secondary-BSI, and infectious-agent resistance tables' quartiles still take the
+  bootstrap interval; the tables below compute theirs with the order-statistic engine above.
+* The report's rate tables now compute their figures' intervals with this engine.
+  `get_usage_density_rate_table()`, `get_antibiotic_utilization_table()`, and
+  `get_incidence_density_rate_table()` store, beside each figure, the interval's
+  limits, its degrees of freedom, the effective count the
+  sparse-data flag tests, the sparse-data, low-degrees-of-freedom, and few-patients flags, and, for
+  a department's own figure, the number of its patients that contribute a positive denominator of
+  the row. `include_quartiles` now selects the clustering the figures take: `TRUE` builds the
+  reference table, pooling its figures over the departments and resting the department quartiles on
+  them, and `FALSE` builds a department's own table, whose intervals correct for the clustering of
+  the department's days within its patients. A share of patient-days — a device, a ventilatory
+  support, any antibiotic, a protective factor, a single substance — takes the exact binomial
+  (Clopper-Pearson) interval on an effective number of days, with the binomial design effect, so no
+  limit passes the measure's whole; a row that counts days per measure, an AWaRe category or an
+  ATC5 group header, takes the exact Poisson (gamma) interval on effective days, which can pass it.
+  A pooled 0, a full pooled share, a share whose days exceed their denominator, and a pool of fewer
+  than two departments store no limits, say so with `no_interval`, and are always flagged; a row
+  whose day count is missing stores no figure and a flag instead of stopping the calculation.
+* The department quartiles of these tables take the order-statistic interval: between the rates of
+  two of the departments that enter the row, at the innermost ranks whose binomial tails hold at
+  most two and a half per cent each. A side whose rank does not exist, or would rest on the lowest
+  or highest rank alone, is stored open: its limit is `NA` and its flag — `q1_ci_lower_open` and
+  its siblings — says so; a reader that gated on `!is.na(q1_ci_lower)` for all three quartiles at
+  once must read the per-side flags now. `q1_zero_note`, `zero_departments`, and
+  `entering_departments` say what an interval of [0, 0] covers.
 
 # neoipcr 0.0.0.9008
 

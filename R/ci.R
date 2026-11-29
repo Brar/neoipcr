@@ -866,7 +866,10 @@ bootstrap_quantile_ci <- function(events, exposure,
 #' otherwise the fallback for rows without a reference: Kish's effective
 #' number of the patients for a row that counts days, an effective count
 #' equal to the number of patients for the mean days per exposed patient and
-#' the operations per patient operated on, and 1 otherwise. A figure of 2 or
+#' the operations per patient operated on, and 1 otherwise. The `network`
+#' rung stands only for a caller holding a stored network effect per row;
+#' the wired tables compute their figures without one, so these take the
+#' fallback. A figure of 2 or
 #' more patients with a design effect of its own, without a reference, takes
 #' the larger of that fallback and its own, so that no interval falls below
 #' the figure's own estimate.
@@ -1088,15 +1091,24 @@ bootstrap_quantile_ci <- function(events, exposure,
 #' One row's figure from the cluster vectors that make it up: the design
 #' effect of [.department_design_effect()] over the clusters - the
 #' department's patients for its own figure, the departments for a pooled
-#' one -, the exact gamma interval of [.gamma_rate_ci()] on the counts and
-#' the exposure each divided by that effect, and the flags of
-#' [.figure_flags()]. Clusters whose denominator is 0 hold nothing of the
-#' row and are dropped before the effect is taken. The interval of a measure
-#' that cannot pass `cap` is cut at it, since the true value cannot lie
-#' beyond the whole. A pooled figure that carries no interval - a 0, a share
-#' that reaches its whole, a pool of fewer than two departments - stores no
-#' limits and is always flagged; a department's own 0 or full share keeps an
-#' interval over its fallback or network effect.
+#' one -, the exact interval of the row's `family` on the counts and the
+#' exposure each divided by that effect, and the flags of
+#' [.figure_flags()]. Clusters whose denominator is 0 or missing hold nothing
+#' of the row and are dropped before the effect is taken; a row with a
+#' missing numerator leaves the figure unknown, and the row stores that as no
+#' figure, flagged, rather than guessing over the rest. The `"binomial"`
+#' family, the shares of days, takes the exact Clopper-Pearson interval of
+#' [.clopper_pearson_ci()], whose bounds stand inside the whole without a
+#' cap; `"poisson"`, the day counts per measure, takes the exact gamma
+#' interval of [.gamma_rate_ci()], which can pass it. A pooled figure that
+#' carries no interval - a 0, a share that reaches or passes its whole, a
+#' pool of fewer than two departments, a figure whose sums overflow or whose
+#' working variance leaves no design effect estimable - stores no limits and
+#' is always flagged; a department's own 0 or full share keeps an interval
+#' over its
+#' fallback or network effect, while a department's share that passes its
+#' whole stores no limits as a pooled one does, since no printed interval
+#' may exclude its own figure.
 #'
 #' @param y Numeric vector >= 0. Each cluster's numerator of the row.
 #' @param w Numeric vector >= 0. Each cluster's denominator of the row, same
@@ -1108,8 +1120,8 @@ bootstrap_quantile_ci <- function(events, exposure,
 #'   patient-days, as in [.department_design_effect()].
 #' @param kish Numeric scalar or `NULL`. The Kish effective number for the
 #'   fallback, required for a day-count row without a reference.
-#' @param cap Numeric scalar or `NULL`. The measure's whole, where the
-#'   figure cannot exceed it: 100 for a share of days.
+#' @param family `"binomial"` for a share of days, `"poisson"` for a
+#'   measure that counts days per denominator, as §13.1.4 gives them.
 #'
 #' @returns A one-row tibble: `pooled`, `ci_lower`, `ci_upper`,
 #'   `effective_value`, `ci_df`, `no_interval`, `sparse_data`, `df_low`,
@@ -1122,13 +1134,14 @@ bootstrap_quantile_ci <- function(events, exposure,
                                role = c("own", "reference"),
                                counts_days = FALSE,
                                kish = NULL,
-                               cap = NULL) {
+                               family = c("poisson", "binomial")) {
   role <- rlang::arg_match(role)
+  family <- rlang::arg_match(family)
   check_number_decimal(multiplier, min = .Machine$double.eps)
   if (length(y) != length(w)) {
     rlang::abort(gettextf("%s and %s must have the same length.", "`y`", "`w`"))
   }
-  kept <- w > 0
+  kept <- !is.na(w) & w > 0
   if (!any(kept)) {
     # No cluster carries a denominator - the dataset may hold nothing at all:
     # the figure estimates nothing, and it stores that as no figure rather
@@ -1144,19 +1157,48 @@ bootstrap_quantile_ci <- function(events, exposure,
   w <- w[kept]
   S <- sum(w)
   Y <- sum(y)
-  pooled <- Y / S * multiplier
   n_contrib <- as.integer(sum(kept))
+  if (!is.finite(S) || !is.finite(Y)) {
+    # The inputs fit in doubles and their sums do not: no pooled denominator
+    # or count is left to estimate a figure from, and no interval over an
+    # infinite sum carries a value.
+    flags <- .figure_flags(
+      n_patients = if (role == "own") n_contrib else NULL,
+      no_interval = TRUE)
+    return(tibble::tibble(
+      pooled = NA_real_, ci_lower = NA_real_, ci_upper = NA_real_,
+      effective_value = NA_real_, ci_df = NA_real_,
+      no_interval = TRUE, sparse_data = flags$sparse_data,
+      df_low = flags$df_low, few_patients = flags$few_patients,
+      n_contributing_patients = if (role == "own") n_contrib else NA_integer_))
+  }
 
-  de <- .design_effect(y, w, family = "poisson")
+  if (anyNA(y)) {
+    # A cluster's missing numerator leaves the row's figure unknown - the
+    # row keeps the cluster, whose day count a surveillance rule reports -
+    # so the table stands and the row says it holds no figure.
+    flags <- .figure_flags(
+      n_patients = if (role == "own") n_contrib else NULL,
+      no_interval = TRUE)
+    return(tibble::tibble(
+      pooled = NA_real_, ci_lower = NA_real_, ci_upper = NA_real_,
+      effective_value = NA_real_, ci_df = NA_real_,
+      no_interval = TRUE, sparse_data = flags$sparse_data,
+      df_low = flags$df_low, few_patients = flags$few_patients,
+      n_contributing_patients = if (role == "own") n_contrib else NA_integer_))
+  }
+  de <- .design_effect(y, w, family = family)
+  pooled <- Y / S * multiplier
   is_zero <- Y == 0
-  is_full <- !is.null(cap) && pooled >= cap
+  is_full <- family == "binomial" && Y == S
+  exceeds <- family == "binomial" && Y > S
   if (role == "own") {
     dd <- .department_design_effect(
       own = if (identical(de$status, "ok"))
         list(effect = de$effect, df = de$df) else NULL,
       counts_days = counts_days,
       is_zero = is_zero,
-      is_full_share = is_full,
+      is_full_share = is_full || exceeds,
       denominator = S,
       numerator = Y,
       n_patients = n_contrib,
@@ -1164,7 +1206,10 @@ bootstrap_quantile_ci <- function(events, exposure,
     effect <- dd$effect
     ci_df <- dd$df
     df_flag <- dd$own_df
-    no_interval <- FALSE
+    # A department's own 0 and full share keep an interval over the fallback;
+    # only a share that passes its whole loses one, as no printed interval
+    # may exclude its own figure.
+    no_interval <- exceeds
   } else {
     # A pooled figure takes the design effect of the departments as clusters;
     # its degrees of freedom are the pooled interval's own, and the
@@ -1172,22 +1217,29 @@ bootstrap_quantile_ci <- function(events, exposure,
     effect <- if (identical(de$status, "ok")) de$effect else 1
     ci_df <- de$df
     df_flag <- de$df
-    no_interval <- is_zero || is_full || length(y) < 2L
+    no_interval <- is_zero || is_full || exceeds || length(y) < 2L ||
+      identical(de$status, "not_estimable")
   }
 
   if (no_interval) {
     lower <- NA_real_
     upper <- NA_real_
+  } else if (family == "binomial") {
+    # The exact Clopper-Pearson interval on an effective number of days: its
+    # bounds stand inside the whole by construction, so no clip is needed,
+    # and a 0 or a full share rests on the fallback's effective days.
+    ci <- .clopper_pearson_ci(Y / effect, S / effect, scale = multiplier)
+    lower <- ci$lower
+    upper <- ci$upper
   } else {
     ci <- .gamma_rate_ci(Y / effect, S / effect, multiplier = multiplier)
     lower <- ci$lower
     upper <- ci$upper
-    if (!is.null(cap)) {
-      lower <- max(lower, 0)
-      upper <- min(upper, cap)
-    }
   }
-  effective <- if (counts_days) S / effect else Y / effect
+  # The flag quantity of §13.1.2 for every wired row, day-count rows
+  # included: the count the row makes, divided by the effect its interval
+  # takes - so a 0 stays a 0 and is flagged.
+  effective <- Y / effect
   flags <- .figure_flags(
     effective_value = effective,
     df = df_flag,

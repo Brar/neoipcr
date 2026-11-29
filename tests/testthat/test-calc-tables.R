@@ -2463,8 +2463,8 @@ test_that("the secondary-BSI rate's quartiles take only the departments that fol
 # open-sided quartile bounds each figure stores beside its limits.
 
 test_that("a pooled 0 and a pooled full share print no interval, always flagged", {
-  # Department 1: four patients with 100 days each, 40 of antibiotic days,
-  # and none of central line; department 2 the same; so `pvc` pools to 0 over
+  # Two departments of two patients each, 100 days per stay with every day
+  # an antibiotic day and none with a central line: `pvc` pools to 0 over
   # positive days and `ab` to 100% of the days.
   ds <- make_clustered_calc_test_ds(tibble::tribble(
     ~patient_key, ~department_key, ~patient_days, ~ab_days,
@@ -2539,29 +2539,36 @@ test_that("a figure on fewer than nine patients is flagged, one on nine is not",
 test_that("a department's 0 on days without a reference rests on Kish's effective number of its patients", {
   # Department 4: days of 300 and 10 over two patients, no central line
   # anywhere. A 0 is never its own design effect, so the row falls back to
-  # Kish's effective number of the patients as its effective denominator.
+  # the effect that makes Kish's effective number its effective denominator -
+  # §13.1.4 item 3. Its interval is that of the row's own family, a share of
+  # days, on the days divided by this effect; the flag stands on the
+  # effective count of days, the 0 itself (§13.1.2).
   ds <- make_cluster_interval_test_ds(departments = 4)
   r <- get_usage_density_rate_table(ds, use_cache = FALSE,
                                     include_quartiles = FALSE)
   cvc <- r[r$factor == "cvc", ]
   kish <- neoipcr:::.kish_effective_number(c(300, 10))
 
-  expect_equal(cvc$effective_value, kish, tolerance = 1e-9)
+  expect_equal(cvc$effective_value, 0)
   expect_true(cvc$sparse_data)
+  expect_equal(cvc$ci_lower, 0)
+  expect_equal(cvc$ci_upper,
+               neoipcr:::.clopper_pearson_ci(0, kish, scale = 100)$upper)
 })
 
-test_that("a 0 on days keeps an upper limit the raw days could not give, capped at the measure's whole", {
+test_that("a 0 on days keeps an upper limit the raw days could not give, inside the measure's whole", {
   # Department 4's cvc row again: over Kish's effective number, barely one
-  # patient's worth, the 0's interval reaches past the 100 days per 100 and
-  # is cut there - while the raw 310 days would put the upper at 1.19,
-  # understating what the clustering of its days in two patients hides.
+  # patient's worth, the share's Clopper-Pearson upper reaches 96.9 per 100 -
+  # inside the whole without a cap, which §13.1.4 item 3 is built to keep -
+  # while the raw 310 days would put the upper at 1.19, understating what
+  # the clustering of its days in two patients hides.
   ds <- make_cluster_interval_test_ds(departments = 4)
   r <- get_usage_density_rate_table(ds, use_cache = FALSE,
                                     include_quartiles = FALSE)
   cvc <- r[r$factor == "cvc", ]
 
   expect_equal(cvc$pooled, 0)
-  expect_equal(cvc$ci_upper, 100)
+  expect_lt(cvc$ci_upper, 100)
   expect_gt(cvc$ci_upper,
             neoipcr:::.gamma_rate_ci(0, 310, multiplier = 100)$upper)
   expect_true(cvc$sparse_data)
@@ -2580,15 +2587,16 @@ test_that("a department's Reserve row at 0 keeps its upper limit on the Kish fal
   r <- get_usage_density_rate_table(ds, use_cache = FALSE,
                                     include_quartiles = FALSE)
   reserve <- r[r$factor == "r", ]
+  kish <- neoipcr:::.kish_effective_number(c(300, 10))
 
   expect_equal(reserve$pooled, 0)
   expect_gt(reserve$ci_upper, 100)
-  expect_equal(reserve$effective_value,
-               neoipcr:::.kish_effective_number(c(300, 10)),
-               tolerance = 1e-9)
+  # The flag tests the effective count of days, the 0 itself (§13.1.2); the
+  # gamma upper stands on the denominator's days divided by the Kish-fallen
+  # effect, which is Kish's effective number.
+  expect_equal(reserve$effective_value, 0)
   expect_equal(reserve$ci_upper,
-               neoipcr:::.gamma_rate_ci(0, reserve$effective_value,
-                                        multiplier = 100)$upper)
+               neoipcr:::.gamma_rate_ci(0, kish, multiplier = 100)$upper)
   expect_true(reserve$sparse_data)
 })
 
@@ -2638,7 +2646,7 @@ test_that("a department's own AWaRe row over 100 keeps an interval above its fig
   expect_gt(watch$ci_upper, 100)
 })
 
-test_that("an ATC5 header of co-administered substances keeps its interval past 100 per 100 patient-days, its substance rows capped", {
+test_that("an ATC5 header of co-administered substances keeps its interval past 100 per 100 patient-days, its substance rows inside the whole", {
   # Two substances of one ATC5 group over both days of each department's
   # patient: the header's group days double-count the shared days and pass
   # the whole, while each substance stands at 100 per 100 - a full share
@@ -2751,10 +2759,13 @@ test_that("the substance table's reference figures come from the wired engine, d
   expected <- .wired_rate_figure(c(80, 90, 80, 15, 200),
                                  c(400, 360, 220, 310, 200),
                                  multiplier = 100, role = "reference",
-                                 counts_days = TRUE, cap = 100)
+                                 counts_days = TRUE, family = "binomial")
   expect_equal(amx$ci_lower, expected$ci_lower)
   expect_equal(amx$ci_upper, expected$ci_upper)
   expect_equal(amx$effective_value, expected$effective_value)
+  # A share of days takes Clopper-Pearson on the effective days, whose upper
+  # stands inside the whole without a cap (§13.1.4 item 3).
+  expect_lte(amx$ci_upper, 100)
 })
 
 test_that("a substance standing in one department keeps its zero-department count and open bounds", {
@@ -2824,3 +2835,112 @@ test_that("a department without a single patient-day enters no quartile and brea
   expect_equal(spar$zero_departments, 4L)
 })
 
+
+test_that("the cache serves each clustering role its own figures and never the other's", {
+  # include_quartiles now selects the clustering role: a department's own
+  # table clusters by patient, a reference's by department, and the two
+  # roles' figures differ. One cache entry may answer only the role it was
+  # built for; a request for the other role recomputes.
+  ds <- make_cluster_interval_test_ds()
+  ref <- get_usage_density_rate_table(ds, use_cache = TRUE,
+                                      include_quartiles = TRUE)
+  own <- get_usage_density_rate_table(ds, use_cache = TRUE,
+                                      include_quartiles = FALSE)
+  fresh <- get_usage_density_rate_table(ds, use_cache = FALSE,
+                                        include_quartiles = FALSE)
+
+  expect_identical(own$ci_upper, fresh$ci_upper)
+  expect_identical(own$effective_value, fresh$effective_value)
+  expect_identical(own$few_patients, fresh$few_patients)
+  # Two roles over five departments do not cluster alike: the cached
+  # reference figures differ from the own ones.
+  expect_false(isTRUE(all.equal(own$ci_upper, ref$ci_upper)))
+  # And the reference request after an own-role build is served the
+  # reference figures, not the department-clustered ones.
+  ref2 <- get_usage_density_rate_table(ds, use_cache = TRUE,
+                                       include_quartiles = TRUE)
+  expect_identical(ref2$ci_upper, ref$ci_upper)
+
+  # The second builder over one dataset, so the entry the roles contend for
+  # is the same cache entry.
+  abx_ds <- make_cluster_interval_abx_test_ds()
+  abx_ref <- get_antibiotic_utilization_table(
+    abx_ds, use_cache = TRUE, include_quartiles = TRUE)
+  abx_own <- get_antibiotic_utilization_table(
+    abx_ds, use_cache = TRUE, include_quartiles = FALSE)
+  abx_fresh <- get_antibiotic_utilization_table(
+    abx_ds, use_cache = FALSE, include_quartiles = FALSE)
+  abx_ref2 <- get_antibiotic_utilization_table(
+    abx_ds, use_cache = TRUE, include_quartiles = TRUE)
+  expect_identical(abx_own$ci_upper, abx_fresh$ci_upper)
+  expect_false(isTRUE(all.equal(abx_own$ci_upper, abx_ref$ci_upper)))
+  expect_identical(abx_ref2$ci_upper, abx_ref$ci_upper)
+})
+
+test_that("a missing day count leaves the usage table standing and flags its row", {
+  # Rule 18 reports a stay with a missing patient-days value but keeps the
+  # stay; the table must neither stop on it nor divide by it. One stay's
+  # central line count is missing, one stay's patient-days are.
+  stays <- tibble::tribble(
+    ~patient_key, ~department_key, ~patient_days, ~cvc_days, ~ab_days,
+    1L, 1L, 100L, 10L,  20L,
+    2L, 1L, 120L, NA,   20L,
+    3L, 1L, NA,   10L,  20L,
+    4L, 1L, 100L, 10L,  20L)
+  r <- get_usage_density_rate_table(
+    make_clustered_calc_test_ds(stays), use_cache = FALSE,
+    include_quartiles = FALSE)
+
+  cvc <- r[r$factor == "cvc", ]
+  expect_true(is.na(cvc$pooled))
+  expect_true(cvc$no_interval)
+  expect_true(cvc$sparse_data)
+  expect_true(all(is.na(c(cvc$ci_lower, cvc$ci_upper))))
+
+  # The stay of no knowable risk time enters no denominator: the antibiotic
+  # row divides its 60 days by the three known stays' 320 patient-days.
+  ab <- r[r$factor == "ab", ]
+  expect_equal(ab$pooled, 60 / 320 * 100)
+  expect_false(ab$no_interval)
+})
+
+test_that("a device row above its whole stores no limits, own and pooled", {
+  # 134 recorded central line days over 120 patient-days: an exception to
+  # rule 51 lets such a stay through, and no printed interval may exclude its
+  # own figure (§13.1.4 item 3, §13.1.2).
+  stays <- tibble::tribble(
+    ~patient_key, ~department_key, ~patient_days, ~cvc_days,
+     1L, 1L, 12L, 14L,  2L, 1L, 12L, 14L,  3L, 1L, 12L, 14L,
+     4L, 1L, 12L, 14L,  5L, 1L, 12L, 13L,  6L, 1L, 12L, 13L,
+     7L, 1L, 12L, 13L,  8L, 1L, 12L, 13L,  9L, 1L, 12L, 13L,
+    10L, 1L, 12L, 13L)
+  for (quartiles in c(TRUE, FALSE)) {
+    r <- get_usage_density_rate_table(
+      make_clustered_calc_test_ds(stays), use_cache = FALSE,
+      include_quartiles = quartiles)
+    cvc <- r[r$factor == "cvc", ]
+    expect_equal(cvc$pooled, 134 / 120 * 100)
+    expect_true(cvc$no_interval)
+    expect_true(cvc$sparse_data)
+    expect_true(all(is.na(c(cvc$ci_lower, cvc$ci_upper))))
+  }
+})
+
+test_that("a backfilled level carries the open bounds and note of a row without quartiles", {
+  # A dataset written before a level's column existed leaves the level to the
+  # padding; like every row the quartile gate drops, its bounds stand open
+  # with no zero-department note and no department counts - not NA flags.
+  ds <- make_cluster_interval_test_ds()
+  ds$surveillanceEndData$pvc_days <- NULL
+  r <- get_usage_density_rate_table(ds, use_cache = FALSE,
+                                    include_quartiles = TRUE)
+  pvc <- r[r$factor == "pvc", ]
+
+  expect_equal(pvc$pooled, 0)
+  open_sides <- paste0("q", rep(1:3, each = 2L), "_ci_",
+                       rep(c("lower", "upper"), 3L), "_open")
+  expect_true(all(unlist(pvc[open_sides], use.names = FALSE)))
+  expect_false(pvc$q1_zero_note)
+  expect_true(is.na(pvc$zero_departments))
+  expect_true(is.na(pvc$entering_departments))
+})

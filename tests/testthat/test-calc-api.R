@@ -2688,19 +2688,19 @@ test_that("get_benchmark_data gives a row of the resistance rates the reference 
     joined <- benchmark[[slot]]
     gcr <- joined[joined$abr == "3gcr", ]
     lacking <- !gcr$node_id %in% source$node_id[source$abr == "3gcr"]
-     expect_identical(sort(gcr$node_id[lacking]),
-                      if (slot == ontology)
-                        c("LPSN|genus/klebsiella",
-                          "LPSN|species/klebsiella-pneumoniae")
-                      else character(),
-                      label = slot)
-     expect_identical(gcr$quartile_departments_ref,
-                      dplyr::if_else(lacking, 0L, 5L), label = slot)
-     vre <- joined[joined$abr == "vre", ]
-     expect_gt(nrow(vre), 0L)
-     expect_identical(vre$quartile_departments_ref, rep(0L, nrow(vre)),
-                      label = slot)
-   }
+    expect_identical(sort(gcr$node_id[lacking]),
+                     if (slot == ontology)
+                       c("LPSN|genus/klebsiella",
+                         "LPSN|species/klebsiella-pneumoniae")
+                     else character(),
+                     label = slot)
+    expect_identical(gcr$quartile_departments_ref,
+                     dplyr::if_else(lacking, 0L, 5L), label = slot)
+    vre <- joined[joined$abr == "vre", ]
+    expect_gt(nrow(vre), 0L)
+    expect_identical(vre$quartile_departments_ref, rep(0L, nrow(vre)),
+                     label = slot)
+  }
  })
 
 # Interval wiring on the joined benchmark: the reference side keeps what the
@@ -2811,14 +2811,16 @@ test_that("the calculation pipeline leaves a split stay's infection and days in 
   expect_equal(risk_time$patient_days, 100L)
 })
 
-test_that("a benchmark's backfilled zero share rests on its row's family, capped at the measure's whole", {
+test_that("a benchmark's backfilled zero row takes the repair's gamma interval, capped at the measure's whole", {
   # One department of two patient-days using no sparfloxacin: the
-  # reference's substance row joins down to a 0 over those two days. The
-  # gamma rate family puts that zero's upper at 184.4 per 100 and the
-  # exact-Poisson machinery of `stats::poisson.test()` at 149.8 - a single
-  # substance cannot pass the patient-days' whole either way - and the row's
-  # family is the gamma rate one the table itself prints with, so the cap at
-  # 100 decides.
+  # reference's substance row joins down to a 0 over those two days, and the
+  # repair backfills it with the exact gamma interval. The gamma rate family
+  # and `stats::poisson.test()` agree at a 0: both exact intervals run on the
+  # same chi-squared(2) quantile, and both put this zero's upper at 184.4 per
+  # 100 (qgamma(.975, shape = 1) / 2 * 100), so the cap at 100 decides what
+  # the row prints. A wired share row computes its own 0 elsewhere, on its
+  # family: the builders' tests in test-calc-tables.R pin that, and the
+  # repair divides over the raw days without the design effect of §13.1.3.
   own_ds <- make_clustered_calc_test_ds(tibble::tibble(
     patient_key = 1L, department_key = 1L, patient_days = 2L, ab_days = 0L))
   own <- calculate_department_data(own_ds, use_cache = FALSE)

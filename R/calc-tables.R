@@ -150,7 +150,12 @@ check_ds_and_try_get_table <- function(
 
   # First try, if it's a report dataset because in that case it already contains
   # the table and we can just return it (potentially after removing the quartile
-  # columns)
+  # columns). A stored dataset's tables are of its own kind - a reference
+  # dataset holds the pooled figures, a report dataset the department's own -
+  # so the dataset type, not `include_quartiles`, says which clustering role
+  # the stored table answers; `include_quartiles` only asks a stored reference
+  # table for its figures without the quartile columns. The quartile refusal
+  # above keeps a report dataset from ever answering a reference request.
   if(is_neoipcr_rep_ds(x))
   {
     # NEOIPC-PERMANENT(dataset-format): never drop this refusal. A calculated
@@ -174,24 +179,16 @@ check_ds_and_try_get_table <- function(
   }
 
   # Then try if we can find a cached table we can use.
-  # If we find a cached version we need to check if it includes quartiles.
-  # If it does but they are not requested, we just return a copy with the
-  # quartiles removed.
-  # If it does not but they were requested, we need to recalculate the table
-  # with quartiles
-  # Otherwise we can just return it.
+  # The quartile columns mark the clustering role the table was built for:
+  # only the reference builder computes them, and the two roles' figures
+  # differ, so a cached table serves its own role and never the other - the
+  # reference figures stripped of their quartiles are not a department's own
+  # table. On a role mismatch the caller recomputes, and the cache keeps the
+  # role most recently asked for.
   if(use_cache && !is.null(r <- get_cached(x, table_name))) {
-    if(!include_quartiles) {
-      if(any(c("q1", "q2", "q3") %in% rlang::names2(r))) {
-        return(
-          r |>
-            dplyr::select(!tidyselect::any_of(quartile_cols)))
-      }
-
+    has_quartiles <- all(c("q1", "q2", "q3") %in% rlang::names2(r))
+    if(include_quartiles == has_quartiles)
       return(r)
-    } else if (all(c("q1", "q2", "q3") %in% rlang::names2(r))) {
-      return(r)
-    }
   }
 
   # The hierarchy-pair refusal guards recomputation, not a stored
@@ -237,7 +234,12 @@ get_usage_density_rate_table <- function(
     dplyr::filter(.data$patient_days > 0)
   clusters <- if (reference)
     departments
-    else get_risk_time(x, group_cols = "patient_key", use_cache = use_cache)
+    else get_risk_time(x, group_cols = "patient_key", use_cache = use_cache) |>
+      # A stay whose patient-days are missing is not measurable and enters no
+      # figure, the way a stay of no risk time does not: the surveillance-end
+      # rule reports the missing count and keeps the stay, and the table
+      # divides over the stays that count.
+      dplyr::filter(!is.na(.data$patient_days) & .data$patient_days > 0)
   cluster_days <- clusters$patient_days
   kish <- if (!reference && any(cluster_days > 0))
     .kish_effective_number(cluster_days[cluster_days > 0]) else NULL
@@ -264,10 +266,14 @@ get_usage_density_rate_table <- function(
   # and non-invasive ventilation tallies are exclusive, a day counted in
   # both being the data error the surveillance-end rules flag - while the
   # total antibiotic day counts a day once however many substances ran on it,
-  # so those rows answer to the 100 per 100 patient-days' whole. The AWaRe rows
-  # do not: the reporting aggregates substance-days into the categories, and
-  # a shared day stands in each substance's tally, so an `a`, `w` or `r`
-  # figure can pass the whole. Only the bounded rows take the cap.
+  # so those rows answer to the 100 per 100 patient-days' whole and take the
+  # share family: the binomial design effect and the Clopper-Pearson
+  # interval, whose bounds stand inside that whole (§13.1.4 item 3). The
+  # AWaRe rows do not: the reporting aggregates substance-days into the
+  # categories, and a shared day stands in each substance's tally, so an
+  # `a`, `w` or `r` figure can pass the whole; they keep the day-count
+  # family, the Poisson design effect and the gamma interval over effective
+  # days, free to pass it.
   aware_facs <- c("a", "w", "r")
   wired <- if (length(facs) > 0L)
     dplyr::bind_cols(
@@ -277,7 +283,7 @@ get_usage_density_rate_table <- function(
                            cluster_days,
                            multiplier = 100, role = wired_role,
                            counts_days = TRUE, kish = kish,
-                           cap = if (f %in% aware_facs) NULL else 100))))
+                           family = if (f %in% aware_facs) "poisson" else "binomial"))))
     else .wired_figure_columns("factor")
   r <- r |>
     dplyr::full_join(wired, dplyr::join_by("factor")) |>
@@ -373,8 +379,11 @@ get_usage_density_rate_table <- function(
   missing <- setdiff(expected_levels, r$factor)
   if(length(missing) > 0) {
     # Every level absent from the data still prints its row: a 0 over the
-    # denominator that is the same for every level of this table, capped as
-    # its wired sibling would be - the AWaRe rows with no whole to cap at.
+    # denominator that is the same for every level of this table, wired as
+    # its sibling would be - the AWaRe rows on the day-count family, the
+    # others on the share family. The row was not there to be given the
+    # quartiles, so it carries the open bounds and the no-note of a row
+    # without them.
     r <- r |>
     dplyr::bind_rows(
       dplyr::bind_cols(
@@ -383,7 +392,17 @@ get_usage_density_rate_table <- function(
           .wired_rate_figure(rep(0, length(cluster_days)), cluster_days,
                              multiplier = 100, role = wired_role,
                              counts_days = TRUE, kish = kish,
-                             cap = if (f %in% aware_facs) NULL else 100)))))
+                             family = if (f %in% aware_facs) "poisson" else "binomial")))))
+    if (include_quartiles)
+      r <- r |>
+        dplyr::mutate(
+          q1_ci_lower_open = tidyr::replace_na(.data$q1_ci_lower_open, TRUE),
+          q1_ci_upper_open = tidyr::replace_na(.data$q1_ci_upper_open, TRUE),
+          q2_ci_lower_open = tidyr::replace_na(.data$q2_ci_lower_open, TRUE),
+          q2_ci_upper_open = tidyr::replace_na(.data$q2_ci_upper_open, TRUE),
+          q3_ci_lower_open = tidyr::replace_na(.data$q3_ci_lower_open, TRUE),
+          q3_ci_upper_open = tidyr::replace_na(.data$q3_ci_upper_open, TRUE),
+          q1_zero_note = tidyr::replace_na(.data$q1_zero_note, FALSE))
   }
 
   r |>
@@ -452,7 +471,12 @@ get_antibiotic_utilization_table <- function(
   cluster_col <- if (reference) "enrollment_department_key" else "patient_key"
   clusters <- if (reference)
     departments
-    else get_risk_time(x, group_cols = "patient_key", use_cache = use_cache)
+    else get_risk_time(x, group_cols = "patient_key", use_cache = use_cache) |>
+      # A stay whose patient-days are missing is not measurable and enters no
+      # figure, the way a stay of no risk time does not: the surveillance-end
+      # rule reports the missing count and keeps the stay, and the table
+      # divides over the stays that count.
+      dplyr::filter(!is.na(.data$patient_days) & .data$patient_days > 0)
   cluster_days <- clusters$patient_days
   kish <- if (!reference && any(cluster_days > 0))
     .kish_effective_number(cluster_days[cluster_days > 0]) else NULL
@@ -483,9 +507,12 @@ get_antibiotic_utilization_table <- function(
       dplyr::left_join(cluster_num, by = c("row_id", cluster_col)) |>
       dplyr::mutate(y = tidyr::replace_na(.data$y, 0L))
   # A single substance runs at most on every patient-day, so its row answers
-  # to the 100 per 100 patient-days' whole. An ATC5 header sums its
+  # to the 100 per 100 patient-days' whole and takes the share family: the
+  # binomial design effect and the Clopper-Pearson interval, whose bounds
+  # stand inside that whole (§13.1.4 item 3). An ATC5 header sums its
   # substances' days, which count a shared day once per substance, so the
-  # header's figure can pass the whole and takes no cap.
+  # header's figure can pass the whole; it keeps the day-count family, the
+  # Poisson design effect and the gamma interval, free to pass it.
   atc5_rows <- unique(atc5_totals$row_id)
   wired <- if (length(rows) > 0L)
     dplyr::bind_cols(
@@ -494,7 +521,7 @@ get_antibiotic_utilization_table <- function(
         .wired_rate_figure(grid$y[grid$row_id %in% id], cluster_days,
                            multiplier = 100, role = wired_role,
                            counts_days = TRUE, kish = kish,
-                           cap = if (id %in% atc5_rows) NULL else 100))))
+                           family = if (id %in% atc5_rows) "poisson" else "binomial"))))
     else .wired_figure_columns("row_id")
 
   r <- totals |>
