@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: neoipcr 0.1.0\n"
 "Report-Msgid-Bugs-To: https://github.com/NeoIPC/neoipcr/issues\n"
-"POT-Creation-Date: 2026-11-28 14:19+0100\n"
+"POT-Creation-Date: 2026-11-29 22:56+0100\n"
 "PO-Revision-Date: 2025-05-27 16:56+0200\n"
 "Last-Translator: Brar Piening <brar.piening@charite.de>\n"
 "Language-Team: NeoIPC-Support <NeoIPC-Support@charite.de>\n"
@@ -16,59 +16,59 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-#: R/calc-api.R:538
+#: R/calc-api.R:555
 msgid "No dataset to benchmark: pass at least one calculated dataset."
 msgstr ""
 
-#: R/calc-api.R:955
+#: R/calc-api.R:974
 msgid "Procedure category"
 msgstr ""
 
-#: R/calc-api.R:955
+#: R/calc-api.R:974
 msgid "N"
 msgstr ""
 
-#: R/calc-api.R:955
+#: R/calc-api.R:974
 msgid "Pooled"
 msgstr ""
 
-#: R/calc-api.R:955
+#: R/calc-api.R:974
 msgid "Q1"
 msgstr "Q₁"
 
-#: R/calc-api.R:955
+#: R/calc-api.R:974
 msgid "Q2"
 msgstr "Q₂"
 
-#: R/calc-api.R:955
+#: R/calc-api.R:974
 msgid "Q3"
 msgstr "Q₃"
 
-#: R/calc-api.R:1227 R/infectious-agents.R:43
+#: R/calc-api.R:1251 R/infectious-agents.R:43
 msgid "Not in the list: %s."
 msgstr ""
 
-#: R/calc-api.R:1228
+#: R/calc-api.R:1252
 msgid ""
 "The infectious-agent tables count such a code in their Totals only, and no "
 "resistance category applies to it."
 msgstr ""
 
-#: R/calc-api.R:1361
+#: R/calc-api.R:1385
 msgid "the unnamed dataset"
 msgstr ""
 
-#: R/calc-api.R:1364
+#: R/calc-api.R:1388
 msgid "Left empty for %s: %s."
 msgstr ""
 
-#: R/calc-api.R:1372
+#: R/calc-api.R:1396
 msgid ""
 "%s was calculated before calculated datasets carried the versions of their "
 "rate definitions; calculate it again from its raw dataset to compare it."
 msgstr ""
 
-#: R/calc-api.R:1383
+#: R/calc-api.R:1407
 msgid ""
 "Each such table keeps the rows of the datasets joined into it; a figure "
 "takes no rows from a dataset for which it is left empty, and any other such "
@@ -162,27 +162,27 @@ msgid ""
 "calculate it again from its raw dataset."
 msgstr ""
 
-#: R/calc-tables.R:980
+#: R/calc-tables.R:863
 msgid "%s must be a data frame."
 msgstr ""
 
-#: R/calc-tables.R:985
+#: R/calc-tables.R:868
 msgid "%s lacks a required column:"
 msgstr ""
 
-#: R/calc-tables.R:987
+#: R/calc-tables.R:870
 msgid "%s lacks required columns:"
 msgstr ""
 
-#: R/calc-tables.R:991
+#: R/calc-tables.R:874
 msgid "%s and %s must be %s columns."
 msgstr ""
 
-#: R/calc-tables.R:994
+#: R/calc-tables.R:877
 msgid "Every window needs %s, with neither date missing."
 msgstr ""
 
-#: R/calc-tables.R:997
+#: R/calc-tables.R:880
 msgid "Every window must have a non-missing %s."
 msgstr ""
 
