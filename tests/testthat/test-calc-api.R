@@ -2914,7 +2914,7 @@ test_that("withhold_cells blanks the row's measures and keeps what places the ro
   expect_true(neoipcr:::withheld_is_withheld(
     own$withheld, "incidence_density_rate_table", part = "n",
     keys = c(inf = "bsi")))
-  expect_error(check_neoipcr_rep_ds(own), NA)
+  expect_error(neoipcr:::check_neoipcr_rep_ds(own), NA)
 })
 
 test_that("withhold_cells blanks one named measure under a part coordinate", {
@@ -2939,6 +2939,109 @@ test_that("withhold_cells blanks a figure part's measures and keeps its axis", {
   expect_false(any(is.na(density$birth_weight)))
   other <- own$birth_weight_figure$frequency
   expect_false(any(is.na(other$n)))
+})
+
+test_that("withholding a whole figure blanks every measure of every piece and keeps only the axes", {
+  own <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
+  # The pieces must carry values before, so the NA below shows the withholding.
+  expect_false(any(is.na(unlist(own$birth_weight_figure$location_parameters))))
+  expect_false(any(is.na(unlist(own$birth_weight_figure$scale))))
+  own <- withhold_cells(own, "birth_weight_figure")
+  fig <- own$birth_weight_figure
+  # location_parameters (q1, q2, q3, mean) and scale (min, max) are all measures:
+  # withheld whole, first columns included.
+  expect_true(all(is.na(unlist(fig$location_parameters))))
+  expect_true(all(is.na(unlist(fig$scale))))
+  # Only the density and frequency pieces keep their x axis; their measures blank.
+  expect_false(any(is.na(fig$density$birth_weight)))
+  expect_true(all(is.na(fig$density$density)))
+  expect_false(any(is.na(fig$frequency$birth_weight_cat)))
+  expect_true(all(is.na(fig$frequency$n)))
+  expect_error(neoipcr:::check_neoipcr_rep_ds(own), NA)
+})
+
+test_that("a keyless whole-column mark covers a keyed query for that measure", {
+  own <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
+  bi <- which(as.character(own$incidence_density_rate_table$inf) == "bsi")
+  expect_false(is.na(own$incidence_density_rate_table$n[bi]))
+  # No key: the whole `n` column is withheld, every infectious agent included.
+  own <- withhold_cells(own, "incidence_density_rate_table", part = "n")
+  row <- own$incidence_density_rate_table
+  expect_true(all(is.na(row$n)))
+  # The predicate must report the withheld value under a keyed query, not only
+  # for the empty coordinate that wrote the mark.
+  expect_true(neoipcr:::withheld_is_withheld(
+    own$withheld, "incidence_density_rate_table", part = "n",
+    keys = c(inf = "bsi")))
+})
+
+test_that("withhold_cells refuses a coordinate whose key names no row", {
+  own <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
+  # A real key column naming no row of the slot: the mark would cover nothing
+  # while the row meant keeps its figures.
+  expect_error(
+    withhold_cells(own, "incidence_density_rate_table",
+                   keys = c(inf = "nonexistent_agent")),
+    class = "neoipcr_withheld_no_row")
+})
+
+test_that("withhold_cells blanks a bare scalar count and serializes it as null", {
+  # n_departments is a single integer, not a table or a figure: withholding it
+  # blanks the scalar and records the slot's own coordinate. A scalar has no
+  # rows to key and no named measure beyond the count itself.
+  own <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
+  expect_true(rlang::is_scalar_integer(own$n_departments))
+  withheld <- withhold_cells(own, "n_departments")
+  expect_true(is.na(withheld$n_departments))
+  expect_error(neoipcr:::check_neoipcr_rep_ds(withheld), NA)
+  parsed <- jsonlite::fromJSON(as.character(write_json(withheld)))
+  expect_null(parsed$n_departments)
+  expect_equal(unname(parsed$withheld$table), "n_departments")
+  expect_error(withhold_cells(own, "n_departments", part = "q1"),
+               class = "neoipcr_withheld_part")
+  expect_error(withhold_cells(own, "n_departments",
+                              keys = c(inf = "bsi")),
+               class = "neoipcr_withheld_keys")
+})
+
+test_that("a single infectious-agent row and a single resistance row can be withheld", {
+  ds <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
+
+  # An infectious-agent row is named by its identity: withhold one by abr and
+  # node_id together, keep the row standing, blank its measures, and leave the
+  # identity columns the report draws the tree from.
+  ia <- ds$infectious_agent_resistance_rate_table
+  i <- which(!is.na(ia$node_id) & !is.na(ia$total) & ia$total > 0L)[1]
+  key <- c(abr = as.character(ia$abr[i]), node_id = ia$node_id[i])
+  before_total <- ia$total[i]
+  ia2 <- withhold_cells(
+    ds, "infectious_agent_resistance_rate_table", keys = key)$
+    infectious_agent_resistance_rate_table
+  expect_gt(before_total, 0L)
+  expect_identical(ia2$total[i], NA_integer_)
+  expect_true(is.na(ia2$pooled[i]))
+  expect_equal(as.character(ia2$node_id), as.character(ia$node_id))
+
+  # The resistance-rate table names a row by abr and condition together.
+  rt <- ds$resistance_test_rate_table
+  j <- which(!is.na(rt$total))[1]
+  rkey <- c(abr = as.character(rt$abr[j]), cond = as.character(rt$cond[j]))
+  expect_false(is.na(rt$n[j]))
+  rt2 <- withhold_cells(ds, "resistance_test_rate_table", keys = rkey)$
+    resistance_test_rate_table
+  expect_true(is.na(rt2$n[j]))
+  expect_equal(as.character(rt2$abr), as.character(rt$abr))
+})
+
+test_that("the withheld check refuses a whole figure whose measures survive, apart from the blanking", {
+  # The invariant the check guards, asserted independently of the blanking rule:
+  # a whole-figure mark placed without blanking leaves the quartiles and the min
+  # and max valued, and the check names them from its own must-be-missing rule.
+  ds <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
+  expect_false(all(is.na(unlist(ds$birth_weight_figure$location_parameters))))
+  expect_false(all(is.na(unlist(ds$birth_weight_figure$scale))))
+  ds$withheld <- neoipcr:::withheld_mark(ds$withheld, "birth_weight_figure")
+  expect_error(neoipcr:::check_neoipcr_rep_ds(ds), class = "neoipcr_withheld_value")
 })
 
 test_that("withhold_cells blanks a whole row's measures and a whole keyless slot", {
@@ -2986,7 +3089,7 @@ test_that("withhold_cells refuses a part naming a key column and blanks a whole 
   expect_false(is.na(ref$n_patients$total))
   ref <- withhold_cells(ref, "n_patients")
   expect_true(all(is.na(unlist(ref$n_patients))))
-  expect_error(check_neoipcr_rep_ds(ref), NA)
+  expect_error(neoipcr:::check_neoipcr_rep_ds(ref), NA)
 })
 
 test_that("a dataset checked or built with a marked cell still holding a value is refused", {
@@ -2996,9 +3099,9 @@ test_that("a dataset checked or built with a marked cell still holding a value i
   own <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
   own$withheld <- neoipcr:::withheld_mark(
     own$withheld, "incidence_density_rate_table", keys = c(inf = "bsi"))
-  expect_error(check_neoipcr_rep_ds(own), class = "neoipcr_withheld_value")
+  expect_error(neoipcr:::check_neoipcr_rep_ds(own), class = "neoipcr_withheld_value")
   own$withheld <- neoipcr:::withheld_index()
-  expect_error(check_neoipcr_rep_ds(own), NA)
+  expect_error(neoipcr:::check_neoipcr_rep_ds(own), NA)
 })
 
 test_that("get_benchmark_data keeps a withheld reference row apart from one the reference lacks", {

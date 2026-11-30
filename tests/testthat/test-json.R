@@ -126,10 +126,13 @@ test_that("the withheld index serializes as coordinates only and carries no valu
   expect_equal(parsed$key_value, c(NA_character_, "ssi"))
 })
 
-test_that("a dataset that withholds nothing serializes its empty index as an empty array", {
-  # The empty index is the only withheld state a calculated dataset carries
-  # today; its wire form is the JSON empty array "[]".
-  expect_identical(as.character(write_json(neoipcr:::withheld_index())), "[]")
+test_that("a freshly calculated dataset serializes its empty withheld index as an empty array", {
+  # A calculated dataset carries the withheld index with no coordinates; its
+  # wire form is the JSON empty array, and the dataset passes write_json's
+  # check because no marked cell holds a value.
+  ref <- calculate_reference_data(make_calc_test_ds(), use_cache = FALSE)
+  json <- as.character(write_json(ref))
+  expect_match(json, '"withheld"\\s*:\\s*\\[\\]')
 })
 
 test_that("a withheld dataset serializes the coordinates and never the blanked figures", {
@@ -148,6 +151,30 @@ test_that("a withheld dataset serializes the coordinates and never the blanked f
   expect_equal(parsed$withheld$key_value, "bsi")
   expect_named(parsed$withheld,
                c("cell", "table", "part", "key_column", "key_value"))
+  # The blanked measures reach the wire as null, which `fromJSON` reads back as
+  # no number: the withheld row carries none of n, pooled, or the interval
+  # bounds, while another infectious agent keeps its figures.
+  idrt <- parsed$incidence_density_rate_table
+  bi <- which(as.character(idrt$inf) == "bsi")
+  expect_true(all(is.na(unlist(idrt[bi, c("n", "pooled", "ci_lower", "ci_upper")]))))
+  expect_true(any(!is.na(unlist(idrt[-bi, c("n", "pooled", "ci_lower", "ci_upper")]))))
+})
+
+test_that("a withheld figure serializes every piece's measures as null and keeps its axes", {
+  # The reporting service must see a withheld figure's parameters and scale as
+  # null too, and only the two subplots keep the x axis they would draw.
+  ds <- withhold_cells(
+    calculate_department_data(make_calc_test_ds(), use_cache = FALSE),
+    "birth_weight_figure")
+  fig <- jsonlite::fromJSON(write_json(ds))$birth_weight_figure
+  # location_parameters (q1, q2, q3, mean) and scale (min, max) are all measures.
+  expect_false(any(!is.na(unlist(fig$location_parameters))))
+  expect_false(any(!is.na(unlist(fig$scale))))
+  # The density and frequency pieces keep their x column; their measures are null.
+  expect_true(all(!is.na(fig$density$birth_weight)))
+  expect_false(any(!is.na(fig$density$density)))
+  expect_true(all(!is.na(fig$frequency$birth_weight_cat)))
+  expect_false(any(!is.na(fig$frequency$n)))
 })
 
 test_that("write_json refuses a dataset that marks a cell it still holds a value for", {

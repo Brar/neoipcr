@@ -1129,6 +1129,105 @@ pretty_names.neoipcr_tbl_sr_ref <- function(x, ...) {
         default = .x))
 }
 
+#' Withhold cells of a calculated dataset
+#'
+#' Records a withheld coordinate in the dataset's withheld index and blanks the
+#' cell's figures to `NA`, so the dataset and anything serialized from it carry
+#' only the coordinate: a withheld cell is told from one the dataset lacks by
+#' its standing in the index, and a suppressed count cannot leave the package
+#' through a stored or serialized dataset. A whole-table coordinate (empty
+#' `part` and empty `keys`) blanks the slot's every measure; a whole-row
+#' coordinate (empty `part`) blanks the named row's every measure; a part
+#' coordinate blanks the one measure it names. A figure keeps its x column: the
+#' report draws the axes under the withheld curve. `get_benchmark_data()` keeps
+#' a withheld reference row figureless, so its count is never read as the zero
+#' of a row the reference lacks.
+#'
+#' @param ds A calculated dataset, a report or a reference dataset.
+#' @param table A single string naming the slot: a result table, a figure, or a
+#'   summary count.
+#' @param part The measure or figure part withheld, `""` for the whole row
+#'   under `keys`, or the whole slot where `keys` is empty as well.
+#' @param keys A named character vector of the row's key columns and values,
+#'   one per key column of the slot; empty for a cell with no row key. A key's
+#'   value may be `NA`, which names the row whose key is unrecorded. A factor
+#'   is taken by its label.
+#' @returns `ds` with the coordinate recorded in `ds$withheld` and the cell's
+#'   figures blanked.
+#' @export
+withhold_cells <- function(ds, table, part = "", keys = character()) {
+  check_neoipcr_rep_ds(ds)
+  table <- .withheld_scalar(table, "table")
+  part <- .withheld_scalar(part, "part")
+  keys <- .withheld_keys(keys)
+  if (!table %in% setdiff(names(ds), c("withheld", "metadata")))
+    rlang::abort(
+      gettextf("The calculated dataset has no slot %s.",
+               paste0("`", table, "`")),
+      class = "neoipcr_withheld_table")
+  slot <- ds[[table]]
+  if (is.data.frame(slot)) {
+    # A table's part names a measure the coordinate can blank: a numeric column
+    # that is not part of the row's identity. A key or row-layout column names
+    # the row and is never blanked, so it is not a withholdable part.
+    if (part != "" &&
+        !(part %in% names(slot) && is.numeric(slot[[part]]) &&
+          !(part %in% .withheld_row_layout_columns)))
+      rlang::abort(
+        gettextf("%s has no measure %s.", paste0("`", table, "`"),
+                 paste0("`", part, "`")),
+        class = "neoipcr_withheld_part")
+    slot_keys <- .withheld_slot_keys(ds, table)
+    if (length(keys) > 0L && !all(names(keys) %in% slot_keys))
+      rlang::abort(
+        gettextf("A withheld coordinate of %s must name its row by its key columns, %s.",
+                 paste0("`", table, "`"),
+                 paste0("`", paste(slot_keys, collapse = "`, `"), "`")),
+        class = "neoipcr_withheld_keys")
+    # A key that names no row records a mark that blanks nothing, so the row
+    # meant keeps its figures while the index claims a cell is withheld.
+    if (length(keys) > 0L && !any(.withheld_row_matches(slot, keys)))
+      rlang::abort(
+        gettextf("The withheld coordinate of %s names no row of that slot.",
+                 paste0("`", table, "`")),
+        class = "neoipcr_withheld_no_row")
+  } else if (is.list(slot)) {
+    if (part != "" && !part %in% names(slot))
+      rlang::abort(
+        gettextf("%s has no part %s.", paste0("`", table, "`"),
+                 paste0("`", part, "`")),
+        class = "neoipcr_withheld_part")
+    slot_keys <- .withheld_slot_keys(ds, table)
+    if (length(keys) > 0L && !all(names(keys) %in% slot_keys))
+      rlang::abort(
+        gettextf("A withheld coordinate of %s must name its rows by their key columns, %s.",
+                 paste0("`", table, "`"),
+                 paste0("`", paste(slot_keys, collapse = "`, `"), "`")),
+        class = "neoipcr_withheld_keys")
+    if (length(keys) > 0L && !any(vapply(slot, function(piece)
+      all(names(keys) %in% names(piece)) && any(.withheld_row_matches(piece, keys)),
+      logical(1))))
+      rlang::abort(
+        gettextf("The withheld coordinate of %s names no row of that figure.",
+                 paste0("`", table, "`")),
+        class = "neoipcr_withheld_no_row")
+  } else {
+    if (length(keys) > 0L)
+      rlang::abort(
+        gettextf("%s has no rows to key a withheld cell by.",
+                 paste0("`", table, "`")),
+        class = "neoipcr_withheld_keys")
+    if (part != "" && !identical(part, "n"))
+      rlang::abort(
+        gettextf("%s holds a single count, not a measure %s.",
+                 paste0("`", table, "`"), paste0("`", part, "`")),
+        class = "neoipcr_withheld_part")
+  }
+  ds <- .withheld_blank_mark(ds, table, part = part, keys = keys)
+  .assert_withheld_cells_blank(ds)
+  ds
+}
+
 quartile_probs <- c(0.25,0.5,0.75)
 
 ensure_quartile_cols <- function(df) {
@@ -1953,8 +2052,7 @@ withheld_is_withheld <- function(index, table, part = "",
   if (length(table) != 1L || length(part) != 1L || is.na(table) || is.na(part))
     return(FALSE)
   keys <- .withheld_keys(keys)
-  wanted <- .withheld_signature(names(keys),
-    if (length(keys) == 0L) NA_character_ else unname(keys))
+  wanted <- .withheld_signature(names(keys), unname(keys))
   rows <- !is.na(index$table) & index$table == table
   for (cell in unique(index$cell[rows])) {
     held <- index$cell == cell
@@ -1963,15 +2061,18 @@ withheld_is_withheld <- function(index, table, part = "",
     # and answers no query.
     if (is.na(mark_part))
       next
-    mark_keys <- .withheld_signature(index$key_column[held],
-                                     index$key_value[held])
-    if (mark_part == "") {
-      # A whole-row mark covers every figure of its row, and a whole-table
-      # mark — empty part and no key — covers the whole table.
-      if (length(mark_keys) == 0L || identical(mark_keys, wanted))
+    # A whole-row mark (empty part) reaches every part of its row; a part mark
+    # reaches only its own part.
+    if (identical(mark_part, "") || mark_part == part) {
+      # The mark reaches the queried row when it constrains no key the query
+      # leaves open: its key pairs are a subset of the query's. A mark on a
+      # whole column (empty keys) reaches every row, and one on a subset of the
+      # keys reaches each row it blanked; a query naming no key is answered only
+      # by a mark that names none either.
+      mark_keys <- .withheld_signature(index$key_column[held],
+                                       index$key_value[held])
+      if (all(mark_keys %in% wanted))
         return(TRUE)
-    } else if (mark_part == part && identical(mark_keys, wanted)) {
-      return(TRUE)
     }
   }
   FALSE
@@ -2058,6 +2159,15 @@ withheld_is_withheld <- function(index, table, part = "",
   "abr", "level", "rank", "node_id", "parent_id", "group",
   "row_id", "aware", "atc5_group", "row_type", "display_name")
 
+# The columns that name a row of the infectious-agent, resistance, and antibiotic
+# tables: the row's identity, which the report keeps under a withheld row and
+# which a withheld coordinate may key a row by. They stay in
+# `.withheld_row_layout_columns()` so the blanking leaves them standing; they are
+# listed here as well so `.withheld_slot_keys()` offers them as keys. The derived
+# labels (`display_name`, `row_type`, `aware`) and the tree position (`level`,
+# `rank`, `parent_id`) place nothing on their own and are not keys.
+.withheld_identity_columns <- c("node_id", "abr", "row_id", "group", "atc5_group")
+
 # The logical vector of the rows of `tbl` the key coordinate `keys` names: a
 # row whose every key column holds the key's value, an `NA` key value matching
 # an `NA` cell.
@@ -2081,8 +2191,10 @@ withheld_is_withheld <- function(index, table, part = "",
 }
 
 # The key columns a dataset's slot `table` places its rows by, or `character()`
-# for a slot with no row key: the non-numeric columns of its table or figure
-# parts, minus the row-layout columns; a count, scalar or named list, has none.
+# for a slot with no row key: the columns that place the row — its non-numeric
+# columns that are not part of the reported layout — together with the identity
+# columns that name the row even though the layout keeps them; a count, scalar or
+# named list, has none.
 .withheld_slot_keys <- function(ds, table) {
   slot <- ds[[table]]
   if (is.data.frame(slot))
@@ -2092,23 +2204,47 @@ withheld_is_withheld <- function(index, table, part = "",
       names(part)[!vapply(part, is.numeric, logical(1))])))
   else
     return(character())
-  setdiff(columns, .withheld_row_layout_columns)
+  union(setdiff(columns, .withheld_row_layout_columns),
+        intersect(columns, .withheld_identity_columns))
 }
 
+# The figure pieces the report draws as a curve or bars over the x variable. The
+# first column of each is that x axis, which a withheld figure keeps; the other
+# pieces (location_parameters, scale) hold only measures and withhold whole.
+.withheld_figure_axis_pieces <- c("density", "frequency")
+
 # The measure columns a whole-row or whole-table coordinate of the tibble `tbl`
-# blanks: every measure that is not part of the row's identity. For a figure
-# piece (`figure = TRUE`) the first column is the curve's x axis, left standing
-# as the axis the report draws under the withheld curve; a table or a summary
-# count has no x axis, so a coordinate blanks its whole numeric row. A part
+# blanks: every measure that is not part of the row's identity. Only an axis
+# piece keeps a column — `piece` names the figure piece, and only the density and
+# frequency pieces carry the x axis a withheld figure keeps; a table, a summary
+# count, and the parameter pieces of a figure (`location_parameters`, `scale`)
+# have no axis, so a coordinate blanks their whole numeric row. A part
 # coordinate blanks its one named measure column.
-.withheld_blankable_columns <- function(tbl, part = "", figure = FALSE) {
+.withheld_blankable_columns <- function(tbl, part = "", piece = "") {
   numeric <- vapply(tbl, is.numeric, logical(1))
   if (part != "")
     return(numeric & names(tbl) == part)
   keep <- numeric & !(names(tbl) %in% .withheld_row_layout_columns)
-  if (figure && ncol(tbl) > 0L)
+  if (piece %in% .withheld_figure_axis_pieces && ncol(tbl) > 0L)
     keep[[1]] <- FALSE
   keep
+}
+
+# The columns a whole-row or whole-slot withheld mark of the tibble `tbl` requires
+# to be missing: every column that is neither a key (`keys`) nor part of the row's
+# reported layout nor the x axis of a density or frequency piece. The build-time
+# check selects its columns with THIS rule, not with `.withheld_blankable_columns()`,
+# so it stays independent of the rule that did the blanking: a measure a blanking
+# regression leaves standing is still refused, whether it is numeric or a logical
+# or character measure. It is defined apart from the blanking on purpose — the two
+# agreeing only by sharing a call site is what let a withheld figure keep its first
+# quartile and minimum unnoticed.
+.withheld_must_be_blank_columns <- function(tbl, keys = character(), piece = "") {
+  keep <- (names(tbl) %in% .withheld_row_layout_columns) |
+    (names(tbl) %in% keys)
+  if (piece %in% .withheld_figure_axis_pieces && ncol(tbl) > 0L)
+    keep[[1]] <- TRUE
+  !keep
 }
 
 # `ds`, a calculated dataset, with the figures of the cell at `table`, `part`,
@@ -2122,9 +2258,10 @@ withheld_is_withheld <- function(index, table, part = "",
     pieces <- if (part == "") names(slot) else intersect(part, names(slot))
     for (piece_name in pieces) {
       piece <- slot[[piece_name]]
-      # A withheld subplot keeps its x column, whatever names it: the report
-      # draws the axes under the withheld curve.
-      blank <- .withheld_blankable_columns(piece, "", figure = TRUE)
+      # A withheld density or frequency subplot keeps its x column, whatever
+      # names it: the report draws the axes under the withheld curve. The
+      # parameter pieces hold no axis and blank whole.
+      blank <- .withheld_blankable_columns(piece, "", piece_name)
       rows <- .withheld_piece_rows(piece, keys)
       if (any(blank))
         piece[rows, blank] <- NA
@@ -2198,13 +2335,15 @@ withheld_is_withheld <- function(index, table, part = "",
     return(invisible(NULL))
   for (cell in .withheld_index_cells(index)) {
     slot <- ds[[cell$table]]
+    key_cols <- .withheld_slot_keys(ds, cell$table)
     values <- NULL
     if (.withheld_is_figure_slot(slot)) {
       pieces <- if (cell$part == "") names(slot) else
         intersect(cell$part, names(slot))
       for (piece_name in pieces) {
         piece <- slot[[piece_name]]
-        blank <- .withheld_blankable_columns(piece, "", figure = TRUE)
+        # Every measure of the reached piece must be missing, only its axis kept.
+        blank <- .withheld_must_be_blank_columns(piece, key_cols, piece_name)
         rows <- .withheld_piece_rows(piece, cell$keys)
         values <- c(values, unlist(
           piece[rows, blank, drop = FALSE], use.names = FALSE))
@@ -2214,8 +2353,11 @@ withheld_is_withheld <- function(index, table, part = "",
         rep(TRUE, nrow(slot))
       else
         .withheld_row_matches(slot, cell$keys)
-      kept <- slot[rows, .withheld_blankable_columns(slot, cell$part),
-        drop = FALSE]
+      blank <- if (cell$part == "")
+        .withheld_must_be_blank_columns(slot, key_cols, "")
+      else
+        names(slot) == cell$part
+      kept <- slot[rows, blank, drop = FALSE]
       values <- unlist(kept, use.names = FALSE)
     } else if (length(cell$keys) == 0L) {
       elements <- if (is.list(slot)) {
@@ -2245,89 +2387,4 @@ withheld_is_withheld <- function(index, table, part = "",
   if (length(keys) == 0L)
     return(rep(TRUE, nrow(piece)))
   .withheld_row_matches(piece, keys)
-}
-
-#' Withhold cells of a calculated dataset
-#'
-#' Records a withheld coordinate in the dataset's withheld index and blanks the
-#' cell's figures to `NA`, so the dataset and anything serialized from it carry
-#' only the coordinate: a withheld cell is told from one the dataset lacks by
-#' its standing in the index, and a suppressed count cannot leave the package
-#' through a stored or serialized dataset. A whole-table coordinate (empty
-#' `part` and empty `keys`) blanks the slot's every measure; a whole-row
-#' coordinate (empty `part`) blanks the named row's every measure; a part
-#' coordinate blanks the one measure it names. A figure keeps its x column: the
-#' report draws the axes under the withheld curve. `get_benchmark_data()` keeps
-#' a withheld reference row figureless, so its count is never read as the zero
-#' of a row the reference lacks.
-#'
-#' @param ds A calculated dataset, a report or a reference dataset.
-#' @param table A single string naming the slot: a result table, a figure, or a
-#'   summary count.
-#' @param part The measure or figure part withheld, `""` for the whole row
-#'   under `keys`, or the whole slot where `keys` is empty as well.
-#' @param keys A named character vector of the row's key columns and values,
-#'   one per key column of the slot; empty for a cell with no row key. A key's
-#'   value may be `NA`, which names the row whose key is unrecorded. A factor
-#'   is taken by its label.
-#' @returns `ds` with the coordinate recorded in `ds$withheld` and the cell's
-#'   figures blanked.
-#' @export
-withhold_cells <- function(ds, table, part = "", keys = character()) {
-  check_neoipcr_rep_ds(ds)
-  table <- .withheld_scalar(table, "table")
-  part <- .withheld_scalar(part, "part")
-  keys <- .withheld_keys(keys)
-  if (!table %in% setdiff(names(ds), c("withheld", "metadata")))
-    rlang::abort(
-      gettextf("The calculated dataset has no slot %s.",
-               paste0("`", table, "`")),
-      class = "neoipcr_withheld_table")
-  slot <- ds[[table]]
-  if (is.data.frame(slot)) {
-    # A table's part names a measure the coordinate can blank: a numeric column
-    # that is not part of the row's identity. A key or row-layout column names
-    # the row and is never blanked, so it is not a withholdable part.
-    if (part != "" &&
-        !(part %in% names(slot) && is.numeric(slot[[part]]) &&
-          !(part %in% .withheld_row_layout_columns)))
-      rlang::abort(
-        gettextf("%s has no measure %s.", paste0("`", table, "`"),
-                 paste0("`", part, "`")),
-        class = "neoipcr_withheld_part")
-    slot_keys <- .withheld_slot_keys(ds, table)
-    if (length(keys) > 0L && !all(names(keys) %in% slot_keys))
-      rlang::abort(
-        gettextf("A withheld coordinate of %s must name its row by its key columns, %s.",
-                 paste0("`", table, "`"),
-                 paste0("`", paste(slot_keys, collapse = "`, `"), "`")),
-        class = "neoipcr_withheld_keys")
-  } else if (is.list(slot)) {
-    if (part != "" && !part %in% names(slot))
-      rlang::abort(
-        gettextf("%s has no part %s.", paste0("`", table, "`"),
-                 paste0("`", part, "`")),
-        class = "neoipcr_withheld_part")
-    slot_keys <- .withheld_slot_keys(ds, table)
-    if (length(keys) > 0L && !all(names(keys) %in% slot_keys))
-      rlang::abort(
-        gettextf("A withheld coordinate of %s must name its rows by their key columns, %s.",
-                 paste0("`", table, "`"),
-                 paste0("`", paste(slot_keys, collapse = "`, `"), "`")),
-        class = "neoipcr_withheld_keys")
-  } else {
-    if (length(keys) > 0L)
-      rlang::abort(
-        gettextf("%s has no rows to key a withheld cell by.",
-                 paste0("`", table, "`")),
-        class = "neoipcr_withheld_keys")
-    if (part != "" && !identical(part, "n"))
-      rlang::abort(
-        gettextf("%s holds a single count, not a measure %s.",
-                 paste0("`", table, "`"), paste0("`", part, "`")),
-        class = "neoipcr_withheld_part")
-  }
-  ds <- .withheld_blank_mark(ds, table, part = part, keys = keys)
-  .assert_withheld_cells_blank(ds)
-  ds
 }
