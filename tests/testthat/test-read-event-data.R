@@ -651,6 +651,56 @@ test_that("read_events carries the links and dates the reconciliations read on i
   }
 })
 
+test_that("read_events ranks a patient's infection forms by createdAt then event id, without the timestamp opt-in", {
+  # The two one-instant forms arrive with EVT_2 before EVT_1, so a tie broken
+  # by row order would rank them the other way round; only the event id in
+  # code-point order may decide.
+  raw_events <- tibble::tibble(
+    event        = c("EVT_2", "EVT_1", "EVT_3", "EVT_4"),
+    programStage = c("PS_BSI", "PS_BSI", "PS_ADM", "PS_BSI"),
+    enrollment   = rep("ENR_1", 4L),
+    occurredAt   = rep("2024-01-15T00:00:00.000", 4L),
+    createdAt    = c("2024-01-10T12:00:00.000", "2024-01-10T12:00:00.000",
+                     "2024-01-09T09:00:00.000", NA_character_),
+    orgUnit      = rep("OU_DEPT_1", 4L),
+    followup     = rep(FALSE, 4L))
+  metadata <- list(
+    .departments_internal_map = tibble::tibble(orgUnit = "OU_DEPT_1"),
+    .enrollments_internal_map = tibble::tibble(
+      enrollment_key = 7L, enrollment = "ENR_1", patient_key = 3L),
+    .eventTypes_internal_map  = tibble::tibble(
+      programStage   = c("PS_ADM", "PS_BSI"),
+      event_type_key = factor(c("adm", "bsi"),
+        levels = c("adm", "pro", "bsi", "nec", "ssi", "hap", "end"))))
+
+  opts <- neoipcr::dhis2_dataset_options(
+    include_event = "full", include_enrollment = "full", include_patient = "full",
+    include_dhis2_ids = "events")
+  events <- neoipcr:::read_events(raw_events, tibble::tibble(), metadata, opts)$public
+
+  # Of two forms saved in one instant, the one whose event id sorts first
+  # stands first; the procedure of the record carries no rank, and neither
+  # does the form the response holds no createdAt for.
+  expect_equal(
+    events$infection_rank[match(c("EVT_1", "EVT_2", "EVT_3", "EVT_4"), events$event)],
+    c(1L, 2L, NA_integer_, NA_integer_))
+  # The import fetches createdAt for the rank alone; the opt-in still
+  # decides whether the timestamp itself stays on the events.
+  expect_false("createdAt" %in% names(events))
+
+  events_ts <- neoipcr:::read_events(
+    raw_events, tibble::tibble(), metadata,
+    neoipcr::dhis2_dataset_options(
+      include_event = "full", include_enrollment = "full",
+      include_patient = "full", include_dhis2_ids = "events",
+      include_timestamps = TRUE))$public
+  expect_true("createdAt" %in% names(events_ts))
+  expect_equal(
+    events_ts$infection_rank[match(c("EVT_1", "EVT_2", "EVT_3", "EVT_4"),
+                                   events_ts$event)],
+    c(1L, 2L, NA_integer_, NA_integer_))
+})
+
 
 # ---- Additional: companion columns under include_user/include_timestamps ------
 

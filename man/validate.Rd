@@ -167,10 +167,18 @@ enrolments that ended outside it before the pass, a finding that needs an
 earlier stay, a death recorded on it or an infection on it is lost with
 that stay; the Validation Report sets no period.
 
-Rule 49 flags an infection event recorded fewer than 14 days after the
-patient's previous event of the same type, across the patient's
-enrolments, with both dates and \code{days_between}; an undated event is not
-placed in the sequence. Rule 50 flags a device-associated sepsis or
+Rule 49 flags an infection event that begins fewer than 14 days after the
+patient's previous infection of the same type that is itself no repeat,
+across the patient's enrolments, with both dates and \code{days_between}: a
+failing repeat resets nothing, while an infection another rule leaves out
+starts the 14 days. Of two infections of one type on one date, the one
+without a microbiologically confirmed infectious agent fails, and of two
+alike the one created later, by the \code{infection_rank} the import gives the
+infection forms; an undated event is not placed in the sequence. A repeat
+an exception keeps counts as a base like any infection that passes, so the
+infection after it is judged from that repeat's date; the excepted repeat
+itself stays unreported.
+Rule 50 flags a device-associated sepsis or
 pneumonia on an enrolment whose completed surveillance-end form counts no
 day of that device, \code{device} being \code{cvc}, \code{pvc}, \code{niv} or \code{inv} and
 \code{device_days} the count; an enrolment without a completed

@@ -14,6 +14,13 @@ section above it for the next changes.
 
 # neoipcr (development version)
 
+* The repeat rule (49) counts its 14 days from the patient's previous infection of the same type that is itself no
+  repeat: a failing repeat resets nothing, while an infection another rule leaves out and a repeat an exception keeps
+  start the interval. Of two
+  infections of one type on one date, the one without a microbiologically confirmed infectious agent fails, and of two
+  alike the one created later — by `infection_rank`, which full-tier datasets now carry: the rank the import gives a
+  patient record's infection forms by `createdAt` and by DHIS2 event id, kept whatever `include_timestamps` and
+  `include_dhis2_ids` say.
 * neoipcr places a surgical procedure in 1 of 8 procedure groups by the site its ICHI codes place it
   at: neurosurgery; cardiac and great-vessel surgery; non-cardiac thoracic surgery; abdominal surgery;
   abdominal wall surgery; inguinal and umbilical hernia repair; head, neck, and upper airway surgery;
