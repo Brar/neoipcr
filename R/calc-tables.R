@@ -509,7 +509,8 @@ get_surgery_rate_table <- function(x, use_cache = TRUE) {
       get_risk_population(x, use_cache = use_cache) |>
         dplyr::select("n_patients")
     ) |>
-    dplyr::mutate(pooled = .data$n / .data$n_patients * 100) |>
+    dplyr::mutate(
+      pooled = .data$n / dplyr::na_if(.data$n_patients, 0L) * 100) |>
     (\(d) dplyr::bind_cols(d, poisson_ci_cols(d$n, d$n_patients, multiplier = 100)))() |>
     dplyr::select(!"n_patients") |>
     add_class("neoipcr_tbl_sr") |>
@@ -574,7 +575,7 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
       n = tidyr::replace_na(.data$n, 0),
       pro_cat = tidyr::replace_na(
         as.character(.data$pro_cat), "overall"),
-      pooled = .data$n / .data$n_patients * 100)
+      pooled = .data$n / dplyr::na_if(.data$n_patients, 0L) * 100)
 
   # Compute quartiles from dept-level rates
   quartiles <- dept_rates |>

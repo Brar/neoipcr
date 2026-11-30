@@ -732,9 +732,13 @@ get_benchmark_data <- function(...) {
       } else {
         output$surgery_rate_table <- output$surgery_rate_table |>
           dplyr::full_join(tbl, dplyr::join_by("pro_cat")) |>
+          # The counts backfill to 0; `fix_zero_event_ci()` fills a named
+          # side's backfilled pooled rate over that side's own patients,
+          # and none over 0 patients. A side carrying no name suffix keeps
+          # its backfilled rate empty, as the fill skips the empty suffix.
           dplyr::mutate(
             dplyr::across(
-              !tidyselect::matches("^q|^ci_", ignore.case = F),
+              !tidyselect::matches("^q|^ci_|^pooled", ignore.case = F),
               ~ tidyr::replace_na(.x, 0)),
             dplyr::across(
               c(dplyr::starts_with("ci_lower_"), dplyr::starts_with("ci_upper_")),

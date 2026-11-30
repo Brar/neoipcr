@@ -221,6 +221,20 @@ test_that("surgery_rate_table counts match fixture", {
   expect_equal(overall$pooled, 1 / 3 * 100, tolerance = 0.01)
 })
 
+test_that("the surgery table holds no rate where the dataset has no patients", {
+  # The rate counts procedures per 100 patients of the risk population;
+  # a dataset that holds no patient divides every row's count over none
+  # of them. The counts stand as recorded, the interval of an absent
+  # denominator is already empty, and each rate stands empty too.
+  ds <- make_calc_test_ds()
+  ds$patients <- ds$patients[0L, ]
+  result <- get_surgery_rate_table(ds, use_cache = FALSE)
+  expect_equal(as.character(result$pro_cat),
+               c("overall", "inguinal_umbilical_hernia_repair"))
+  expect_equal(result$n, c(1L, 1L))
+  expect_identical(result$pooled, rep(NA_real_, 2L))
+})
+
 test_that("a procedure held by a pending code stays out of the surgical counts", {
   # The classifier places a procedure holding a pending code that names no
   # operation nowhere, and the counts hold it out too: the table counts the
@@ -516,6 +530,64 @@ test_that("get_ref_surgery_rate_table returns tibble with quartile columns", {
   expect_true(is.na(overall$q1))
   expect_true(is.na(overall$q2))
   expect_true(is.na(overall$q3))
+})
+
+test_that("the reference surgery quartiles stand on the table's own per-100 scale", {
+  # The scale pin: the departments' rates are per 100 patients, and so
+  # are their quartiles and the bootstrap intervals, which resample with
+  # a multiplier of 100. Six departments of one patient each hold 18
+  # hernia repairs as 1, 2, 2, 4, 4 and 5: the departments' rates are
+  # 100, 200, 200, 400, 400 and 500, so the median stands at 300 beside
+  # the pooled rate, 18 over 6 patients, itself 300. That pooled 300
+  # passes the one-procedure gate over the departments' median of one
+  # patient, so the row shows its quartiles, and the median of a row
+  # must stand inside its own interval.
+  pro_per_dept <- c(1L, 2L, 2L, 4L, 4L, 5L)
+  dept_keys <- rep(seq_len(6L), times = 2L + pro_per_dept)
+  event_type_keys <- as.character(unlist(
+    lapply(pro_per_dept, function(k) c("adm", "end", rep("pro", k)))))
+  n_events <- length(event_type_keys)
+  starts <- cumsum(c(0L, (2L + pro_per_dept)[-6L])) + 1L
+  form_events <- unlist(lapply(seq_len(6L), function(i)
+    starts[i] + 1L + seq_len(pro_per_dept[i])))
+  md <- read_test_metadata(
+    dataset_options = dhis2_dataset_options(
+      include_department = "full", include_country = "full"))
+  md$departments      <- make_test_metadata_departments(6L)
+  md$hospitals        <- make_test_metadata_hospitals(6L)
+  md$countries        <- make_test_metadata_countries(6L)
+  md$worldBankClasses <- make_test_metadata_wb_classes(6L)
+  md$eventTypes       <- make_test_metadata_event_types()
+  md$dataset_options  <- dhis2_dataset_options(
+    include_department = "full",
+    include_country    = "full",
+    include_patient    = "full",
+    include_enrollment = "full",
+    include_event      = "full")
+  ds <- make_test_ds(
+    metadata = md,
+    patients = make_test_patients(
+      6L, department_key = seq_len(6L), birth_weight = rep(1200L, 6L),
+      gest_age = rep("30+0", 6L), total_gestation_days = rep(210L, 6L)),
+    enrollments = make_test_enrollments(
+      6L, patient_keys = seq_len(6L), department_key = seq_len(6L),
+      enrolledAt = rep(as.Date("2024-01-01"), 6L)),
+    events = make_test_events(
+      n = n_events, enrollment_keys = dept_keys, patient_keys = dept_keys,
+      event_type_keys = event_type_keys,
+      occurredAt = rep(as.Date("2024-01-10"), n_events),
+      department_key = dept_keys),
+    admissionData = make_test_admission_data(starts),
+    surveillanceEndData = make_test_surveillance_end_data(
+      starts + 1L, patient_days = rep(100L, 6L)),
+    surgeryData = make_test_surgery_data(form_events))
+  tab <- get_ref_surgery_rate_table(ds, use_cache = FALSE)
+  overall <- tab[tab$pro_cat == "overall", ]
+  expect_equal(overall$n, 18L)
+  expect_equal(overall$pooled, 300)
+  expect_equal(as.numeric(overall$q2), 300)
+  expect_gte(overall$q2, overall$q2_ci_lower)
+  expect_lte(overall$q2, overall$q2_ci_upper)
 })
 
 # --- Figure data numerical checks ---

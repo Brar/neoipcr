@@ -229,6 +229,22 @@ test_that("a dataset without infections counts zero for every stay's department"
   expect_equal(recording$n, c(0L, 0L))
 })
 
+test_that("a device-associated rate over 0 device-days stands empty", {
+  # The stay's sepsis counts as CVC-associated while no stay recorded a
+  # CVC day: that row's rate over no device exposure stands empty, where
+  # the other devices' rates read their 0 infections over the days their
+  # stays hold.
+  ds <- make_risk_time_test_ds(patient_days = c(10L, 15L))
+  ds$surveillanceEndData$cvc_days <- 0L
+  rates <- neoipcr:::get_dev_ass_incidence_density_rates(
+    ds, use_cache = FALSE)
+  cvc <- rates[rates$dev == "cvc", ]
+  expect_equal(cvc$n, 1L)
+  expect_equal(cvc$days, 0L)
+  expect_identical(cvc$rate, NA_real_)
+  expect_equal(rates$rate[rates$dev == "pvc"], 0)
+})
+
 test_that("grouping by the recording side counts and frames on what was recorded", {
   # Both sepsis episodes belong to stays of department 2, which also
   # holds their admissions; department 1 holds one stay, its admission

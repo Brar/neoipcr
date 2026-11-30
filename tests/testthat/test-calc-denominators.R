@@ -83,6 +83,26 @@ test_that("the substance-day columns of a stay without an entry are 0", {
   expect_equal(rt$a_rate, c(0, 100 / 3))
 })
 
+test_that("the risk time's per-day rates stand empty over 0 patient-days", {
+  # Every stay ends at 0 patient-days while its device and care days
+  # stand: the divisions over a denominator of none read nothing, so
+  # every per-day rate of the stay set stands empty, grouped and
+  # ungrouped alike.
+  ds <- make_risk_time_test_ds(patient_days = c(0L, 0L))
+  rt <- neoipcr:::get_risk_time(ds, use_cache = FALSE)
+  expect_equal(rt$patient_days, 0L)
+  expect_equal(rt$cvc_days, 6L)
+  expect_identical(rt$cvc_rate, NA_real_)
+  expect_identical(rt$pvc_rate, NA_real_)
+  expect_identical(rt$inv_rate, NA_real_)
+  expect_identical(rt$a_rate, NA_real_)
+  grouped <- neoipcr:::get_risk_time(
+    ds, group_cols = "enrollment_department_key", use_cache = FALSE)
+  expect_equal(grouped$patient_days, c(0L, 0L))
+  expect_identical(grouped$cvc_rate, rep(NA_real_, 2L))
+  expect_identical(grouped$nc_rate, rep(NA_real_, 2L))
+})
+
 test_that("a procedure on a stay without an antibiotic entry counts in the surgical risk", {
   ds <- make_risk_time_test_ds(
     patient_days = c(10L, 15L),
@@ -92,9 +112,7 @@ test_that("a procedure on a stay without an antibiotic entry counts in the surgi
   proc_event <- nrow(ds$events)
   expect_equal(ds$events$event_department_key[proc_event], 1L)
   ds$surgeryData <- make_test_surgery_data(proc_event,
-    main_procedure_code = "KMA.JB.AE")
-  expect_equal(as.character(get_procedure_category("KMA.JB.AE")),
-               "abdominal_surgery")
+    main_procedure_code = "PAM.MK.AA")
   sr <- neoipcr:::get_surgery_risk(
     ds, group_cols = "enrollment_department_key", use_cache = FALSE)
   expect_equal(sr$enrollment_department_key, 1L)

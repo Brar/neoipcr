@@ -374,6 +374,49 @@ test_that("filter_dataset(opts) with a period leaves out the stays outside it an
   expect_equal(nrow(neoipcr::validate(result, rules = 1L)), 0L)
 })
 
+test_that("a set period leaves no open stay standing, and every surviving stay keeps its risk time", {
+  # With both bounds set, an enrolment without a surveillance-end event
+  # holds no date that falls in the window: the stay whose end event and
+  # form stand removed here is no exception, and its patient goes with
+  # it. The device-associated grid right-joins its counts onto the risk
+  # time, so what the report pipeline's period filter leaves is every
+  # stay whose surveillance-end form survives, with that stay's
+  # risk time.
+  ds <- make_populated_test_ds()
+  # The first enrolment's surveillance-end event is key 4, with its form.
+  ds$events <- ds$events[ds$events$event_key != 4L, ]
+  ds$surveillanceEndData <- ds$surveillanceEndData[
+    ds$surveillanceEndData$event_key != 4L, ]
+  opts <- dhis2_dataset_options(
+    surveillance_end_from = as.Date("2024-01-01"),
+    surveillance_end_to = as.Date("2024-01-31"))
+  result <- neoipcr:::filter_dataset(ds, opts, remove_orphans = FALSE)
+
+  # Only the stays that ended within the window stand, each beside its
+  # own end event.
+  expect_equal(result$enrollments$enrollment_key, c(2L, 3L))
+  expect_setequal(
+    as.character(unique(result$events$enrollment_key[
+      result$events$event_type_key == "end"])),
+    as.character(result$enrollments$enrollment_key))
+
+  # The risk time holds a row for the department of every surviving form.
+  risk <- neoipcr:::get_risk_time(
+    result, group_cols = "enrollment_department_key", use_cache = FALSE)
+  form_departments <- result$surveillanceEndData |>
+    dplyr::inner_join(
+      result$events |> dplyr::select("event_key", "enrollment_key"),
+      dplyr::join_by("event_key")) |>
+    dplyr::inner_join(
+      result$enrollments |>
+        dplyr::select("enrollment_key", "department_key"),
+      dplyr::join_by("enrollment_key")) |>
+    dplyr::distinct(.data$department_key) |>
+    dplyr::pull(.data$department_key)
+  expect_setequal(as.character(form_departments),
+                  as.character(risk$enrollment_department_key))
+})
+
 # --- apply_postfilter (internal) ---
 
 test_that("apply_postfilter removes orphaned events", {

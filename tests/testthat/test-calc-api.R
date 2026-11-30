@@ -747,7 +747,7 @@ test_that("the benchmark holds a substance the other dataset lacks as a rate of 
                                             multiplier = 100)$upper)
 })
 
-test_that("the benchmark keeps a backfilled rate and its bounds empty where that side has no patient-days", {
+test_that("the benchmark keeps rates and bounds empty over a side's 0 patient-days, the backfilled row and the department's own row alike", {
   # The department's stays end at 0 patient-days; the reference recorded
   # J01CR02 over its own patient-days. The department holds no denominator
   # to carry a rate, so its backfilled reference row stays empty: a pooled
@@ -766,6 +766,16 @@ test_that("the benchmark keeps a backfilled rate and its bounds empty where that
   expect_true(is.na(cr02$pooled_own))
   expect_true(is.na(cr02$ci_lower_own))
   expect_true(is.na(cr02$ci_upper_own))
+
+  # The department's own substance reads the same 0 patient-days: the 9
+  # days its substance entries recorded still stand in the count, while
+  # the rate over no patient-days stays empty beside the interval that
+  # denominator already leaves empty.
+  ca04 <- ant[ant$row_id %in% "J01CA04", ]
+  expect_identical(ca04$n_own, 9L)
+  expect_identical(ca04$pooled_own, NA_real_)
+  expect_identical(ca04$ci_lower_own, NA_real_)
+  expect_identical(ca04$ci_upper_own, NA_real_)
 })
 
 test_that("the benchmark fills the intervals of a third dataset's rows, not only the first two", {
@@ -790,6 +800,46 @@ test_that("the benchmark fills the intervals of a third dataset's rows, not only
   expect_identical(cf01$pooled_ref, 0)
   expect_identical(cf01$ci_lower_ref, 0)
   expect_gt(cf01$ci_upper_ref, 0)
+})
+
+test_that("the benchmark keeps the surgery rate empty for a side without patients", {
+  # The department holds no patient, so no rate of procedures per 100
+  # patients reads off its side: its own rows keep their counts with an
+  # empty rate, and the row backfilled onto it at 0 procedures stays
+  # empty too, since the backfill gives a rate of 0 only over patients
+  # above 0. The reference's own 3 patients still carry its backfilled
+  # row's 0 with the Poisson interval.
+  own_ds <- make_calc_test_ds()
+  own_ds$patients <- own_ds$patients[0L, ]
+  # The department's procedure stands in a category the reference does
+  # not record, and the reference's category is one the department
+  # lacks: the join backfills the department's category onto the
+  # reference's side and the reference's category onto the department's.
+  own_ds$surgeryData$main_procedure_code <- "KBF.QQ.AB"
+  own <- calculate_department_data(own_ds, use_cache = FALSE)
+  ref <- calculate_reference_data(make_calc_test_ds(), use_cache = FALSE)
+  surgery <- get_benchmark_data(own = own, ref = ref)$surgery_rate_table
+
+  # The department's own rows: counts stand, rates over no patients are
+  # empty.
+  own_rows <- surgery[surgery$pro_cat %in% c("overall", "abdominal_surgery"), ]
+  expect_equal(nrow(own_rows), 2L)
+  expect_equal(own_rows$n_own, c(1L, 1L))
+  expect_identical(own_rows$pooled_own, rep(NA_real_, 2L))
+  # The row backfilled onto the department's side: a count of 0, no rate.
+  hernia <- surgery[surgery$pro_cat %in% "inguinal_umbilical_hernia_repair", ]
+  expect_identical(hernia$n_own, 0L)
+  expect_identical(hernia$pooled_own, NA_real_)
+  expect_identical(hernia$ci_lower_own, NA_real_)
+  # The same row backfilled onto the reference's side stands at 0 with
+  # its interval over the reference's own patients.
+  abdominal <- surgery[surgery$pro_cat %in% "abdominal_surgery", ]
+  expect_identical(abdominal$n_ref, 0L)
+  expect_identical(abdominal$pooled_ref, 0)
+  expect_identical(abdominal$ci_lower_ref, 0)
+  expect_equal(abdominal$ci_upper_ref,
+               neoipcr::neoipc_poisson_ci(0L, ref$n_patients$total,
+                                          multiplier = 100)$upper)
 })
 
 test_that("a release of the infectious-agent list makes a calculated dataset incomparable only for the tables that read what it changed", {

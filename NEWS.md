@@ -37,17 +37,25 @@ section above it for the next changes.
   date: an event dated earlier than the enrolment date or the admission event is reported whether or not the stay
   has that date, and an event after the window is judged only where it does. A finding whose stay lacks the
   surveillance-end date keeps all four declared context fields, with `endOccurredAt` left missing.
-* A rate over a zero denominator is now `NA_real_` where it was the `Inf` or
-  `NaN` of a division by zero: the risk time's per-day rates, the antibiotic
-  utilization table's pooled rate, the incidence-density and
-  device-associated rates, grouped and ungrouped alike, of a department
-  whose stays hold no risk time, and the secondary-BSI shares of a type
-  with no infections or a department that followed
-  none of its infections up. A row of 0 known days over patient-days that are
-  known still carries its rate of 0 and its interval. In a benchmark, a substance
-  one dataset recorded and the other did not is now a rate of 0 with its Poisson
-  interval over the second dataset's own patient-days, not an empty cell; where
-  that dataset has no patient-days of its own, the rate and its bounds stay empty.
+* A rate over a zero denominator is now `NA_real_` where it was the
+  `Inf` or `NaN` of a division by zero: the risk time's per-day rates,
+  the antibiotic utilization table's pooled rate, the surgery rate
+  over 0 patients, the incidence-density rates of a department
+  whose stays hold no risk time, the device-associated rates over
+  0 device-days, grouped and ungrouped alike, and the secondary-BSI shares
+  of a type with no infections or a department
+  that followed none of its infections up. A row of 0 known days
+  over patient-days that are known still carries its rate of 0
+  and its interval. In a benchmark, a substance one dataset
+  recorded and the other did not is now a rate of 0 with its
+  Poisson interval over the second dataset's own patient-days,
+  not an empty cell; where that dataset has no patient-days of
+  its own, the rate and its bounds stay empty. The backfill is shared, so
+  the rate of 0 with its interval also reaches the benchmark's
+  usage-density, surgery, and incidence-density tables. The
+  usage-density and incidence-density rows come in fixed sets, so it
+  fires there rarely; the surgery table's rows are the categories
+  recorded, so it fires where the datasets record different categories.
 * Events and the form-data tables carry their hierarchy keys as a symmetric pair over the organisation-unit chain:
   the side the record's own organisation unit shows, `event_department_key` with its `event_hospital_key`,
   `event_country_key`, and `event_world_bank_class_key`, beside the stay's side, `enrollment_department_key` and its
