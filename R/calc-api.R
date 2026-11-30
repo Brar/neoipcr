@@ -1043,12 +1043,15 @@ get_benchmark_data <- function(...) {
   benchmark
 }
 
-# `benchmark` with an error where a coordinate `ds$withheld` marks, joined with
-# the column `suffix`, still shows a value after `.withheld_mask_benchmark`
-# blanked it: a check that the masking pass did not miss a column. It runs once
-# every join has completed, so a later join's zero-fill that refilled a blanked
-# figure — the head dataset's unsuffixed columns included — is caught here for
-# every dataset, the head's own columns included.
+# `benchmark` with an error where a coordinate `ds$withheld` marks a merged
+# table that, joined with the column `suffix`, still shows a value after
+# `.withheld_mask_benchmark` blanked it: a check that the masking pass did not
+# miss a column. It runs once every join has completed, so a later join's
+# zero-fill that refilled a blanked figure — the head dataset's unsuffixed
+# columns included — is caught here for every dataset, the head's own columns
+# included. A withheld count or figure is not a merged table: it is blanked in
+# the dataset before any join by `.withheld_blank_index`, so this pass and the
+# masking pass skip a slot that is not a data frame.
 .assert_benchmark_cells_blank <- function(benchmark, ds, suffix) {
   for (cell in .withheld_index_cells(ds[["withheld"]])) {
     tbl <- benchmark[[cell$table]]
@@ -1074,11 +1077,10 @@ get_benchmark_data <- function(...) {
     values <- unlist(tbl[rows, held, drop = FALSE], use.names = FALSE)
     if (any(!is.na(values)))
       rlang::abort(
-        sprintf(c(
-          "The benchmark still holds a value for the withheld coordinate %s.",
+        c(gettextf("The benchmark still holds a value for the withheld coordinate %s.",
+                   paste0("`", cell$table, "`")),
           "i" = "The join filled a blanked withheld cell; it must stay missing."),
-          paste0("`", cell$table, "`")),
-        class = "neoipcr_withheld_value", .internal = TRUE)
+        class = "neoipcr_withheld_value")
   }
   invisible(NULL)
 }
@@ -1139,13 +1141,16 @@ pretty_names.neoipcr_tbl_sr_ref <- function(x, ...) {
 #' `part` and empty `keys`) blanks the slot's every measure; a whole-row
 #' coordinate (empty `part`) blanks the named row's every measure; a part
 #' coordinate blanks the one measure it names. A figure keeps its x column: the
-#' report draws the axes under the withheld curve. `get_benchmark_data()` keeps
-#' a withheld reference row figureless, so its count is never read as the zero
-#' of a row the reference lacks.
+#' report draws the axes under the withheld curve. A part mark on a count leaves
+#' that count recoverable from the row's remaining figures, since a part names
+#' one measure; the withholding rules withhold a whole row, not one measure, so
+#' this recovery is not a leak. `get_benchmark_data()` keeps a withheld
+#' reference row figureless, so its count is never read as the zero of a row the
+#' reference lacks.
 #'
 #' @param ds A calculated dataset, a report or a reference dataset.
 #' @param table A single string naming the slot: a result table, a figure, or a
-#'   summary count.
+#'   summary count. `validationSummary` and `reconciliationSummary` are refused.
 #' @param part The measure or figure part withheld, `""` for the whole row
 #'   under `keys`, or the whole slot where `keys` is empty as well.
 #' @param keys A named character vector of the row's key columns and values,
@@ -1160,10 +1165,20 @@ withhold_cells <- function(ds, table, part = "", keys = character()) {
   table <- .withheld_scalar(table, "table")
   part <- .withheld_scalar(part, "part")
   keys <- .withheld_keys(keys)
-  if (!table %in% setdiff(names(ds), c("withheld", "metadata")))
+  # Only the report's figures, tables, and counts may be withheld. The two
+  # summaries carry no figure to blank, so a mark on one would blank its id and
+  # leave a row naming nothing; they are refused, as an unknown slot is.
+  allowed_slots <- setdiff(names(ds),
+                           c("withheld", "metadata",
+                             "validationSummary", "reconciliationSummary"))
+  if (!table %in% allowed_slots)
     rlang::abort(
-      gettextf("The calculated dataset has no slot %s.",
-               paste0("`", table, "`")),
+      if (table %in% c("validationSummary", "reconciliationSummary"))
+        gettextf("%s is not a figure, table, or count and cannot be withheld.",
+                 paste0("`", table, "`"))
+      else
+        gettextf("The calculated dataset has no slot %s.",
+                 paste0("`", table, "`")),
       class = "neoipcr_withheld_table")
   slot <- ds[[table]]
   if (is.data.frame(slot)) {
@@ -2151,10 +2166,10 @@ withheld_is_withheld <- function(index, table, part = "",
   sort(sprintf("%d:%d:%s:%s", nchar(kc), n, kc, ifelse(is.na(kv), "", kv)))
 }
 
-# The columns that place and name a row, which a withheld row keeps: the key
-# columns are the non-numeric ones, and these are the numeric layout columns no
-# coordinate withholds. A figure tibble's first column is its x values, the
-# axis the report draws under the withheld curve, and `part` never names it.
+# The columns a withheld row keeps because they place or name the row: its
+# identity columns and its layout columns, none of which a `part` withholds. A
+# figure tibble's first column is its x values, the axis the report draws under
+# the withheld curve, and `part` never names it.
 .withheld_row_layout_columns <- c(
   "abr", "level", "rank", "node_id", "parent_id", "group",
   "row_id", "aware", "atc5_group", "row_type", "display_name")
@@ -2376,7 +2391,7 @@ withheld_is_withheld <- function(index, table, part = "",
           "The calculated dataset still holds a value under the withheld coordinate %s.",
           paste0("`", cell$table, "`")),
           "i" = "Blank the cell with `withhold_cells()` so its measures become missing, or drop the stale mark."),
-        class = "neoipcr_withheld_value", .internal = TRUE, call = call)
+        class = "neoipcr_withheld_value", call = call)
   }
   invisible(NULL)
 }

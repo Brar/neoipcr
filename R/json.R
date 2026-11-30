@@ -30,7 +30,11 @@
 write_json <- function(x, file = NULL, pretty = FALSE) {
   # A calculated dataset must not serialize a value under a withheld
   # coordinate: the index says the report withholds the cell, and the file
-  # would carry what the report hides.
+  # would carry what the report hides. A benchmark is not re-checked here: a
+  # lone benchmark no longer carries the datasets and column suffixes the
+  # backstop needs, so `get_benchmark_data()` runs `.assert_benchmark_cells_blank`
+  # over its joined tables as it builds — re-serializing one is safe unless it
+  # was edited after that build.
   if (inherits(x, "neoipcr_rep_ds"))
     .assert_withheld_cells_blank(x)
   json <- jsonlite::toJSON(

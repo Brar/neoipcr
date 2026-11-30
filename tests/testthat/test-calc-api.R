@@ -2975,6 +2975,34 @@ test_that("a keyless whole-column mark covers a keyed query for that measure", {
     keys = c(inf = "bsi")))
 })
 
+test_that("a key naming a subset of the key columns blanks every matching row and reports a fuller key withheld", {
+  # A key naming only some of the slot's key columns is a mark on the rows that
+  # carry that value, not a single row. It must blank every row it matches and
+  # the predicate must answer TRUE for a fuller key of any of them, or a reader
+  # takes a blanked figure for one the reference lacks.
+  own <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
+  rt <- own$resistance_test_rate_table
+  matched <- which(as.character(rt$cond) == "routine")
+  other <- which(as.character(rt$cond) != "routine")
+  expect_gt(length(matched), 1L)
+  expect_gt(length(other), 0L)
+  expect_true(any(!is.na(rt$n[matched])))
+  # The fuller `(abr, cond)` keys are taken before the blanking, so the
+  # predicate check does not depend on it keeping the identity columns.
+  full_keys <- lapply(matched, function(i)
+    c(abr = as.character(rt$abr[i]), cond = as.character(rt$cond[i])))
+
+  own <- withhold_cells(own, "resistance_test_rate_table", keys = c(cond = "routine"))
+  rt2 <- own$resistance_test_rate_table
+  expect_true(all(is.na(rt2$n[matched])))
+  expect_true(all(is.na(rt2$pooled[matched])))
+  for (k in full_keys) {
+    expect_true(neoipcr:::withheld_is_withheld(
+      own$withheld, "resistance_test_rate_table", part = "n", keys = k))
+  }
+  expect_identical(rt2$n[other], rt$n[other])
+})
+
 test_that("withhold_cells refuses a coordinate whose key names no row", {
   own <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
   # A real key column naming no row of the slot: the mark would cover nothing
@@ -3002,6 +3030,20 @@ test_that("withhold_cells blanks a bare scalar count and serializes it as null",
   expect_error(withhold_cells(own, "n_departments",
                               keys = c(inf = "bsi")),
                class = "neoipcr_withheld_keys")
+})
+
+test_that("withhold_cells refuses the validation and reconciliation summaries", {
+  # Only the report's figures, tables, and counts are withholdable. A summary
+  # has no figure to blank, so a mark on one would blank its id and leave a row
+  # that names nothing; the slot is refused rather than accepted.
+  own <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
+  expect_true("validationSummary" %in% names(own))
+  expect_error(withhold_cells(own, "validationSummary"),
+               class = "neoipcr_withheld_table",
+               regexp = "cannot be withheld")
+  expect_error(withhold_cells(own, "reconciliationSummary"),
+               class = "neoipcr_withheld_table",
+               regexp = "cannot be withheld")
 })
 
 test_that("a single infectious-agent row and a single resistance row can be withheld", {
