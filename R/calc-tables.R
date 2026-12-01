@@ -200,17 +200,71 @@ check_ds_and_try_get_table <- function(
   return(NULL)
 }
 
+# The reading the wired tables make of a stay whose patient-days are missing:
+# the stay leaves whole - its events, its surveillance-end forms, and the
+# substance slots of those forms - before any sum is taken, so both clustering
+# roles divide the same figures and neither the count nor the figure carries
+# the stay's days. Rule 18 reports such a stay as an error and the import
+# removes the flagged patient; an exempted stay or an import that ran no
+# removal pass still brings one here.
+# The copy keeps a cache of its own: figures summed without the stay are
+# never served to the data set that holds it, and a data set with nothing to
+# drop is returned unchanged, cache and all.
+.without_unmeasurable_stays <- function(x) {
+  if (!"patient_days" %in% names(x$surveillanceEndData))
+    return(x)
+  end <- x$surveillanceEndData
+  if (!anyNA(end$patient_days))
+    return(x)
+  unmeasurable_end_events <- end$event_key[is.na(end$patient_days)]
+  stays <- x$events |>
+    dplyr::filter(.data$event_key %in% unmeasurable_end_events) |>
+    dplyr::distinct(.data$enrollment_key)
+  # One key set for all three drops: every event of the affected enrolments,
+  # which takes their every surveillance-end form and those forms' substance
+  # slots with it - and the missing forms themselves, which leave even when
+  # no event of theirs stands in x$events.
+  stay_events <- union(
+    unmeasurable_end_events,
+    x$events$event_key[x$events$enrollment_key %in% stays$enrollment_key])
+  x$events <- x$events |>
+    dplyr::filter(!.data$event_key %in% stay_events)
+  x$surveillanceEndData <- end |>
+    dplyr::filter(!.data$event_key %in% stay_events)
+  if (!is.null(x$substanceDays))
+    x$substanceDays <- x$substanceDays |>
+      dplyr::filter(!.data$event_key %in% stay_events)
+  x$.cache <- new.env(parent = emptyenv())
+  x
+}
+
 #' Get the table with usage density rates of the time dependent risk factors
 #'
 #' @param x The data set which can be either a neoipcr_ds or a neoipcr_rep_ds
 #'  object. In case of a neoipcr_rep_ds it has to be a neoipcr_ref_ds if
 #'  include_quartiles is TRUE.
 #' @param use_cache Use the cache. Ignored if x is a neoipcr_rep_ds object
-#' @param include_quartiles Include quartile columns (q1, q2, q3) in the output.
-#'  Set to FALSE for department-level reports to simplify output.
+#' @param include_quartiles Choose the table's clustering: TRUE builds the
+#'  reference table, whose figures are pooled over the departments and whose
+#'  quartile columns (q1, q2, q3) rest on them; FALSE builds a department's
+#'  own table, pooled over its stays and clustered by patient, without those
+#'  columns. FALSE is what a department-level report asks for.
 #'
-#' @returns A table containing usage density rates of the time dependent risk
-#'  factors
+#' @returns A table with a row for each time dependent risk factor
+#'  (`factor`): `n`, the recorded days of the factor, and the wired figure
+#'  for the chosen clustering - `pooled`, the rate per 100 patient-days; its
+#'  interval `ci_lower` and `ci_upper`, the exact Clopper-Pearson bounds on
+#'  effective days for the share rows of days and the exact gamma bounds for
+#'  the AWaRe rows, `NA` with `no_interval` TRUE where the figure carries
+#'  none; `effective_value`, the days divided by the row's design effect, the
+#'  quantity the flags test; `ci_df`; and the flags `sparse_data` and
+#'  `df_low`, and `few_patients` and `n_contributing_patients`, which are
+#'  only meaningful in a department's own table - `FALSE` and `NA` in a
+#'  reference's. With `include_quartiles` the departments' quartiles `q1`,
+#'  `q2`, and `q3`, their order-statistic intervals
+#'  `q1_ci_lower` to `q3_ci_upper` (an open side `NA` with its flag among
+#'  `q1_ci_lower_open` to `q3_ci_upper_open` TRUE), the `q1_zero_note`, and
+#'  the department counts `zero_departments` and `entering_departments`.
 #' @export
 get_usage_density_rate_table <- function(
     x, use_cache = TRUE, include_quartiles = TRUE){
@@ -219,6 +273,7 @@ get_usage_density_rate_table <- function(
     cache_key, use_cache, include_quartiles)))
     return(r)
 
+  x <- .without_unmeasurable_stays(x)
   risk_time <- get_risk_time(x, use_cache = use_cache)
   # The clusters of every row's figure: the departments for a reference
   # table, whose figures are pooled over departments and whose quartiles
@@ -235,11 +290,11 @@ get_usage_density_rate_table <- function(
   clusters <- if (reference)
     departments
     else get_risk_time(x, group_cols = "patient_key", use_cache = use_cache) |>
-      # A stay whose patient-days are missing is not measurable and enters no
-      # figure, the way a stay of no risk time does not: the surveillance-end
-      # rule reports the missing count and keeps the stay, and the table
-      # divides over the stays that count.
-      dplyr::filter(!is.na(.data$patient_days) & .data$patient_days > 0)
+      # Stays whose patient-days are missing left with
+      # .without_unmeasurable_stays() before either role was built; a stay of
+      # no risk time enters no figure here as in the reference role, and the
+      # engine drops a zero denominator anyway.
+      dplyr::filter(.data$patient_days > 0)
   cluster_days <- clusters$patient_days
   kish <- if (!reference && any(cluster_days > 0))
     .kish_effective_number(cluster_days[cluster_days > 0]) else NULL
@@ -417,11 +472,29 @@ get_usage_density_rate_table <- function(
 #'  object. In case of a neoipcr_rep_ds it has to be a neoipcr_ref_ds if
 #'  include_quartiles is TRUE.
 #' @param use_cache Use the cache. Ignored if x is a neoipcr_rep_ds object
-#' @param include_quartiles Include quartile columns (q1, q2, q3) in the output.
-#'  Set to FALSE for department-level reports to simplify output.
+#' @param include_quartiles Choose the table's clustering: TRUE builds the
+#'  reference table, whose figures are pooled over the departments and whose
+#'  quartile columns (q1, q2, q3) rest on them; FALSE builds a department's
+#'  own table, pooled over its stays and clustered by patient, without those
+#'  columns. FALSE is what a department-level report asks for.
 #'
-#' @returns A table containing antibiotic exposure density rates per substance
-#'  and ATC5 group, with hierarchical row structure
+#' @returns A table with a row for each substance and, above its substances,
+#'  one for each ATC5 group (`row_id`, `row_type`, `atc5_group`, AWaRe
+#'  `aware`): `n`, the recorded days, and the wired figure for the chosen
+#'  clustering - `pooled`, the rate per 100 patient-days; its interval
+#'  `ci_lower` and `ci_upper`, the exact Clopper-Pearson bounds on effective
+#'  days for the substance rows and the exact gamma bounds for the ATC5
+#'  headers, which count a shared day once per substance and answer to no
+#'  whole, `NA` with `no_interval` TRUE where the figure carries none;
+#'  `effective_value`, the days divided by the row's design effect, the
+#'  quantity the flags test; `ci_df`; and the flags `sparse_data` and
+#'  `df_low`, and `few_patients` and `n_contributing_patients`, which are
+#'  only meaningful in a department's own table - `FALSE` and `NA` in a
+#'  reference's. With `include_quartiles` the departments' quartiles `q1`,
+#'  `q2`, and `q3`, their order-statistic intervals
+#'  `q1_ci_lower` to `q3_ci_upper` (an open side `NA` with its flag among
+#'  `q1_ci_lower_open` to `q3_ci_upper_open` TRUE), the `q1_zero_note`, and
+#'  the department counts `zero_departments` and `entering_departments`.
 #' @export
 get_antibiotic_utilization_table <- function(
     x, use_cache = TRUE, include_quartiles = TRUE) {
@@ -430,6 +503,7 @@ get_antibiotic_utilization_table <- function(
     cache_key, use_cache, include_quartiles)))
     return(r)
 
+  x <- .without_unmeasurable_stays(x)
   # ATC5-level totals
   atc5_totals <- summarise_substance_days(x, level = "atc5", use_cache = use_cache) |>
     dplyr::rename(n = "days") |>
@@ -472,11 +546,11 @@ get_antibiotic_utilization_table <- function(
   clusters <- if (reference)
     departments
     else get_risk_time(x, group_cols = "patient_key", use_cache = use_cache) |>
-      # A stay whose patient-days are missing is not measurable and enters no
-      # figure, the way a stay of no risk time does not: the surveillance-end
-      # rule reports the missing count and keeps the stay, and the table
-      # divides over the stays that count.
-      dplyr::filter(!is.na(.data$patient_days) & .data$patient_days > 0)
+      # Stays whose patient-days are missing left with
+      # .without_unmeasurable_stays() before either role was built; a stay of
+      # no risk time enters no figure here as in the reference role, and the
+      # engine drops a zero denominator anyway.
+      dplyr::filter(.data$patient_days > 0)
   cluster_days <- clusters$patient_days
   kish <- if (!reference && any(cluster_days > 0))
     .kish_effective_number(cluster_days[cluster_days > 0]) else NULL
@@ -809,11 +883,26 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
 #'  object. In case of a neoipcr_rep_ds it has to be a neoipcr_ref_ds if
 #'  include_quartiles is TRUE.
 #' @param use_cache Use the cache. Ignored if x is a neoipcr_rep_ds object
-#' @param include_quartiles Include quartile columns (q1, q2, q3) in the output.
-#'  Set to FALSE for department-level reports to simplify output.
+#' @param include_quartiles Choose the table's clustering: TRUE builds the
+#'  reference table, whose figures are pooled over the departments and whose
+#'  quartile columns (q1, q2, q3) rest on them; FALSE builds a department's
+#'  own table, pooled over its stays and clustered by patient, without those
+#'  columns. FALSE is what a department-level report asks for.
 #'
-#' @returns A table containing incidence density rates of the infections with
-#'  time dependent risks
+#' @returns A table with a row for each infection type (`inf`: `si`, `bsi`,
+#'  `hap`, `nec`): `n`, the infections counted, and the wired figure for the
+#'  chosen clustering - `pooled`, the density per 1000 patient-days; its
+#'  exact gamma interval `ci_lower` and `ci_upper`, `NA` with `no_interval`
+#'  TRUE where the figure carries none; `effective_value`, the infections
+#'  divided by the row's design effect, the quantity the flags test;
+#'  `ci_df`; and the flags `sparse_data` and `df_low`, with `few_patients`
+#'  and `n_contributing_patients` only meaningful in a department's own
+#'  table - `FALSE` and `NA` in a reference's. With `include_quartiles` the
+#'  departments' quartiles `q1`, `q2`, and `q3`, their
+#'  order-statistic intervals `q1_ci_lower` to `q3_ci_upper` (an open side
+#'  `NA` with its flag among `q1_ci_lower_open` to `q3_ci_upper_open` TRUE),
+#'  the `q1_zero_note`, and the department counts `zero_departments` and
+#'  `entering_departments`.
 #' @export
 get_incidence_density_rate_table <- function(
     x, use_cache = TRUE, include_quartiles = TRUE) {
@@ -822,6 +911,7 @@ get_incidence_density_rate_table <- function(
     cache_key, use_cache, include_quartiles)))
     return(r)
 
+  x <- .without_unmeasurable_stays(x)
   expected_levels <- c("si","bsi","hap","nec")
   # The clusters of every row's figure, as in the usage table: departments
   # for a reference table, whose figures are pooled even from a single

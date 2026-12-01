@@ -309,8 +309,10 @@ section above it for the next changes.
   limit passes the measure's whole; a row that counts days per measure, an AWaRe category or an
   ATC5 group header, takes the exact Poisson (gamma) interval on effective days, which can pass it.
   A pooled 0, a full pooled share, a share whose days exceed their denominator, and a pool of fewer
-  than two departments store no limits, say so with `no_interval`, and are always flagged; a row
-  whose day count is missing stores no figure and a flag instead of stopping the calculation.
+  than two departments store no limits, say so with `no_interval`, and are always flagged; a stay
+  whose patient-days are unknown leaves every sum, so neither the count beside a figure nor the
+  figure carries that stay's days, and a row whose day count is missing stores no figure and a
+  flag instead of stopping the calculation.
 * The department quartiles of these tables take the order-statistic interval: between the rates of
   two of the departments that enter the row, at the innermost ranks whose binomial tails hold at
   most two and a half per cent each. A side whose rank does not exist, or would rest on the lowest

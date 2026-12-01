@@ -2987,9 +2987,12 @@ test_that("the cache serves each clustering role its own figures and never the o
 })
 
 test_that("a missing day count leaves the usage table standing and flags its row", {
-  # Rule 18 reports a stay with a missing patient-days value but keeps the
-  # stay; the table must neither stop on it nor divide by it. One stay's
-  # central line count is missing, one stay's patient-days are.
+  # A stay whose patient-days are missing leaves the table's sums: the table
+  # must neither stop on it nor divide by an unknown (rule 18 reports such a
+  # stay as an error and the import removes the flagged patient; an exempted
+  # stay or an import that ran no removal pass brings one here); a stay whose
+  # central line count is missing stays and flags its row. One stay is of
+  # each kind here.
   stays <- tibble::tribble(
     ~patient_key, ~department_key, ~patient_days, ~cvc_days, ~ab_days,
     1L, 1L, 100L, 10L,  20L,
@@ -3002,6 +3005,9 @@ test_that("a missing day count leaves the usage table standing and flags its row
 
   cvc <- r[r$factor == "cvc", ]
   expect_true(is.na(cvc$pooled))
+  # Its count is unknown as its figure is: the sum over the stays' central
+  # line days holds that stay 2's missing count.
+  expect_true(is.na(cvc$n))
   expect_true(cvc$no_interval)
   expect_true(cvc$sparse_data)
   expect_true(all(is.na(c(cvc$ci_lower, cvc$ci_upper))))
@@ -3010,19 +3016,51 @@ test_that("a missing day count leaves the usage table standing and flags its row
   # row divides its 60 days by the three known stays' 320 patient-days.
   ab <- r[r$factor == "ab", ]
   expect_equal(ab$pooled, 60 / 320 * 100)
+  # Its count leaves with the stay too: n and the figure rest on the same
+  # stays.
+  expect_equal(ab$n, 60L)
   expect_false(ab$no_interval)
 })
 
+test_that("a department enters the reference figures over its measurable stays", {
+  # A stay whose patient-days are missing leaves every sum with its days of
+  # exposure, so the department enters the pooled figures over its other
+  # stays - the figure its own role makes of them - and neither n nor the
+  # figure carries the unmeasured stay's days. Rule 18 reports such a stay
+  # as an error and the import removes the flagged patient; an exempted stay
+  # or an import that ran no removal pass is what reaches this reading.
+  stays <- tibble::tribble(
+    ~patient_key, ~department_key, ~patient_days, ~cvc_days, ~ab_days,
+    1L, 1L, 100L, 10L, 20L,
+    2L, 1L, NA,   10L, 20L,
+    3L, 1L, 120L, 10L, 20L,
+    4L, 2L, 100L, 20L, 20L,
+    5L, 2L, 140L, 20L, 20L)
+  r <- get_usage_density_rate_table(
+    make_clustered_calc_test_ds(stays), use_cache = FALSE,
+    include_quartiles = TRUE)
+
+  ab <- r[r$factor == "ab", ]
+  expect_equal(ab$pooled, 80 / 460 * 100)
+  expect_equal(ab$n, 80L)
+  cvc <- r[r$factor == "cvc", ]
+  expect_equal(cvc$pooled, 60 / 460 * 100)
+  expect_equal(cvc$n, 60L)
+})
+
 test_that("a device row above its whole stores no limits, own and pooled", {
-  # 134 recorded central line days over 120 patient-days: an exception to
-  # rule 51 lets such a stay through, and no printed interval may exclude its
-  # own figure (§13.1.4 item 3, §13.1.2).
+  # 134 recorded central line days over 120 patient-days, split over two
+  # departments so the pooled half of the test can only be reached through
+  # the exceeded share: with a single department the too-few-departments
+  # rule would hide what the exceeded one decided. An exception to rule 51
+  # lets such days through, and no printed interval may exclude its own
+  # figure (§13.1.4 item 3, §13.1.2).
   stays <- tibble::tribble(
     ~patient_key, ~department_key, ~patient_days, ~cvc_days,
      1L, 1L, 12L, 14L,  2L, 1L, 12L, 14L,  3L, 1L, 12L, 14L,
-     4L, 1L, 12L, 14L,  5L, 1L, 12L, 13L,  6L, 1L, 12L, 13L,
-     7L, 1L, 12L, 13L,  8L, 1L, 12L, 13L,  9L, 1L, 12L, 13L,
-    10L, 1L, 12L, 13L)
+     4L, 1L, 12L, 14L,  5L, 1L, 12L, 13L,  6L, 2L, 12L, 13L,
+     7L, 2L, 12L, 13L,  8L, 2L, 12L, 13L,  9L, 2L, 12L, 13L,
+    10L, 2L, 12L, 13L)
   for (quartiles in c(TRUE, FALSE)) {
     r <- get_usage_density_rate_table(
       make_clustered_calc_test_ds(stays), use_cache = FALSE,

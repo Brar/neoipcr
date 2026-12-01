@@ -1105,10 +1105,9 @@ bootstrap_quantile_ci <- function(events, exposure,
 #' pool of fewer than two departments, a figure whose sums overflow or whose
 #' working variance leaves no design effect estimable - stores no limits and
 #' is always flagged; a department's own 0 or full share keeps an interval
-#' over its
-#' fallback or network effect, while a department's share that passes its
-#' whole stores no limits as a pooled one does, since no printed interval
-#' may exclude its own figure.
+#' over its fallback or network effect, while a department's share that
+#' passes its whole stores no limits as a pooled one does, since no printed
+#' interval may exclude its own figure.
 #'
 #' @param y Numeric vector >= 0. Each cluster's numerator of the row.
 #' @param w Numeric vector >= 0. Each cluster's denominator of the row, same
@@ -1158,10 +1157,9 @@ bootstrap_quantile_ci <- function(events, exposure,
   S <- sum(w)
   Y <- sum(y)
   n_contrib <- as.integer(sum(kept))
-  if (!is.finite(S) || !is.finite(Y)) {
-    # The inputs fit in doubles and their sums do not: no pooled denominator
-    # or count is left to estimate a figure from, and no interval over an
-    # infinite sum carries a value.
+  if (anyNA(y)) {
+    # A cluster's numerator is missing: the row's figure is unknown, so the
+    # table stands and the row says it holds no figure.
     flags <- .figure_flags(
       n_patients = if (role == "own") n_contrib else NULL,
       no_interval = TRUE)
@@ -1172,11 +1170,10 @@ bootstrap_quantile_ci <- function(events, exposure,
       df_low = flags$df_low, few_patients = flags$few_patients,
       n_contributing_patients = if (role == "own") n_contrib else NA_integer_))
   }
-
-  if (anyNA(y)) {
-    # A cluster's missing numerator leaves the row's figure unknown - the
-    # row keeps the cluster, whose day count a surveillance rule reports -
-    # so the table stands and the row says it holds no figure.
+  if (!is.finite(S) || !is.finite(Y)) {
+    # The inputs fit in doubles and their sums do not: no pooled denominator
+    # or count is left to estimate a figure from, and no interval over an
+    # infinite sum carries a value.
     flags <- .figure_flags(
       n_patients = if (role == "own") n_contrib else NULL,
       no_interval = TRUE)
