@@ -185,7 +185,7 @@ The four main classes span two shapes: dataset lists (`neoipcr_ds`, `neoipcr_rep
 
 ### §4.2. `neoipcr_rep_ds` → post-1.2 `neoipcr_report_ds`
 
-**Constructor site**: [R/calc-api.R:358](R/calc-api.R#L358) — `structure(..., class = c("neoipcr_rep_ds", "list"))`.
+**Constructor site**: [R/calc-api.R](R/calc-api.R), the `structure(..., class = c("neoipcr_rep_ds", "list"))` at the end of `calculate_department_data()`.
 
 **Shape**: list of tibbles — computed view of an imported `neoipcr_ds`, aggregated at department level.
 
@@ -239,7 +239,7 @@ The four main classes span two shapes: dataset lists (`neoipcr_ds`, `neoipcr_rep
 
 ### §4.4. `neoipcr_tbl_sr_ref` → post-1.2 `neoipcr_surgery_rate_table_ref` (candidate — see §3.1)
 
-**Constructor sites**: [R/calc-tables.R:569](R/calc-tables.R#L569) and [R/calc-tables.R:652](R/calc-tables.R#L652) — two `add_class()` calls in `get_ref_surgery_rate_table()`.
+**Constructor sites**: two `add_class()` calls in `get_ref_surgery_rate_table()` in [R/calc-tables.R](R/calc-tables.R).
 
 **Shape**: tibble (a single result table, not a dataset list).
 
@@ -391,7 +391,7 @@ Already present: `dplyr`, `lubridate`, `rlang`, `readr`, `stringr`, `tidyr`, `ti
 | Classification | Count | Locations |
 |---|---|---|
 | M — Message (a condition, a prompt, or console text a person reads) | every condition message and both prompts | §6.1.2, §6.8 |
-| C — Column header | 1 | [R/calc-api.R:955](R/calc-api.R#L955) |
+| C — Column header | 1 | [R/calc-api.R](R/calc-api.R) |
 | F — Factor-level label | 18 | All in [R/calc-procedure-categories.R:620–647](R/calc-procedure-categories.R#L620-L647) (`get_procedure_category_pretty()`; the last, at :647, is the `NEOIPC-PERMANENT(dataset-format)` recode of the pre-`-ize` category spelling) |
 | D — DHIS2-display passthrough (redundant wrap) | 0 | — |
 | B — Bug (multi-arg `gettext` with silently dropped args) | 0 | — |
@@ -411,7 +411,7 @@ The 19 non-M sites each need distinct treatment in Phase 2, so they're individua
 
 | File:line | Call shape | Surrounding function | Class | Migration target |
 |-----------|------------|----------------------|-------|------------------|
-| [R/calc-api.R:955](R/calc-api.R#L955) | `gettext("Procedure category","N","Pooled","Q1","Q2","Q3")` | `pretty_names.neoipcr_tbl_sr_ref` | C | Rewrite as explicit per-column lookup against `procedure_category_labels` tibble (§7.1 row 2). The other headers — `"N"`, `"Pooled"`, `"Q1"`…`"Q3"` — either stay English or move to YAML cascade. |
+| [R/calc-api.R](R/calc-api.R), in `pretty_names.neoipcr_tbl_sr_ref()` | `gettext("Procedure category","N","Pooled","Q1","Q2","Q3")` | `pretty_names.neoipcr_tbl_sr_ref` | C | Rewrite as explicit per-column lookup against `procedure_category_labels` tibble (§7.1 row 2). The other headers — `"N"`, `"Pooled"`, `"Q1"`…`"Q3"` — either stay English or move to YAML cascade. |
 | [R/calc-procedure-categories.R:620](R/calc-procedure-categories.R#L620) | `gettext("Overall")` | `get_procedure_category_pretty` | F | Replace with read from `procedure_category_labels$label_<locale>` (§7.1 row 2, code `"overall"`). |
 | [R/calc-procedure-categories.R:621](R/calc-procedure-categories.R#L621) | `gettext("Neurosurgery")` | `get_procedure_category_pretty` | F | Replace with read from `procedure_category_labels$label_<locale>` (code `"neurosurgery"`). |
 | [R/calc-procedure-categories.R:623](R/calc-procedure-categories.R#L623) | `gettext("Cardiac and great-vessel surgery")` | `get_procedure_category_pretty` | F | Replace with read from `procedure_category_labels$label_<locale>` (code `"cardiac_great_vessel_surgery"`). |
@@ -485,7 +485,7 @@ Nothing is in both tracks.
 | Class | Count | Mechanism under new architecture |
 |---|---|---|
 | **M** — Message | every condition message | Stay on `gettext()` / `gettextf()` / `ngettext()`. No call-site change in Phase 2 (other than the `Sys.getlocale` cleanup in §6.7's locale chain). The catalogue is regenerated with `tools/update_po.R` (§6.8.3) after the F-class calls exit. |
-| **C** — Column header | 1 | [R/calc-api.R:955](R/calc-api.R#L955) — the `pretty_names.neoipcr_tbl_sr_ref` six-argument `gettext` — rewritten as an explicit locale-aware mapping against the `procedure_category_labels` tibble. New column headers use the YAML resource cascade (via `get_string_resources()` promoted in §5 row 7), not `gettext`. |
+| **C** — Column header | 1 | [R/calc-api.R](R/calc-api.R) — the `pretty_names.neoipcr_tbl_sr_ref` six-argument `gettext` — rewritten as an explicit locale-aware mapping against the `procedure_category_labels` tibble. New column headers use the YAML resource cascade (via `get_string_resources()` promoted in §5 row 7), not `gettext`. |
 | **F** — Factor-level label | 18 | Migrate to package data. All 18 are procedure-group and category labels in [R/calc-procedure-categories.R:620–647](R/calc-procedure-categories.R#L620-L647). Target: the `procedure_category_labels` tibble proposed in §7 row 2, served by a new `get_procedure_category_labels(locale = NULL)`. Migration is the only non-trivial code change in Phase 2. |
 | **D** — DHIS2-display passthrough | 0 | None exist today. Entry points already consume DHIS2's `display*` fields directly (see §6.3). Document this pattern in every public entry point's roxygen. |
 
@@ -508,7 +508,7 @@ labels <- get_procedure_category_labels(locale = opts$locale)  # explicit arg wi
 
 | Call site | Classification | Action in Phase 2 |
 |---|---|---|
-| [R/calc-api.R:955](R/calc-api.R#L955) | C | Rewrite as an explicit tibble lookup against the new `procedure_category_labels`; remove the six-argument `gettext`. |
+| [R/calc-api.R](R/calc-api.R), in `pretty_names.neoipcr_tbl_sr_ref()` | C | Rewrite as an explicit tibble lookup against the new `procedure_category_labels`; remove the six-argument `gettext`. |
 | [R/calc-procedure-categories.R:620–647](R/calc-procedure-categories.R#L620-L647) (18 calls) | F → data-layer | Replace with reads from `procedure_category_labels` tibble. `get_procedure_category_pretty()` becomes `get_procedure_category_labels(locale = NULL)`; locale-resolution chain applied; the `"to_be_categorised"` recode at :647 stays as a code the lookup accepts. |
 | Condition messages and the print method (§6.1.2) | M | No action required. Stay as-is. Optionally document that `gettext` returns the English source string where the catalogue has no translation (`?gettext`) — useful for vignette writers. |
 
@@ -606,7 +606,7 @@ rlang::abort(c(
 |---|-----------|-------------------------|-------------|-----------------------|---------|----------|----------|
 | 1 | Procedure-category map (ICHI → category code) | [R/calc-procedure-categories.R:512](R/calc-procedure-categories.R#L512) — `get_procedure_category()` over `.procedure_group_of_stems()` and `.procedure_code_table` | Bundled table of the recorded codes, axes for the unrecorded ones, returning the 8 procedure groups plus `not_surgery` and `no_group` | Tibble `procedure_category_map` in `sysdata.Rda` with columns `ichi_code`, `category_code` | internal | `get_procedure_group()` | **Superseded by §13.9.2**, whose 8 procedure groups replace the 7 categories; the placement of the codes that replaces this map is landed, as `.procedure_code_table` of this file, versioned per §13.1.7. A bundled tibble or CSV stays unadopted. |
 | 2 | Procedure-category pretty-name labels | [R/calc-procedure-categories.R:620–647](R/calc-procedure-categories.R#L620-L647) — 18 `gettext()` calls (A4a F-1…F-18) | 18 factor-level label calls routed through gettext | Tibble `procedure_category_labels` in `sysdata.Rda` with locale-keyed columns (`category_code`, `label_en`, `label_de`, …) — the `countrycode` pattern | internal | new: `get_procedure_category_labels(locale = NULL)` | **Depends on D-H.** The 18 factor-label calls are the primary motivation for D-H. |
-| 3 | AWaRe categories (code → label) | [R/calc-denominators.R:237–243, 313–319](R/calc-denominators.R#L237-L243) — inline factor construction over `{"a", "w", "r"}` | Factor with levels `c("a", "w", "r")`; labels hardcoded English (Access / Watch / Reserve) | Tibble `aware_categories` in `sysdata.Rda`: `code`, `label_en`, `label_de` | internal | new: `get_aware_categories(locale = NULL)` | **Depends on D-H.** Codes come from DHIS2 option groups (read at import time); labels need the locale-column pattern. |
+| 3 | AWaRe categories (code → label) | [R/calc-denominators.R](R/calc-denominators.R), the two `AWaRe = factor(...)` constructions — inline factor construction over `{"a", "w", "r"}` | Factor with levels `c("a", "w", "r")`; labels hardcoded English (Access / Watch / Reserve) | Tibble `aware_categories` in `sysdata.Rda`: `code`, `label_en`, `label_de` | internal | new: `get_aware_categories(locale = NULL)` | **Depends on D-H.** Codes come from DHIS2 option groups (read at import time); labels need the locale-column pattern. |
 | 4 | BW/GA breakpoints | [R/scales.R:1–75](R/scales.R) — hardcoded arithmetic in `ga7`, `bw50`, `bw125`, `bw250`, `bw500` | Hardcoded `floor(...)`-arithmetic in five functions | Named-list `scales_parameters` in `sysdata.Rda` (one sublist per binning) | internal | new: `get_scales_parameters()` returning the list; five binning fns consume it | **None.** Pure numeric constants. Promotable immediately (Phase 2 or earlier). |
 | 5 | Event-type vocabulary | [R/dhis2-metadata-reference.R:115–140](R/dhis2-metadata-reference.R#L115-L140) — two named lookup vectors resolved by `event_type_key_of()` into the event-type key (`adm`, `end`, `bsi`, `nec`, `hap`, `pro`, `ssi`) | 7-entry vector keyed by program-stage **code** (`NEOIPC_STG_*`), with a name-keyed vector behind it as a marked compatibility path for instances whose stages carry no code, plus inline factor levels | Tibble `event_type_map` in `sysdata.Rda`: `programStage`, `name`, `event_type_key`, `label_en`, `label_de` | internal | new: `get_event_type_map(locale = NULL)` | **Depends on D-H** *and* on a Surveillance-Toolkit source file (A5b). Also blocks (and is blocked by) the event-type promotion in A3 from [Validation-Report/_setup.qmd:135–137](https://github.com/NeoIPC/Surveillance-Toolkit/blob/5e74901ae1919816f349608f38bb904db84c347b/reports/Validation-Report/_setup.qmd#L135-L137). |
 | 6 | Resistance categories | The `applies_3gcr`, `applies_car`, `applies_cor`, `applies_mrsa`, and `applies_vre` columns of `internal_infectious_agent_classification` (§7.5) | Already package data | *(no change)* — derived from the list by [R/infectious-agent-ontology.R](R/infectious-agent-ontology.R) | internal | none: the infectious-agent tables read them, and `get_infectious_agents()` keeps them internal | **Complete.** |
@@ -854,7 +854,7 @@ Flat rename table. Renames are applied in Phase 3 of task 1.1 (not in this sessi
 | `neoipc_wilson_ci()` | `neoipcr_wilson_ci()` | Same — existing prefix doesn't match the package name. (D-D) |
 | `bootstrap_quantile_ci()` | `neoipcr_bootstrap_quantile_ci()` | Unifies with the other two CI functions under the package-matching `neoipcr_` prefix. (D-D) |
 
-**One rename proposal withdrawn.** D-C originally proposed `get_benchmark_data()` → `calculate_benchmark_data()` based on the task file's claim that the function "actually computes." Reading the source ([R/calc-api.R:534–934](R/calc-api.R#L534-L934)) shows it combines pre-computed datasets with fix-ups for zero events — not a calculation primitive. See §10.3. The task file claim is corrected in the same commit as this note.
+**One rename proposal withdrawn.** D-C originally proposed `get_benchmark_data()` → `calculate_benchmark_data()` based on the task file's claim that the function "actually computes." Reading the source (`get_benchmark_data()` in [R/calc-api.R](R/calc-api.R)) shows it combines pre-computed datasets with fix-ups for zero events — not a calculation primitive. See §10.3. The task file claim is corrected in the same commit as this note.
 
 No other renames proposed for the current exports (§3). Long table-function names stay (D-E — use `@family` grouping instead of shortening).
 
@@ -1103,7 +1103,7 @@ Task 1.4 (lifecycle badges) consumes §3's Lifecycle column verbatim — `lifecy
 
 **Recommendation.** **Reject the proposed rename. Keep `get_benchmark_data()` as-is.**
 
-**Rationale (corrected after reading the source).** The task file claims `get_benchmark_data()` "actually *computes*" — that claim is wrong. The function body in [R/calc-api.R:534–934](R/calc-api.R#L534-L934) takes pre-computed `neoipcr_rep_ds` / `neoipcr_ref_ds` inputs, prefixes their column names with the dataset name, and stitches them side-by-side via `bind_cols` / `full_join`, a table only across datasets whose stamps of it match. The roxygen at [calc-api.R:430](R/calc-api.R#L430) literally describes it as "*Creates* a NeoIPC benchmark data set *from* department report datasets and a reference data set." The only computations in the body are fix-ups for zero events: `fix_zero_event_ci()` (a small CI patch where merged-in zero-event departments produced garbage CIs) and, for the tables whose rows are infectious agents, `.complete_infectious_agent_table()`, which gives a dataset a row it lacks at 0 events, with their interval, over its own denominator of the row, and puts the rows in the reference's order; those are fix-ups, not calculation primitives.
+**Rationale (corrected after reading the source).** The task file claims `get_benchmark_data()` "actually *computes*" — that claim is wrong. The body of `get_benchmark_data()` in [R/calc-api.R](R/calc-api.R) takes pre-computed `neoipcr_rep_ds` / `neoipcr_ref_ds` inputs, prefixes their column names with the dataset name, and stitches them side-by-side via `bind_cols` / `full_join`, a table only across datasets whose stamps of it match. Its roxygen block in [R/calc-api.R](R/calc-api.R) literally describes it as "*Creates* a NeoIPC benchmark data set *from* department report datasets and a reference data set." The only computations in the body are fix-ups for zero events: `fix_zero_event_ci()` (a small CI patch where merged-in zero-event departments produced garbage CIs) and, for the tables whose rows are infectious agents, `.complete_infectious_agent_table()`, which gives a dataset a row it lacks at 0 events, with their interval, over its own denominator of the row, and puts the rows in the reference's order; those are fix-ups, not calculation primitives.
 
 So the symmetry argument with `calculate_department_data()` / `calculate_reference_data()` doesn't hold — those two compute rates and CIs from raw `neoipcr_ds`; this one combines already-computed datasets for side-by-side display.
 
@@ -1173,7 +1173,7 @@ We're already touching one of the three for the prefix-unification rename, and p
 - Factor labels (the 18 procedure-group and category label calls, one of them the compatibility recode) migrate to `procedure_category_labels` tibble in `sysdata.Rda` (§7 row 2).
 - DHIS2 `display*` fields flow through unchanged; no `gettext` wraps added on top (§6.3 confirms none exist today).
 - Every neoipcr entry point that produces localized output accepts an explicit `locale` parameter; the resolution chain is `explicit_arg → opts$locale → Sys.getlocale("LC_MESSAGES") → "en"`.
-- The column-header `gettext` call ([calc-api.R:955](R/calc-api.R#L955)) rewritten in Phase 2 (§6.6).
+- The column-header `gettext` call in `pretty_names.neoipcr_tbl_sr_ref()` ([R/calc-api.R](R/calc-api.R)) rewritten in Phase 2 (§6.6).
 
 **Rationale.** See §6.4 precedents + §6.5 proposal + §6.6 migration plan. This is the most architecturally consequential decision in this note because §5, §7, §9, and Phase 2/4 all key off it.
 
