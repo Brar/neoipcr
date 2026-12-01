@@ -361,11 +361,11 @@ patients_exposed_factor_levels <- stringr::str_remove(
 #' factor's days over those exposed patients. The days per 100 patient-days of
 #' [get_usage_density_rate_table()] cannot tell breadth apart from duration;
 #' these two measures can. Durations are skewed, so a few long exposures raise
-#' the mean above the typical patient's days. The package has no interval for
-#' a mean over clustered patients — a Poisson interval on the exposed patients
-#' as exposures treats every day of one patient's stay as an independent
-#' event — so the mean days' `ci_lower` and `ci_upper` and their quartiles'
-#' intervals are `NA`. A blank day count adds no days to its stay: the eight
+#' the mean above the typical patient's days. This table gives the mean days
+#' no interval — a Poisson interval on the exposed patients as exposures
+#' treats every day of one patient's stay as an independent event — so the
+#' mean days' `ci_lower` and `ci_upper` and their quartiles' intervals are
+#' `NA`. A blank day count adds no days to its stay: the eight
 #' day counts are compulsory on a completed surveillance-end form, so a
 #' patient whose count of a factor is blank on every form counts as not
 #' exposed and stays in the denominator.

@@ -364,10 +364,9 @@ test_that("patients_exposed_table gives the exposed patients and their mean days
   cvc_days <- result[result$factor == "cvc" & result$measure == "mean_days", ]
   expect_equal(cvc_days$n, 31L)
   expect_equal(cvc_days$pooled, 31 / 7, tolerance = 0.01)
-  # The mean days carry no interval: a Poisson interval on the exposed
-  # patients as exposures treats every day of one stay as an independent
-  # event, and the package has no interval for a mean over clustered
-  # patients.
+  # This table gives the mean days no interval: a Poisson interval on the
+  # exposed patients as exposures treats every day of one stay as an
+  # independent event.
   expect_true(is.na(cvc_days$ci_lower))
   expect_true(is.na(cvc_days$ci_upper))
 
