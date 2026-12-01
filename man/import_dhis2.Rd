@@ -18,7 +18,11 @@ server.}
 \value{
 A NeoIPC dataset. Its \code{validationResults} slot holds the findings
 of the import's validation pass in the shape \code{\link[=validate]{validate()}} returns, the
-warnings' among them (see \code{\link[=validation_rule_severities]{validation_rule_severities()}}), without
+warnings' among them (see \code{\link[=validation_rule_severities]{validation_rule_severities()}}), and naming
+only records the returned dataset holds: the pass judges rules 19 and 49
+by the patient's every stay, another period's and not-yet-completed
+ones included, and reports neither those stays nor the infections on
+them. Without
 the attributes that describe its run (\code{rules_run}, \code{rules_skipped} and
 \code{findings_exempted}) and with \code{NA} for a context value the pass read
 from a patient attribute the returned \code{patients} does not carry (rule 56's
@@ -36,7 +40,9 @@ and one row per record kind, with \code{rule_id}
 \code{NA}, counting the distinct records of that kind the findings concern:
 every finding concerns its patient, a finding of an enrolment- or
 event-level rule also concerns its enrolment, and a finding of an
-event-level rule also concerns its event, so the \code{patients} row's
+event-level rule also concerns its event — only the \code{patients} totals
+count findings of the rules whose error removes a patient, since a rule
+that flags an infection keeps the record — so the \code{patients} row's
 \code{n_removed} is the number of patients the pass removed. An exception
 keeps a record from the rule it names, not from the others: a record
 exempted from one rule and flagged under another counts in \code{n_exempted}

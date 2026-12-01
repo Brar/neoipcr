@@ -6,7 +6,11 @@
 #'
 #' @returns A NeoIPC dataset. Its `validationResults` slot holds the findings
 #'  of the import's validation pass in the shape [validate()] returns, the
-#'  warnings' among them (see [validation_rule_severities()]), without
+#'  warnings' among them (see [validation_rule_severities()]), and naming
+#'  only records the returned dataset holds: the pass judges rules 19 and 49
+#'  by the patient's every stay, another period's and not-yet-completed
+#'  ones included, and reports neither those stays nor the infections on
+#'  them. Without
 #'  the attributes that describe its run (`rules_run`, `rules_skipped` and
 #'  `findings_exempted`) and with `NA` for a context value the pass read
 #'  from a patient attribute the returned `patients` does not carry (rule 56's
@@ -24,7 +28,9 @@
 #'  `NA`, counting the distinct records of that kind the findings concern:
 #'  every finding concerns its patient, a finding of an enrolment- or
 #'  event-level rule also concerns its enrolment, and a finding of an
-#'  event-level rule also concerns its event, so the `patients` row's
+#'  event-level rule also concerns its event — only the `patients` totals
+#'  count findings of the rules whose error removes a patient, since a rule
+#'  that flags an infection keeps the record — so the `patients` row's
 #'  `n_removed` is the number of patients the pass removed. An exception
 #'  keeps a record from the rule it names, not from the others: a record
 #'  exempted from one rule and flagged under another counts in `n_exempted`
@@ -261,14 +267,29 @@ import_dhis2 <- function(
     event_reqs <- list(te_enrl_req)
   }
 
+  # The validation pass judges rules 19 and 49 by every stay of the patient
+  # record — those of other reporting periods and those not yet completed —
+  # before the period narrows the dataset, so with the pass to run the import
+  # also fetches the patients, enrolments and events that are not completed,
+  # whatever `include_incomplete` asks the dataset to hold. The patients go
+  # wide with the rest because the server's program-status filter answers
+  # only with patients holding one completed stay, and a stay still open
+  # belongs to the judgment the same as a stay of another period. What is
+  # returned still selects exactly what the options asked for: the wide fetch
+  # serves the pass's judgment alone (see the narrowing after the pass below).
+  read_options <- dataset_options
+  if (.validation_pass_runs(dataset_options))
+    read_options$include_incomplete <- union(
+      dataset_options$include_incomplete, c("enrollments", "events"))
+
   te_enrl_reqs <- list(
     trackedEntities = get_trackedEntities_request(
       te_enrl_req,
-      dataset_options,
+      read_options,
       metadata$programId,
       metadata$trackedEntityTypeId),
     enrollments = get_enrollments_request(
-      te_enrl_req, dataset_options, metadata$programId))
+      te_enrl_req, read_options, metadata$programId))
 
   # Issue one parallel batch, trace each response (URL + status only) before
   # the error check so a failed sibling request is still logged, and abort on
@@ -303,7 +324,13 @@ import_dhis2 <- function(
       tidyr::unnest_longer(1)
     if (nrow(tbl) == 0 || ncol(tbl) == 0)
       return(tibble::tibble())
-    tidyr::unnest_wider(tbl, 1)
+    tbl <- tidyr::unnest_wider(tbl, 1)
+    # An event response whose events all hold empty `dataValues` arrays
+    # leaves that column logical, not the list of per-event value rows the
+    # readers' unnests expect; empty rows then read as valueless forms.
+    if ("dataValues" %in% names(tbl) && !rlang::is_bare_list(tbl$dataValues))
+      tbl$dataValues <- rep(list(NULL), nrow(tbl))
+    tbl
   }
 
   if (by_enrolments) {
@@ -321,7 +348,7 @@ import_dhis2 <- function(
     event_reqs <- lapply(chunks, \(uids) get_events_request(
       tracker_req |>
         httr2::req_url_query(enrollments = uids, .multi = "explode"),
-      dataset_options, metadata$programId))
+      read_options, metadata$programId))
     events_raw <- perform_batch(
       event_reqs, rep("events", length(event_reqs))) |>
       purrr::map(parse_resp) |>
@@ -330,7 +357,7 @@ import_dhis2 <- function(
     reqs <- c(
       te_enrl_reqs,
       lapply(event_reqs, \(req)
-        get_events_request(req, dataset_options, metadata$programId)))
+        get_events_request(req, read_options, metadata$programId)))
     logger::log_debug(
       "DHIS2 tracker: issuing {length(reqs)} requests ({length(reqs) - 2L} event org-unit splits)",
       namespace = "neoipcr")
@@ -372,31 +399,36 @@ import_dhis2 <- function(
   # summary counts the ones the returned dataset still holds.
   metadata$.reconciliation_log <- patients_result$reconciliation_log
 
-  enrollments_result <- read_enrollments(enrollments_raw, patients, metadata, dataset_options)
+  enrollments_result <- read_enrollments(enrollments_raw, patients, metadata, read_options)
   enrollments <- enrollments_result$public
   metadata$.enrollments_internal_map <- enrollments_result$internal_map
 
-  events_result <- read_events(events_raw, enrollments, metadata, dataset_options)
+  events_result <- read_events(events_raw, enrollments, metadata, read_options)
   events <- events_result$public
   metadata$.events_internal_map <- events_result$internal_map
 
   # The reporting period narrows the dataset to the enrolments whose
   # surveillance ended in it, together with their events and the patients
-  # they leave enrolled, before the form data is read and before the
-  # validation pass: the pass then sees neither an out-of-period enrolment
-  # stripped of its end form nor a patient stripped of every enrolment, and
-  # reports neither as invalid. The form-data readers below follow the
-  # event map, so narrowing it to the kept events narrows them.
-  narrowed <- narrow_to_surveillance_period(
-    patients, enrollments, events,
-    dataset_options$surveillance_end_from,
-    dataset_options$surveillance_end_to)
-  patients    <- narrowed$patients
-  enrollments <- narrowed$enrollments
-  events      <- narrowed$events
-  if ("event_key" %in% names(events))
-    metadata$.events_internal_map <- metadata$.events_internal_map |>
-      dplyr::semi_join(events, dplyr::join_by("event_key"))
+  # they leave enrolled. Without the validation pass this runs before the
+  # form data is read: the readers follow the event map, so narrowing it to
+  # the kept events narrows them, and nothing outside the period reaches the
+  # caller. With the pass it runs after rules 19 and 49 have judged every
+  # stay of the patient record and before the rest of the rules run, so the
+  # rest judge the period's stays as this function always made them: neither
+  # an out-of-period enrolment stripped of its end form nor a patient
+  # stripped of every enrolment is reported as invalid.
+  if (!.validation_pass_runs(dataset_options)) {
+    narrowed <- narrow_to_surveillance_period(
+      patients, enrollments, events,
+      dataset_options$surveillance_end_from,
+      dataset_options$surveillance_end_to)
+    patients    <- narrowed$patients
+    enrollments <- narrowed$enrollments
+    events      <- narrowed$events
+    if ("event_key" %in% names(events))
+      metadata$.events_internal_map <- metadata$.events_internal_map |>
+        dplyr::semi_join(events, dplyr::join_by("event_key"))
+  }
 
   admissionData <- read_event_data(
     events_raw, metadata$.events_internal_map, metadata, dataset_options, "adm")
@@ -439,10 +471,12 @@ import_dhis2 <- function(
   # `dhis2_dataset_options()`), before the admission filter below and the
   # pass, which judge the reconciled values. It reads the links and dates off
   # the internal maps, which carry them whatever tier the public tibbles
-  # have. The event map is narrowed to the reporting period, so only the
-  # forms the dataset holds are touched; the enrolment map is not, so that a
-  # readmission is told from a first admission by every enrolment of the
-  # patient the import read, whether or not the period keeps it.
+  # have. Without the pass the event map is narrowed to the reporting period
+  # first; with it, reconciliation repairs every form the wide read brought
+  # in, and `reconciliationSummary` counts only the records the returned
+  # dataset holds. The enrolment map is never narrowed, so that a readmission
+  # is told from a first admission by every enrolment of the patient the
+  # import read, whether or not the period keeps it.
   if (.form_reconciliations_run(dataset_options)) {
     reconciled <- .reconcile_event_data(
       list(
@@ -532,31 +566,120 @@ import_dhis2 <- function(
         r, dataset_options$include_invalid_patients)
     else exceptions <- NULL
 
-    # An eligibility rule finds what the eligibility filter above removes
-    # under its default; with ineligible patients requested it would remove
-    # exactly the records that option keeps, so the pass leaves it out.
-    rules <- if (isTRUE(dataset_options$include_ineligible_patients))
-      setdiff(validation_rule_ids(), .eligibility_rules) else NULL
-    v <- r |> validate(rules = rules, exceptions = exceptions)
+    # Rules 19 and 49 read the patient's other stays, so they run before the
+    # period narrows the dataset, over every stay of the patient record the
+    # import fetched — other periods' and not-yet-completed ones included.
+    # Their findings remove no stay of any period, and an infection of the
+    # patient's period whose 14 days or follow-up window the wide read
+    # settles on thus does not depend on where the period begins.
+    v_wide <- r |> validate(rules = .wide_pass_rules, exceptions = exceptions)
     # The full tiers this pass requires give every rule its columns, so a
     # rule that could not run means the dataset is not what the pass needs;
     # the import refuses it rather than storing a pass that reads as
-    # complete. The dataset then keeps the findings, not the run's
+    # complete. The dataset keeps the findings, not the run's
     # bookkeeping: the exempted findings are counted in the summary and not
     # stored, since their contexts would keep the patient attributes the
     # masking below removes from the findings.
-    .assert_no_rule_skipped(v)
-    exempted <- attr(v, "findings_exempted")
+    .assert_no_rule_skipped(v_wide)
+    exempted_wide <- attr(v_wide, "findings_exempted")
+
+    # What the caller asked for of the wide read returns now: first the
+    # records `include_incomplete` did not name, which were never the
+    # period's to hold, then the period narrows to the stays that ended in
+    # it, then the forms and notes of every event left out leave with it,
+    # and at last the status columns the wide read added drop, the schema
+    # of the requested options standing again. A row whose status is missing
+    # counts as completed here, as the import's convention for a missing
+    # status has always read it. This agrees with the server's own COMPLETED
+    # filter on every payload that keeps the API's serialization rule of
+    # sending the requested status; a payload that omits the status of a
+    # record which is not completed diverges here by keeping it.
+    if (!("events" %in% dataset_options$include_incomplete))
+      r$events <- r$events |>
+        dplyr::filter(is.na(.data$status) | .data$status == "COMPLETED")
+    if (!("enrollments" %in% dataset_options$include_incomplete))
+      r$enrollments <- r$enrollments |>
+        dplyr::filter(is.na(.data$status) | .data$status == "COMPLETED")
+    narrowed <- narrow_to_surveillance_period(
+      r$patients, r$enrollments, r$events,
+      dataset_options$surveillance_end_from,
+      dataset_options$surveillance_end_to)
+    r$patients    <- narrowed$patients
+    r$enrollments <- narrowed$enrollments
+    r$events      <- narrowed$events
+    for (slot in c("admissionData", "surveillanceEndData", "sepsisData",
+                   "necData", "pneumoniaData", "surgeryData", "ssiData",
+                   "infectiousAgentFindings", "substanceDays", "eventNotes"))
+      if ("event_key" %in% names(r[[slot]]) &&
+          "event_key" %in% names(r$events))
+        r[[slot]] <- r[[slot]] |>
+          dplyr::semi_join(r$events, dplyr::join_by("event_key"))
+    if ("agent_finding_key" %in% names(r$unknownPathogenNames) &&
+        "agent_finding_key" %in% names(r$infectiousAgentFindings))
+      r$unknownPathogenNames <- r$unknownPathogenNames |>
+        dplyr::semi_join(r$infectiousAgentFindings,
+                         dplyr::join_by("agent_finding_key"))
+    if ("enrollment_key" %in% names(r$enrollment_notes) &&
+        "enrollment_key" %in% names(r$enrollments))
+      r$enrollment_notes <- r$enrollment_notes |>
+        dplyr::semi_join(r$enrollments, dplyr::join_by("enrollment_key"))
+    r$enrollments <- finalize_to_schema(
+      r$enrollments, enrollments_cols, dataset_options)
+    class(r$enrollments) <- c(
+      "neoipcr_enr", setdiff(class(r$enrollments), "neoipcr_enr"))
+    r$events <- finalize_to_schema(r$events, events_cols, dataset_options)
+    class(r$events) <- c(
+      "neoipcr_evt", setdiff(class(r$events), "neoipcr_evt"))
+
+    # Findings are stored and counted only for the records the returned
+    # dataset held before the pass removed anything: an infection of
+    # another period's or a not-yet-completed stay, which the wide read
+    # judged as a base, stays as unreported as that stay itself — the
+    # dataset reports neither as invalid.
+    v_wide <- v_wide[v_wide$event_key %in% r$events$event_key, ]
+    exempted_wide <- exempted_wide[
+      exempted_wide$event_key %in% r$events$event_key, ]
+
+    # The remaining rules judge the period's stays, as they did before the
+    # wide read. An eligibility rule finds what the eligibility filter
+    # above removes under its default; with ineligible patients requested
+    # it would remove exactly the records that option keeps, so the pass
+    # leaves it out.
+    rules <- setdiff(validation_rule_ids(), .wide_pass_rules)
+    if (isTRUE(dataset_options$include_ineligible_patients))
+      rules <- setdiff(rules, .eligibility_rules)
+    v_narrow <- r |> validate(rules = rules, exceptions = exceptions)
+    .assert_no_rule_skipped(v_narrow)
+    exempted_narrow <- attr(v_narrow, "findings_exempted")
+
+    v <- dplyr::bind_rows(v_wide, v_narrow) |>
+      dplyr::arrange(.data$rule_id)
+    # `bind_rows()` keeps the first input's run attributes; the dataset
+    # stores the findings, not the runs' bookkeeping.
     attr(v, "rules_run") <- NULL
     attr(v, "rules_skipped") <- NULL
     attr(v, "findings_exempted") <- NULL
-    # A warning reports its record and keeps it: only an error's finding
-    # removes the patient.
+    exempted <- dplyr::bind_rows(exempted_wide, exempted_narrow)
+    # A warning reports its record and keeps it; only an error removes a
+    # record. Of the errors, rules 19, 29, 30, 33, 34, 37, 38, and 49 remove
+    # the infection they flag, whose agents, forms, and secondary-BSI
+    # organisms the post-filter cascade takes with it, and keep the patient
+    # record, since removing the record would select infants on the
+    # outcome. Every other error still removes its patient.
     warned <- v$rule_id %in% .warning_rule_ids()
+    errors <- v[!warned, ]
+    infection_errors <- errors[
+      errors$rule_id %in% .infection_removal_rules, ]
+    patient_errors <- errors[
+      !(errors$rule_id %in% .infection_removal_rules), ]
     r$validationResults <- v
-    r$validationSummary <- .validation_summary(v[!warned, ], exempted, v[warned, ])
+    r$validationSummary <- .validation_summary(
+      errors, exempted, v[warned, ],
+      patient_rules = setdiff(validation_rule_ids(), .infection_removal_rules))
+    r$events <- r$events |>
+      dplyr::anti_join(infection_errors, dplyr::join_by("event_key"))
     r$patients <- r$patients |>
-      dplyr::anti_join(v[!warned, ], dplyr::join_by("patient_key"))
+      dplyr::anti_join(patient_errors, dplyr::join_by("patient_key"))
   }
 
   # The patients read wider for the pass narrow to the requested shape (see

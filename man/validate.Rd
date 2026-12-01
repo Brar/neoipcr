@@ -66,7 +66,8 @@ from the result as \code{validate()} returned it.
 \description{
 Runs every registered validation rule, or the subset named in \code{rules}, over
 the dataset and returns the records each rule flags. \code{\link[=import_dhis2]{import_dhis2()}} runs
-it by default and removes the patients an error flags from the dataset,
+it by default and removes from the dataset what an error flags — an
+infection of the rules that flag infections, the patient of every other —
 keeping those only a warning flags (see the section on severities below);
 call it directly on a dataset imported with \code{include_invalid_patients = TRUE} to see which records would be flagged and why.
 }
@@ -82,9 +83,10 @@ An error flags a record the analyses cannot use as recorded. A warning
 flags one they can, although it may hide a mistake the record cannot
 prove: rules 43, 44, and 54 are warnings, every other rule an error, as
 \code{\link[=validation_rule_severities]{validation_rule_severities()}} lists them. \code{validate()} reports both
-alike; the import's validation pass removes the patient records an error
-flags and keeps those only a warning flags, counting both in its
-\code{validationSummary} (see \code{\link[=import_dhis2]{import_dhis2()}}). An exception exempts a
+alike; the import's validation pass removes what an error flags — rules
+19, 29, 30, 33, 34, 37, 38, and 49 the infection they name, every other
+error the patient — and keeps those only a warning flags, counting both
+in its \code{validationSummary} (see \code{\link[=import_dhis2]{import_dhis2()}}). An exception exempts a
 record from a warning as from an error.
 }
 
@@ -162,10 +164,16 @@ caught through its enrolment — rules 12 to 15 for a sepsis, necrotizing
 enterocolitis, pneumonia or procedure of the death enrolment, this rule
 or 17 for another enrolment — except a surgical site infection, which no
 rule places against the death. Rules 47 to 49 read the patient's other
-enrolments, so under a surveillance-end period, which leaves out the
-enrolments that ended outside it before the pass, a finding that needs an
-earlier stay, a death recorded on it or an infection on it is lost with
-that stay; the Validation Report sets no period.
+enrolments. \code{\link[=import_dhis2]{import_dhis2()}} fetches the patient's every stay before the
+reporting period narrows the dataset and judges rule 49 over all of them,
+so a repeat's 14 days is settled even by an infection of another
+period's or a not-yet-completed stay; the returned dataset holds neither
+that stay nor any finding naming an infection outside it. Rules 47 and 48
+judge the dataset after the narrowing, and a later \code{validate()} sees
+only the stays the dataset holds: under a surveillance-end period, a
+finding that needs an earlier stay, a death recorded on it or an
+infection on it is lost with that stay. The Validation Report sets no
+period and judges every stay.
 
 Rule 49 flags an infection event that begins fewer than 14 days after the
 patient's previous infection of the same type that is itself no repeat,

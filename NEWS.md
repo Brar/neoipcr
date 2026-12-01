@@ -14,6 +14,16 @@ section above it for the next changes.
 
 # neoipcr (development version)
 
+* The import's validation pass now judges rules 19 and 49 over the patient's every stay: where the pass runs, the
+  import fetches the enrolments and events that are not completed before the reporting period narrows the dataset, so
+  a follow-up window and the 14 days no longer restart at the period's boundary, and a stay outside the period or not
+  yet completed can be the base a repeat is judged from. What the dataset returns is unchanged — exactly what
+  `include_incomplete` and the period select — and a finding is stored and counted only where it names an infection
+  the dataset holds. An error of rules 19, 29, 30, 33, 34, 37, 38, and 49 now removes the infection it flags, with its
+  forms and agents, and keeps the patient record, which one early or repeat infection should not condemn; every
+   other error still removes its patient, and the summary's `patients` totals count only findings of the rules that do.
+  The reconciliation summary counts what it has always counted — the repairs of records the returned dataset holds —
+  so repairs to records that stay when an infection-level removal keeps the patient now count too.
 * The repeat rule (49) counts its 14 days from the patient's previous infection of the same type that is itself no
   repeat: a failing repeat resets nothing, while an infection another rule leaves out and a repeat an exception keeps
   start the interval. Of two

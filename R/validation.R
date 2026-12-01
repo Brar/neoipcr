@@ -31,6 +31,20 @@
 # Report does.
 .eligibility_rules <- 45L
 
+# The rules the import's pass judges over the patient's every stay before
+# the reporting period narrows the dataset: rule 19 reads the patient's
+# surgeries and rule 49 the patient's earlier infections, and both reach
+# beyond the stays of one period. Their findings name an infection of the
+# returned dataset or nothing at all.
+.wide_pass_rules <- c(19L, 49L)
+
+# The error rules whose finding removes the infection it names, together
+# with that infection's forms, agents, and secondary-BSI organisms in the
+# post-filter, and keeps the patient record: removing the whole record for
+# one early or repeat infection would select infants on the outcome. Every
+# other error removes its patient.
+.infection_removal_rules <- c(19L, 29L, 30L, 33L, 34L, 37L, 38L, 49L)
+
 # The `patient_columns` keys of the patient attributes the pass reads whatever
 # `patient_columns` selects — rule 56 the multiple-birth flag and the number of
 # infants, rule 57 the birth weight and the gestational age in both its forms,
@@ -449,10 +463,12 @@ validation_rule_context_fields <- function()
 #' Severities of the validation rules
 #'
 #' Whether each rule is an error or a warning. [validate()] reports both
-#' alike, and the import's validation pass ([import_dhis2()]) runs both: it
-#' removes each patient an error flags a record of, unless an exception names
-#' that record, and keeps a patient whose records only warnings flag,
-#' counting the records a warning flags in `validationSummary` beside the
+#' alike, and the import's validation pass ([import_dhis2()]) runs both: an
+#' error removes what it flags — rules 19, 29, 30, 33, 34, 37, 38, and 49
+#' the infection they name, every other error the patient record — unless an
+#' exception names the flagged record, and the pass keeps a patient whose
+#' records only warnings flag, counting the records a warning flags in
+#' `validationSummary` beside the
 #' others. A warning flags a record the analyses can use as it
 #' stands although it may hide a mistake the record cannot prove: an
 #' enrolment open for more than 120 days, which may be a stay still going on
@@ -547,18 +563,23 @@ validation_summary <- function(findings)
 # finding concerns its patient, a finding of an enrolment- or event-level
 # rule also concerns its enrolment, and a finding of an event-level rule
 # also concerns its event. The import passes the findings of the error rules
-# as `removed` and those of the warnings as `warned`, so the `patients` row's
-# `n_removed` is the number of patients the pass removes, whatever level
-# flagged them; the orphan removal that follows the pass is not the pass's
-# doing and may drop more. A rule's record kind is the level the registry
-# declares for it, so an enrolment-level rule that names the form it
-# compared still counts enrolments, and its event is not among the events
+# as `removed` and those of the warnings as `warned`. The `patients` totals
+# count only findings of the rules `patient_rules` names — those whose error
+# removes the patient record — since a rule that flags an infection and
+# keeps the record adds no patient to the pass's removals or exemptions; the
+# row's `n_removed` is then the number of patients the pass removes, and the
+# orphan removal that follows the pass is not the pass's doing and may drop
+# more. `patient_rules = NULL` counts every finding's patient. A rule's
+# record kind is the level the registry declares for it, so an
+# enrolment-level rule that names the form it compared still counts
+# enrolments, and its event is not among the events
 # concerned. An exception keeps a record from the rule it names, not from
 # the others, so a record exempted from one rule and flagged under another
 # counts in both columns, and a warning keeps nothing another rule removes.
 # Every record kind has its totals row, at zero when nothing of that kind
 # was concerned.
-.validation_summary <- function(removed, exempted, warned = removed[0L, ])
+.validation_summary <- function(removed, exempted, warned = removed[0L, ],
+                                patient_rules = NULL)
 {
   kinds   <- c(patient = "patients", enrollment = "enrollments",
                event = "events")
@@ -570,6 +591,8 @@ validation_summary <- function(findings)
       dplyr::mutate(
         record_kind = unname(kind_of[as.character(.data$rule_id)]))
     f$record_key <- .level_record_key(f)
+    patient_rows <- if (is.null(patient_rules))
+      rep(TRUE, nrow(f)) else f$rule_id %in% patient_rules
     dplyr::bind_rows(
       f |>
         dplyr::group_by(.data$rule_id, .data$record_kind) |>
@@ -580,7 +603,7 @@ validation_summary <- function(findings)
         rule_id     = NA_integer_,
         record_kind = unname(kinds),
         !!name := c(
-          dplyr::n_distinct(f$patient_key, na.rm = TRUE),
+          dplyr::n_distinct(f$patient_key[patient_rows], na.rm = TRUE),
           dplyr::n_distinct(
             f$enrollment_key[f$record_kind != "patients"], na.rm = TRUE),
           dplyr::n_distinct(
@@ -604,7 +627,8 @@ validation_summary <- function(findings)
 #'
 #' Runs every registered validation rule, or the subset named in `rules`, over
 #' the dataset and returns the records each rule flags. [import_dhis2()] runs
-#' it by default and removes the patients an error flags from the dataset,
+#' it by default and removes from the dataset what an error flags — an
+#' infection of the rules that flag infections, the patient of every other —
 #' keeping those only a warning flags (see the section on severities below);
 #' call it directly on a dataset imported with `include_invalid_patients =
 #' TRUE` to see which records would be flagged and why.
@@ -671,9 +695,10 @@ validation_summary <- function(findings)
 #' flags one they can, although it may hide a mistake the record cannot
 #' prove: rules 43, 44, and 54 are warnings, every other rule an error, as
 #' [validation_rule_severities()] lists them. `validate()` reports both
-#' alike; the import's validation pass removes the patient records an error
-#' flags and keeps those only a warning flags, counting both in its
-#' `validationSummary` (see [import_dhis2()]). An exception exempts a
+#' alike; the import's validation pass removes what an error flags — rules
+#' 19, 29, 30, 33, 34, 37, 38, and 49 the infection they name, every other
+#' error the patient — and keeps those only a warning flags, counting both
+#' in its `validationSummary` (see [import_dhis2()]). An exception exempts a
 #' record from a warning as from an error.
 #'
 #' @section Context fields:
@@ -749,10 +774,16 @@ validation_summary <- function(findings)
 #' enterocolitis, pneumonia or procedure of the death enrolment, this rule
 #' or 17 for another enrolment — except a surgical site infection, which no
 #' rule places against the death. Rules 47 to 49 read the patient's other
-#' enrolments, so under a surveillance-end period, which leaves out the
-#' enrolments that ended outside it before the pass, a finding that needs an
-#' earlier stay, a death recorded on it or an infection on it is lost with
-#' that stay; the Validation Report sets no period.
+#' enrolments. [import_dhis2()] fetches the patient's every stay before the
+#' reporting period narrows the dataset and judges rule 49 over all of them,
+#' so a repeat's 14 days is settled even by an infection of another
+#' period's or a not-yet-completed stay; the returned dataset holds neither
+#' that stay nor any finding naming an infection outside it. Rules 47 and 48
+#' judge the dataset after the narrowing, and a later `validate()` sees
+#' only the stays the dataset holds: under a surveillance-end period, a
+#' finding that needs an earlier stay, a death recorded on it or an
+#' infection on it is lost with that stay. The Validation Report sets no
+#' period and judges every stay.
 #'
 #' Rule 49 flags an infection event that begins fewer than 14 days after the
 #' patient's previous infection of the same type that is itself no repeat,

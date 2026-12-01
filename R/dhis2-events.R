@@ -147,7 +147,11 @@ read_events <- function(events, enrollments, metadata, dataset_options)
       dplyr::left_join(enrollment_map, dplyr::join_by("enrollment_orgUnit"))
   }
 
-  if ("events" %in% opts$include_incomplete)
+  # A payload can lack the requested `status`; `finalize_to_schema` then
+  # materializes the column as missing, and the import's convention reads
+  # a missing status as completed. The conversion therefore runs only
+  # when the column is there, since on an absent one it could only error.
+  if ("events" %in% opts$include_incomplete && "status" %in% names(events))
     events <- events |>
       dplyr::mutate(
         status = factor(
@@ -522,7 +526,16 @@ read_infectious_agent_findings <- function(events_raw, processed_events, metadat
 
   pathogen_data <- pathogen_data |>
     tidyr::unnest_longer("dataValues") |>
-    tidyr::unnest_wider("dataValues") |>
+    tidyr::unnest_wider("dataValues")
+
+  # A form nobody has filled in yet — one the validation pass reads among
+  # the not-yet-completed records — returns an empty `dataValues` array,
+  # which the unnest above drops to no rows; the readers' tables are then
+  # empty, as without any finding.
+  if (nrow(pathogen_data) == 0L)
+    return(empty_findings_pair(opts))
+
+  pathogen_data <- pathogen_data |>
     dplyr::inner_join(
       metadata$dataElements |>
         dplyr::select("dataElement", "code"),
@@ -654,9 +667,19 @@ read_substance_days <- function(events_raw, processed_events, metadata, dataset_
     return(public)
   }
 
-  public <- pathogen_data |>
+  pathogen_data <- pathogen_data |>
     tidyr::unnest_longer("dataValues") |>
-    tidyr::unnest_wider("dataValues") |>
+    tidyr::unnest_wider("dataValues")
+
+  # An event whose form returns an empty `dataValues` array — the same case
+  # the findings reader guards — leaves no row for the slot pivot below.
+  if (nrow(pathogen_data) == 0L) {
+    public <- compile_schema(substanceDays_cols, opts)
+    assert_schema(public, substanceDays_cols, opts)
+    return(public)
+  }
+
+  public <- pathogen_data |>
     dplyr::inner_join(
       metadata$dataElements |>
         dplyr::select("dataElement", "code") |>

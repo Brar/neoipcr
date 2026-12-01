@@ -12,10 +12,12 @@ A character vector named by rule id, in the order of
 }
 \description{
 Whether each rule is an error or a warning. \code{\link[=validate]{validate()}} reports both
-alike, and the import's validation pass (\code{\link[=import_dhis2]{import_dhis2()}}) runs both: it
-removes each patient an error flags a record of, unless an exception names
-that record, and keeps a patient whose records only warnings flag,
-counting the records a warning flags in \code{validationSummary} beside the
+alike, and the import's validation pass (\code{\link[=import_dhis2]{import_dhis2()}}) runs both: an
+error removes what it flags — rules 19, 29, 30, 33, 34, 37, 38, and 49
+the infection they name, every other error the patient record — unless an
+exception names the flagged record, and the pass keeps a patient whose
+records only warnings flag, counting the records a warning flags in
+\code{validationSummary} beside the
 others. A warning flags a record the analyses can use as it
 stands although it may hide a mistake the record cannot prove: an
 enrolment open for more than 120 days, which may be a stay still going on
