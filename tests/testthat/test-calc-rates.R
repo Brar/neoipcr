@@ -485,3 +485,22 @@ test_that("the display test takes the median of the entering departments' denomi
   expect_true(all(is.na(c(r$q1[2], r$q2[2], r$q3[2], r$q1_ci_lower[2],
                           r$q3_ci_upper[2]))))
 })
+
+test_that("type none gives a shown row its point quartiles and NA intervals, taking no bootstrap", {
+  local_mocked_bindings(bootstrap_quantile_ci = function(...)
+    stop('no bootstrap is taken with type = "none"', call. = FALSE))
+  departments <- tibble::tibble(
+    row = "a",
+    events = c(0L, 1L, 2L, 3L, 4L, 4L, 0L),
+    denominator = c(5L, 5L, 5L, 5L, 5L, 4L, 0L))
+  pooled <- tibble::tibble(row = "a", pooled = 14 / 29 * 100)
+
+  r <- neoipcr:::.department_quartiles(
+    departments, pooled, by = "row", scale = 100, type = "none",
+    denominator = "count")
+
+  expect_equal(r$quartile_departments, 5L)
+  expect_equal(c(r$q1, r$q2, r$q3), c(20, 40, 60))
+  expect_true(all(is.na(r[c("q1_ci_lower", "q1_ci_upper", "q2_ci_lower",
+                            "q2_ci_upper", "q3_ci_lower", "q3_ci_upper")])))
+})

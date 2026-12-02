@@ -1175,12 +1175,14 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
 # denominator in which the pooled rate gives 1 event, `scale / pooled`, so
 # that a row whose pooled rate is 0 shows none; the bootstrap
 # (`bootstrap_quantile_ci()`, `type` its resampling distribution) takes the
-# same departments. Returns `pooled`'s keys, in its order, with `q1`, `q2`,
-# `q3`, their intervals `q1_ci_lower` to `q3_ci_upper`, all `NA` where the row
-# does not show them, and `quartile_departments`, the number of departments
-# that enter the row, whether or not it shows them.
+# same departments, and, with `type` `none`, is not taken at all: shown rows
+# then carry their point quartiles with `NA` intervals. Returns `pooled`'s
+# keys, in its order, with `q1`, `q2`, `q3`, their intervals `q1_ci_lower` to
+# `q3_ci_upper`, all `NA` where the row does not show them or `type` is
+# `none`, and `quartile_departments`, the number of departments that enter
+# the row, whether or not it shows them.
 .department_quartiles <- function(departments, pooled, by, scale,
-                                  type = c("binomial", "poisson"),
+                                  type = c("binomial", "poisson", "none"),
                                   denominator = c("count", "days")) {
   type <- rlang::arg_match(type)
   denominator <- rlang::arg_match(denominator)
@@ -1203,11 +1205,13 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
         !is.na(.data$pooled) & .data$pooled > 0 &
         .data$median_denominator > scale / .data$pooled)
 
-  hidden <- tibble::tibble(
-    q1 = NA_real_, q2 = NA_real_, q3 = NA_real_,
+  no_interval <- tibble::tibble(
     q1_ci_lower = NA_real_, q1_ci_upper = NA_real_,
     q2_ci_lower = NA_real_, q2_ci_upper = NA_real_,
     q3_ci_lower = NA_real_, q3_ci_upper = NA_real_)
+  hidden <- dplyr::bind_cols(
+    tibble::tibble(q1 = NA_real_, q2 = NA_real_, q3 = NA_real_),
+    no_interval)
   quartiles <- purrr::pmap(
     list(r$shown, r$events, r$exposure),
     function(shown, events, exposure) {
@@ -1215,8 +1219,11 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
         return(hidden)
       q <- stats::quantile(events / exposure * scale, quartile_probs,
                            names = FALSE)
+      points <- tibble::tibble(q1 = q[1], q2 = q[2], q3 = q[3])
+      if (type == "none")
+        return(dplyr::bind_cols(points, no_interval))
       dplyr::bind_cols(
-        tibble::tibble(q1 = q[1], q2 = q[2], q3 = q[3]),
+        points,
         bootstrap_quantile_ci(events, exposure, type = type,
                               multiplier = scale))
     }) |>

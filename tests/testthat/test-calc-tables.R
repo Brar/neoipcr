@@ -477,6 +477,24 @@ test_that("patients_exposed_table gives the departments' quartiles where five en
   expect_equal(hm_mean$pooled, 3)
 })
 
+test_that("patients_exposed_table takes no bootstrap for the mean days' quartiles", {
+  original <- bootstrap_quantile_ci
+  local_mocked_bindings(
+    bootstrap_quantile_ci = function(events, exposure, ...) {
+      if (identical(list(...)$type, "poisson"))
+        stop("the mean days' quartiles must take no bootstrap", call. = FALSE)
+      original(events, exposure, ...)
+    })
+  result <- get_patients_exposed_table(
+    make_exposure_quartiles_test_ds(), use_cache = FALSE)
+  hm_mean <- result[result$factor == "human_milk" &
+                      result$measure == "mean_days", ]
+  expect_equal(c(hm_mean$q1, hm_mean$q2, hm_mean$q3), c(2, 3, 4))
+  expect_true(all(is.na(hm_mean[c("q1_ci_lower", "q1_ci_upper",
+                                  "q2_ci_lower", "q2_ci_upper",
+                                  "q3_ci_lower", "q3_ci_upper")])))
+})
+
 test_that("patients_exposed_table counts a patient of the pseudo tier once in the pooled figures", {
   result <- get_patients_exposed_table(
     make_exposure_pseudo_patient_test_ds(), use_cache = FALSE)

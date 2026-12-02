@@ -511,12 +511,9 @@ get_patients_exposed_table <- function(
       .department_quartiles(
         departments |> dplyr::filter(.data$measure == "mean_days"),
         r |> dplyr::filter(.data$measure == "mean_days"),
-        by = "factor", scale = 1, type = "poisson",
+        by = "factor", scale = 1, type = "none",
         denominator = "count") |>
-        dplyr::mutate(
-          measure = "mean_days",
-          dplyr::across(
-            tidyselect::matches("^q[1-3]_ci_(lower|upper)$"), ~ NA_real_))) |>
+        dplyr::mutate(measure = "mean_days")) |>
       dplyr::mutate(
         factor = factor(.data$factor,
                         levels = patients_exposed_factor_levels),
