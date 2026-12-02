@@ -33,6 +33,13 @@ section above it for the next changes.
   such as the peritoneum's `KMA.FA.AA` without a shunt code (68), and a procedure carrying one of the
   percutaneous abdominal drainages `KMA.JB.AE` or `PAK.JB.AE`, which a primary drain placed through an
   incision may have been coded as (69).
+* The import's validation pass gains an error for the antibiotic substance slots bounded by the patient days: a
+  substance recorded in two or more slots of one surveillance-end form whose days add up to more than that form's
+  patient days (rule 63). A substance day is an antibiotic day and an antibiotic day a patient day, so the patient
+  days bound the sum wherever the antibiotic days do not: on a form whose antibiotic days go unrecorded, and on one
+  whose antibiotic days themselves stand above the patient days. A slot alone above the patient days stays rule
+  53's, the rule is skipped without the patient days, and rule 54 reports no pair the patient days prove a
+  mistake, which is rule 63's.
 * Validation rules 12 to 15 now judge the beginning of the enrolment window on a stay without its surveillance-end
   date: an event dated earlier than the enrolment date or the admission event is reported whether or not the stay
   has that date, and an event after the window is judged only where it does. A finding whose stay lacks the
@@ -302,6 +309,17 @@ section above it for the next changes.
   low-degrees-of-freedom, and few-patients flags beside the measure minima that cut a
   lower limit. None of it is exported, and the quartile figures take the bootstrap
   interval.
+* The new rule 73, a warning the validation pass keeps the patient for, flags a patient with a
+  recorded gestational age and no recorded birth weight. The registration form of a site outside the
+  NeoDeco trial asks for a birth weight only where the gestational age is missing, so such a record
+  reaches the dataset as that form allows it. The birth weight divides the reports: these infants fall
+  outside every birth-weight class while the overall report and the gestational-age reports keep them,
+  and the Validation Report queries the missing value for the team to record it. The rule reads the
+  gestational age only to stay disjoint from rule 57, the error that flags a record holding neither
+  value.
+* `calculate_department_data()` and `calculate_reference_data()` take about a third less time: the
+  resistance tables find the node of the bundled tree each infectious agent is recorded at, and every
+  reader and assertion builds a tibble's shape from its schema, at a fraction of the earlier cost.
 
 # neoipcr 0.0.0.9008
 

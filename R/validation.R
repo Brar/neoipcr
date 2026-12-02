@@ -33,12 +33,13 @@
 
 # The `patient_columns` keys of the patient attributes the pass reads whatever
 # `patient_columns` selects — rule 56 the multiple-birth flag and the number of
-# infants, rule 57 the birth weight and the gestational age in both its forms,
-# the total gestation days and the text, and rule 58 the text: the import
-# reads them for the pass and drops them again unless selected. Rules 56 and
-# 58 record the value they compared in their finding's context, so the import
-# masks it there too (`.mask_unreturned_patient_context()`), and the dataset
-# holds only the patient attributes the caller asked for.
+# infants, rules 57 and 73 the birth weight and the gestational age in both its
+# forms, the total gestation days and the text (rule 73 reads the gestational
+# age to tell a patient it queries from rule 57's), rule 58 the text: the import
+# reads them for the pass and drops them again unless selected. Rules 56 and 58
+# record the value they compared in their finding's context, so the import masks
+# it there too (`.mask_unreturned_patient_context()`), and the dataset holds only
+# the patient attributes the caller asked for.
 .pass_patient_columns <- c(
   "multiple_birth", "siblings", "birth_weight", "gestational_age")
 
@@ -211,7 +212,12 @@ validation_rules <- list(
   list(id = 62L, level = "enrollment", event_types = "end",
        context = c("substance_code", "substance", "substance_days", "ab_days"),
        fun = validation_rule_62),
-  # The rule numbers skip 63 to 65: the ids keep their gaps.
+  list(id = 63L, level = "enrollment", event_types = "end",
+       context = c("substance_code", "substance", "substance_days", "patient_days"),
+       fun = validation_rule_63),
+  # The registry lists rule ids in ascending order, with gaps where an id is
+  # retired (rule 16) or a range is left unused; `validation_rule_ids()` reports
+  # the ids as they stand.
   list(id = 66L, level = "event", event_types = "pro", severity = "warning",
        context = c("wound_class", "procedure_code"),
        fun = validation_rule_66),
@@ -221,7 +227,9 @@ validation_rules <- list(
        context = "procedure_code", fun = validation_rule_68),
   list(id = 69L, level = "event", event_types = "pro", severity = "warning",
        context = c("procedure_description", "procedure_code"),
-       fun = validation_rule_69))
+       fun = validation_rule_69),
+  list(id = 73L, level = "patient", severity = "warning", context = character(),
+       fun = validation_rule_73))
 
 # How long an enrolment may stay active after its enrolment date before
 # rules 43 and 44 question it. A neonatal stay past four months is
@@ -456,10 +464,15 @@ validation_rule_context_fields <- function()
 #' others. A warning flags a record the analyses can use as it
 #' stands although it may hide a mistake the record cannot prove: an
 #' enrolment open for more than 120 days, which may be a stay still going on
-#' (rules 43 and 44), and a substance recorded in two slots of a form, most
-#' often one per treatment course, whose days the analyses add up (rule 54).
-#' The slots of one substance adding up to more days than the form's
-#' antibiotic days prove a mistake, and are an error (rule 62).
+#' (rules 43 and 44), a substance recorded in two slots of a form, most
+#' often one per treatment course, whose days the analyses add up (rule 54),
+#' a procedure the group rules cannot settle from its codes alone or whose
+#' codes say something the form's other answers contradict (rules 66 to 69),
+#' and a patient with no recorded birth weight beside a recorded gestational
+#' age, which leaves that patient out of the reports of a birth-weight class
+#' while the overall and gestational-age reports keep it (rule 73). The slots
+#' of one substance adding up to more days than the form's antibiotic or
+#' patient days prove a mistake, and are an error (rules 62 and 63).
 #'
 #' @returns A character vector named by rule id, in the order of
 #'  [validation_rule_ids()], each element `"error"` or `"warning"`.
@@ -623,9 +636,9 @@ validation_summary <- function(findings)
 #' @param rules Integer vector of rule ids to run; `NULL` (the default) runs all
 #'  of them. An id outside [validation_rule_ids()] is an error. A rule's
 #'  findings are the same whatever else is selected, so rule 54, which
-#'  leaves to rule 62 a pair of slots whose days prove a mistake (see the
-#'  section on context fields), reports no such pair in a selection without
-#'  rule 62.
+#'  leaves to rules 62 and 63 a pair of slots whose days prove a mistake
+#'  (see the section on context fields), reports no such pair in a selection
+#'  that omits either.
 #' @param exceptions The records to exempt from the rule that flags them:
 #'  either the list a user writes, as [read_validation_exceptions()] returns
 #'  it, or its resolved key form as [resolve_validation_exceptions()] returns
@@ -644,8 +657,8 @@ validation_summary <- function(findings)
 #'
 #' @returns A tibble with one row per finding — a flagged record, or one of
 #'  the several findings a rule records on one record: for rule 17 one of
-#'  the two enrolments of an overlapping pair, for rules 51 to 54 and 62 one
-#'  per count, slot, pair of slots, or substance: `rule_id`;
+#'  the two enrolments of an overlapping pair, for rules 51 to 54, 62, and 63
+#'  one per count, slot, pair of slots, or substance: `rule_id`;
 #'  `patient_key`, `enrollment_key` and
 #'  `event_key`, each naming the record the finding refers to at that level
 #'  and `NA` where there is none (an enrolment-level rule that compared a
@@ -668,10 +681,10 @@ validation_summary <- function(findings)
 #'
 #' @section Severities:
 #' An error flags a record the analyses cannot use as recorded. A warning
-#' flags one they can, although it may hide a mistake the record cannot
-#' prove: rules 43, 44, and 54 are warnings, every other rule an error, as
-#' [validation_rule_severities()] lists them. `validate()` reports both
-#' alike; the import's validation pass removes the patient records an error
+#' flags one they can, although it may hide a mistake the record cannot prove;
+#' [validation_rule_severities()] gives each rule's severity: a few rules are
+#' warnings, and every other rule is an error. `validate()` reports both alike;
+#' the import's validation pass removes the patient records an error
 #' flags and keeps those only a warning flags, counting both in its
 #' `validationSummary` (see [import_dhis2()]). An exception exempts a
 #' record from a warning as from an error.
@@ -679,7 +692,7 @@ validation_summary <- function(findings)
 #' @section Context fields:
 #' Each rule records the fields below in `context`, identifies its finding
 #' by the key named as its level, and is exempted by an exception record
-#' written at that level: the patient alone for rules 1 and 56–58, the
+#' written at that level: the patient alone for rules 1, 56–58, and 73, the
 #' patient and the enrolment date for an enrolment-level rule, and the
 #' event's type and date as well for an event-level rule, the type being one
 #' the rule concerns (rules 7, 12, 27–30 and 59 sepsis, 8, 13, 35–38 and 60
@@ -691,7 +704,7 @@ validation_summary <- function(findings)
 #' its finding, so a document shows the finding on the form; a record for
 #' such a rule may name that form's type and date as well, or leave them
 #' empty, and is refused naming any other type (rules 3, 5, and 45–47 the
-#' admission form, 2, 4, 6, 18, 21, 44, 51–54, and 62 the surveillance-end
+#' admission form, 2, 4, 6, 18, 21, 44, 51–54, 62, and 63 the surveillance-end
 #' form; 17, 25, 26, 43, and 48 carry no event).
 #' Dates are `Date`, statuses factors, counts integers. A dataset imported
 #' without incomplete enrolments or events (`include_incomplete`) carries no
@@ -766,7 +779,7 @@ validation_summary <- function(findings)
 #' per count, `count` being the count's column name (`cvc_days`, `pvc_days`,
 #' `inv_days`, `niv_days`, `vs_days` for the invasive and non-invasive
 #' ventilation days together, `ab_days`, `human_milk_days`,
-#' `kangaroo_care_days` or `probiotic_days`). Rules 52 to 54 and 62 read
+#' `kangaroo_care_days` or `probiotic_days`). Rules 52 to 54, 62, and 63 read
 #' the antibiotic substance slots, one finding per slot, pair, or substance,
 #' naming the substance by the option code the form stores
 #' (`substance_code`) and by the name the form shows (`substance`, `NA` for
@@ -794,7 +807,18 @@ validation_summary <- function(findings)
 #' 62 judges only a substance in two or more slots that hold days, a slot
 #' alone above the antibiotic days being rule 53's; it is skipped without
 #' the antibiotic days, and a form without a value or without form data is
-#' not judged. Rule 55
+#' not judged. A substance day is an antibiotic day and an antibiotic day a
+#' patient day, so rule 63, an error, applies the same test against the
+#' form's patient days: it flags a substance whose slots that hold days add
+#' up to more than `patient_days` (`substance_days`, beside `patient_days`),
+#' one finding per substance and form, judged over the same two-or-more slots
+#' that hold days and skipped without the patient days. It bounds the sum
+#' where rule 62 does not: a form whose antibiotic days go unrecorded has no
+#' antibiotic bound but still this one, and a form whose antibiotic days
+#' themselves stand above the patient days lets the substance days pass the
+#' antibiotic days yet exceed the patient days. A pair this bound proves a
+#' mistake is rule 63's own, not rule 54's, which leaves it whether rule 63
+#' runs or not. Rule 55
 #' flags a necrotizing enterocolitis, pneumonia or surgical site infection
 #' form whose secondary-BSI item is Yes without a secondary-BSI organism,
 #' and a necrotizing enterocolitis or pneumonia form with secondary-BSI
@@ -841,6 +865,23 @@ validation_summary <- function(findings)
 #' the gestational age, under the pseudonymized patient tier or with
 #' `"gestational_age"` left out of `patient_columns`. It is not an
 #' eligibility rule, and it reads `gest_age` as rule 57 does.
+#'
+#' Rule 73 flags a patient with no recorded birth weight beside a recorded
+#' gestational age, in either of its forms. The registration form of a site
+#' outside the NeoDeco trial requires a birth weight only where the
+#' gestational age is missing, so it records such a patient as the form
+#' allows. The birth weight divides the reports: a patient without one falls
+#' outside each birth-weight range and leaves the reports of those ranges,
+#' while the overall report and the gestational-age reports keep it. The
+#' Validation Report queries the missing value so the team can record it if
+#' the infant has one; the query removes nothing, since these infants stay in
+#' the surveillance. Rule 73 records no context and is a warning: the pass
+#' keeps the patient. It reads the gestational age only to stay disjoint from
+#' rule 57, which flags the record holding no gestational age either and is
+#' an error: no patient is flagged by both. It reads the three patient
+#' attributes rule 57 reads, which the import fetches for its pass whatever
+#' `patient_columns` selects; a dataset validated without them skips the
+#' rule.
 #'
 #' Rules 59 to 61 hold a completed infection form to the case definition the
 #' client checks when the form is completed and without which it refuses to
@@ -908,6 +949,8 @@ validation_summary <- function(findings)
 #' | 60 | `event_key` | `imaging_count`, `clinical_count`, `surgical_count` |
 #' | 61 | `event_key` | `infection_type` |
 #' | 62 | `enrollment_key` | `substance_code`, `substance`, `substance_days`, `ab_days` — one finding per substance and form |
+#' | 63 | `enrollment_key` | `substance_code`, `substance`, `substance_days`, `patient_days` — one finding per substance and form |
+#' | 73 | `patient_key` | none |
 #'
 #' @family validation
 #' @export
