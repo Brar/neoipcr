@@ -15,10 +15,11 @@ summary count. \code{validationSummary} and \code{reconciliationSummary} are ref
 \item{part}{The measure or figure part withheld, \code{""} for the whole row
 under \code{keys}, or the whole slot where \code{keys} is empty as well.}
 
-\item{keys}{A named character vector of the row's key columns and values,
-one per key column of the slot; empty for a cell with no row key. A key's
-value may be \code{NA}, which names the row whose key is unrecorded. A factor
-is taken by its label.}
+\item{keys}{A named character vector of key columns and values, each a column
+of the slot; empty for a cell with no row key. A subset of the slot's key
+columns names every row that carries those values, which are all blanked;
+the full set narrows it to one row. A key's value may be \code{NA}, which names
+the row whose key is unrecorded. A factor is taken by its label.}
 }
 \value{
 \code{ds} with the coordinate recorded in \code{ds$withheld} and the cell's

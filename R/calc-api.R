@@ -1079,7 +1079,7 @@ get_benchmark_data <- function(...) {
       rlang::abort(
         c(gettextf("The benchmark still holds a value for the withheld coordinate %s.",
                    paste0("`", cell$table, "`")),
-          "i" = "The join filled a blanked withheld cell; it must stay missing."),
+          "i" = gettext("The join filled a blanked withheld cell; it must stay missing.")),
         class = "neoipcr_withheld_value")
   }
   invisible(NULL)
@@ -1153,10 +1153,11 @@ pretty_names.neoipcr_tbl_sr_ref <- function(x, ...) {
 #'   summary count. `validationSummary` and `reconciliationSummary` are refused.
 #' @param part The measure or figure part withheld, `""` for the whole row
 #'   under `keys`, or the whole slot where `keys` is empty as well.
-#' @param keys A named character vector of the row's key columns and values,
-#'   one per key column of the slot; empty for a cell with no row key. A key's
-#'   value may be `NA`, which names the row whose key is unrecorded. A factor
-#'   is taken by its label.
+#' @param keys A named character vector of key columns and values, each a column
+#'   of the slot; empty for a cell with no row key. A subset of the slot's key
+#'   columns names every row that carries those values, which are all blanked;
+#'   the full set narrows it to one row. A key's value may be `NA`, which names
+#'   the row whose key is unrecorded. A factor is taken by its label.
 #' @returns `ds` with the coordinate recorded in `ds$withheld` and the cell's
 #'   figures blanked.
 #' @export
@@ -1192,10 +1193,10 @@ withhold_cells <- function(ds, table, part = "", keys = character()) {
         gettextf("%s has no measure %s.", paste0("`", table, "`"),
                  paste0("`", part, "`")),
         class = "neoipcr_withheld_part")
-    slot_keys <- .withheld_slot_keys(ds, table)
+    slot_keys <- .withheld_slot_keys(table)
     if (length(keys) > 0L && !all(names(keys) %in% slot_keys))
       rlang::abort(
-        gettextf("A withheld coordinate of %s must name its row by its key columns, %s.",
+        gettextf("A withheld coordinate of %s must name its row by key columns among %s.",
                  paste0("`", table, "`"),
                  paste0("`", paste(slot_keys, collapse = "`, `"), "`")),
         class = "neoipcr_withheld_keys")
@@ -1212,10 +1213,10 @@ withhold_cells <- function(ds, table, part = "", keys = character()) {
         gettextf("%s has no part %s.", paste0("`", table, "`"),
                  paste0("`", part, "`")),
         class = "neoipcr_withheld_part")
-    slot_keys <- .withheld_slot_keys(ds, table)
+    slot_keys <- .withheld_slot_keys(table)
     if (length(keys) > 0L && !all(names(keys) %in% slot_keys))
       rlang::abort(
-        gettextf("A withheld coordinate of %s must name its rows by their key columns, %s.",
+        gettextf("A withheld coordinate of %s names its rows by key columns among %s.",
                  paste0("`", table, "`"),
                  paste0("`", paste(slot_keys, collapse = "`, `"), "`")),
         class = "neoipcr_withheld_keys")
@@ -1234,7 +1235,7 @@ withhold_cells <- function(ds, table, part = "", keys = character()) {
         class = "neoipcr_withheld_keys")
     if (part != "" && !identical(part, "n"))
       rlang::abort(
-        gettextf("%s holds a single count, not a measure %s.",
+        gettextf("%s holds a single count; it has no part %s.",
                  paste0("`", table, "`"), paste0("`", part, "`")),
         class = "neoipcr_withheld_part")
   }
@@ -1991,8 +1992,10 @@ rate_definition_columns <- c(
 #      so a cell keyed on a missing value is named apart from one that has no
 #      key at all.
 # A mark covers what its coordinate names: a whole-table mark answers every
-# query for that table, a whole-row mark (empty `part`) answers every query for
-# a part of its row, and a part mark answers only its own exact coordinate.
+# query for that table; a whole-row mark (empty `part`) answers every part of its
+# row, and a keyless one every row of that part; and a part mark answers that part
+# in each row its keys match. A mark on a subset of the key columns thus answers
+# a fuller key of any row it matched.
 # `withheld_is_withheld()` applies that coverage, so no reader hears "not
 # withheld" about a figure inside a withheld row. A cell the dataset withholds
 # and a cell it lacks are told apart only by whether the index holds the
@@ -2021,7 +2024,7 @@ withheld_index <- function() {
 #'   withheld, `""` for the whole row under `keys`.
 #' @param keys A character vector naming every element with its key column, or
 #'   empty for a cell with no row key. A key's value may be `NA`. A factor is
-#'   taken by its label; any other type is an internal error, since its coercion
+#'   taken by its label; any other type is a user error, since its coercion
 #'   would store a code or an exponent form where the row shows a name.
 #' @returns `index` with one more cell recorded.
 #' @noRd
@@ -2045,13 +2048,14 @@ withheld_mark <- function(index = withheld_index(), table, part = "",
 }
 
 # Whether `index` holds a withheld coordinate covering `table`, `part`, and the
-# named character `keys`. A mark covers what its coordinate names: a mark with
-# an empty `part` covers the whole row it sits on, or the whole table where it
-# carries no key either, so it answers every query under it; a mark with a part
-# answers only its exact coordinate. A part query matches the mark's whole key
-# set, whatever the order of its key columns, so a row withheld for two key
-# columns is not told for a subset of them, and a query for a slot or part that
-# is missing matches nothing.
+# named character `keys`. A mark answers the query when it names no part the query
+# does not (an empty part answers every part of its row) and constrains no key the
+# query leaves open: its key pairs are a subset of the query's. So a whole-row or
+# whole-table mark answers every query under it, a part mark answers its part in
+# every row it matched, a keyless mark answers every row, and a mark on a subset of
+# the keys answers a fuller key of any row it matched — whatever the order of the
+# key columns. A query for a slot or part the index holds no coordinate for
+# matches nothing.
 #' @param index A withheld index, or `NULL`.
 #' @param table A single string naming the slot.
 #' @param part A single string naming the part withheld, `""` for the whole row
@@ -2093,21 +2097,24 @@ withheld_is_withheld <- function(index, table, part = "",
   FALSE
 }
 
-# `value` as a single non-missing string, or an internal error: a coordinate
-# names one concrete slot and part, never a missing or vector one.
+# `value` as a single non-missing string, or a user error: a coordinate names
+# one concrete slot and part, and a caller who passes a missing or vector one
+# gave the argument wrong.
 #' @noRd
 .withheld_scalar <- function(value, what) {
   if (length(value) != 1L || is.na(value))
     rlang::abort(
-      sprintf("A withheld coordinate's `%s` must be one string, not %s.",
-              what, if (length(value) == 0L) "nothing" else "a vector"),
-      class = "neoipcr_withheld_coordinate", .internal = TRUE)
+      if (length(value) == 0L)
+        gettextf("A withheld coordinate's `%s` must be one string, not nothing.", what)
+      else
+        gettextf("A withheld coordinate's `%s` must be one string, not a vector.", what),
+      class = "neoipcr_withheld_coordinate")
   as.character(value)
 }
 
-# The key columns of `keys`, an internal error where a non-empty `keys` leaves
-# any element unnamed: an unnamed value cannot name the row it identifies, so
-# it must not be mistaken for the empty coordinate that stands for no key.
+# The key columns of `keys`, a user error where a non-empty `keys` leaves any
+# element unnamed: an unnamed value cannot name the row it identifies, so it
+# must not be mistaken for the empty coordinate that stands for no key.
 #' @noRd
 .withheld_key_names <- function(keys) {
   if (length(keys) == 0L)
@@ -2115,16 +2122,16 @@ withheld_is_withheld <- function(index, table, part = "",
   key_names <- names(keys)
   if (is.null(key_names) || anyNA(key_names) || any(key_names == ""))
     rlang::abort(
-      "Every `keys` element must name its key column, or `keys` must be empty.",
-      class = "neoipcr_withheld_keys", .internal = TRUE)
+      gettext("Every `keys` element must name its key column, or `keys` must be empty."),
+      class = "neoipcr_withheld_keys")
   as.character(key_names)
 }
 
 # `keys`, a named vector of key values, as a named character vector: a factor
-# by its label, which is what the row shows; any other non-character type is an
-# internal error, since its coercion would store an integer code or an exponent
-# form where the row shows a name. An unnamed element is the same internal
-# error as in `withheld_mark()`.
+# by its label, which is what the row shows; any other non-character type is a
+# user error, since its coercion would store an integer code or an exponent
+# form where the row shows a name. An unnamed element is the same user error as
+# in `withheld_mark()`.
 #' @noRd
 .withheld_keys <- function(keys) {
   if (length(keys) == 0L)
@@ -2140,10 +2147,9 @@ withheld_is_withheld <- function(index, table, part = "",
       rep(NA_character_, length(keys)), names(keys)))
   if (!is.character(keys))
     rlang::abort(
-      sprintf(
-        "A withheld key value must be character, not %s.",
-        obj_type_friendly(keys)),
-      class = "neoipcr_withheld_keys", .internal = TRUE)
+      gettextf("A withheld key value must be character, not %s.",
+               obj_type_friendly(keys)),
+      class = "neoipcr_withheld_keys")
   keys
 }
 
@@ -2174,14 +2180,31 @@ withheld_is_withheld <- function(index, table, part = "",
   "abr", "level", "rank", "node_id", "parent_id", "group",
   "row_id", "aware", "atc5_group", "row_type", "display_name")
 
-# The columns that name a row of the infectious-agent, resistance, and antibiotic
-# tables: the row's identity, which the report keeps under a withheld row and
-# which a withheld coordinate may key a row by. They stay in
-# `.withheld_row_layout_columns()` so the blanking leaves them standing; they are
-# listed here as well so `.withheld_slot_keys()` offers them as keys. The derived
-# labels (`display_name`, `row_type`, `aware`) and the tree position (`level`,
-# `rank`, `parent_id`) place nothing on their own and are not keys.
-.withheld_identity_columns <- c("node_id", "abr", "row_id", "group", "atc5_group")
+# The key columns of each table slot, named rather than read off the columns'
+# types. The tables whose rows are infectious agents, resistance categories, or
+# antibiotics are keyed by their identity columns; a simple table by its one
+# grouping column, the antibiotic table by the two that locate a row. A figure
+# and a count name their rows by none, and a slot absent here has no row key.
+# Naming each column rather than reading the keys off the columns' types keeps a
+# logical or character measure out of the keys, so the withheld-value check never
+# mistakes it for a key and exempts it from requiring it missing.
+.withheld_key_columns <- list(
+  n_infections = "inf_type",
+  usage_density_rate_table = "factor",
+  surgery_rate_table = "pro_cat",
+  incidence_density_rate_table = "inf",
+  infectious_agent_detection_rate_per_inf_type_table = "inf",
+  dev_ass_incidence_density_rate_table = "dev",
+  secondary_bsi_rate_table = "event_type_key",
+  antibiotic_utilization_table = c("row_id", "atc5_group"),
+  infectious_agent_detection_rate_per_agent_table = c("node_id", "group"),
+  infectious_agent_detection_rate_per_agent_ontology_table = c("node_id", "group"),
+  abr_infection_rate_table = c("abr", "node_id", "group"),
+  abr_infection_rate_ontology_table = c("abr", "node_id", "group"),
+  infectious_agent_resistance_rate_table = c("abr", "node_id", "group"),
+  infectious_agent_resistance_rate_ontology_table = c("abr", "node_id", "group"),
+  resistance_test_rate_table = c("cond", "abr")
+)
 
 # The logical vector of the rows of `tbl` the key coordinate `keys` names: a
 # row whose every key column holds the key's value, an `NA` key value matching
@@ -2205,22 +2228,14 @@ withheld_is_withheld <- function(index, table, part = "",
     all(vapply(slot, is.data.frame, logical(1)))
 }
 
-# The key columns a dataset's slot `table` places its rows by, or `character()`
-# for a slot with no row key: the columns that place the row — its non-numeric
-# columns that are not part of the reported layout — together with the identity
-# columns that name the row even though the layout keeps them; a count, scalar or
-# named list, has none.
-.withheld_slot_keys <- function(ds, table) {
-  slot <- ds[[table]]
-  if (is.data.frame(slot))
-    columns <- names(slot)[!vapply(slot, is.numeric, logical(1))]
-  else if (.withheld_is_figure_slot(slot))
-    columns <- unique(unlist(lapply(slot, function(part)
-      names(part)[!vapply(part, is.numeric, logical(1))])))
-  else
-    return(character())
-  union(setdiff(columns, .withheld_row_layout_columns),
-        intersect(columns, .withheld_identity_columns))
+# The key columns of the dataset slot `table`, named in `.withheld_key_columns`
+# rather than read off the columns' types, so a logical or character measure is
+# never counted as a key and exempted from the withheld-value check. The keys are
+# a property of each table, not of a dataset. A figure, a count, and any slot not
+# listed have none: `character()`.
+.withheld_slot_keys <- function(table) {
+  keys <- .withheld_key_columns[[table]]
+  if (is.null(keys)) character() else keys
 }
 
 # The figure pieces the report draws as a curve or bars over the x variable. The
@@ -2350,7 +2365,7 @@ withheld_is_withheld <- function(index, table, part = "",
     return(invisible(NULL))
   for (cell in .withheld_index_cells(index)) {
     slot <- ds[[cell$table]]
-    key_cols <- .withheld_slot_keys(ds, cell$table)
+    key_cols <- .withheld_slot_keys(cell$table)
     values <- NULL
     if (.withheld_is_figure_slot(slot)) {
       pieces <- if (cell$part == "") names(slot) else
@@ -2387,10 +2402,10 @@ withheld_is_withheld <- function(index, table, part = "",
     }
     if (any(!is.na(values)))
       rlang::abort(
-        c(sprintf(
-          "The calculated dataset still holds a value under the withheld coordinate %s.",
-          paste0("`", cell$table, "`")),
-          "i" = "Blank the cell with `withhold_cells()` so its measures become missing, or drop the stale mark."),
+        c(gettextf(
+            "The calculated dataset still holds a value under the withheld coordinate %s.",
+            paste0("`", cell$table, "`")),
+          "i" = gettext("Blank the cell with `withhold_cells()` so its measures become missing, or drop the stale mark.")),
         class = "neoipcr_withheld_value", call = call)
   }
   invisible(NULL)

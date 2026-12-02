@@ -3032,6 +3032,25 @@ test_that("withhold_cells blanks a bare scalar count and serializes it as null",
                class = "neoipcr_withheld_keys")
 })
 
+test_that("withhold_cells reports a bad coordinate as a user error, not a bug", {
+  # A person drives withhold_cells() with `table`, `part`, and `keys`; a mistake
+  # in one is their error to read, not a fault to report to the authors. None of
+  # these refusals may carry rlang's internal-error note.
+  own <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
+  cnd <- tryCatch(withhold_cells(own, c("n_patients", "n_infections")),
+                  error = function(e) e)
+  expect_s3_class(cnd, "neoipcr_withheld_coordinate")
+  expect_false(grepl("internal error", conditionMessage(cnd)))
+  cnd <- tryCatch(withhold_cells(own, "n_infections", keys = c(inf_type = 2L)),
+                  error = function(e) e)
+  expect_s3_class(cnd, "neoipcr_withheld_keys")
+  expect_false(grepl("internal error", conditionMessage(cnd)))
+  cnd <- tryCatch(withhold_cells(own, "n_infections", keys = c(2L)),
+                  error = function(e) e)
+  expect_s3_class(cnd, "neoipcr_withheld_keys")
+  expect_false(grepl("internal error", conditionMessage(cnd)))
+})
+
 test_that("withhold_cells refuses the validation and reconciliation summaries", {
   # Only the report's figures, tables, and counts are withholdable. A summary
   # has no figure to blank, so a mark on one would blank its id and leave a row
@@ -3073,6 +3092,45 @@ test_that("a single infectious-agent row and a single resistance row can be with
     resistance_test_rate_table
   expect_true(is.na(rt2$n[j]))
   expect_equal(as.character(rt2$abr), as.character(rt$abr))
+})
+
+test_that("the withheld check refuses a whole-row mark whose surviving measure is logical, apart from the blanking", {
+  # The check is independent of the blanking rule: a logical measure that is
+  # neither a declared key nor a row-layout column is one it must require
+  # missing under a whole-row mark. The blanking leaves it standing (it blanks
+  # numeric measures only), so the check must refuse the dataset by its own rule.
+  ds <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
+  slot <- "incidence_density_rate_table"
+  bi <- which(as.character(ds[[slot]]$inf) == "bsi")
+  expect_false(is.na(ds[[slot]]$n[bi]))
+  # Blank the row the faithful way first, so its numeric measures are already
+  # missing and the only value the withheld row can still carry is the logical
+  # measure added next: that isolates the check's handling of a non-numeric
+  # measure, with the numeric refusal it already makes masked out.
+  ds <- withhold_cells(ds, slot, keys = c(inf = "bsi"))
+  expect_true(is.na(ds[[slot]]$n[bi]))
+  ds[[slot]]$flag <- TRUE
+  expect_error(neoipcr:::check_neoipcr_rep_ds(ds), class = "neoipcr_withheld_value")
+})
+
+test_that("a withheld antibiotic row keeps its display label, row type, and AWaRe class", {
+  # A withheld row keeps the columns that name it: the report prints the
+  # department's own figures in that row beside the note that the reference
+  # withholds it, so the row's labels must survive the blanking that takes its
+  # measures.
+  ds <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
+  ab <- ds$antibiotic_utilization_table
+  i <- which(ab$row_type == "substance" & !is.na(ab$n))[1]
+  expect_gt(i, 0L)
+  keys <- c(row_id = ab$row_id[i], atc5_group = ab$atc5_group[i])
+  expect_false(is.na(ab$aware[i]))
+  own <- withhold_cells(ds, "antibiotic_utilization_table", keys = keys)
+  kept <- own$antibiotic_utilization_table
+  expect_true(is.na(kept$n[i]))
+  expect_equal(as.character(kept$display_name), as.character(ab$display_name))
+  expect_equal(as.character(kept$row_type), as.character(ab$row_type))
+  expect_equal(as.character(kept$aware), as.character(ab$aware))
+  expect_error(neoipcr:::check_neoipcr_rep_ds(own), NA)
 })
 
 test_that("the withheld check refuses a whole figure whose measures survive, apart from the blanking", {
