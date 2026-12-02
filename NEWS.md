@@ -320,6 +320,14 @@ section above it for the next changes.
   its siblings — says so; a reader that gated on `!is.na(q1_ci_lower)` for all three quartiles at
   once must read the per-side flags now. `q1_zero_note`, `zero_departments`, and
   `entering_departments` say what an interval of [0, 0] covers.
+* The new rule 73, a warning the validation pass keeps the patient for, flags a patient with a
+  recorded gestational age and no recorded birth weight. The registration form of a site outside the
+  NeoDeco trial asks for a birth weight only where the gestational age is missing, so such a record
+  reaches the dataset as that form allows it. The birth weight divides the reports: these infants fall
+  outside every birth-weight class while the overall report and the gestational-age reports keep them,
+  and the Validation Report queries the missing value for the team to record it. The rule reads the
+  gestational age only to stay disjoint from rule 57, the error that flags a record holding neither
+  value.
 
 # neoipcr 0.0.0.9008
 
