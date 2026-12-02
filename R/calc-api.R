@@ -980,12 +980,35 @@ get_benchmark_data <- function(...) {
   structure(output, class = c("neoipcr_bnch_ds", "list"))
 }
 
-# Whether a column of a merged benchmark result table, of base name `base_name`
-# and the values `values`, is a measure a withheld coordinate blanks: any numeric
-# column that is not part of the row's identity. A merged result table has no
-# figure x column, so unlike a figure it blanks its whole numeric row.
-.withheld_column_is_measure <- function(base_name, values) {
-  is.numeric(values) && !(base_name %in% .withheld_row_layout_columns)
+# A named logical over the merged-table columns `columns`: TRUE for one the mask
+# blanks, a measure of the dataset at `suffix` under a withheld whole-row or
+# whole-table mark. A measure is a column that is neither part of the row's layout
+# nor one of the dataset's declared key columns `slot_keys`, whatever its type: the
+# shared join keys stand unsuffixed and are named in `slot_keys`, so they are spared
+# by name and not by their type. A merged result table carries no figure x column, so
+# unlike a figure the mask blanks the whole row, not its numeric row.
+# This is the mask's OWN rule, written apart from the benchmark check
+# `.withheld_benchmark_must_be_blank()`: the two agree on what a measure is, but a
+# regression in one alone still leaves the other to catch a withheld cell standing.
+.withheld_mask_measure_columns <- function(columns, suffix, slot_keys) {
+  drop <- (.withheld_base_names(columns, suffix) %in%
+    .withheld_row_layout_columns) |
+    (.withheld_base_names(columns, suffix) %in% slot_keys)
+  stats::setNames(!drop, columns)
+}
+
+# A named logical over the merged-table columns `columns`, TRUE for one a withheld
+# whole-row or whole-table mark requires to be missing: a column whose base name is
+# neither a declared key `slot_keys` nor part of the row's layout, whatever its type.
+# Built from the columns' base names as the benchmark's own statement of the same
+# invariant, written apart from the mask's rule `.withheld_mask_measure_columns()` —
+# a second, separately written rule, so a regression in one leaves the other to
+# refuse a withheld cell that still holds a value — and the benchmark counterpart of
+# `.withheld_must_be_blank_columns()`.
+.withheld_benchmark_must_be_blank <- function(columns, suffix, slot_keys) {
+  base <- .withheld_base_names(columns, suffix)
+  keep <- (base %in% .withheld_row_layout_columns) | (base %in% slot_keys)
+  stats::setNames(!keep, columns)
 }
 
 # The columns of the merged table `tbl` that hold the dataset whose columns are
@@ -1014,7 +1037,7 @@ get_benchmark_data <- function(...) {
 # table), blanked under the mark's rows. The joins refill blanked figures as
 # they fill rows a dataset lacks; this is the pass that undoes their fills.
 # A part coordinate blanks its one named measure; a row or table coordinate
-# blanks the dataset's whole numeric row.
+# blanks the dataset's whole row but its keys and layout columns, whatever their type.
 .withheld_mask_benchmark <- function(benchmark, ds, suffix) {
   for (cell in .withheld_index_cells(ds[["withheld"]])) {
     tbl <- benchmark[[cell$table]]
@@ -1022,14 +1045,14 @@ get_benchmark_data <- function(...) {
       next
     slot <- ds[[cell$table]]
     slot_columns <- if (is.data.frame(slot)) names(slot) else character()
+    slot_keys <- .withheld_slot_keys(cell$table)
     base_cols <- .withheld_benchmark_columns(tbl, slot_columns, suffix)
+    is_measure <- .withheld_mask_measure_columns(base_cols, suffix, slot_keys)
     blanked <- if (cell$part == "") {
-      base_cols[vapply(base_cols, \(column) .withheld_column_is_measure(
-        .withheld_base_names(column, suffix), tbl[[column]]), logical(1))]
+      base_cols[is_measure]
     } else {
-      base_cols[.withheld_base_names(base_cols, suffix) == cell$part &
-        vapply(base_cols, \(column) .withheld_column_is_measure(
-          .withheld_base_names(column, suffix), tbl[[column]]), logical(1))]
+      base_cols[is_measure &
+        .withheld_base_names(base_cols, suffix) == cell$part]
     }
     if (length(blanked) == 0L)
       next
@@ -1059,14 +1082,14 @@ get_benchmark_data <- function(...) {
       next
     slot <- ds[[cell$table]]
     slot_columns <- if (is.data.frame(slot)) names(slot) else character()
+    slot_keys <- .withheld_slot_keys(cell$table)
     base_cols <- .withheld_benchmark_columns(tbl, slot_columns, suffix)
+    must_be_blank <- .withheld_benchmark_must_be_blank(base_cols, suffix, slot_keys)
     held <- if (cell$part == "") {
-      base_cols[vapply(base_cols, \(column) .withheld_column_is_measure(
-        .withheld_base_names(column, suffix), tbl[[column]]), logical(1))]
+      base_cols[must_be_blank]
     } else {
-      base_cols[.withheld_base_names(base_cols, suffix) == cell$part &
-        vapply(base_cols, \(column) .withheld_column_is_measure(
-          .withheld_base_names(column, suffix), tbl[[column]]), logical(1))]
+      base_cols[must_be_blank &
+        .withheld_base_names(base_cols, suffix) == cell$part]
     }
     if (length(held) == 0L)
       next
@@ -2244,31 +2267,34 @@ withheld_is_withheld <- function(index, table, part = "",
 .withheld_figure_axis_pieces <- c("density", "frequency")
 
 # The measure columns a whole-row or whole-table coordinate of the tibble `tbl`
-# blanks: every measure that is not part of the row's identity. Only an axis
-# piece keeps a column — `piece` names the figure piece, and only the density and
-# frequency pieces carry the x axis a withheld figure keeps; a table, a summary
-# count, and the parameter pieces of a figure (`location_parameters`, `scale`)
-# have no axis, so a coordinate blanks their whole numeric row. A part
-# coordinate blanks its one named measure column.
-.withheld_blankable_columns <- function(tbl, part = "", piece = "") {
-  numeric <- vapply(tbl, is.numeric, logical(1))
+# blanks, for the dataset slot `table`: every column that is not a key, not part
+# of the row's layout, and not the x axis of a density or frequency piece,
+# whatever its type. Only an axis piece keeps a column — `piece` names the figure
+# piece, and only the density and frequency pieces carry the x axis a withheld
+# figure keeps; a table, a summary count, and the parameter pieces of a figure
+# (`location_parameters`, `scale`) have no axis. A key column is excluded by name
+# so a logical key is never blanked; the key columns come from the same list the
+# withheld-value check reads. A part coordinate blanks its one named measure.
+.withheld_blankable_columns <- function(tbl, part = "", piece = "", table = NULL) {
   if (part != "")
-    return(numeric & names(tbl) == part)
-  keep <- numeric & !(names(tbl) %in% .withheld_row_layout_columns)
+    return(vapply(tbl, is.numeric, logical(1)) & names(tbl) == part)
+  drop <- (names(tbl) %in% .withheld_row_layout_columns) |
+    (names(tbl) %in% .withheld_slot_keys(table))
   if (piece %in% .withheld_figure_axis_pieces && ncol(tbl) > 0L)
-    keep[[1]] <- FALSE
-  keep
+    drop[[1]] <- TRUE
+  !drop
 }
 
 # The columns a whole-row or whole-slot withheld mark of the tibble `tbl` requires
 # to be missing: every column that is neither a key (`keys`) nor part of the row's
-# reported layout nor the x axis of a density or frequency piece. The build-time
-# check selects its columns with THIS rule, not with `.withheld_blankable_columns()`,
-# so it stays independent of the rule that did the blanking: a measure a blanking
-# regression leaves standing is still refused, whether it is numeric or a logical
-# or character measure. It is defined apart from the blanking on purpose — the two
-# agreeing only by sharing a call site is what let a withheld figure keep its first
-# quartile and minimum unnoticed.
+# reported layout nor the x axis of a density or frequency piece, whatever its
+# type. The build-time check selects its columns with THIS rule, not with
+# `.withheld_blankable_columns()`, so it stays an independent statement of the
+# invariant: the blanking blanks the same columns now, but a regression in either
+# one alone leaves the other to refuse a withheld cell that still holds a value.
+# It is defined apart from the blanking on purpose — the two agreeing only by
+# sharing a call site is what let a withheld figure keep its first quartile and
+# minimum unnoticed.
 .withheld_must_be_blank_columns <- function(tbl, keys = character(), piece = "") {
   keep <- (names(tbl) %in% .withheld_row_layout_columns) |
     (names(tbl) %in% keys)
@@ -2291,7 +2317,7 @@ withheld_is_withheld <- function(index, table, part = "",
       # A withheld density or frequency subplot keeps its x column, whatever
       # names it: the report draws the axes under the withheld curve. The
       # parameter pieces hold no axis and blank whole.
-      blank <- .withheld_blankable_columns(piece, "", piece_name)
+      blank <- .withheld_blankable_columns(piece, "", piece_name, table)
       rows <- .withheld_piece_rows(piece, keys)
       if (any(blank))
         piece[rows, blank] <- NA
@@ -2303,7 +2329,7 @@ withheld_is_withheld <- function(index, table, part = "",
   if (is.data.frame(slot)) {
     rows <- if (length(keys) == 0L) rep(TRUE, nrow(slot)) else
       .withheld_row_matches(slot, keys)
-    blank <- .withheld_blankable_columns(slot, part)
+    blank <- .withheld_blankable_columns(slot, part, "", table)
     if (any(blank))
       slot[rows, blank] <- NA
     ds[[table]] <- slot

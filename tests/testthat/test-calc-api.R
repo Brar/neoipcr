@@ -3097,16 +3097,17 @@ test_that("a single infectious-agent row and a single resistance row can be with
 test_that("the withheld check refuses a whole-row mark whose surviving measure is logical, apart from the blanking", {
   # The check is independent of the blanking rule: a logical measure that is
   # neither a declared key nor a row-layout column is one it must require
-  # missing under a whole-row mark. The blanking leaves it standing (it blanks
-  # numeric measures only), so the check must refuse the dataset by its own rule.
+  # missing under a whole-row mark. The blanking already passed this column over
+  # — it was not there when the row was blanked — so the check must refuse the
+  # dataset by its own rule.
   ds <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
   slot <- "incidence_density_rate_table"
   bi <- which(as.character(ds[[slot]]$inf) == "bsi")
   expect_false(is.na(ds[[slot]]$n[bi]))
-  # Blank the row the faithful way first, so its numeric measures are already
-  # missing and the only value the withheld row can still carry is the logical
-  # measure added next: that isolates the check's handling of a non-numeric
-  # measure, with the numeric refusal it already makes masked out.
+  # Blank the row the faithful way first, so its measures are already missing and
+  # the only value the withheld row can still carry is the logical measure added
+  # next: that isolates the check's handling of a non-numeric measure, the numeric
+  # refusal it already makes masked out.
   ds <- withhold_cells(ds, slot, keys = c(inf = "bsi"))
   expect_true(is.na(ds[[slot]]$n[bi]))
   ds[[slot]]$flag <- TRUE
@@ -3263,6 +3264,24 @@ test_that(".assert_benchmark_cells_blank refuses a benchmark whose join refilled
     class = "neoipcr_withheld_value")
 })
 
+test_that(".assert_benchmark_cells_blank refuses a benchmark whose join refilled a withheld logical cell", {
+  # The backstop of the masking pass, asserted independently of it, for a
+  # non-numeric measure: the merged reference column is a logical standing on a
+  # withheld reference row (a logical the masking pass left, or would leave, after
+  # a refill), and the check must refuse the benchmark by its own rule. A numeric
+  # benchmark checker would miss it; a type-blind one names it. The logical's type
+  # is the only difference from the numeric backstop test above.
+  ds <- list(
+    withheld = neoipcr:::withheld_mark(
+      NULL, "incidence_density_rate_table", keys = c(inf = "bsi")),
+    incidence_density_rate_table = tibble::tibble(inf = "bsi", n = 0L, flag = FALSE))
+  benchmark <- list(
+    incidence_density_rate_table = tibble::tibble(inf = "bsi", flag_ref = TRUE))
+  expect_error(
+    neoipcr:::.assert_benchmark_cells_blank(benchmark, ds, "_ref"),
+    class = "neoipcr_withheld_value")
+})
+
 test_that("get_benchmark_data gives a row of the resistance rates the reference lacks no department in its quartiles where the reference's departments enter those of the rows they hold", {
   # The reference: 5 departments of 100 patient-days, each with 5 sepsis with
   # Escherichia coli (1807), each with a 3GCR result, 1 of them resistant. The
@@ -3368,4 +3387,77 @@ test_that("the calculation pipeline leaves a split stay's infection and days in 
     ds, group_cols = "enrollment_department_key", use_cache = FALSE)
   expect_equal(risk_time$enrollment_department_key, 2L)
   expect_equal(risk_time$patient_days, 100L)
+})
+
+test_that("a withheld row blanks a logical column too, in the dataset, the JSON, and the benchmark", {
+  # The blanking and the withheld-value check must agree on every column that is
+  # not a key, a layout column, or a figure axis, whatever its type. The logical
+  # flag stands in for such a measure: a report keeps or drops it by the
+  # coordinate, never by whether it happens to be numeric.
+  ds <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
+  slot <- "incidence_density_rate_table"
+  ds[[slot]]$flag <- TRUE
+  bi <- which(as.character(ds[[slot]]$inf) == "bsi")
+  expect_gt(ds[[slot]]$n[bi], 0L)
+  own <- withhold_cells(ds, slot, keys = c(inf = "bsi"))
+  # withhold_cells reaches its own withheld-value check; a surviving logical
+  # column is a value under the coordinate and is refused there.
+  expect_no_error(neoipcr:::check_neoipcr_rep_ds(own))
+  expect_true(is.na(own[[slot]]$flag[bi]))
+  expect_false(any(is.na(own[[slot]]$flag[-bi])))
+  # The JSON must not serialize a value under the withheld coordinate either.
+  expect_no_error(jsonlite::fromJSON(write_json(own)))
+  # The benchmark masks the reference the same way, so a withheld reference
+  # row carries no surviving flag.
+  ref <- calculate_reference_data(make_calc_test_ds(), use_cache = FALSE)
+  ref[[slot]]$flag <- TRUE
+  merged <- get_benchmark_data(
+    own = own, ref = withhold_cells(ref, slot, keys = c(inf = "bsi")))
+  m <- merged[[slot]]
+  w <- which(as.character(m$inf) == "bsi")
+  expect_true(is.na(m$flag_ref[w]))
+})
+
+test_that("the benchmark masks a withheld reference cell's logical measure after the join", {
+  # The masking pass runs after every join, on the suffixed reference columns, to
+  # undo what the joins refill a withheld coordinate and to catch a measure the
+  # masking rule would otherwise miss. A reference column for the withheld slot
+  # suffixed `_ref` must stand missing on a withheld row whatever its type; the
+  # shared join key, here `inf`, names the row and must survive the blanking. A
+  # logical measure is set standing after `withhold_cells` to isolate the mask's
+  # handling of a non-numeric column, the numeric refusal it already makes masked
+  # out (the mirror of the dataset withheld-value check's own-rule test).
+  slot <- "incidence_density_rate_table"
+  ref <- calculate_reference_data(make_calc_test_ds(), use_cache = FALSE)
+  ref <- withhold_cells(ref, slot, keys = c(inf = "bsi"))
+  bi <- which(as.character(ref[[slot]]$inf) == "bsi")
+  ref[[slot]]$flag <- FALSE
+  ref[[slot]]$flag[bi] <- TRUE
+  own <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
+  merged <- get_benchmark_data(own = own, ref = ref)
+  m <- merged[[slot]]
+  w <- which(as.character(m$inf) == "bsi")
+  expect_true(is.na(m$flag_ref[w]))
+  expect_false(is.na(as.character(m$inf[w])))
+})
+
+test_that("every withholdable table slot names its key columns and they stand in it", {
+  # .withheld_slot_keys() reads the keys off .withheld_key_columns and returns
+  # none for a slot the list omits, so a withholdable table added later would be
+  # withholdable neither by row (its keys are unknown) nor whole (its non-numeric
+  # key columns would not be blanked). A `*_table` result slot added without an
+  # entry trips this. The guard enumerates the real result tables — each
+  # `*_table` and `n_infections`, the slots a coordinate can key by row — not the
+  # summaries or the index, which no coordinate names.
+  own <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
+  ref <- calculate_reference_data(make_calc_test_ds(), use_cache = FALSE)
+  kc <- neoipcr:::.withheld_key_columns
+  withholdable <- function(slot) grepl("_table$", slot) || identical(slot, "n_infections")
+  for (ds in list(own, ref))
+    for (slot in names(ds)) {
+      if (!is.data.frame(ds[[slot]]) || !withholdable(slot))
+        next
+      expect_true(slot %in% names(kc), info = slot)
+      expect_true(all(kc[[slot]] %in% names(ds[[slot]])), info = slot)
+    }
 })
