@@ -15,13 +15,16 @@ sec_bsi <- function(x)
 # `enrollment_keys[i]` of patient `patient_keys[i]`; an enrolment belongs to
 # the patient of its first event. `ranks` are the events' infection ranks and
 # `confirmed` marks the infections with an infectious agent in a slot that
-# counts, each through one finding.
+# counts, each through one finding. `statuses` and `enrollment_statuses`
+# override the event and enrolment statuses, all completed by default.
 infection_sequence_ds <- function(dates,
                                   types           = rep("bsi", length(dates)),
                                   patient_keys    = rep(1L, length(dates)),
                                   enrollment_keys = rep(1L, length(dates)),
                                   ranks           = NULL,
-                                  confirmed       = rep(FALSE, length(dates))) {
+                                  confirmed       = rep(FALSE, length(dates)),
+                                  statuses        = NULL,
+                                  enrollment_statuses = NULL) {
   n <- length(dates)
   if (is.null(ranks)) {
     # The key order among each patient's infections, as an import that
@@ -35,13 +38,20 @@ infection_sequence_ds <- function(dates,
   make_test_ds(
     patients    = make_test_patients(max(patient_keys)),
     enrollments = make_test_enrollments(length(enrolments),
-      patient_keys = patient_keys[match(enrolments, enrollment_keys)]),
+      patient_keys = patient_keys[match(enrolments, enrollment_keys)],
+      status = if (is.null(enrollment_statuses))
+        factor(rep("COMPLETED", length(enrolments)),
+               levels = c("ACTIVE", "COMPLETED", "CANCELLED"))
+      else factor(enrollment_statuses,
+                  levels = c("ACTIVE", "COMPLETED", "CANCELLED"))),
     events = make_test_events(n,
       enrollment_keys = enrollment_keys,
       patient_keys    = patient_keys,
       event_type_keys = types,
       occurredAt = as.Date(dates),
-      infection_rank = ranks),
+      infection_rank = ranks,
+      status = if (is.null(statuses))
+        event_status(rep("COMPLETED", n)) else event_status(statuses)),
     infectiousAgentFindings = make_test_iaf(which(confirmed)))
 }
 
@@ -190,6 +200,39 @@ test_that("rule 49 skips without a warning when the infection rank or a counting
     expect_no_warning(result <- neoipcr:::validation_rule_49(ds, NULL))
     expect_null(result)
   }
+})
+
+test_that("rule 49 reads the infections through their completion, a not-yet-completed one neither judged nor a base", {
+  # The earlier infection is a draft: it bases nothing, so the later
+  # completed one stands alone and no repeat is flagged.
+  result <- neoipcr:::validation_rule_49(
+    infection_sequence_ds(c("2024-01-01", "2024-01-10"),
+                          statuses = c("ACTIVE", "COMPLETED")), NULL)
+  expect_equal(nrow(result), 0L)
+  # The later infection is a draft: it is not judged, so the completed
+  # earlier one is not a repeat of nothing.
+  result <- neoipcr:::validation_rule_49(
+    infection_sequence_ds(c("2024-01-01", "2024-01-10"),
+                          statuses = c("COMPLETED", "ACTIVE")), NULL)
+  expect_equal(nrow(result), 0L)
+})
+
+test_that("rule 49 reads the infections on enrolments that are not cancelled", {
+  # A cancelled stay's infection bases nothing: the second stay's completed
+  # infection, nine days later, is no repeat of it.
+  result <- neoipcr:::validation_rule_49(
+    infection_sequence_ds(c("2024-01-01", "2024-01-10"),
+                          enrollment_keys = c(1L, 2L),
+                          enrollment_statuses = c("CANCELLED", "COMPLETED")),
+    NULL)
+  expect_equal(nrow(result), 0L)
+  # Nor is a cancelled stay's own infection judged as a repeat.
+  result <- neoipcr:::validation_rule_49(
+    infection_sequence_ds(c("2024-01-01", "2024-01-10"),
+                          enrollment_keys = c(1L, 2L),
+                          enrollment_statuses = c("COMPLETED", "CANCELLED")),
+    NULL)
+  expect_equal(nrow(result), 0L)
 })
 
 # --- Rule 50: device association without device days ---

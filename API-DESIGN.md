@@ -2295,8 +2295,9 @@ unsuppressed, which the Partner Report compares with the reference's. The per-cl
   the patient record, those of other periods included, and attribution counts the stays still open; the import's wide
   read holds for all of them the completed forms of stays no cancellation ended, so a not-yet-completed form is no base
   and no window there and a cancelled stay judges nothing, and the period narrows the dataset
-  only after them, a finding of either rule removing no stay of any period, while the rest of the validation pass judges
-  the period's stays after the narrowing, so that an error on a form of another period removes none of them.
+   only after them, a finding of either rule removing no stay of any period, while the rest of the validation pass
+   judges the period's stays after the narrowing, on a copy from which every stay a cancellation ended is removed
+   with its records, so that an error on a form of another period removes none of them.
   `validate()` judges both rules over the stays its dataset holds: in a dataset that holds every stay of its patient
   records, as the Validation Reports' datasets do, imported without a period and with the stays not yet completed, it
   finds what the import's pass finds, while in a dataset imported with a period and without a validation pass (§13.1.5)

@@ -5,6 +5,10 @@
 ssi_type <- function(x)
   factor(x, levels = c("1", "2", "3"))
 
+event_status <- function(x)
+  factor(x, levels = c("ACTIVE", "COMPLETED", "VISITED", "SCHEDULE",
+                       "OVERDUE", "SKIPPED"))
+
 # One patient, one enrolment; a surgery on 2024-01-01 (event key 1) and an
 # SSI `offset` days later (event key 2). `surgery = FALSE` leaves the patient
 # without any procedure; `surgery_dated = FALSE` leaves the procedure without
@@ -52,6 +56,50 @@ test_that("rule 19 counts the procedure date as day 1 of the window", {
 
 test_that("rule 19 detects an SSI dated before its only surgery", {
   expect_equal(nrow(neoipcr:::validation_rule_19(rule_19_ds(-1L), NULL)), 1L)
+})
+
+# One patient on two enrolments: a surgery on the first (event key 1) and
+# an SSI on the second (event key 2) `offset` days after it. The four
+# statuses are those of the two forms and the two enrolments; all four
+# stand completed by default.
+rule_19_status_ds <- function(offset, first_status = "COMPLETED",
+                              second_status = "COMPLETED",
+                              surgery_status = "COMPLETED",
+                              ssi_status = "COMPLETED") {
+  enrollment_status <- function(x)
+    factor(x, levels = c("ACTIVE", "COMPLETED", "CANCELLED"))
+  make_test_ds(
+    patients    = make_test_patients(1),
+    enrollments = make_test_enrollments(2, patient_keys = c(1L, 1L),
+      status = enrollment_status(c(first_status, second_status))),
+    events = make_test_events(2,
+      enrollment_keys = c(1L, 2L),
+      patient_keys    = c(1L, 1L),
+      event_type_keys = c("pro", "ssi"),
+      occurredAt = as.Date("2024-01-01") + c(0L, offset),
+      status = event_status(c(surgery_status, ssi_status))),
+    surgeryData = make_test_surgery_data(1L),
+    ssiData = make_test_ssi_data(2L, infection_type = ssi_type("1")))
+}
+
+test_that("rule 19 reads a not-yet-completed form as neither judgment nor window", {
+  # The only procedure is a draft: it opens no window, so the SSI of its
+  # stay's twentieth day falls outside every window.
+  expect_equal(nrow(neoipcr:::validation_rule_19(
+    rule_19_status_ds(20L, surgery_status = "ACTIVE"), NULL)), 1L)
+  # The SSI is a draft: no rule judges it, window or none.
+  expect_equal(nrow(neoipcr:::validation_rule_19(
+    rule_19_status_ds(35L, ssi_status = "ACTIVE"), NULL)), 0L)
+})
+
+test_that("rule 19 reads a cancelled stay as neither judgment nor window", {
+  # The only procedure stands on a cancelled stay: no window, so the SSI
+  # twenty days after it is flagged.
+  expect_equal(nrow(neoipcr:::validation_rule_19(
+    rule_19_status_ds(20L, first_status = "CANCELLED"), NULL)), 1L)
+  # The SSI stands on a cancelled stay: it is judged by no rule.
+  expect_equal(nrow(neoipcr:::validation_rule_19(
+    rule_19_status_ds(35L, second_status = "CANCELLED"), NULL)), 0L)
 })
 
 test_that("rule 19 extends the window to 90 days for a deep infection after an implant", {

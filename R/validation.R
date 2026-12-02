@@ -340,6 +340,24 @@ validation_rules <- list(
     dplyr::mutate(status = factor("COMPLETED", levels = levels))
 }
 
+# The events whose status is completed. A rule that reads the patient's
+# forms across stays judges only the completed forms and reads no
+# not-yet-completed one as a base or a window, so `validate()` and the
+# import's wide pass read the same forms. A dataset that carries no status
+# column was fetched for completed records only, so `.with_status()` reads
+# every event completed.
+.completed_events <- function(x)
+  .with_status(x$events, .event_status_levels) |>
+    dplyr::filter(is.na(.data$status) | .data$status == "COMPLETED")
+
+# The keys of the enrolments that are not cancelled. A cancelled stay bases
+# and judges nothing in those rules and covers no infection as a window, as
+# the import's wide read holds no cancelled stay either.
+.non_cancelled_enrolment_keys <- function(x)
+  .with_status(x$enrollments, .enrollment_status_levels) |>
+    dplyr::filter(is.na(.data$status) | .data$status != "CANCELLED") |>
+    dplyr::pull("enrollment_key")
+
 # A rule that cannot run on this dataset — a narrower option tier left out a
 # column it reads — says so on the log and contributes nothing, so the pass
 # completes with the rules the dataset can support.

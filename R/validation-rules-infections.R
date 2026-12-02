@@ -10,13 +10,15 @@
 
 # Find infection events that begin fewer than `.infection_min_interval_days`
 # days after the patient's previous infection of the same type that is
-# itself no repeat, across the patient's enrolments. The walk reads only
-# dates, confirmation, rank and the exception list: a failing repeat that
-# no exception keeps resets nothing and never becomes the base the next
-# infection is judged against, while a repeat an exception keeps is an
-# infection the protocol accepts and opens the next interval. An infection
-# the other validation rules flag is a base too, because this rule reads
-# none of them.
+# itself no repeat, across the patient's enrolments. Only completed forms of
+# enrolments that are not cancelled are read: a not-yet-completed form and a
+# cancelled stay neither judge nor base, as rule 50 reads only a completed
+# form. The walk reads only dates, confirmation, rank and the exception
+# list: a failing repeat that no exception keeps resets nothing and never
+# becomes the base the next infection is judged against, while a repeat an
+# exception keeps is an infection the protocol accepts and opens the next
+# interval. An infection the other validation rules flag is a base too,
+# because this rule reads none of them.
 # Each is the finding, with both dates and the days between; an event
 # without a date cannot be placed and is left out of the sequence. Two
 # infections of one type on one date are ordered by microbiological
@@ -45,9 +47,12 @@ validation_rule_49 <- function(x, exceptions)
   excepted_events <- .rule_exceptions(exceptions, 49L) |>
     dplyr::pull("event_key")
 
-  x$events |>
+  non_cancelled <- .non_cancelled_enrolment_keys(x)
+
+  .completed_events(x) |>
     dplyr::filter(.data$event_type_key %in% .infection_event_types &
-                  !is.na(.data$occurredAt)) |>
+                  !is.na(.data$occurredAt) &
+                  .data$enrollment_key %in% non_cancelled) |>
     dplyr::select("patient_key", "enrollment_key", "event_key",
                   "event_type_key", "occurredAt", "infection_rank") |>
     dplyr::mutate(confirmed = .data$event_key %in% confirmed_events,

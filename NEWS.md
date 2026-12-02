@@ -17,8 +17,10 @@ section above it for the next changes.
 * The import's validation pass now judges rules 19 and 49 over the patient's every stay the import's org units hold:
   where the pass runs, the import fetches the enrolments and events that are not completed before the reporting period
   narrows the dataset, so a follow-up window and the 14 days no longer restart at the period's boundary, and a stay
-  outside the period or still open can be the base a repeat is judged from — though a form not yet completed there
-  neither counts nor is a base, and a cancelled stay is dropped from that read and bases no rule. What the dataset
+   outside the period or still open can be the base a repeat is judged from — though rules 19 and 49 judge completed
+   forms of stays no cancellation ended wherever they run, a form not yet completed neither counting nor being a base
+   and a cancelled stay neither judging nor being judged, in the pass and in a later `validate()` alike, and no other
+   rule of the pass judges a cancelled stay or builds on one. What the dataset
   returns is unchanged — exactly what `include_incomplete` and the period select — and a finding is stored and counted
   only where it names a record of the stays the dataset held before the pass removed what its errors flag. An error of
   rules 19, 29, 30, 33, 34, 37, 38, and 49 now removes the infection it flags, with its forms and agents, and keeps the

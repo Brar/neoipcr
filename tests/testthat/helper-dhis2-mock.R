@@ -70,13 +70,22 @@ build_metadata_response <- function(version = "2.40.3.2",
       md$programs[[1]]$programStages, stages$programStages)
     md$options <- c(md$options, stages$options)
   }
-  if (nec_hap)
+  if (nec_hap) {
+    stages <- read_fx("program-stages-nec-hap.json")
     md$programs[[1]]$programStages <- c(
-      md$programs[[1]]$programStages,
-      read_fx("program-stages-nec-hap.json")$programStages)
+      md$programs[[1]]$programStages, stages$programStages)
+    md$options <- c(md$options, stages$options)
+  }
   am <- read_fx("antimicrobials.json")
   md$options        <- c(md$options, am$options)
   md$optionGroupSets <- c(md$optionGroupSets, am$optionGroupSets)
+  # The reconciliation and NEC/HAP fixtures both carry the shared
+  # NEOIPC_YES_NO_NO_FOLLOWUP set, so its rows arrive twice when both
+  # flags are on; DHIS2 lists each option once, and a reader that feeds
+  # these rows' codes to `factor()` would stop on the duplicated levels.
+  option_keys <- vapply(md$options, function(o)
+    paste0(o$optionSet$code, ":", o$code), character(1))
+  md$options <- md$options[!duplicated(option_keys)]
   md$system$version <- version
 
   jsonlite::toJSON(md, auto_unbox = TRUE, null = "null")

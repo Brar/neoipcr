@@ -4,7 +4,9 @@
 # a deep or organ/space infection after a procedure with an implant, so the
 # window covers the offsets 0 to 29 (or 89) from the procedure. Procedures
 # from the patient's other enrolments count, since an infection can follow a
-# procedure of an earlier stay.
+# procedure of an earlier stay. Only completed forms of enrolments that are
+# not cancelled are read: a not-yet-completed form and a cancelled stay
+# neither judge nor open a window, as rule 50 reads only a completed form.
 validation_rule_19 <- function(x, exceptions)
 {
   check_neoipcr_ds(x)
@@ -13,10 +15,13 @@ validation_rule_19 <- function(x, exceptions)
     return(.rule_skipped(
       19L, "the infection type on the SSI form and the implant flag on the surgery form"))
 
+  non_cancelled <- .non_cancelled_enrolment_keys(x)
+
   # An SSI without a date has no offset to judge: it is not outside any
   # window, so it is left to the rules about the form itself.
-  ssi_events <- x$events |>
-    dplyr::filter(.data$event_type_key == "ssi", !is.na(.data$occurredAt)) |>
+  ssi_events <- .completed_events(x) |>
+    dplyr::filter(.data$event_type_key == "ssi", !is.na(.data$occurredAt),
+                  .data$enrollment_key %in% non_cancelled) |>
     dplyr::select("patient_key", "enrollment_key", "event_key",
                   "ssiOccurredAt" = "occurredAt") |>
     dplyr::inner_join(
@@ -24,8 +29,9 @@ validation_rule_19 <- function(x, exceptions)
         dplyr::select("event_key", "infection_type"),
       dplyr::join_by("event_key"))
 
-  surgery_events <- x$events |>
-    dplyr::filter(.data$event_type_key == "pro") |>
+  surgery_events <- .completed_events(x) |>
+    dplyr::filter(.data$event_type_key == "pro",
+                  .data$enrollment_key %in% non_cancelled) |>
     dplyr::select("patient_key", "event_key", "surgeryOccurredAt" = "occurredAt") |>
     dplyr::inner_join(
       x$surgeryData |>

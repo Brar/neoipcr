@@ -575,14 +575,12 @@ import_dhis2 <- function(
     # Rules 19 and 49 read the patient's other stays, so they run before the
     # period narrows the dataset, over every stay of the patient record the
     # import fetched within its org-unit scope — other periods' and still
-    # open ones included. They judge from the completed forms alone: a
-    # not-yet-completed form neither counts there nor is a base, and the
-    # read holds no cancelled stay, which is what makes a cancelled stay's
-    # infections no base and its procedures no window. Their findings remove
-    # no stay of
-    # any period, and an infection of the patient's period whose 14 days or
-    # follow-up window the wide read settles on thus does not depend on
-    # where the period begins.
+    # open ones included. They judge from the completed forms of
+    # non-cancelled stays alone: a not-yet-completed form neither counts
+    # there nor is a base, and the read holds no cancelled stay.
+    # Their findings remove no stay of any period, and an infection of the
+    # patient's period whose 14 days or follow-up window the wide read
+    # settles on thus does not depend on where the period begins.
     wide <- r
     wide$enrollments <- r$enrollments |>
       dplyr::filter(is.na(.data$status) | .data$status != "CANCELLED")
@@ -629,6 +627,12 @@ import_dhis2 <- function(
       r$events <- r$events |>
         dplyr::filter(is.na(.data$status) | .data$status == "COMPLETED")
     had_stay <- unique(r$enrollments$patient_key)
+    # The cancelled stays' keys, taken while the read's status columns
+    # still stand: the narrow pass below judges none of them, whatever this
+    # option lets the returned dataset keep.
+    cancelled <- r$enrollments |>
+      dplyr::filter(.data$status == "CANCELLED") |>
+      dplyr::pull(.data$enrollment_key)
     if (!("enrollments" %in% dataset_options$include_incomplete))
       r$enrollments <- r$enrollments |>
         dplyr::filter(is.na(.data$status) | .data$status == "COMPLETED")
@@ -688,15 +692,47 @@ import_dhis2 <- function(
     exempted_wide <- exempted_wide[
       exempted_wide$event_key %in% r$events$event_key, ]
 
-    # The remaining rules judge the period's stays, as they did before the
-    # wide read. An eligibility rule finds what the eligibility filter
-    # above removes under its default; with ineligible patients requested
-    # it would remove exactly the records that option keeps, so the pass
-    # leaves it out.
+    # The remaining rules judge the period's stays that no cancellation
+    # ended, as they did before the wide read. An eligibility rule finds
+    # what the eligibility filter above removes under its default; with
+    # ineligible patients requested it would remove exactly the records
+    # that option keeps, so the pass leaves it out.
     rules <- setdiff(validation_rule_ids(), .wide_pass_rules)
     if (isTRUE(dataset_options$include_ineligible_patients))
       rules <- setdiff(rules, .eligibility_rules)
-    v_narrow <- r |> validate(rules = rules, exceptions = exceptions)
+    # No rule of this pass judges a cancelled stay or builds on one,
+    # whatever `include_incomplete` let the returned dataset keep: the copy
+    # the pass runs on drops the cancelled stays with their events, forms,
+    # agent findings, unknown names, and notes, and the patients whose
+    # every stay is cancelled, so rule 1 reports none of them; the returned
+    # dataset keeps all of them.
+    narrow <- r
+    narrow$enrollments <- narrow$enrollments |>
+      dplyr::filter(!(.data$enrollment_key %in% cancelled))
+    narrow$events <- narrow$events |>
+      dplyr::semi_join(narrow$enrollments, dplyr::join_by("enrollment_key"))
+    for (slot in c("admissionData", "surveillanceEndData", "sepsisData",
+                   "necData", "pneumoniaData", "surgeryData", "ssiData",
+                   "infectiousAgentFindings", "substanceDays", "eventNotes"))
+      if ("event_key" %in% names(narrow[[slot]]) &&
+          "event_key" %in% names(narrow$events))
+        narrow[[slot]] <- narrow[[slot]] |>
+          dplyr::semi_join(narrow$events, dplyr::join_by("event_key"))
+    if ("agent_finding_key" %in% names(narrow$unknownPathogenNames) &&
+        "agent_finding_key" %in% names(narrow$infectiousAgentFindings))
+      narrow$unknownPathogenNames <- narrow$unknownPathogenNames |>
+        dplyr::semi_join(narrow$infectiousAgentFindings,
+                         dplyr::join_by("agent_finding_key"))
+    if ("enrollment_key" %in% names(narrow$enrollment_notes) &&
+        "enrollment_key" %in% names(narrow$enrollments))
+      narrow$enrollment_notes <- narrow$enrollment_notes |>
+        dplyr::semi_join(narrow$enrollments,
+                         dplyr::join_by("enrollment_key"))
+    narrow$patients <- narrow$patients |>
+      dplyr::filter(!(.data$patient_key %in% had_stay) |
+                    .data$patient_key %in%
+                      unique(narrow$enrollments$patient_key))
+    v_narrow <- narrow |> validate(rules = rules, exceptions = exceptions)
     .assert_no_rule_skipped(v_narrow)
     exempted_narrow <- attr(v_narrow, "findings_exempted")
 
