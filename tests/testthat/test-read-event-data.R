@@ -699,6 +699,22 @@ test_that("read_events ranks a patient's infection forms by createdAt then event
     events_ts$infection_rank[match(c("EVT_1", "EVT_2", "EVT_3", "EVT_4"),
                                    events_ts$event)],
     c(1L, 2L, NA_integer_, NA_integer_))
+
+  # The rank the import judged by stands without the id opt-in: it completes
+  # the tie by the id it always fetched, and the returned dataset locates
+  # each rank by the internal key alone.
+  no_ids <- neoipcr:::read_events(
+    raw_events, tibble::tibble(), metadata,
+    neoipcr::dhis2_dataset_options(
+      include_event = "full", include_enrollment = "full",
+      include_patient = "full"))
+  no_ids_keys <- no_ids$internal_map$event_key[
+    match(c("EVT_1", "EVT_2"), no_ids$internal_map$event)]
+  expect_equal(
+    no_ids$public$infection_rank[match(no_ids_keys,
+                                       no_ids$public$event_key)],
+    c(1L, 2L))
+  expect_false("event" %in% names(no_ids$public))
 })
 
 

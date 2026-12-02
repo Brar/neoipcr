@@ -1598,16 +1598,19 @@ is, they draw a department's ratio to the reference towards 1, which the methods
 and a pneumonia counts once for each in severe infection, and a further episode of the same type counts where it begins
 14 days or more after the previous one of that type that does not itself fail this rule, and after a period without
 symptoms of infection, as the protocol requires 14 days "to register the same type of infection again" (version 1.2,
-p. 15): a failing repeat resets nothing, while an infection that fails the onset rules below or an SSI that no procedure
-form holds in its window starts the 14 days, as NHSN's 14-day repeat infection timeframe starts from a BSI present on
-admission, which it does not report, and from a group B streptococcal BSI in the first 6 days of life, which it does not
-report as a central line–associated BSI (Patient Safety Component Manual, ch. 4, pp. 4-12 and 4-13). An infection fails
-the onset rules where a sepsis/BSI, a pneumonia, or an NEC begins before day of life 4 or before day 3 of its stay, and
-the repeat rule where an infection of any type, an SSI included, begins fewer than 14 days after the previous one of its
-type that does not itself fail the repeat rule, in any stay of its patient record, each a validation error that leaves
-the infection out of every table and count while its patient record stays (§13.1.5); the repeat rule, as an SSI's
-attribution does (§13.10.1), reads every stay of the patient record, those of other periods and those not yet completed
-included, before the period narrows the dataset, and leaves out only the period's infections it flags, so that a
+p. 15): a failing repeat resets nothing, while an infection that fails the onset rules below or an SSI that no
+procedure form holds in its window starts the 14 days, as NHSN's 14-day repeat infection timeframe starts from a BSI
+present on admission, which it does not report, and from a group B streptococcal BSI in the first 6 days of life,
+which it does not report as a central line–associated BSI (Patient Safety Component Manual, ch. 4, pp. 4-12 and
+4-13); a repeat an exception keeps is an infection the protocol accepts and starts the interval like any other. An
+infection fails the onset rules where a sepsis/BSI, a pneumonia, or an NEC begins before day of life 4 or before day 3
+of its stay, and the repeat rule where an infection of any type, an SSI included, begins fewer than 14 days after the
+previous one of its type that does not itself fail the repeat rule, in any stay of its patient record within the
+import's scope, each a validation error that leaves the infection out of every table and count while its patient
+record stays (§13.1.5); the repeat rule, as an SSI's
+attribution does (§13.10.1), reads every stay of the patient record the import fetched — those of other periods and
+those still open included, though a form not yet completed neither counts there nor is a base and a cancelled stay
+judges nothing — before the period narrows the dataset, and leaves out only the period's infections it flags, so that a
 period's count does not depend on where the period starts. Of 2 infections of 1 type on 1 date, the one that is not
 microbiologically confirmed (§13.8.1, item 3) fails the repeat rule, and of 2 alike the one created later, by the rank
 the import gives a patient record's infection forms by `createdAt` and then by DHIS2 event id, in code-point order,
@@ -2289,7 +2292,9 @@ unsuppressed, which the Partner Report compares with the reference's. The per-cl
   records counts with the procedure it is attributed to, in the period and for the department of the stay that holds the
   procedure (§13.1.5), so that a period's numerator and denominator hold the same procedures. Attribution, the
   validation of an SSI against the procedure forms of its patient record, and the repeat rule (§13.3) read every stay of
-  the patient record, those of other periods and those not yet completed included, and the period narrows the dataset
+  the patient record, those of other periods included, and attribution counts the stays still open; the import's wide
+  read holds for all of them the completed forms of stays no cancellation ended, so a not-yet-completed form is no base
+  and no window there and a cancelled stay judges nothing, and the period narrows the dataset
   only after them, a finding of either rule removing no stay of any period, while the rest of the validation pass judges
   the period's stays after the narrowing, so that an error on a form of another period removes none of them.
   `validate()` judges both rules over the stays its dataset holds: in a dataset that holds every stay of its patient

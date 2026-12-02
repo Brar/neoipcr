@@ -7,10 +7,11 @@
 #' @returns A NeoIPC dataset. Its `validationResults` slot holds the findings
 #'  of the import's validation pass in the shape [validate()] returns, the
 #'  warnings' among them (see [validation_rule_severities()]), and naming
-#'  only records the returned dataset holds: the pass judges rules 19 and 49
-#'  by the patient's every stay, another period's and not-yet-completed
-#'  ones included, and reports neither those stays nor the infections on
-#'  them. Without
+#'  only records of the stays the returned dataset held before the pass
+#'  removed what its errors flag: the pass judges rules 19 and 49 by the
+#'  patient's every stay the import's org units hold, another period's and
+#'  still-open ones included, and reports neither those stays nor the
+#'  infections on them. Without
 #'  the attributes that describe its run (`rules_run`, `rules_skipped` and
 #'  `findings_exempted`) and with `NA` for a context value the pass read
 #'  from a patient attribute the returned `patients` does not carry (rule 56's
@@ -22,15 +23,16 @@
 #'  [validate()] — `n_removed`, the distinct records an error rule flagged
 #'  and the import removed, `n_exempted`, the distinct records the exception
 #'  list exempted from the rule, and `n_warned`, the distinct records a
-#'  warning flagged, which the import kept unless an error flagged a record
-#'  of the same patient, whom it removed with them;
+#'  warning flagged and the import kept — only an error removes a record, at
+#'  patient level or at infection level;
 #'  and one row per record kind, with `rule_id`
 #'  `NA`, counting the distinct records of that kind the findings concern:
 #'  every finding concerns its patient, a finding of an enrolment- or
 #'  event-level rule also concerns its enrolment, and a finding of an
-#'  event-level rule also concerns its event — only the `patients` totals
-#'  count findings of the rules whose error removes a patient, since a rule
-#'  that flags an infection keeps the record — so the `patients` row's
+#'  event-level rule also concerns its event — only the `patients` and
+#'  `enrollments` totals count findings of the rules whose error removes a
+#'  patient, since a rule that flags an infection keeps the record and its
+#'  stays — so the `patients` row's
 #'  `n_removed` is the number of patients the pass removed. An exception
 #'  keeps a record from the rule it names, not from the others: a record
 #'  exempted from one rule and flagged under another counts in `n_exempted`
@@ -268,15 +270,19 @@ import_dhis2 <- function(
   }
 
   # The validation pass judges rules 19 and 49 by every stay of the patient
-  # record — those of other reporting periods and those not yet completed —
-  # before the period narrows the dataset, so with the pass to run the import
-  # also fetches the patients, enrolments and events that are not completed,
-  # whatever `include_incomplete` asks the dataset to hold. The patients go
-  # wide with the rest because the server's program-status filter answers
-  # only with patients holding one completed stay, and a stay still open
-  # belongs to the judgment the same as a stay of another period. What is
-  # returned still selects exactly what the options asked for: the wide fetch
-  # serves the pass's judgment alone (see the narrowing after the pass below).
+  # record the import's org units hold — those of other reporting periods and
+  # those still open — before the period narrows the dataset, so with the pass
+  # to run the import also fetches the patients, enrolments and events that
+  # are not completed, whatever `include_incomplete` asks the dataset to
+  # hold. A stay of the patient record in an org unit the import was not
+  # asked for is in none of its reads and no base: a department-scoped import
+  # and a network-wide one can thus judge one patient record differently.
+  # The patients go wide with the rest because the server's program-status
+  # filter answers only with patients holding one completed stay, and a stay
+  # still open belongs to the judgment the same as a stay of another period.
+  # What is returned still selects exactly what the options asked for: the
+  # wide fetch serves the pass's judgment alone (see the narrowing after the
+  # pass below).
   read_options <- dataset_options
   if (.validation_pass_runs(dataset_options))
     read_options$include_incomplete <- union(
@@ -568,11 +574,36 @@ import_dhis2 <- function(
 
     # Rules 19 and 49 read the patient's other stays, so they run before the
     # period narrows the dataset, over every stay of the patient record the
-    # import fetched — other periods' and not-yet-completed ones included.
-    # Their findings remove no stay of any period, and an infection of the
-    # patient's period whose 14 days or follow-up window the wide read
-    # settles on thus does not depend on where the period begins.
-    v_wide <- r |> validate(rules = .wide_pass_rules, exceptions = exceptions)
+    # import fetched within its org-unit scope — other periods' and still
+    # open ones included. They judge from the completed forms alone: a
+    # not-yet-completed form neither counts there nor is a base, and the
+    # read holds no cancelled stay, which is what makes a cancelled stay's
+    # infections no base and its procedures no window. Their findings remove
+    # no stay of
+    # any period, and an infection of the patient's period whose 14 days or
+    # follow-up window the wide read settles on thus does not depend on
+    # where the period begins.
+    wide <- r
+    wide$enrollments <- r$enrollments |>
+      dplyr::filter(is.na(.data$status) | .data$status != "CANCELLED")
+    wide$events <- r$events |>
+      dplyr::filter(is.na(.data$status) | .data$status == "COMPLETED") |>
+      dplyr::semi_join(wide$enrollments, dplyr::join_by("enrollment_key"))
+    for (slot in c("admissionData", "surveillanceEndData", "sepsisData",
+                   "necData", "pneumoniaData", "surgeryData", "ssiData",
+                   "infectiousAgentFindings", "substanceDays", "eventNotes"))
+      if ("event_key" %in% names(wide[[slot]]))
+        wide[[slot]] <- wide[[slot]] |>
+          dplyr::semi_join(wide$events, dplyr::join_by("event_key"))
+    if ("agent_finding_key" %in% names(wide$unknownPathogenNames) &&
+        "agent_finding_key" %in% names(wide$infectiousAgentFindings))
+      wide$unknownPathogenNames <- wide$unknownPathogenNames |>
+        dplyr::semi_join(wide$infectiousAgentFindings,
+                         dplyr::join_by("agent_finding_key"))
+    if ("enrollment_key" %in% names(wide$enrollment_notes))
+      wide$enrollment_notes <- wide$enrollment_notes |>
+        dplyr::semi_join(wide$enrollments, dplyr::join_by("enrollment_key"))
+    v_wide <- wide |> validate(rules = .wide_pass_rules, exceptions = exceptions)
     # The full tiers this pass requires give every rule its columns, so a
     # rule that could not run means the dataset is not what the pass needs;
     # the import refuses it rather than storing a pass that reads as
@@ -597,9 +628,26 @@ import_dhis2 <- function(
     if (!("events" %in% dataset_options$include_incomplete))
       r$events <- r$events |>
         dplyr::filter(is.na(.data$status) | .data$status == "COMPLETED")
+    had_stay <- unique(r$enrollments$patient_key)
     if (!("enrollments" %in% dataset_options$include_incomplete))
       r$enrollments <- r$enrollments |>
         dplyr::filter(is.na(.data$status) | .data$status == "COMPLETED")
+    # The filters above replay the parent relations built into the reads: the
+    # event read is scoped to what the enrolment read covers, by the enrolment
+    # uids it returned or by the org units asked for, and a patient query that
+    # names the completed program status answers only with patients holding
+    # one completed stay. Replay them record-wise too, or the narrow pass
+    # below judges what the returned dataset never holds: a completed event
+    # of the open stay the status filter left with, and — whatever the
+    # period, since the narrowing keeps a patient it finds without a stay — a
+    # patient whose every stay fell out, whom rule 1 then reports as holding
+    # no enrolment.
+    r$events <- r$events |>
+      dplyr::semi_join(r$enrollments, dplyr::join_by("enrollment_key"))
+    r$patients <- r$patients |>
+      dplyr::filter(!(.data$patient_key %in% had_stay) |
+                    .data$patient_key %in%
+                      unique(r$enrollments$patient_key))
     narrowed <- narrow_to_surveillance_period(
       r$patients, r$enrollments, r$events,
       dataset_options$surveillance_end_from,

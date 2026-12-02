@@ -563,11 +563,12 @@ validation_summary <- function(findings)
 # finding concerns its patient, a finding of an enrolment- or event-level
 # rule also concerns its enrolment, and a finding of an event-level rule
 # also concerns its event. The import passes the findings of the error rules
-# as `removed` and those of the warnings as `warned`. The `patients` totals
-# count only findings of the rules `patient_rules` names — those whose error
-# removes the patient record — since a rule that flags an infection and
-# keeps the record adds no patient to the pass's removals or exemptions; the
-# row's `n_removed` is then the number of patients the pass removes, and the
+# as `removed` and those of the warnings as `warned`. The `patients` and
+# `enrollments` totals count only findings of the rules `patient_rules` names
+# — those whose error removes the patient record — since a rule that flags
+# an infection keeps the patient and every stay of theirs, so it adds no
+# patient or enrolment to the pass's removals or exemptions; the row's
+# `n_removed` is then the number of patients the pass removes, and the
 # orphan removal that follows the pass is not the pass's doing and may drop
 # more. `patient_rules = NULL` counts every finding's patient. A rule's
 # record kind is the level the registry declares for it, so an
@@ -605,7 +606,8 @@ validation_summary <- function(findings)
         !!name := c(
           dplyr::n_distinct(f$patient_key[patient_rows], na.rm = TRUE),
           dplyr::n_distinct(
-            f$enrollment_key[f$record_kind != "patients"], na.rm = TRUE),
+            f$enrollment_key[
+              f$record_kind != "patients" & patient_rows], na.rm = TRUE),
           dplyr::n_distinct(
             f$event_key[f$record_kind == "events"], na.rm = TRUE))))
   }

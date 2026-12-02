@@ -14,23 +14,24 @@ section above it for the next changes.
 
 # neoipcr (development version)
 
-* The import's validation pass now judges rules 19 and 49 over the patient's every stay: where the pass runs, the
-  import fetches the enrolments and events that are not completed before the reporting period narrows the dataset, so
-  a follow-up window and the 14 days no longer restart at the period's boundary, and a stay outside the period or not
-  yet completed can be the base a repeat is judged from. What the dataset returns is unchanged — exactly what
-  `include_incomplete` and the period select — and a finding is stored and counted only where it names an infection
-  the dataset holds. An error of rules 19, 29, 30, 33, 34, 37, 38, and 49 now removes the infection it flags, with its
-  forms and agents, and keeps the patient record, which one early or repeat infection should not condemn; every
-   other error still removes its patient, and the summary's `patients` totals count only findings of the rules that do.
+* The import's validation pass now judges rules 19 and 49 over the patient's every stay the import's org units hold:
+  where the pass runs, the import fetches the enrolments and events that are not completed before the reporting period
+  narrows the dataset, so a follow-up window and the 14 days no longer restart at the period's boundary, and a stay
+  outside the period or still open can be the base a repeat is judged from — though a form not yet completed there
+  neither counts nor is a base, and a cancelled stay is dropped from that read and bases no rule. What the dataset
+  returns is unchanged — exactly what `include_incomplete` and the period select — and a finding is stored and counted
+  only where it names a record of the stays the dataset held before the pass removed what its errors flag. An error of
+  rules 19, 29, 30, 33, 34, 37, 38, and 49 now removes the infection it flags, with its forms and agents, and keeps the
+  patient record, which one early or repeat infection should not condemn; every other error still removes its patient,
+  and the summary's `patients` and `enrollments` totals count only findings of the rules that do.
   The reconciliation summary counts what it has always counted — the repairs of records the returned dataset holds —
   so repairs to records that stay when an infection-level removal keeps the patient now count too.
 * The repeat rule (49) counts its 14 days from the patient's previous infection of the same type that is itself no
   repeat: a failing repeat resets nothing, while an infection another rule leaves out and a repeat an exception keeps
-  start the interval. Of two
-  infections of one type on one date, the one without a microbiologically confirmed infectious agent fails, and of two
-  alike the one created later — by `infection_rank`, which full-tier datasets now carry: the rank the import gives a
-  patient record's infection forms by `createdAt` and by DHIS2 event id, kept whatever `include_timestamps` and
-  `include_dhis2_ids` say.
+  start the interval. Of two infections of one type on one date, the one without a microbiologically confirmed
+  infectious agent fails, and of two alike the one created later — by `infection_rank`, which full-tier datasets now
+  carry: the rank the import gives a patient record's infection forms by `createdAt` and by DHIS2 event id, kept
+  whatever `include_timestamps` and `include_dhis2_ids` say.
 * neoipcr places a surgical procedure in 1 of 8 procedure groups by the site its ICHI codes place it
   at: neurosurgery; cardiac and great-vessel surgery; non-cardiac thoracic surgery; abdominal surgery;
   abdominal wall surgery; inguinal and umbilical hernia repair; head, neck, and upper airway surgery;

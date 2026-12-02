@@ -239,10 +239,13 @@
 #' @param include_incomplete Include incomplete records into the dataset.
 #'  Possible values are "enrollments" and "events": `"enrollments"` are the
 #'  enrolments DHIS2 holds open — of any status but `COMPLETED`, in practice
-#'  a stay still under surveillance — and `"events"` the forms not yet
-#'  completed; both return with their `status`. Where the import's
-#'  validation pass runs it reads both kinds whatever this option names,
-#'  because rules 19 and 49 judge the patient's every stay; the option then
+#'  a stay still under surveillance or one it cancelled — and `"events"` the
+#'  forms not yet completed; both return with their `status`. Where the
+#'  import's validation pass runs it reads both kinds whatever this option
+#'  names, because rules 19 and 49 judge the patient's every stay the
+#'  import's org units hold; a form not yet completed there neither counts
+#'  nor is a base, and a cancelled stay is out of that read and bases no
+#'  rule. The option then
 #'  decides whether the returned dataset holds them — `"enrollments"`
 #'  without `"events"` excepted, which the pass refuses, as the
 #'  `include_invalid_patients` entry says, since on that dataset rule 43

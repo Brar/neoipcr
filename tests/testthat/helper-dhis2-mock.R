@@ -39,12 +39,15 @@ read_fixture_text <- function(name) {
 # total-gestation-days attributes, which the baseline program lacks too, so
 # its patients arrive with neither value. `reconciliation` adds the sepsis and
 # surgical site infection stages with the items the reconciliations read, and
-# the option sets of those items and of the admission type.
+# the option sets of those items and of the admission type. `nec_hap` adds the
+# necrotizing enterocolitis and pneumonia stages, which the baseline program
+# lacks, so an import can hold NEC and HAP events at all.
 build_metadata_response <- function(version = "2.40.3.2",
                                     org_unit_attributes = FALSE,
                                     surveillance_end = FALSE,
                                     patient_eligibility = FALSE,
-                                    reconciliation = FALSE) {
+                                    reconciliation = FALSE,
+                                    nec_hap = FALSE) {
   read_fx <- function(name)
     jsonlite::fromJSON(
       testthat::test_path("fixtures", name), simplifyVector = FALSE)
@@ -67,6 +70,10 @@ build_metadata_response <- function(version = "2.40.3.2",
       md$programs[[1]]$programStages, stages$programStages)
     md$options <- c(md$options, stages$options)
   }
+  if (nec_hap)
+    md$programs[[1]]$programStages <- c(
+      md$programs[[1]]$programStages,
+      read_fx("program-stages-nec-hap.json")$programStages)
   am <- read_fx("antimicrobials.json")
   md$options        <- c(md$options, am$options)
   md$optionGroupSets <- c(md$optionGroupSets, am$optionGroupSets)
