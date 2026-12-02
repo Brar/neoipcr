@@ -1554,6 +1554,56 @@ make_risk_time_test_ds <- function(n_dep = 2L, patient_days = NULL,
   ds
 }
 
+# Departments of several patients each, one stay per patient: departments
+# 1 to `n_dep`, `patients_per_department` patients in each (one value, or
+# one per department), every stay of `stay_days` patient-days, and the
+# antibiotic entries `entries` names: one row per entry with its
+# `patient_key`, its `substance_code`, and its `days` (NA where the entry
+# records none). The patients stand in their stay's department, so a
+# patient belongs to exactly one department.
+make_patient_entry_test_ds <- function(n_dep = 2L,
+                                       patients_per_department = 1L,
+                                       stay_days = 10L,
+                                       entries = NULL) {
+  counts <- rep_len(as.integer(patients_per_department),
+                   as.integer(n_dep))
+  n_dep <- length(counts)
+  department_of <- rep(seq_len(n_dep), times = counts)
+  ds <- make_infection_calc_test_ds(
+    forms = tibble::tibble(event_type_key = character(n_dep),
+                           department_key = seq_len(n_dep)),
+    patient_days = 1L)
+  n_patients <- sum(counts)
+  ds$patients <- make_test_patients(n_patients, department_key = department_of)
+  ds$enrollments <- make_test_enrollments(
+    n_patients, patient_keys = seq_len(n_patients),
+    department_key = department_of)
+  ds$events <- make_test_events(
+    n = 2L * n_patients,
+    enrollment_keys = rep(seq_len(n_patients), each = 2L),
+    patient_keys = rep(seq_len(n_patients), each = 2L),
+    event_type_keys = rep(c("adm", "end"), n_patients),
+    enrollment_department_key = rep(department_of, each = 2L),
+    event_department_key = rep(department_of, each = 2L),
+    include_department = "full")
+  end_keys <- ds$events$event_key[ds$events$event_type_key == "end"]
+  ds$surveillanceEndData <- make_test_surveillance_end_data(
+    end_keys, patient_days = rep_len(as.integer(stay_days), n_patients))
+  ds$substanceDays <- if (is.null(entries) || nrow(entries) == 0L)
+    make_test_substance_days(integer(0))
+  else {
+    entry_end_keys <- end_keys[as.integer(entries$patient_key)]
+    if (!"days" %in% names(entries))
+      entries$days <- 3L
+    make_test_substance_days(
+      entry_end_keys,
+      index = seq_len(nrow(entries)),
+      substance_code = as.character(entries$substance_code),
+      days = as.integer(entries$days))
+  }
+  ds
+}
+
 # Departments' quartiles of the resistance tables: 8 departments, each
 # infection a sepsis.
 #   * Departments 1-5: 100 patient-days, 5 infections with Escherichia coli

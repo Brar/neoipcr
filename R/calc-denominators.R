@@ -359,6 +359,78 @@ summarise_substance_days <- function(
   cache(r, x, cache_key)
 }
 
+# The patients receiving a substance or an ATC5 group: the (patient, code)
+# pairs of the entries that record a substance of the metadata in a stay
+# counted in the period, a patient once per code however many entries
+# record it. An entry receives as it is entered, whether or not it records
+# days: the API design's §13.7 gives a patient as receiving a substance
+# where an entry records it, and the share of the patients given any
+# antibiotic, over these patients and their group's, must therefore rest
+# on the entries, not on the day totals, whose known days an entry without
+# days adds nothing to. A stay counts in the period as the risk time counts
+# it: its surveillance-end event, the surveillance ended within the
+# dataset's period, stands on an enrolment of a patient of the dataset.
+# The patient of an entry is the entry's stay's, and the department of
+# both is the stay's, read off the events: the patient record's own unit
+# owns neither. The day totals' discipline stands: an entry naming a
+# substance the metadata lacks records no substance and counts nowhere. At
+# the "atc5" level, code is the group's, and the group of no ATC5 code
+# stands at the code of none, as at the day totals.
+get_substance_receiving_patients <- function(
+    x, level = c("substance", "atc5"), group_cols = NULL,
+    use_cache = TRUE) {
+  level <- match.arg(level)
+  cache_key <- paste0("substance_receiving.", level)
+  if (!is.null(group_cols))
+    cache_key <- paste0(cache_key, ".", paste0(group_cols, collapse = "."))
+  if (use_cache && !is.null(r <- get_cached(x, cache_key)))
+    return(r)
+
+  # The stays counted in the period: the chain get_risk_time() counts a
+  # stay over, kept to its identity, beside the events columns it groups
+  # the entries by. The join carries event_key, which the stay keys on, to
+  # the entry side.
+  enrollments <- .enrollment_hierarchy_cols(x$enrollments)
+  stays <- x$patients |>
+    dplyr::select("patient_key") |>
+    dplyr::inner_join(
+      enrollments |>
+        dplyr::select(tidyselect::all_of(
+          c("patient_key", "enrollment_key"))),
+      dplyr::join_by("patient_key")) |>
+    dplyr::inner_join(
+      x$events |>
+        dplyr::filter(.data$event_type_key == "end") |>
+        dplyr::select(tidyselect::all_of(
+          c("event_key", "enrollment_key", "patient_key", group_cols))),
+      dplyr::join_by("enrollment_key", "patient_key"))
+
+  base <- x$substanceDays |>
+    dplyr::inner_join(
+      x$metadata$antimicrobialSubstances |>
+        dplyr::select(tidyselect::all_of(c("code", "displayName", "ATC5"))),
+      dplyr::join_by("substance_code" == "code")) |>
+    dplyr::inner_join(stays, dplyr::join_by("event_key"))
+
+  r <- switch(level,
+    substance = base |>
+      dplyr::mutate(
+        code = .data$substance_code,
+        display_name = as.character(.data$displayName),
+        .keep = "all"),
+    atc5 = base |>
+      dplyr::mutate(
+        code = as.character(.data$ATC5),
+        display_name = NA_character_,
+        .keep = "all")
+  ) |>
+    dplyr::distinct(
+      dplyr::across(tidyselect::any_of(group_cols)),
+      .data$code, .data$display_name, .data$patient_key)
+
+  cache(r, x, cache_key)
+}
+
 get_aware_days <- function(x, use_cache = TRUE) {
   if (use_cache && !is.null(r <- get_cached(x, "aware_days")))
     return(r)

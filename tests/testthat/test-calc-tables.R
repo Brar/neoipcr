@@ -159,10 +159,10 @@ test_that("usage_density_rate_table CVC days match fixture", {
   expect_equal(cvc_row$n, 9L)
 })
 
-test_that("usage_density_rate_table has 13 factor rows", {
+test_that("usage_density_rate_table has 14 factor rows", {
   result <- get_usage_density_rate_table(calc_ds, use_cache = FALSE,
     include_quartiles = FALSE)
-  expect_equal(nrow(result), 13L)
+  expect_equal(nrow(result), 14L)
 })
 
 test_that("the usage density table holds the not-classified factor at 0 with its interval", {
@@ -207,8 +207,80 @@ test_that("antibiotic_utilization_table substance days match fixture", {
   expect_equal(j01_row$row_id, "J01CA04")
   # 3 enrollments × 3 days = 9 total substance-days
   expect_equal(j01_row$n, 9L)
-  # rate = 9 / 47 * 100
-  expect_equal(j01_row$pooled, 9 / 47 * 100, tolerance = 0.01)
+  # rate = 9 / 47 * 1000
+  expect_equal(j01_row$pooled, 9 / 47 * 1000, tolerance = 0.01)
+})
+
+test_that("the utilization table gives the use rates per 1000 patient-days, the group row's interval by gamma on the effective count and the substance row's by Clopper-Pearson on the effective days", {
+  # Six departments of 100 patient-days, entries of 2 to 6 days of J01CR02 -
+  # the fixture's metadata gives it the ATC5 group J01CR - in departments 1
+  # to 5, department 6 without an entry: the 20 days cluster in five of the
+  # six departments, so the CR2 design effect over the departments exceeds 1
+  # for both families and each row's interval divides its counts by it. The
+  # group counts the same days as a ratio over the patient-days and takes
+  # the gamma interval; the substance counts them as a share of the
+  # patient-days and takes Clopper-Pearson - and neither row's interval is
+  # the exact Poisson of the raw counts.
+  ds <- make_risk_time_test_ds(
+    n_dep = 6L, patient_days = rep(100L, 6L),
+    entry_departments = 1:5, entry_days = c(2L, 3L, 4L, 5L, 6L),
+    substance_code = "J01CR02")
+  t <- get_antibiotic_utilization_table(ds, use_cache = FALSE,
+    include_quartiles = FALSE)
+  group <- t[t$row_type == "atc5", ]
+  substance <- t[t$row_type == "substance", ]
+  expect_equal(group$row_id, "J01CR")
+  expect_equal(group$n, 20L)
+  expect_equal(group$pooled, 20 / 600 * 1000)
+  expect_equal(substance$pooled, 20 / 600 * 1000)
+  days <- rep(100, 6)
+  entered <- c(2, 3, 4, 5, 6, 0)
+  poisson <- neoipcr:::.design_effect(entered, days, family = "poisson")
+  binomial <- neoipcr:::.design_effect(entered, days, family = "binomial")
+  expect_equal(poisson$status, "ok")
+  expect_equal(binomial$status, "ok")
+  expect_gt(poisson$effect, 1)
+  expect_gt(binomial$effect, 1)
+  gamma <- neoipcr:::.gamma_rate_ci(
+    20 / poisson$effect, 600 / poisson$effect, multiplier = 1000)
+  cp <- neoipcr:::.clopper_pearson_ci(
+    20 / binomial$effect, 600 / binomial$effect, scale = 1000)
+  exact <- neoipcr:::neoipc_poisson_ci(20, 600, multiplier = 1000)
+  expect_equal(group$ci_lower, gamma$lower)
+  expect_equal(group$ci_upper, gamma$upper)
+  expect_equal(substance$ci_lower, cp$lower)
+  expect_equal(substance$ci_upper, cp$upper)
+  # The effective counts, not the raw ones: the exact Poisson of the raw 20
+  # days stands narrower here, and it is what these two methods replace.
+  expect_false(isTRUE(all.equal(group$ci_upper, exact$upper)))
+  expect_false(isTRUE(all.equal(substance$ci_upper, exact$upper)))
+  # The same days, two kinds: the group's ratio and the substance's share
+  # fall on their own two intervals.
+  expect_false(isTRUE(all.equal(group$ci_upper, substance$ci_upper)))
+})
+
+test_that("the utilization table's substance interval falls back to Kish's effective number and the group's to the exact Poisson where the departments leave no design effect", {
+  # One department of 100 patient-days and its one patient's entry of 3
+  # days: a single department leaves no CR2 design effect to estimate from.
+  # The group's gamma interval then stands on the raw counts, where it is
+  # the exact Poisson one; the substance's Clopper-Pearson interval stands
+  # on Kish's effective number of the dataset's patients, here 100^2 /
+  # 100^2 = 1, which counts the patient's days as one cluster.
+  ds <- make_risk_time_test_ds(
+    n_dep = 1L, patient_days = 100L,
+    entry_departments = 1L, entry_days = 3L)
+  t <- get_antibiotic_utilization_table(ds, use_cache = FALSE,
+    include_quartiles = FALSE)
+  group <- t[t$row_type == "atc5", ]
+  substance <- t[t$row_type == "substance", ]
+  exact <- neoipcr:::neoipc_poisson_ci(3, 100, multiplier = 1000)
+  expect_equal(group$ci_lower, exact$lower)
+  expect_equal(group$ci_upper, exact$upper)
+  kish <- neoipcr:::.kish_effective_number(100)
+  cp <- neoipcr:::.clopper_pearson_ci(3 * kish / 100, kish, scale = 1000)
+  expect_equal(substance$ci_lower, cp$lower)
+  expect_equal(substance$ci_upper, cp$upper)
+  expect_false(isTRUE(all.equal(substance$ci_upper, exact$upper)))
 })
 
 test_that("surgery_rate_table counts match fixture", {
@@ -2755,19 +2827,32 @@ test_that("the utilization table's quartiles take the departments that used none
   t <- get_antibiotic_utilization_table(ds, use_cache = FALSE)
   row <- t[t$row_type == "substance" & t$row_id == "J01CA04", ]
   expect_equal(row$n, 14L)
-  expect_equal(row$pooled, 2.8)
+  expect_equal(row$pooled, 28)
   expect_equal(row$quartile_departments, 5L)
-  expect_equal(row$q1, 2)
-  expect_equal(row$q2, 3)
-  expect_equal(row$q3, 4)
+  expect_equal(row$q1, 20)
+  expect_equal(row$q2, 30)
+  expect_equal(row$q3, 40)
+  # The quartiles' intervals are the order-statistic ones on the entering
+  # departments' rates 0, 20, 30, 40 and 50 per 1000: of five departments,
+  # Q1's lower rank does not exist, Q2's ranks on neither side exist, and
+  # Q3's upper rank would be the highest department alone, so those sides
+  # stand open; Q1 closes at the departments' fourth rate, 40, and Q3 at
+  # their second, 20.
+  expect_true(is.na(row$q1_ci_lower))
+  expect_equal(row$q1_ci_upper, 40)
+  expect_true(is.na(row$q2_ci_lower))
+  expect_true(is.na(row$q2_ci_upper))
+  expect_equal(row$q3_ci_lower, 20)
+  expect_true(is.na(row$q3_ci_upper))
 })
 
-test_that("the utilization table keeps a substance whose entries have no days, at 0", {
+test_that("the utilization table keeps a substance whose entries have no days, at 0 without interval", {
   # J01CA04 entered on the five departments' surveillance ends with no days
   # on any entry: it keeps its row and its group's, both at 0, so the table
-  # shows what was entered without days rather than dropping it. The
-  # fixture's antibiotic carries no ATC5 group, so its group row is the
-  # group of no code.
+  # shows what was entered without days rather than dropping it. Neither
+  # row has an interval: a reference's pooled 0 carries its rate and no
+  # interval (API design §13.1.4 item 2). The fixture's antibiotic carries
+  # no ATC5 group, so its group row is the group of no code.
   ds <- make_risk_time_test_ds(
     n_dep = 5L, patient_days = 100L,
     entry_departments = 1:5, entry_days = NA_integer_)
@@ -2776,11 +2861,38 @@ test_that("the utilization table keeps a substance whose entries have no days, a
   expect_equal(row$row_id, "J01CA04")
   expect_equal(row$n, 0L)
   expect_equal(row$pooled, 0)
-  expect_equal(row$ci_lower, 0)
-  expect_equal(row$ci_upper, qgamma(0.975, 1) / 500 * 100)
+  expect_true(is.na(row$ci_lower))
+  expect_true(is.na(row$ci_upper))
   group <- t[t$row_type == "atc5", ]
   expect_true(is.na(group$row_id))
   expect_equal(group$n, 0L)
+  expect_equal(group$pooled, 0)
+  expect_true(is.na(group$ci_lower))
+  expect_true(is.na(group$ci_upper))
+})
+
+test_that("the department edition keeps the interval of a substance whose entries have no days", {
+  # The same fixture as the reference test above: five departments of 100
+  # patient-days each, entries recording no days. A department's own table
+  # keeps its intervals, and its 0 keeps its interval (§13.1.3): the zero
+  # days leave no design effect to estimate, the substance's row then takes
+  # Clopper-Pearson on Kish's effective number of the dataset's patients -
+  # the five patients of 100 patient-days each, 500^2 over 5 * 100^2 = 5 -
+  # with its lower bound at 0, and the group row stands at the exact
+  # Poisson, its gamma interval on the raw counts.
+  ds <- make_risk_time_test_ds(
+    n_dep = 5L, patient_days = 100L,
+    entry_departments = 1:5, entry_days = NA_integer_)
+  t <- get_antibiotic_utilization_table(ds, use_cache = FALSE,
+    include_quartiles = FALSE)
+  row <- t[t$row_type == "substance", ]
+  expect_equal(row$n, 0L)
+  expect_equal(row$pooled, 0)
+  expect_equal(row$ci_lower, 0)
+  expect_equal(row$ci_upper, stats::qbeta(0.975, 1, 5) * 1000)
+  group <- t[t$row_type == "atc5", ]
+  expect_equal(group$ci_lower, 0)
+  expect_equal(group$ci_upper, stats::qgamma(0.975, 1) / 500 * 1000)
 })
 
 test_that("the utilization table marks a substance of no AWaRe category, and its group row carries the quartiles", {
@@ -3086,14 +3198,21 @@ test_that("on a stay split across departments, the departments' days sum to the 
   derived_days <- c(
     cvc = 3L, pvc = 2L, vs = 2L, inv = 1L, niv = 1L, ab = 5L,
     a = 3L, w = 0L, r = 0L, nc = 0L,
+    access_share = 3L,
     human_milk = 8L, probiotic = 6L, kangaroo_care = 4L)
   expect_equal(as.character(udr$factor), names(derived_days))
   expect_equal(udr$n, as.integer(derived_days))
-  expect_equal(udr$pooled, as.numeric(derived_days))
-  # The department enters every factor's quartiles with its 100
-  # patient-days, the factors it holds none of at 0; the quartiles stay
-  # hidden below five departments.
-  expect_equal(udr$quartile_departments, rep(1L, nrow(udr)))
+  # The Access share counts its 3 Access days over the stay's 3 substance-
+  # days: 100 per cent, and no interval at 100 per cent. Its 3 substance-days
+  # fall below the 50 the row's quartiles ask for, so the department enters
+  # none of them, while it enters every row over patient-days.
+  expect_equal(
+    udr$pooled[udr$factor != "access_share"],
+    as.numeric(derived_days[names(derived_days) != "access_share"]))
+  expect_equal(udr$pooled[udr$factor == "access_share"], 100)
+  expect_equal(
+    udr$quartile_departments[udr$factor != "access_share"], rep(1L, 13L))
+  expect_equal(udr$quartile_departments[udr$factor == "access_share"], 0L)
   expect_true(all(is.na(udr$q1)))
 
   # Antibiotic utilization: the substance row and the group row of no
@@ -3102,7 +3221,7 @@ test_that("on a stay split across departments, the departments' days sum to the 
   substance <- aur[aur$row_type == "substance", ]
   expect_equal(substance$row_id, "J01CA04")
   expect_equal(substance$n, 3L)
-  expect_equal(substance$pooled, 3)
+  expect_equal(substance$pooled, 30)
   group <- aur[aur$row_type == "atc5", ]
   expect_true(is.na(group$row_id))
   expect_equal(group$n, 3L)
@@ -3126,4 +3245,507 @@ test_that("on a stay split across departments, the departments' days sum to the 
     neoipcr:::summarise_substance_days(
       ds, level = "atc5", use_cache = FALSE)$days)
   expect_equal(sort(dept_days$days), sort(pooled_days))
+})
+
+# The share of the patients receiving a substance or group, over the
+# patients given any antibiotic (API design §13.7): the counts, the pooled
+# share with its Clopper-Pearson interval at a design effect of 1, and the
+# departments' quartiles of the share with their order-statistic interval.
+test_that("the utilization table gives each row's counts of patients and its share of the patients given any antibiotic", {
+  # Eight infants of twenty in two departments receive an antibiotic:
+  # infants 1-4 J01CF04, infant 5 J01CR02, infants 6-8 J01CA04. Eight
+  # infants receive any antibiotic, and every row's share runs over those
+  # eight. The two Watch substances share the ATC5 group J01CF, whose row
+  # counts the four infants receiving J01CF04 once.
+  ds <- make_patient_entry_test_ds(
+    n_dep = 2L, patients_per_department = 10L, stay_days = 10L,
+    entries = tibble::tibble(
+      patient_key = c(1:5, 6:8),
+      substance_code = c(rep("J01CF04", 4), "J01CR02", rep("J01CA04", 3)),
+      days = 3L))
+  t <- get_antibiotic_utilization_table(ds, use_cache = FALSE)
+
+  cf04 <- t[t$row_id %in% "J01CF04", ]
+  expect_equal(cf04$n_receiving, 4L)
+  expect_equal(cf04$n_any_antibiotic, 8L)
+  expect_equal(cf04$pooled_share, 50)
+  # The interval is Clopper-Pearson on the counts, the patients each once
+  # as their own clusters: a design effect of 1 (§13.1.4 item 4).
+  expect_equal(cf04$ci_lower_share,
+               stats::qbeta(0.025, 4, 8 - 4 + 1) * 100)
+  expect_equal(cf04$ci_upper_share,
+               stats::qbeta(0.975, 4 + 1, 8 - 4) * 100)
+
+  cr02 <- t[t$row_id %in% "J01CR02", ]
+  expect_equal(cr02$n_receiving, 1L)
+  expect_equal(cr02$pooled_share, 12.5)
+
+  # The group row counts a patient once however many of its substances an
+  # entry records: four infants, not four entries beside the one of
+  # J01CR02.
+  group <- t[t$row_type == "atc5" & t$row_id %in% "J01CF", ]
+  expect_equal(group$n_receiving, 4L)
+  expect_equal(group$pooled_share, 50)
+
+  ca04 <- t[t$row_id %in% "J01CA04", ]
+  expect_equal(ca04$n_receiving, 3L)
+  expect_equal(ca04$pooled_share, 37.5)
+
+  # Every row carries the same denominator, the patients given any
+  # antibiotic in the dataset.
+  expect_equal(unique(t$n_any_antibiotic), 8L)
+})
+
+test_that("the utilization table's share counts an entry's patient where the entry records no days", {
+  # Three infants, three entries without days. The day totals stand at 0,
+  # but the entries count their patients: two infants received J01CF04,
+  # one J01DH02, and three received any antibiotic.
+  ds <- make_patient_entry_test_ds(
+    n_dep = 1L, patients_per_department = 5L, stay_days = 10L,
+    entries = tibble::tibble(
+      patient_key = 1:3,
+      substance_code = c("J01CF04", "J01CF04", "J01DH02"),
+      days = NA_integer_))
+  t <- get_antibiotic_utilization_table(ds, use_cache = FALSE)
+  cf04 <- t[t$row_id %in% "J01CF04", ]
+  expect_equal(cf04$n_receiving, 2L)
+  expect_equal(cf04$n_any_antibiotic, 3L)
+  expect_equal(cf04$pooled_share, 2 / 3 * 100)
+  dh02 <- t[t$row_id %in% "J01DH02", ]
+  expect_equal(dh02$n_receiving, 1L)
+  expect_equal(dh02$pooled_share, 1 / 3 * 100)
+})
+
+test_that("the utilization table gives the departments' quartiles of the share with their interval", {
+  # Six departments of five infants each: every infant received five
+  # entries' worth in departments 1-5, save that infant 30 of department 6
+  # received J01CR02 instead of J01CF04, so department 6's J01CF04 share
+  # runs over four of its five infants. Each department holds five infants
+  # given any antibiotic, and every department enters every row's
+  # quartiles.
+  entries <- tibble::tibble(
+    patient_key = c(1:5, 6:10, 11:15, 16:20, 21:25, 26:30),
+    substance_code = c(rep("J01CF04", 29), "J01CR02"))
+  ds <- make_patient_entry_test_ds(
+    n_dep = 6L, patients_per_department = 5L, stay_days = 10L,
+    entries = entries)
+  t <- get_antibiotic_utilization_table(ds, use_cache = FALSE)
+  row <- t[t$row_id %in% "J01CF04", ]
+  expect_equal(row$n_receiving, 29L)
+  expect_equal(row$n_any_antibiotic, 30L)
+  expect_equal(row$share_quartile_departments, 6L)
+  # The departments' shares of J01CF04 run 100, 100, 100, 100, 100, 80:
+  # every quartile stands at 100.
+  expect_equal(row$q1_share, 100)
+  expect_equal(row$q2_share, 100)
+  expect_equal(row$q3_share, 100)
+  # The interval is the order-statistic one on the shares (API design
+  # §13.1.4 item 1): on six departments, Q1's lower tail admits no rank
+  # and its upper rank is the fifth share, 100; both of Q2's sides rest
+  # on one department alone and open; Q3's lower rank is the third share,
+  # 100, and its upper side has no rank.
+  expect_true(is.na(row$q1_share_ci_lower))
+  expect_equal(row$q1_share_ci_upper, 100)
+  expect_true(is.na(row$q2_share_ci_lower))
+  expect_true(is.na(row$q2_share_ci_upper))
+  expect_equal(row$q3_share_ci_lower, 100)
+  expect_true(is.na(row$q3_share_ci_upper))
+
+  # The group of J01CR02 counts the one department holding it: its shares
+  # run 0 in five departments and 20 in the sixth. Its share quartiles stay
+  # hidden all the same, as §13.1.1's display test binds every row alike:
+  # its pooled share of 1 in the 30 patients given any antibiotic gives its
+  # first patient in 30 of them - the share's scale of 100 per cent over
+  # it - above the entering departments' median denominator of 5, so the
+  # row shows its pooled share and its interval only (API design §13.1.1).
+  group <- t[t$row_type == "atc5" & t$row_id %in% "J01CR", ]
+  expect_equal(group$share_quartile_departments, 6L)
+  expect_true(is.na(group$q1_share))
+  expect_true(is.na(group$q2_share))
+  expect_true(is.na(group$q3_share))
+  expect_equal(group$pooled_share, 100 / 30)
+  expect_equal(group$ci_lower_share, stats::qbeta(0.025, 1, 30) * 100)
+  expect_equal(group$ci_upper_share, stats::qbeta(0.975, 2, 29) * 100)
+})
+
+test_that("the utilization table hides the share quartiles below five departments entering and counts them without showing", {
+  # Three departments of five infants each, given entries in 2, 4 and 5
+  # infants: only the third holds the 5 infants given any antibiotic its
+  # share needs, one enters, and the quartiles stay NA.
+  entries <- dplyr::bind_rows(lapply(seq_len(3), \(k) {
+    tibble::tibble(
+      patient_key = ((k - 1L) * 5L + 1):(k * 5L),
+      substance_code = "J01CF04",
+      days = 3L)[seq_len(c(2L, 4L, 5L)[k]), ]
+  }))
+  ds <- make_patient_entry_test_ds(
+    n_dep = 3L, patients_per_department = 5L, stay_days = 10L,
+    entries = entries)
+  t <- get_antibiotic_utilization_table(ds, use_cache = FALSE)
+  row <- t[t$row_id %in% "J01CF04", ]
+  expect_equal(row$n_receiving, 11L)
+  expect_equal(row$n_any_antibiotic, 11L)
+  expect_equal(row$pooled_share, 100)
+  expect_equal(row$share_quartile_departments, 1L)
+  expect_true(is.na(row$q1_share))
+  expect_true(is.na(row$q2_share))
+  expect_true(is.na(row$q3_share))
+})
+
+test_that("the utilization table gives the group of no ATC5 code its counts and interval", {
+  # Three infants receive an antibiotic, one of them J01CA04, which
+  # carries no ATC5 code; the group row of no code counts that one infant,
+  # with the Clopper-Pearson interval of one patient out of three at a
+  # design effect of 1.
+  ds <- make_patient_entry_test_ds(
+    n_dep = 1L, patients_per_department = 5L, stay_days = 10L,
+    entries = tibble::tibble(
+      patient_key = 1:3,
+      substance_code = c("J01CF04", "J01CR02", "J01CA04"),
+      days = 3L))
+  t <- get_antibiotic_utilization_table(ds, use_cache = FALSE)
+  nc <- t[t$row_type %in% "atc5" & is.na(t$row_id), ]
+  expect_equal(nc$n_receiving, 1L)
+  expect_equal(nc$n_any_antibiotic, 3L)
+  expect_equal(nc$pooled_share, 100 / 3)
+  expect_equal(nc$ci_lower_share, stats::qbeta(0.025, 1, 2 + 1) * 100)
+  expect_equal(nc$ci_upper_share, stats::qbeta(0.975, 2, 2) * 100)
+})
+
+test_that("the utilization table leaves the share empty where no patient received any antibiotic", {
+  # No entry at all: no infant received any antibiotic, so the table
+  # stands empty and carries no share to misread as 0 over none.
+  ds <- make_patient_entry_test_ds(
+    n_dep = 1L, patients_per_department = 5L, stay_days = 10L)
+  t <- get_antibiotic_utilization_table(ds, use_cache = FALSE)
+  expect_equal(nrow(t), 0L)
+})
+
+test_that("the utilization table's pooled share counts a transferred patient once, and the department-level counts hold it in each department", {
+  # One patient with a stay in each of two departments - a transfer - and
+  # an entry of the Watch substance J01CF04 on each stay's surveillance
+  # end: the patient is the dataset's only patient given any antibiotic,
+  # so every pooled row must count it once, at a share of at most 100,
+  # while the department-level receiving table, which behind the share
+  # quartiles counts a department's own patients, holds it in each of the
+  # two departments.
+  ds <- make_patient_entry_test_ds(
+    n_dep = 2L, patients_per_department = 1L, stay_days = 10L,
+    entries = tibble::tibble(
+      patient_key = 1:2,
+      substance_code = "J01CF04",
+      days = 3L))
+  # The two stays belong to one patient: the patient record of stay 2 is
+  # dropped, and its enrolment and its events carry patient 1's key.
+  ds$patients <- ds$patients[1L, ]
+  ds$enrollments$patient_key <- 1L
+  ds$events$patient_key <- 1L
+
+  t <- get_antibiotic_utilization_table(ds, use_cache = FALSE)
+  cf04 <- t[t$row_id %in% "J01CF04", ]
+  expect_equal(cf04$n_receiving, 1L)
+  expect_equal(cf04$n_any_antibiotic, 1L)
+  expect_equal(cf04$pooled_share, 100)
+  # The group of J01CF04 counts the patient once too.
+  group <- t[t$row_type == "atc5" & t$row_id %in% "J01CF", ]
+  expect_equal(group$n_receiving, 1L)
+  expect_equal(group$pooled_share, 100)
+  # No pooled row can pass its whole: the receiving counts never exceed
+  # the dataset's patients given any antibiotic.
+  expect_true(all(t$n_receiving <= t$n_any_antibiotic))
+
+  # The department-level derivation keeps its semantics: the patient
+  # receiving in two departments counts in both of them.
+  receiving <- neoipcr:::get_substance_receiving_patients(
+    ds, level = "substance", group_cols = "enrollment_department_key",
+    use_cache = FALSE)
+  cf04_rows <- receiving[receiving$code %in% "J01CF04", ]
+  expect_equal(nrow(cf04_rows), 2L)
+  expect_equal(sort(cf04_rows$enrollment_department_key), c(1L, 2L))
+})
+
+test_that("the utilization table hides the share quartiles where the pooled share gives its first event beyond the entering departments' median denominator", {
+  # Five departments of five infants each, every infant given an
+  # antibiotic: one infant the substance J01CR02, the other twenty-four
+  # J01CF04. Five departments enter the J01CR02 row's quartiles with
+  # their five infants each, and its pooled share of 4 per cent passes
+  # the first part of the display test; but the share gives its first
+  # patient on 100 of them - 100 per cent over the pooled share, the
+  # share's scale - above the entering departments' median of five, so
+  # §13.1.1 leaves the quartiles hidden, as the rate family beside it
+  # already does, whose own one day falls in 2,500 patient-days above
+  # the median of 50.
+  entries <- tibble::tibble(
+    patient_key = 1:25,
+    substance_code = c("J01CR02", rep("J01CF04", 24)))
+  ds <- make_patient_entry_test_ds(
+    n_dep = 5L, patients_per_department = 5L, stay_days = 10L,
+    entries = entries)
+  t <- get_antibiotic_utilization_table(ds, use_cache = FALSE)
+  row <- t[t$row_type == "substance" & t$row_id %in% "J01CR02", ]
+  expect_equal(row$n_receiving, 1L)
+  expect_equal(row$n_any_antibiotic, 25L)
+  expect_equal(row$pooled_share, 4)
+  expect_equal(row$share_quartile_departments, 5L)
+  expect_true(is.na(row$q1_share))
+  expect_true(is.na(row$q2_share))
+  expect_true(is.na(row$q3_share))
+  expect_true(is.na(row$q1_share_ci_lower))
+  expect_true(is.na(row$q3_share_ci_upper))
+  # The rate quartiles beside them stand hidden on the same test.
+  expect_true(is.na(row$q1))
+  expect_true(is.na(row$quartile_departments) || row$quartile_departments == 5L)
+})
+
+test_that("the utilization table gives no substance interval where the substance's days exceed the patient-days, the guard preceding the design effect's own state", {
+  # Two departments, one patient each: department 1's stay of 10
+  # patient-days with its entry of 8 days of J01CA04, department 2's
+  # stay of no patient-days with its entry of 5 days. The department
+  # without patient-days leaves the design effect's grid, which holds
+  # department 1 alone; the guard of §13.1.2, that a share whose days
+  # exceed their denominator has no interval, precedes that grid, and
+  # the pooled 13 days stand above the 10 patient-days, so the
+  # substance row's interval stands empty. The single cluster would
+  # also leave the design effect not estimable, which on a reference's
+  # row gives no interval either.
+  # The group's row stands empty too: department 2's patient-days are 0, so
+  # fewer than two departments contribute a positive denominator, and a
+  # reference's pooled figure then has no interval whatever its family - a
+  # ratio no less than a share (API design §13.1.4 item 2).
+  ds <- make_risk_time_test_ds(
+    n_dep = 2L, patient_days = c(10L, 0L),
+    entry_departments = 1:2, entry_days = c(8L, 5L))
+  # The probe takes .design_effect() directly on a two-cluster grid, not the
+  # table's own, which holds department 1 alone: it shows that an estimable
+  # effect and pooled days above their denominator can stand together.
+  effects <- neoipcr:::.design_effect(c(8, 3), c(10, 10), family = "binomial")
+  expect_equal(effects$status, "ok")
+  t <- get_antibiotic_utilization_table(ds, use_cache = FALSE)
+  substance <- t[t$row_type == "substance", ]
+  expect_equal(substance$row_id, "J01CA04")
+  expect_equal(substance$n, 13L)
+  expect_true(is.na(substance$ci_lower))
+  expect_true(is.na(substance$ci_upper))
+  group <- t[t$row_type == "atc5", ]
+  expect_true(is.na(group$ci_lower))
+  expect_true(is.na(group$ci_upper))
+})
+
+test_that(".utilization_pooled_ci() gives a share row whose days exceed the patient-days no interval over an estimable design effect", {
+  # The guard of §13.1.2, that a share whose days exceed their denominator
+  # has no interval, directly on the helper: the counts grid is constructed
+  # estimable - three clusters holding patient-days and varying shares, so
+  # the design effect stands ok - while the pooled row's count given to the
+  # helper passes the dataset's patient-days. The guard must return the
+  # empty bounds before the design effect's branches are reached.
+  ds <- make_patient_entry_test_ds(
+    n_dep = 3L, patients_per_department = 1L, stay_days = 10L)
+  counts <- tibble::tibble(
+    row_id = "J01CA04",
+    department_key = c(1L, 2L, 3L),
+    n = c(2L, 4L, 6L),
+    total = c(10L, 12L, 14L))
+  rows <- tibble::tibble(
+    row_id = "J01CA04", row_type = "substance", n = 50L)
+  effect <- neoipcr:::.design_effect(counts$n, counts$total,
+                                     family = "binomial")
+  expect_equal(effect$status, "ok")
+  bounds <- neoipcr:::.utilization_pooled_ci(
+    ds, counts, patient_days = 20L, rows, use_cache = FALSE)
+  expect_equal(nrow(bounds), 1L)
+  expect_true(is.na(bounds$ci_lower))
+  expect_true(is.na(bounds$ci_upper))
+})
+
+test_that("the utilization table without quartiles leaves out the share quartiles and their entering count", {
+  # The department edition asks for no quartiles: none of the share's
+  # quartile columns or their entering count may stand in its table, as
+  # no rate quartile does; only the counts, the pooled share, and its
+  # interval remain beside them.
+  t <- get_antibiotic_utilization_table(calc_ds, use_cache = FALSE,
+    include_quartiles = FALSE)
+  share_quartile_cols <- c(
+    "q1_share", "q2_share", "q3_share", "q1_share_ci_lower",
+    "q1_share_ci_upper", "q2_share_ci_lower", "q2_share_ci_upper",
+    "q3_share_ci_lower", "q3_share_ci_upper", "share_quartile_departments")
+  expect_false(any(share_quartile_cols %in% names(t)))
+  expect_true(all(c("n_receiving", "n_any_antibiotic", "pooled_share",
+                    "ci_lower_share", "ci_upper_share") %in% names(t)))
+  with_q <- get_antibiotic_utilization_table(calc_ds, use_cache = FALSE,
+    include_quartiles = TRUE)
+  expect_true(all(share_quartile_cols %in% names(with_q)))
+})
+
+# --- The Access share of substance-days (API design §13.6.1) ---------------
+#
+# The Access substance-days over all substance-days, Not classified included,
+# as a per cent, with Clopper-Pearson on the effective days and the
+# departments' quartiles over each department's own substance-days.
+
+test_that("the usage-density table gives the Access share with its interval on Kish's effective number", {
+  # One department of five infants, every stay 40 patient-days: two infants
+  # given 10 days of the Access substance J01CA04 (20 Access days), two given
+  # 20 days of J01CF04, for which the fixture's AWaRe metadata names no
+  # category (40 not-classified days), and one given 40 days of the Watch
+  # substance J01XA02 - 20 of 100 substance-days, 20 per cent. The one
+  # department leaves no design effect to estimate, so the interval is
+  # Clopper-Pearson on Kish's effective number of the infants over their
+  # substance-days (API design §13.1.4 item 3): (10+10+20+20+40)^2 over
+  # 10^2+10^2+20^2+20^2+40^2, on which the share's 20 days stand as 20 times
+  # that number over 100.
+  ds <- make_patient_entry_test_ds(
+    n_dep = 1L, patients_per_department = 5L, stay_days = 40L,
+    entries = tibble::tibble(
+      patient_key = 1:5,
+      substance_code = c("J01CA04", "J01CA04", "J01CF04", "J01CF04",
+                         "J01XA02"),
+      days = c(10L, 10L, 20L, 20L, 40L)))
+  t <- get_usage_density_rate_table(ds, use_cache = FALSE)
+  row <- t[t$factor == "access_share", ]
+  expect_equal(nrow(row), 1L)
+  # The row stands after Not classified, beside the categories whose days it
+  # divides.
+  expect_equal(as.character(t$factor)[t$factor %in% c("nc", "access_share")],
+               c("nc", "access_share"))
+  expect_equal(row$n, 20L)
+  expect_equal(row$pooled, 20)
+  kish <- (10 + 10 + 20 + 20 + 40)^2 / (10^2 + 10^2 + 20^2 + 20^2 + 40^2)
+  effective <- 20 * kish / 100
+  expect_equal(row$ci_lower,
+               stats::qbeta(0.025, effective, kish - effective + 1) * 100)
+  expect_equal(row$ci_upper,
+               stats::qbeta(0.975, effective + 1, kish - effective) * 100)
+  # The one department enters the row's quartiles with its 100 substance-days,
+  # and the quartiles stay hidden below five departments.
+  expect_equal(row$quartile_departments, 1L)
+  expect_true(is.na(row$q1))
+  # No target stands beside the row: the table carries no target column at all,
+  # so the row holds nothing beyond what every other row holds.
+  expect_false(any(grepl("target", names(t), fixed = TRUE)))
+})
+
+test_that("the Access share counts a substance without an AWaRe category in its denominator, not its numerator", {
+  # One department, one infant given 20 days of the Access J01CA04 and 80 days
+  # of J01CF04, which the metadata gives no category: 20 of 100 substance-days,
+  # 20 per cent. The same 20 Access days without the unclassified days would
+  # read as the whole of the substance-days.
+  ds <- make_patient_entry_test_ds(
+    n_dep = 1L, patients_per_department = 1L, stay_days = 100L,
+    entries = tibble::tibble(
+      patient_key = c(1L, 1L),
+      substance_code = c("J01CA04", "J01CF04"),
+      days = c(20L, 80L)))
+  t <- get_usage_density_rate_table(ds, use_cache = FALSE)
+  expect_equal(t$n[t$factor == "a"], 20L)
+  expect_equal(t$n[t$factor == "nc"], 80L)
+  expect_equal(t$pooled[t$factor == "access_share"], 20)
+
+  alone <- get_usage_density_rate_table(
+    make_patient_entry_test_ds(
+      n_dep = 1L, patients_per_department = 1L, stay_days = 100L,
+      entries = tibble::tibble(
+        patient_key = 1L, substance_code = "J01CA04", days = 20L)),
+    use_cache = FALSE)
+  expect_equal(alone$pooled[alone$factor == "access_share"], 100)
+})
+
+test_that("the Access share shows a pooled 0 and a pooled 100 per cent without their interval", {
+  # Six departments of one infant each, every stay 100 patient-days and 60
+  # substance-days: the first dataset's substance carries no AWaRe category, so
+  # the Access share stands at 0 of 360 substance-days, the second's is Access
+  # throughout, so at 100 of 360. Both rates are shown, and neither has an
+  # interval: a pooled 0 and a pooled share of 100 per cent leave no variance
+  # to estimate a design effect from (API design §13.1.4 item 2).
+  mk <- function(code) {
+    get_usage_density_rate_table(
+      make_patient_entry_test_ds(
+        n_dep = 6L, patients_per_department = 1L, stay_days = 100L,
+        entries = tibble::tibble(patient_key = 1:6,
+                                 substance_code = code, days = 60L)),
+      use_cache = FALSE)
+  }
+  none <- mk("J01CF04")
+  row <- none[none$factor == "access_share", ]
+  expect_equal(row$n, 0L)
+  expect_equal(row$pooled, 0)
+  expect_true(is.na(row$ci_lower))
+  expect_true(is.na(row$ci_upper))
+  # Every department enters the quartiles with its 60 substance-days, at a
+  # share of 0, and the row whose pooled share is 0 shows none of them.
+  expect_equal(row$quartile_departments, 6L)
+  expect_true(is.na(row$q1))
+
+  whole <- mk("J01CA04")
+  row <- whole[whole$factor == "access_share", ]
+  expect_equal(row$n, 360L)
+  expect_equal(row$pooled, 100)
+  expect_true(is.na(row$ci_lower))
+  expect_true(is.na(row$ci_upper))
+})
+
+test_that("the Access share row is empty where the dataset holds no substance-days", {
+  # No antibiotic entry: no substance-day at all, so the row holds no count to
+  # read as a share of none, and no department enters its quartiles.
+  ds <- make_patient_entry_test_ds(
+    n_dep = 2L, patients_per_department = 2L, stay_days = 20L)
+  t <- get_usage_density_rate_table(ds, use_cache = FALSE)
+  row <- t[t$factor == "access_share", ]
+  expect_equal(row$n, 0L)
+  expect_true(is.na(row$pooled))
+  expect_true(is.na(row$ci_lower))
+  expect_true(is.na(row$ci_upper))
+  expect_equal(row$quartile_departments, 0L)
+})
+
+test_that("the Access share's quartiles take each department's own substance-days for their minimum and the departments for their design effect", {
+  # Seven departments of one infant each, every stay 100 patient-days: the
+  # first five hold 20 days of the Access J01CA04 beside 80 days of J01CF04,
+  # the sixth 40 Access days of its 100 substance-days, and the seventh 10
+  # Access days of only 40 substance-days. The seventh holds the patient-days
+  # every other row's quartiles ask for but not the 50 substance-days this
+  # row's denominator counts, so it stands out and quartile_departments says
+  # 6, not 7 - while the Access row, whose denominator is the patient-days,
+  # counts all seven. The six entering departments share at 20, 20, 20, 20, 20
+  # and 40 per cent, so every quartile stands at 20.
+  entries <- tibble::tibble(
+    patient_key = rep(1:7, each = 2L),
+    substance_code = rep(c("J01CA04", "J01CF04"), 7L),
+    days = c(20L, 80L, 20L, 80L, 20L, 80L, 20L, 80L, 20L, 80L,
+             40L, 60L, 10L, 30L))
+  ds <- make_patient_entry_test_ds(
+    n_dep = 7L, patients_per_department = 1L, stay_days = 100L,
+    entries = entries)
+  t <- get_usage_density_rate_table(ds, use_cache = FALSE)
+  row <- t[t$factor == "access_share", ]
+  expect_equal(row$n, 150L)
+  expect_equal(row$pooled, 150 / 640 * 100)
+  expect_equal(row$quartile_departments, 6L)
+  expect_equal(t$quartile_departments[t$factor == "a"], 7L)
+  expect_equal(row$q1, 20)
+  expect_equal(row$q2, 20)
+  expect_equal(row$q3, 20)
+  # The quartiles' interval is the order-statistic one on the shares of the
+  # six entering departments (§13.1.4 item 1): Q1's lower tail admits no rank
+  # and its upper rank is the fifth share, both of Q2's sides rest on one
+  # department alone, and Q3's lower rank is the second share while its upper
+  # side has no rank.
+  expect_true(is.na(row$q1_ci_lower))
+  expect_equal(row$q1_ci_upper, 20)
+  expect_true(is.na(row$q2_ci_lower))
+  expect_true(is.na(row$q2_ci_upper))
+  expect_equal(row$q3_ci_lower, 20)
+  expect_true(is.na(row$q3_ci_upper))
+  # Seven departments carry substance-days, so the row's interval runs on the
+  # effective days: both sides over the CR2 design effect of the substance-days
+  # clustering in those departments (§13.1.4 item 2).
+  effect <- neoipcr:::.design_effect(
+    c(20, 20, 20, 20, 20, 40, 10), c(100, 100, 100, 100, 100, 100, 40),
+    family = "binomial")
+  expect_equal(effect$status, "ok")
+  effective <- 150 / effect$effect
+  whole <- 640 / effect$effect
+  expect_equal(row$ci_lower,
+               stats::qbeta(0.025, effective, whole - effective + 1) * 100)
+  expect_equal(row$ci_upper,
+               stats::qbeta(0.975, effective + 1, whole - effective) * 100)
 })

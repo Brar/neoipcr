@@ -47,6 +47,11 @@ dataset has a value in it are not joined. A dataset calculated before the
 datasets carried these stamps counts, for every table, as calculated under
 other definitions.
 
+The joined antibiotic utilization table holds each side's count of
+patients given any antibiotic in \code{n_any_antibiotic}, the same in every
+row of that side, the rows backfilled from the other side included; a
+side whose antibiotic table holds no row reads 0 there.
+
 The tables whose rows are infectious agents are joined on \code{node_id}, within
 the resistance category \code{abr} where they have one, and take the order of
 the reference: the first reference dataset (a \code{neoipcr_ref_ds}) joined

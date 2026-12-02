@@ -357,6 +357,30 @@ calculate_department_data <- function(x, use_cache = TRUE) {
     })() |>
     dplyr::arrange(.data$factor)
 
+  # The Access share's row: the department's Access substance-days over
+  # its substance-days, Not classified included, as a per cent - the row
+  # §13.6.1 gives in the reference and the department tables alike. The
+  # reference table's helper computes it and its interval; the dataset
+  # holds one department, which leaves no design effect to estimate, so
+  # the department's figure stands on Kish's effective number of the
+  # department's patients (§13.1.4 item 3), so the row keeps its interval
+  # even at a share of 0 or 100 per cent (§13.1.3); one over no
+  # substance-day stands without a rate. The
+  # row carries the department's Access days in `days` as the rows beside
+  # it carry theirs, and the per cent in `rate`.
+  dept_udr_levels <- append(
+    levels(usage_density_rate_table$factor),
+    usage_density_access_share_level,
+    after = match("nc", levels(usage_density_rate_table$factor)))
+  usage_density_rate_table <- dplyr::bind_rows(
+    usage_density_rate_table |>
+      dplyr::mutate(factor = as.character(.data$factor)),
+    .usage_access_share_row(x, rt, use_cache,
+                            reference = FALSE) |>
+      dplyr::rename(days = "n", rate = "pooled")) |>
+    dplyr::mutate(factor = factor(.data$factor, levels = dept_udr_levels)) |>
+    dplyr::arrange(.data$factor)
+
   # Extract infection counts for metadata
   n_infections <- dplyr::bind_rows(
     dplyr::bind_cols(
@@ -472,6 +496,11 @@ calculate_department_data <- function(x, use_cache = TRUE) {
 #' datasets carried these stamps counts, for every table, as calculated under
 #' other definitions.
 #'
+#' The joined antibiotic utilization table holds each side's count of
+#' patients given any antibiotic in `n_any_antibiotic`, the same in every
+#' row of that side, the rows backfilled from the other side included; a
+#' side whose antibiotic table holds no row reads 0 there.
+#'
 #' The tables whose rows are infectious agents are joined on `node_id`, within
 #' the resistance category `abr` where they have one, and take the order of
 #' the reference: the first reference dataset (a `neoipcr_ref_ds`) joined
@@ -564,6 +593,9 @@ get_benchmark_data <- function(...) {
     not_comparable = .benchmark_not_comparable(comparable, ds_names))
   suffixes = ds_names |>
     sapply(\(x)ifelse(x=="",x,paste0("_",x)), USE.NAMES = FALSE)
+  # Which of the datasets are reference datasets: a backfilled 0 on one of
+  # their sides takes no interval (API design §13.1.4 item 2).
+  is_reference <- vapply(x, is_neoipcr_ref_ds, logical(1))
 
   # The columns that each table holds of the datasets not joined into it,
   # which stay empty whatever a later dataset's join fills in.
@@ -665,10 +697,19 @@ get_benchmark_data <- function(...) {
               ~tidyr::replace_na(.x, NA_real_))
           )
 
-        output$usage_density_rate_table <- fix_zero_event_ci(
-          output$usage_density_rate_table, suffixes,
+        # The Access share counts substance-days over substance-days, so the
+        # rate per 100 patient-days this fill computes does not belong in its
+        # row: a side whose dataset predates the row keeps the empty state the
+        # join leaves there (API design §13.6.1).
+        udr <- output$usage_density_rate_table
+        share_row <- as.character(udr$factor) %in%
+          usage_density_access_share_level
+        filled <- fix_zero_event_ci(
+          udr[!share_row, ], suffixes,
           denominator_tbl = denominators$n_patient_days,
-          multiplier = 100)
+          multiplier = 100, reference = is_reference)
+        udr[!share_row, ] <- filled
+        output$usage_density_rate_table <- udr
       }
     }
     if (!is.na(joins[["antibiotic_utilization_table"]])) {
@@ -700,7 +741,8 @@ get_benchmark_data <- function(...) {
           dplyr::select(!tidyselect::ends_with(".y")) |>
           dplyr::mutate(
             dplyr::across(
-              dplyr::starts_with("n_"),
+              dplyr::starts_with("n_") &
+                !tidyselect::starts_with("n_any_antibiotic"),
               ~ tidyr::replace_na(.x, 0L)),
             dplyr::across(
               c(dplyr::starts_with("pooled_"),
@@ -709,10 +751,26 @@ get_benchmark_data <- function(...) {
                 dplyr::starts_with("ci_upper_")),
               ~ tidyr::replace_na(.x, NA_real_)))
 
+        # The patients given any antibiotic are the dataset's own count,
+        # the same in every row of its side (§13.7), so the backfill of
+        # the rows it lacks takes that count, not a 0: the value the
+        # side's matched rows carry, or 0 where its table holds no row at
+        # all, which is a dataset that gave no patient an antibiotic.
+        for (sfx in suffixes[suffixes != ""]) {
+          any_col <- paste0("n_any_antibiotic", sfx)
+          if (any_col %in% names(output$antibiotic_utilization_table)) {
+            table <- output$antibiotic_utilization_table[[any_col]]
+            held <- table[!is.na(table)]
+            output$antibiotic_utilization_table[[any_col]] <-
+              tidyr::replace_na(
+                table, if (length(held) == 0L) 0L else held[[1]])
+          }
+        }
+
         output$antibiotic_utilization_table <- fix_zero_event_ci(
           output$antibiotic_utilization_table, suffixes,
           denominator_tbl = denominators$n_patient_days,
-          multiplier = 100)
+          multiplier = 1000, reference = is_reference)
 
         # Re-sort after merge: ATC5 group, then header before substances
         output$antibiotic_utilization_table <-
@@ -747,7 +805,7 @@ get_benchmark_data <- function(...) {
         output$surgery_rate_table <- fix_zero_event_ci(
           output$surgery_rate_table, suffixes,
           denominator_tbl = denominators$n_patients,
-          multiplier = 100)
+          multiplier = 100, reference = is_reference)
       }
     }
     if (!is.na(joins[["incidence_density_rate_table"]])) {
@@ -774,7 +832,7 @@ get_benchmark_data <- function(...) {
         output$incidence_density_rate_table <- fix_zero_event_ci(
           output$incidence_density_rate_table, suffixes,
           denominator_tbl = denominators$n_patient_days,
-          multiplier = 1000)
+          multiplier = 1000, reference = is_reference)
       }
     }
     if (!is.na(joins[["dev_ass_incidence_density_rate_table"]])) {
@@ -1016,14 +1074,24 @@ ensure_quartile_cols <- function(df) {
 # Repair a row a benchmark backfills: `full_join` or an upstream missing-level
 # fill leaves a row one dataset holds with a count of 0 and no rate or
 # interval on the other's side. Where that side's own denominator is known
-# and above 0, the row is a rate of 0 with its Poisson interval over those
-# patient-days, not an empty cell. Where the denominator is 0 or absent, the
-# rate and its bounds stay empty: a 0 rate would claim an exposure not there.
+# and above 0, the row is a rate of 0 over those patient-days, not an empty
+# cell; which interval it takes is the edition's. A department dataset's
+# backfilled 0 keeps the Poisson interval over that denominator (§13.1.3);
+# a reference dataset's stands without one, as the reference table gives no
+# interval where no design effect is estimable (§13.1.4 item 2).
+# `reference` says per suffix which side is a reference dataset's, a side it
+# leaves out counting as a department's. Where the denominator is 0 or
+# absent, the rate and its bounds stay empty: a 0 rate would claim an
+# exposure not there.
 fix_zero_event_ci <- function(tbl, suffixes, denominator_tbl,
                               denom_prefix = "total",
                               n_prefix = "n",
-                              multiplier = 100) {
-  for (sfx in suffixes[suffixes != ""]) {
+                              multiplier = 100,
+                              reference = NULL) {
+  if (is.null(reference))
+    reference <- rep_len(FALSE, length(suffixes))
+  for (i in which(suffixes != "")) {
+    sfx <- suffixes[i]
     n_col  <- paste0(n_prefix, sfx)
     pooled_col <- paste0("pooled", sfx)
     ci_lo  <- paste0("ci_lower", sfx)
@@ -1033,12 +1101,14 @@ fix_zero_event_ci <- function(tbl, suffixes, denominator_tbl,
         d_col %in% names(denominator_tbl)) {
       zero <- !is.na(tbl[[n_col]]) & tbl[[n_col]] == 0 & is.na(tbl[[ci_lo]])
       if (any(zero) && isTRUE(denominator_tbl[[d_col]] > 0)) {
-        ci <- neoipc_poisson_ci(0, denominator_tbl[[d_col]],
-                                 multiplier = multiplier)
         if (pooled_col %in% names(tbl))
           tbl[[pooled_col]][zero] <- 0
-        tbl[[ci_lo]][zero] <- ci$lower
-        tbl[[ci_hi]][zero] <- ci$upper
+        if (!reference[i]) {
+          ci <- neoipc_poisson_ci(0, denominator_tbl[[d_col]],
+                                  multiplier = multiplier)
+          tbl[[ci_lo]][zero] <- ci$lower
+          tbl[[ci_hi]][zero] <- ci$upper
+        }
       }
     }
   }

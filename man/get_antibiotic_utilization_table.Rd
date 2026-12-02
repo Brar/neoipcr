@@ -17,24 +17,49 @@ include_quartiles is TRUE.}
 Set to FALSE for department-level reports to simplify output.}
 }
 \value{
-A table containing antibiotic exposure density rates per substance
-and ATC5 group, with hierarchical row structure: every substance and group
-with an entry keeps its row, at 0 known days where its entries record
-none, and a substance the AWaRe metadata gives no category carries \code{"nc"}
-in \code{aware} where the others carry their option's code. \code{ci_lower} and
-\code{ci_upper} give the row's exact Poisson interval over the pooled
-patient-days, a count of 0 included; where the pooled patient-days are
-0, both bounds are \code{NA}. With
-\code{include_quartiles}, the departments' quartiles of the rate per 100
-patient-days (\code{q1}, \code{q2}, \code{q3}) and their bootstrap intervals
-(\code{q1_ci_lower} to \code{q3_ci_upper}): a department enters a row's quartiles
-with at least 50 of its patient-days, at 0 where it used none of the
-substance or group; the quartiles are shown where at least five
-departments enter, the row's pooled days are above 0, and the entering
-departments' median patient-days exceed the patient-days in which the
-pooled rate gives one day of the row's substance or group;
-\code{quartile_departments} gives that number whether or not the quartiles
-are shown.
+A table containing antibiotic use rates per 1000 patient-days,
+per substance and ATC5 group, with hierarchical row structure: every
+substance and group with an entry keeps its row, at 0 known days where
+its entries record none, and a substance the AWaRe metadata gives no
+category carries \code{"nc"} in \code{aware} where the others carry their option's
+code. \code{ci_lower} and \code{ci_upper} give the row's 95\% interval on the
+effective counts of the clustering of the days in departments: the
+gamma interval for a group, a ratio of days of therapy over
+patient-days, and Clopper-Pearson on the effective days for a
+substance, a share of the patient-days. In a reference table, the
+bounds are \code{NA} wherever the departments leave no design effect to
+estimate, the rows at a pooled 0, a substance share of 100 per cent,
+a figure to which fewer than two departments contribute patient-days,
+and a not-estimable design effect included; a department's own figure
+keeps its interval there, the group's rate standing at the raw counts,
+where the gamma interval is the exact Poisson one, and the substance's
+share on Kish's effective number of the dataset's patients. Both
+editions leave the bounds empty where a substance's days exceed the
+patient-days, and where the pooled patient-days are 0. With
+\code{include_quartiles}, the departments' quartiles of the rate
+per 1000 patient-days (\code{q1}, \code{q2}, \code{q3}) and their order-statistic
+intervals (\code{q1_ci_lower} to \code{q3_ci_upper}), \code{NA} wherever a rank leaves
+the side open: a department enters a row's quartiles with at least 50
+of its patient-days, at 0 where it used none of the substance or group;
+the quartiles are shown where at least five departments enter, the
+row's pooled days are above 0, and the entering departments' median
+patient-days exceed the patient-days in which the pooled rate gives one
+day of the row's substance or group; \code{quartile_departments} gives that
+number whether or not the quartiles are shown.
+Each row also carries the patients the entries of its substance or group
+record (\code{n_receiving}), the patients with any antibiotic entry
+(\code{n_any_antibiotic}, the same in every row), their share as a per cent
+(\code{pooled_share}, empty where no patient received any antibiotic) with
+its Clopper-Pearson interval at a design effect of 1
+(\code{ci_lower_share}, \code{ci_upper_share}), and the departments' quartiles of
+that share (\code{q1_share} to \code{q3_share}), their order-statistic interval
+(\code{q1_share_ci_lower} to \code{q3_share_ci_upper}) and their entering count
+(\code{share_quartile_departments}); a department enters a row's share
+quartiles with at least 5 of its patients given any antibiotic, and
+the row shows the quartiles where at least 5 departments enter, the
+row's pooled share is above 0, and the entering departments' median
+count of patients given any antibiotic exceeds the count in which
+the pooled share gives one patient.
 }
 \description{
 Get the antibiotic utilization table with ATC5/substance-level rates

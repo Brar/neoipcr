@@ -1789,8 +1789,7 @@ the exposure rates (§13.6.1), which give all substance-days.
 The use rate is per 1000 patient-days, as the NeoIPC Core Protocol's text defines it, in its published version 1.2 of
 2023-08-01 (p. 44) and its current draft alike, and as version 1.2's formula computes it; the current draft's formula
 reads ×100, against the sentence above it, and is to follow it, as is the reports' methods text, which gives
-substance-days per 100 patient-days today. `get_antibiotic_utilization_table()` gives the rate per 100 today, and the
-AWaRe rows of the exposure rates stay per 100. A substance's days of therapy in a stay are bounded by its patient-days,
+substance-days per 100 patient-days today. A substance's days of therapy in a stay are bounded by its patient-days,
 which validation checks as an error (§13.1.5), so its rate is a share of patient-days (§13.1.4), while a group's counts
 2 of its substances given on 1 day twice and so is a ratio, and the substances' days of therapy can add up to more than
 the antibiotic days. The share of patients receiving a substance or group shows the choice of antibiotic. It is over the

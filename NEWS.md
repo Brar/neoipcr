@@ -37,25 +37,25 @@ section above it for the next changes.
   date: an event dated earlier than the enrolment date or the admission event is reported whether or not the stay
   has that date, and an event after the window is judged only where it does. A finding whose stay lacks the
   surveillance-end date keeps all four declared context fields, with `endOccurredAt` left missing.
-* A rate over a zero denominator is now `NA_real_` where it was the
-  `Inf` or `NaN` of a division by zero: the risk time's per-day rates,
-  the antibiotic utilization table's pooled rate, the surgery rate
-  over 0 patients, the incidence-density rates of a department
-  whose stays hold no risk time, the device-associated rates over
-  0 device-days, grouped and ungrouped alike, and the secondary-BSI shares
-  of a type with no infections or a department
-  that followed none of its infections up. A row of 0 known days
-  over patient-days that are known still carries its rate of 0
-  and its interval. In a benchmark, a substance one dataset
-  recorded and the other did not is now a rate of 0 with its
-  Poisson interval over the second dataset's own patient-days,
-  not an empty cell; where that dataset has no patient-days of
-  its own, the rate and its bounds stay empty. The backfill is shared, so
-  the rate of 0 with its interval also reaches the benchmark's
-  usage-density, surgery, and incidence-density tables. The
-  usage-density and incidence-density rows come in fixed sets, so it
-  fires there rarely; the surgery table's rows are the categories
-  recorded, so it fires where the datasets record different categories.
+* A rate over a zero denominator is now `NA_real_` where it was the `Inf` or `NaN` of a division by zero:
+  the risk time's per-day rates, the antibiotic utilization table's pooled rate, the surgery rate over 0 patients,
+  the incidence-density rates of a department whose stays hold no risk time, the device-associated rates
+  over 0 device-days, grouped and ungrouped alike, and the secondary-BSI shares of a type with no infections
+  or a department that followed none of its infections up. A department's row of 0 known days over
+  patient-days that are known still carries its rate of 0 and its interval, and a reference's pooled 0
+  carries its rate and no interval: none does a substance share of 100 per cent, a figure to which fewer
+  than two departments contribute patient-days, or a figure whose design effect is not estimable. In a
+  benchmark, a substance one dataset recorded and the other did not is now a rate of 0 over the second
+  dataset's own patient-days, not an empty cell: a department's backfilled 0 keeps its Poisson interval,
+  a reference's stands without one; where that dataset has no patient-days of its own, the rate and its
+  bounds stay empty. The backfill is shared, so the rate of 0 also reaches the benchmark's
+  usage-density, surgery, and incidence-density tables. The usage-density and incidence-density rows
+  come in fixed sets, so it fires there rarely; the surgery table's rows are the categories recorded, so
+  it fires where the datasets record different categories. In a benchmark, the antibiotic table's
+  `n_any_antibiotic` column counts the dataset, not the row: it reads each side's own count in every row
+  of its side, the backfilled rows included, and 0 for a side whose table holds no row. In a benchmark,
+  a table serialized before the Access share row existed keeps that row empty on the side whose table
+  lacks it.
 * Events and the form-data tables carry their hierarchy keys as a symmetric pair over the organisation-unit chain:
   the side the record's own organisation unit shows, `event_department_key` with its `event_hospital_key`,
   `event_country_key`, and `event_world_bank_class_key`, beside the stay's side, `enrollment_department_key` and its
@@ -222,6 +222,23 @@ section above it for the next changes.
   categories, at 0 known days where no entry names it, and grouped, a department without
   entries holds none. The risk-density table always holds its Not classified row, reading 0
   where nothing is unclassified.
+* The antibiotic utilization table's use rates now stand per 1000 patient-days, as the NeoIPC Core Protocol
+  defines them: the days of therapy of the substance, or of the group's substances summed, over the
+  patient-days, with a Clopper-Pearson interval for a substance and the exact gamma interval for a group on the
+  effective counts of the days clustering in the departments. The quartiles of the rate now carry
+  order-statistic intervals.
+* Each row of the antibiotic utilization table stands beside the patients receiving its substance or group
+  (`n_receiving`), the patients given any antibiotic (`n_any_antibiotic`, the same in every row), the share of
+  the patients given any antibiotic who receive it (`pooled_share`, with its Clopper-Pearson interval at a
+  design effect of 1), and the departments' quartiles of that share (`q1_share` to `q3_share`), which a
+  department enters with at least 5 of its patients given any antibiotic. A patient receives a substance
+  where an entry records it, whether or not the entry records that substance's days.
+* The usage-density table gains the Access share row: the Access substance-days over all substance-days, Not
+  classified included, as a per cent with its Clopper-Pearson interval on the effective days, and the
+  departments' quartiles of their shares, with the order-statistic intervals and a department entering with
+  at least 50 of its substance-days. No target stands beside it: the World Health Organization's and the
+  United Nations General Assembly's targets for the Access share concern antibiotic use in human health as a
+  whole, not the care of high-risk neonates.
 * Every table that gives department quartiles, the surgery table's quartiles and the
   secondary-BSI table's follow-up quartiles excepted, takes them, their
   intervals, and their gate over the same departments: those whose own denominator of the row is
