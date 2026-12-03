@@ -1177,10 +1177,10 @@ pretty_names.neoipcr_tbl_sr_ref <- function(x, ...) {
 #' @param part The measure or figure part withheld, `""` for the whole row
 #'   under `keys`, or the whole slot where `keys` is empty as well.
 #' @param keys A named character vector of key columns and values, each a column
-#'   of the slot; empty for a cell with no row key. A subset of the slot's key
-#'   columns names every row that carries those values, which are all blanked;
-#'   the full set narrows it to one row. A key's value may be `NA`, which names
-#'   the row whose key is unrecorded. A factor is taken by its label.
+#'   of the slot, named once each; empty for a cell with no row key. A subset of
+#'   the slot's key columns names every row that carries those values, which are
+#'   all blanked; the full set narrows it to one row. A key's value may be `NA`,
+#'   which names the row whose key is unrecorded. A factor is taken by its label.
 #' @returns `ds` with the coordinate recorded in `ds$withheld` and the cell's
 #'   figures blanked.
 #' @export
@@ -1708,8 +1708,14 @@ rate_definition_columns <- c(
   tbl <- tbl[.benchmark_row_order(tbl, reference), ]
   for (suffix in suffixes) {
     col <- function(name) paste0(name, suffix)
+    # A row the benchmark fills with 0 events: its node present, its count and
+    # its denominator both missing. A withheld count leaves the denominator
+    # standing, so a row whose only withheld figure is `n` keeps its rate and
+    # loses only its count; keying the fill on `n` alone would rewrite that real
+    # rate as a zero-event one.
     held <- !is.na(tbl[[col("n")]])
-    lacking <- !held & !is.na(tbl$node_id)
+    lacking <- is.na(tbl[[col("n")]]) & is.na(tbl[[col("total")]]) &
+      !is.na(tbl$node_id)
     if (!any(lacking))
       next
     # The value the dataset's rows `rows` share, `default` where it has none.
@@ -2147,6 +2153,10 @@ withheld_is_withheld <- function(index, table, part = "",
     rlang::abort(
       gettext("Every `keys` element must name its key column, or `keys` must be empty."),
       class = "neoipcr_withheld_keys")
+  if (anyDuplicated(key_names))
+    rlang::abort(
+      gettext("Each key column may be named once in `keys`."),
+      class = "neoipcr_withheld_keys_duplicate")
   as.character(key_names)
 }
 

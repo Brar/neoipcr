@@ -618,6 +618,58 @@ test_that("withholding the reference's whole table leaves its rows missing witho
   expect_equal(nrow(idrt), nrow(plain$incidence_density_rate_table))
 })
 
+test_that("withholding the reference's count of a row leaves its other figures, not a zero-event rate", {
+  # A mark on `n` alone blanks the reference's count, leaving its denominator
+  # standing. The completion that fills a row the reference lacks keys on `n`;
+  # it must read a row as lacking only where the denominator is missing too, or
+  # the withheld count is rewritten as 0 events and the reference's true rate is
+  # lost. The completion runs before the masking pass blanks `n_ref`, so the
+  # fill and the blank meet on the same row.
+  ds <- make_infectious_agent_calc_test_ds()
+  slot <- "infectious_agent_detection_rate_per_agent_table"
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  plain <- get_benchmark_data(own = own, ref = ref)
+  withheld_ref <- withhold_cells(
+    ref, slot, part = "n",
+    keys = c(node_id = "gram_reaction|positive", group = "Gram-positive"))
+  merged <- get_benchmark_data(own = own, ref = withheld_ref)
+
+  # A row the reference reports: its denominator present in the plain merge, its
+  # count blanked in the withheld merge.
+  i <- which(!is.na(plain[[slot]]$total_ref) &
+               is.na(merged[[slot]]$n_ref))
+  expect_gte(length(i), 1L)
+  for (k in i) {
+    expect_equal(merged[[slot]]$total_ref[k], plain[[slot]]$total_ref[k])
+    expect_equal(merged[[slot]]$pooled_ref[k], plain[[slot]]$pooled_ref[k])
+    expect_equal(merged[[slot]]$ci_lower_ref[k], plain[[slot]]$ci_lower_ref[k])
+    expect_equal(merged[[slot]]$ci_upper_ref[k], plain[[slot]]$ci_upper_ref[k])
+  }
+})
+
+test_that("withhold_cells refuses a key column named twice", {
+  # A named vector cannot hold two values for one column in a row match: the
+  # first silently governs and the second is lost, so a coordinate that names a
+  # key column twice could blank one row yet report another. Refused as an
+  # unnamed key is. withhold_cells() and the standalone withheld_mark() run the
+  # same key-name check before any blanking or recording, as does the read-only
+  # withheld_is_withheld(); the two write paths are exercised here.
+  ds <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
+  expect_error(
+    withhold_cells(ds, "incidence_density_rate_table",
+                   keys = c(inf = "bsi", inf = "hap")),
+    class = "neoipcr_withheld_keys_duplicate")
+  expect_error(
+    withhold_cells(ds, "incidence_density_rate_table",
+                   keys = c(inf = "bsi", inf = "bsi")),
+    class = "neoipcr_withheld_keys_duplicate")
+  expect_error(
+    neoipcr:::withheld_mark(
+      NULL, "incidence_density_rate_table", keys = c(inf = "bsi", inf = "hap")),
+    class = "neoipcr_withheld_keys_duplicate")
+})
+
 test_that(".assert_benchmark_cells_blank refuses a benchmark whose join refilled a withheld cell", {
   # The masking pass runs first, so the assert never fires in the pipeline; it
   # is the backstop for a masking regression. Driven directly: the merged table
