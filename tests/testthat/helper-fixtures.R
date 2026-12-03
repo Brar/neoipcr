@@ -1638,15 +1638,6 @@ make_patient_entry_test_ds <- function(n_dep = 2L,
   ds
 }
 
-# `ds` with an antibiotic entry on each surveillance-end form. The usage
-# tables' intervals read the entries' days, and the benchmark's joined rows
-# keep their own denominators only where the form holds a substance.
-with_antibiotic_entries <- function(ds) {
-  ds$substanceDays <- make_test_substance_days(
-    ds$events$event_key[ds$events$event_type_key == "end"])
-  ds
-}
-
 # Departments' quartiles of the resistance tables: 8 departments, each
 # infection a sepsis.
 #   * Departments 1-5: 100 patient-days, 5 infections with Escherichia coli

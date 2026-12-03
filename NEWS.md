@@ -53,13 +53,14 @@ section above it for the next changes.
   carries its rate and no interval: none does a substance share of 100 per cent, a figure to which fewer
   than two departments contribute patient-days, or a figure whose design effect is not estimable. In a
   benchmark, a substance one dataset recorded and the other did not is now a rate of 0 over the second
-  dataset's own patient-days, not an empty cell: a department's backfilled 0 takes its row's own
-  method on the department's Kish effective number of its patients, Clopper-Pearson for a substance
-  and the gamma interval for a group, and a reference's stands without one; where that number is absent,
-  the exact Poisson interval over the raw patient-days stands; where that dataset has no
-  patient-days of its own, the rate and its bounds stay empty. The backfill is shared, so the
-  rate of 0 also reaches the benchmark's
-  usage-density, surgery, and incidence-density tables. The usage-density and incidence-density rows
+  dataset's own patient-days, not an empty cell, where that dataset is passed with a name: a
+  department's backfilled 0 takes its row's own method on the department's Kish effective number of its
+  patients, Clopper-Pearson for a substance and the gamma interval for a group, and a reference's stands
+  without one; where that number is absent, the exact Poisson interval over the raw patient-days stands;
+  where that dataset has no patient-days of its own, the rate and its bounds stay empty; a dataset
+  passed without a name keeps its backfilled rate and bounds empty, while its counts and its share fill.
+  The backfill is shared, so the rate of 0 also reaches the usage-density, surgery, and
+  incidence-density tables of a dataset passed with a name. The usage-density and incidence-density rows
   come in fixed sets, so it fires there rarely; the surgery table's rows are the categories recorded, so
   it fires where the datasets record different categories. In a benchmark, the antibiotic table's
   `n_any_antibiotic` column counts the dataset, not the row: it reads each side's own count in every
