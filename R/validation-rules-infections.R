@@ -12,13 +12,13 @@
 # days after the patient's previous infection of the same type that is
 # itself no repeat, across the patient's enrolments. Only completed forms of
 # enrolments that are not cancelled are read: a not-yet-completed form and a
-# cancelled stay neither judge nor base, as rule 50 reads only a completed
-# form. The walk reads only dates, confirmation, rank and the exception
-# list: a failing repeat that no exception keeps resets nothing and never
-# becomes the base the next infection is judged against, while a repeat an
-# exception keeps is an infection the protocol accepts and opens the next
-# interval. An infection the other validation rules flag is a base too,
-# because this rule reads none of them.
+# cancelled stay neither judge nor base, so that `validate()` finds what
+# the import's pass finds. The walk reads only dates, confirmation, rank and
+# the exception list: a failing repeat that no exception keeps resets
+# nothing and never becomes the base the next infection is judged against,
+# while a repeat an exception keeps is an infection the protocol accepts and
+# opens the next interval. An infection the other validation rules flag is a
+# base too, because this rule reads none of them.
 # Each is the finding, with both dates and the days between; an event
 # without a date cannot be placed and is left out of the sequence. Two
 # infections of one type on one date are ordered by microbiological

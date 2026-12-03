@@ -185,7 +185,9 @@ alike the one created later, by the \code{infection_rank} the import gives the
 infection forms; an undated event is not placed in the sequence. A repeat
 an exception keeps counts as a base like any infection that passes, so the
 infection after it is judged from that repeat's date; the excepted repeat
-itself stays unreported.
+itself stays unreported. Rules 19 and 49 read only completed forms of
+enrolments that are not cancelled: a form not yet completed, or on a
+cancelled stay, is neither judged nor a base nor a window.
 Rule 50 flags a device-associated sepsis or
 pneumonia on an enrolment whose completed surveillance-end form counts no
 day of that device, \code{device} being \code{cvc}, \code{pvc}, \code{niv} or \code{inv} and

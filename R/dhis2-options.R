@@ -243,9 +243,10 @@
 #'  import's pass leaves out — and `"events"` the forms not yet completed;
 #'  both return with their `status`. Where the import's validation pass
 #'  runs it reads both kinds whatever this option names, because rules 19
-#'  and 49 judge the patient's every stay the import's org units hold; a
-#'  form not yet completed there neither counts nor is a base, and the pass
-#'  judges no cancelled stay and builds on none. The option then
+#'  and 49 judge every stay of the patient's that the import's org units
+#'  hold and no cancellation ended; a form not yet completed there neither
+#'  counts nor is a base, and the pass judges no cancelled stay and builds
+#'  on none. The option then
 #'  decides whether the returned dataset holds them — `"enrollments"`
 #'  without `"events"` excepted, which the pass refuses, as the
 #'  `include_invalid_patients` entry says, since on that dataset rule 43

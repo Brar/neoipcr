@@ -6,7 +6,8 @@
 # from the patient's other enrolments count, since an infection can follow a
 # procedure of an earlier stay. Only completed forms of enrolments that are
 # not cancelled are read: a not-yet-completed form and a cancelled stay
-# neither judge nor open a window, as rule 50 reads only a completed form.
+# neither judge nor open a window, so that `validate()` finds what the
+# import's pass finds.
 validation_rule_19 <- function(x, exceptions)
 {
   check_neoipcr_ds(x)

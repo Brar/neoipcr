@@ -1616,8 +1616,9 @@ microbiologically confirmed (§13.8.1, item 3) fails the repeat rule, and of 2 a
 the import gives a patient record's infection forms by `createdAt` and then by DHIS2 event id, in code-point order,
 since 2 forms saved in 1 request can share a `createdAt` to the millisecond; a dataset keeps the rank whatever
 `include_timestamps` and `include_dhis2_ids` say, which decide only whether it also keeps `createdAt` and the id, so
-that the keys the import assigns at random do not decide which fails, and `validate()`, judging the rule over the stays
-its dataset holds (§13.10.1), breaks the tie as the import's validation pass does. A failing repeat leaves with its
+that the keys the import assigns at random do not decide which fails, and `validate()`, judging the rule over the
+completed forms of the stays its dataset holds that no cancellation ended, as the import's wide read does
+(§13.10.1), breaks the tie as the import's validation pass does. A failing repeat leaves with its
 infectious agents: a positive blood culture recorded as a new infection 5 days after a clinical sepsis leaves that
 episode counted as clinical sepsis and the culture's infectious agent in no table, which the methods texts say, and the
 Validation Report's finding asks the department to record the later finding on the earlier infection's form. An SSI's
@@ -2295,11 +2296,12 @@ unsuppressed, which the Partner Report compares with the reference's. The per-cl
   the patient record, those of other periods included, and attribution counts the stays still open; the import's wide
   read holds for all of them the completed forms of stays no cancellation ended, so a not-yet-completed form is no base
   and no window there and a cancelled stay judges nothing, and the period narrows the dataset
-   only after them, a finding of either rule removing no stay of any period, while the rest of the validation pass
-   judges the period's stays after the narrowing, on a copy from which every stay a cancellation ended is removed
-   with its records, so that an error on a form of another period removes none of them.
-  `validate()` judges both rules over the stays its dataset holds: in a dataset that holds every stay of its patient
-  records, as the Validation Reports' datasets do, imported without a period and with the stays not yet completed, it
+  only after them, a finding of either rule removing no stay of any period, while the rest of the validation pass
+  judges the period's stays after the narrowing, on a copy from which every stay a cancellation ended is removed
+  with its records, so that an error on a form of another period removes none of them.
+  `validate()` judges both rules over the completed forms of the stays its dataset holds that no cancellation ended,
+  as the import's wide read does: in a dataset that holds every stay of its patient records, as the Validation
+  Reports' datasets do, imported without a period and with the stays not yet completed, it
   finds what the import's pass finds, while in a dataset imported with a period and without a validation pass (§13.1.5)
   its findings can differ wherever a stay of another period bears on them. An SSI not yet recorded when its procedure's
   period is calculated is missing from that period, which the methods texts say. The rate thus counts the SSIs seen in
