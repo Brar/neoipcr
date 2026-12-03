@@ -31,9 +31,9 @@ bounds are \code{NA} wherever the departments leave no design effect to
 estimate, the rows at a pooled 0, a substance share of 100 per cent,
 a figure to which fewer than two departments contribute patient-days,
 and a not-estimable design effect included; a department's own figure
-keeps its interval there, the group's rate standing at the raw counts,
-where the gamma interval is the exact Poisson one, and the substance's
-share on Kish's effective number of the dataset's patients. Both
+keeps its interval there, the group's rate and the substance's share
+both standing on Kish's effective number of the dataset's patients.
+Both
 editions leave the bounds empty where a substance's days exceed the
 patient-days, and where the pooled patient-days are 0. With
 \code{include_quartiles}, the departments' quartiles of the rate
@@ -49,10 +49,13 @@ number whether or not the quartiles are shown.
 Each row also carries the patients the entries of its substance or group
 record (\code{n_receiving}), the patients with any antibiotic entry
 (\code{n_any_antibiotic}, the same in every row), their share as a per cent
-(\code{pooled_share}, empty where no patient received any antibiotic) with
-its Clopper-Pearson interval at a design effect of 1
-(\code{ci_lower_share}, \code{ci_upper_share}), and the departments' quartiles of
-that share (\code{q1_share} to \code{q3_share}), their order-statistic interval
+(\code{pooled_share}, empty where no patient received any antibiotic) with its
+Clopper-Pearson interval (\code{ci_lower_share}, \code{ci_upper_share}): at a
+design effect of 1 in a department's own table, on the counts divided
+by the CR2 design effect of the patients clustering in the departments
+in a reference's, empty there wherever that effect is not estimable.
+With \code{include_quartiles}, the departments' quartiles of that share
+(\code{q1_share} to \code{q3_share}), their order-statistic interval
 (\code{q1_share_ci_lower} to \code{q3_share_ci_upper}) and their entering count
 (\code{share_quartile_departments}); a department enters a row's share
 quartiles with at least 5 of its patients given any antibiotic, and

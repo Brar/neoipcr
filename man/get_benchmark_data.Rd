@@ -50,7 +50,9 @@ other definitions.
 The joined antibiotic utilization table holds each side's count of
 patients given any antibiotic in \code{n_any_antibiotic}, the same in every
 row of that side, the rows backfilled from the other side included; a
-side whose antibiotic table holds no row reads 0 there.
+side whose antibiotic table holds no row reads 0 there. A row the other
+side holds alone reads a share of 0 over that count, with Clopper-
+Pearson's bounds on a department's side and none on a reference's.
 
 The tables whose rows are infectious agents are joined on \code{node_id}, within
 the resistance category \code{abr} where they have one, and take the order of

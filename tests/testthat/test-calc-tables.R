@@ -259,13 +259,15 @@ test_that("the utilization table gives the use rates per 1000 patient-days, the 
   expect_false(isTRUE(all.equal(group$ci_upper, substance$ci_upper)))
 })
 
-test_that("the utilization table's substance interval falls back to Kish's effective number and the group's to the exact Poisson where the departments leave no design effect", {
+test_that("the utilization table's substance interval and group interval both fall back to Kish's effective number where the departments leave no design effect", {
   # One department of 100 patient-days and its one patient's entry of 3
   # days: a single department leaves no CR2 design effect to estimate from.
-  # The group's gamma interval then stands on the raw counts, where it is
-  # the exact Poisson one; the substance's Clopper-Pearson interval stands
-  # on Kish's effective number of the dataset's patients, here 100^2 /
-  # 100^2 = 1, which counts the patient's days as one cluster.
+  # Both intervals then stand on Kish's effective number of the dataset's
+  # patients, here 100^2 / 100^2 = 1, which counts the patient's days as
+  # one cluster: the group's gamma interval on the days of therapy divided
+  # by that number, over the one effective patient, the substance's
+  # Clopper-Pearson interval on the same effective counts (API design
+  # §13.1.4 item 4).
   ds <- make_risk_time_test_ds(
     n_dep = 1L, patient_days = 100L,
     entry_departments = 1L, entry_days = 3L)
@@ -273,14 +275,69 @@ test_that("the utilization table's substance interval falls back to Kish's effec
     include_quartiles = FALSE)
   group <- t[t$row_type == "atc5", ]
   substance <- t[t$row_type == "substance", ]
-  exact <- neoipcr:::neoipc_poisson_ci(3, 100, multiplier = 1000)
-  expect_equal(group$ci_lower, exact$lower)
-  expect_equal(group$ci_upper, exact$upper)
   kish <- neoipcr:::.kish_effective_number(100)
+  gamma <- neoipcr:::.gamma_rate_ci(3 * kish / 100, kish,
+                                    multiplier = 1000)
+  expect_equal(group$ci_lower, gamma$lower)
+  expect_equal(group$ci_upper, gamma$upper)
   cp <- neoipcr:::.clopper_pearson_ci(3 * kish / 100, kish, scale = 1000)
   expect_equal(substance$ci_lower, cp$lower)
   expect_equal(substance$ci_upper, cp$upper)
+  # The effective number of 1 leaves the group's gamma bounds standing
+  # far wider than the exact Poisson of the raw 3 days over 100
+  # patient-days, and the substance's Clopper-Pearson bounds differ from
+  # that interval too: the Kish fallback replaces it with the intervals
+  # on the effective counts (§13.1.4 item 4).
+  exact <- neoipcr:::neoipc_poisson_ci(3, 100, multiplier = 1000)
+  expect_false(isTRUE(all.equal(group$ci_upper, exact$upper)))
+  expect_gt(group$ci_upper, exact$upper)
   expect_false(isTRUE(all.equal(substance$ci_upper, exact$upper)))
+})
+
+test_that("the department edition's group of substances takes the gamma interval on the Kish effective number those substances take", {
+  # One department of six infants, every stay 40 patient-days: three
+  # infants given 5 days of the Access substance J01CA04 and three given
+  # 5 days of J01XA02, which the fixture's metadata gives no ATC5 code.
+  # The group of no code sums both substances' days: 30 over the 240
+  # patient-days, the rate of 125 per 1000 no longer counting every day
+  # of therapy as its own independent event. Its interval stands on the
+  # counts divided by Kish's effective number of the department's
+  # patients, 240^2 / (6 * 40^2) = 6, the number its substances' shares
+  # stand on (API design §13.1.4 item 4).
+  ds <- make_patient_entry_test_ds(
+    n_dep = 1L, patients_per_department = 6L, stay_days = 40L,
+    entries = tibble::tibble(
+      patient_key = 1:6,
+      substance_code = c(rep("J01CA04", 3), rep("J01XA02", 3)),
+      days = 5L))
+  t <- get_antibiotic_utilization_table(ds, use_cache = FALSE,
+    include_quartiles = FALSE)
+  group <- t[t$row_type == "atc5", ]
+  substance <- t[t$row_type == "substance" & t$row_id == "J01CA04", ]
+  expect_equal(nrow(group), 1L)
+  expect_equal(group$n, 30L)
+  expect_equal(group$pooled, 125)
+  kish <- 240^2 / (6 * 40^2)
+  expect_equal(kish, 6)
+  gamma <- neoipcr:::.gamma_rate_ci(30 * kish / 240, kish,
+                                    multiplier = 1000)
+  expect_equal(group$ci_lower, gamma$lower)
+  expect_equal(group$ci_upper, gamma$upper)
+  # The bounds on the effective denominator, against the exact Poisson of
+  # the raw 30 days over 240 patient-days (84.3 to 178.4), which stood
+  # here before: the effective denominator widens the group's bounds past
+  # it on both sides.
+  exact <- neoipcr:::neoipc_poisson_ci(30, 240, multiplier = 1000)
+  expect_equal(exact$upper, 178.4, tolerance = 0.1)
+  expect_lt(group$ci_lower, 2)
+  expect_gt(group$ci_upper, 800)
+  # The substances keep Clopper-Pearson on the same effective counts:
+  # 62.5 per 1000 with 0.006 to 535.1.
+  expect_equal(substance$pooled, 62.5)
+  cp <- neoipcr:::.clopper_pearson_ci(15 * kish / 240, kish, scale = 1000)
+  expect_equal(substance$ci_lower, cp$lower)
+  expect_equal(substance$ci_upper, cp$upper)
+  expect_equal(substance$ci_upper, 535.1, tolerance = 0.05)
 })
 
 test_that("surgery_rate_table counts match fixture", {
@@ -2878,8 +2935,9 @@ test_that("the department edition keeps the interval of a substance whose entrie
   # days leave no design effect to estimate, the substance's row then takes
   # Clopper-Pearson on Kish's effective number of the dataset's patients -
   # the five patients of 100 patient-days each, 500^2 over 5 * 100^2 = 5 -
-  # with its lower bound at 0, and the group row stands at the exact
-  # Poisson, its gamma interval on the raw counts.
+  # with its lower bound at 0, and the group row takes the gamma interval
+  # on Kish's effective number of the patients, as its substances take
+  # theirs.
   ds <- make_risk_time_test_ds(
     n_dep = 5L, patient_days = 100L,
     entry_departments = 1:5, entry_days = NA_integer_)
@@ -2892,7 +2950,7 @@ test_that("the department edition keeps the interval of a substance whose entrie
   expect_equal(row$ci_upper, stats::qbeta(0.975, 1, 5) * 1000)
   group <- t[t$row_type == "atc5", ]
   expect_equal(group$ci_lower, 0)
-  expect_equal(group$ci_upper, stats::qgamma(0.975, 1) / 500 * 1000)
+  expect_equal(group$ci_upper, stats::qgamma(0.975, 1) / 5 * 1000)
 })
 
 test_that("the utilization table marks a substance of no AWaRe category, and its group row carries the quartiles", {
@@ -3249,8 +3307,10 @@ test_that("on a stay split across departments, the departments' days sum to the 
 
 # The share of the patients receiving a substance or group, over the
 # patients given any antibiotic (API design §13.7): the counts, the pooled
-# share with its Clopper-Pearson interval at a design effect of 1, and the
-# departments' quartiles of the share with their order-statistic interval.
+# share with the interval the edition gives it (Clopper-Pearson at a
+# design effect of 1 for a department's own share, on the CR2 design
+# effect of the departments for a reference's), and the departments'
+# quartiles of the share with their order-statistic interval.
 test_that("the utilization table gives each row's counts of patients and its share of the patients given any antibiotic", {
   # Eight infants of twenty in two departments receive an antibiotic:
   # infants 1-4 J01CF04, infant 5 J01CR02, infants 6-8 J01CA04. Eight
@@ -3269,12 +3329,11 @@ test_that("the utilization table gives each row's counts of patients and its sha
   expect_equal(cf04$n_receiving, 4L)
   expect_equal(cf04$n_any_antibiotic, 8L)
   expect_equal(cf04$pooled_share, 50)
-  # The interval is Clopper-Pearson on the counts, the patients each once
-  # as their own clusters: a design effect of 1 (§13.1.4 item 4).
-  expect_equal(cf04$ci_lower_share,
-               stats::qbeta(0.025, 4, 8 - 4 + 1) * 100)
-  expect_equal(cf04$ci_upper_share,
-               stats::qbeta(0.975, 4 + 1, 8 - 4) * 100)
+  # The one department with patients given any antibiotic leaves no
+  # design effect to estimate, and a reference's share then stands
+  # without bounds (§13.1.4 item 2).
+  expect_true(is.na(cf04$ci_lower_share))
+  expect_true(is.na(cf04$ci_upper_share))
 
   cr02 <- t[t$row_id %in% "J01CR02", ]
   expect_equal(cr02$n_receiving, 1L)
@@ -3364,8 +3423,20 @@ test_that("the utilization table gives the departments' quartiles of the share w
   expect_true(is.na(group$q2_share))
   expect_true(is.na(group$q3_share))
   expect_equal(group$pooled_share, 100 / 30)
-  expect_equal(group$ci_lower_share, stats::qbeta(0.025, 1, 30) * 100)
-  expect_equal(group$ci_upper_share, stats::qbeta(0.975, 2, 29) * 100)
+  # The interval divides the counts by the CR2 design effect of the
+  # patients clustering in the departments with a patient given any
+  # antibiotic (§13.1.4 item 2): the J01CR02 infant stands in the sixth
+  # department alone.
+  effect <- neoipcr:::.design_effect(c(0, 0, 0, 0, 0, 1), rep(5, 6),
+                                     family = "binomial")
+  expect_equal(effect$status, "ok")
+  expect_equal(group$ci_lower_share,
+               stats::qbeta(0.025, 1 / effect$effect,
+                            30 / effect$effect - 1 / effect$effect + 1) *
+                 100)
+  expect_equal(group$ci_upper_share,
+               stats::qbeta(0.975, 1 / effect$effect + 1,
+                            30 / effect$effect - 1 / effect$effect) * 100)
 })
 
 test_that("the utilization table hides the share quartiles below five departments entering and counts them without showing", {
@@ -3392,11 +3463,104 @@ test_that("the utilization table hides the share quartiles below five department
   expect_true(is.na(row$q3_share))
 })
 
-test_that("the utilization table gives the group of no ATC5 code its counts and interval", {
+test_that("the reference share divides the departments' clustering by the CR2 design effect and stands without an interval where none is estimable", {
+  # Six departments of ten infants each: every infant of the first three
+  # departments receives the Access substance J01CA04 and every infant of
+  # the last three J01XA02, so each substance's 30 patients stand at 50
+  # per cent of the 60 given any antibiotic. Clopper-Pearson on the raw
+  # counts read 36.8 to 63.2; the CR2 design effect of the patients
+  # clustering in the departments with a patient given any antibiotic,
+  # 20.6 here, widens the bounds to 3.6 to 96.4 (API design §13.1.4
+  # item 2).
+  ds <- make_patient_entry_test_ds(
+    n_dep = 6L, patients_per_department = 10L, stay_days = 10L,
+    entries = tibble::tibble(
+      patient_key = 1:60,
+      substance_code = c(rep("J01CA04", 30), rep("J01XA02", 30)),
+      days = 3L))
+  t <- get_antibiotic_utilization_table(ds, use_cache = FALSE)
+  ca04 <- t[t$row_id %in% "J01CA04", ]
+  expect_equal(ca04$n_receiving, 30L)
+  expect_equal(ca04$n_any_antibiotic, 60L)
+  expect_equal(ca04$pooled_share, 50)
+  effect <- neoipcr:::.design_effect(c(10, 10, 10, 0, 0, 0), rep(10, 6),
+                                     family = "binomial")
+  expect_equal(effect$status, "ok")
+  expect_equal(effect$effect, 20.6, tolerance = 0.1)
+  expect_equal(ca04$ci_lower_share,
+               stats::qbeta(0.025, 30 / effect$effect,
+                            60 / effect$effect - 30 / effect$effect + 1) *
+                 100)
+  expect_equal(ca04$ci_upper_share,
+               stats::qbeta(0.975, 30 / effect$effect + 1,
+                            60 / effect$effect - 30 / effect$effect) * 100)
+  expect_equal(ca04$ci_lower_share, 3.6, tolerance = 0.1)
+  expect_equal(ca04$ci_upper_share, 96.4, tolerance = 0.1)
+  # A reference of one department leaves no design effect to estimate:
+  # its rows stand at their shares without the bounds of the raw counts,
+  # which no design effect divides here (§13.1.4 item 2).
+  one <- get_antibiotic_utilization_table(
+    make_patient_entry_test_ds(
+      n_dep = 1L, patients_per_department = 10L, stay_days = 10L,
+      entries = tibble::tibble(patient_key = 1:10,
+                               substance_code = "J01CF04", days = 3L)),
+    use_cache = FALSE)
+  group <- one[one$row_type == "atc5", ]
+  expect_equal(group$pooled_share, 100)
+  expect_true(is.na(group$ci_lower_share))
+  expect_true(is.na(group$ci_upper_share))
+})
+
+test_that("the department edition's share interval reads the raw counts at a design effect of 1", {
+  # Six departments of ten infants each: every infant of the first three
+  # departments receives the Access substance J01CA04 and every infant of
+  # the last three J01XA02, so each substance's 30 patients stand at 50
+  # per cent of the 60 given any antibiotic. The department edition (the
+  # include_quartiles = FALSE path) counts every patient as its own
+  # cluster, so the bounds stay Clopper-Pearson on the raw counts, the
+  # design effect standing at 1, while the same dataset's CR2 design effect of
+  # the patients clustering in the departments, 20.6 here, divides the
+  # reference edition's bounds (API design §13.1.4 items 2 and 4).
+  ds <- make_patient_entry_test_ds(
+    n_dep = 6L, patients_per_department = 10L, stay_days = 10L,
+    entries = tibble::tibble(
+      patient_key = 1:60,
+      substance_code = c(rep("J01CA04", 30), rep("J01XA02", 30)),
+      days = 3L))
+  t <- get_antibiotic_utilization_table(ds, use_cache = FALSE,
+                                        include_quartiles = FALSE)
+  ca04 <- t[t$row_id %in% "J01CA04", ]
+  expect_equal(ca04$n_receiving, 30L)
+  expect_equal(ca04$n_any_antibiotic, 60L)
+  expect_equal(ca04$pooled_share, 50)
+  cp <- neoipcr:::.clopper_pearson_ci(ca04$n_receiving,
+                                      ca04$n_any_antibiotic, scale = 100)
+  expect_equal(ca04$ci_lower_share, cp$lower)
+  expect_equal(ca04$ci_upper_share, cp$upper)
+  # The departments' clustering is estimable here and wide, so these
+  # bounds read the raw counts: at that effect they would sit far apart.
+  effect <- neoipcr:::.design_effect(c(10, 10, 10, 0, 0, 0), rep(10, 6),
+                                     family = "binomial")
+  expect_equal(effect$status, "ok")
+  expect_equal(effect$effect, 20.6, tolerance = 0.1)
+  expect_false(isTRUE(all.equal(cp$upper, stats::qbeta(
+    0.975, 30 / effect$effect + 1,
+    60 / effect$effect - 30 / effect$effect) * 100, tolerance = 0.05)))
+  # Every row of the edition reads its bounds the same way, the group
+  # rows included.
+  for (row in seq_len(nrow(t))) {
+    cp_row <- neoipcr:::.clopper_pearson_ci(
+      t$n_receiving[row], t$n_any_antibiotic[row], scale = 100)
+    expect_equal(t$ci_lower_share[row], cp_row$lower)
+    expect_equal(t$ci_upper_share[row], cp_row$upper)
+  }
+})
+
+test_that("the utilization table gives the group of no ATC5 code its counts and stands without an interval from the one department", {
   # Three infants receive an antibiotic, one of them J01CA04, which
-  # carries no ATC5 code; the group row of no code counts that one infant,
-  # with the Clopper-Pearson interval of one patient out of three at a
-  # design effect of 1.
+  # carries no ATC5 code; the group row of no code counts that one infant.
+  # The one department leaves no design effect to estimate, and a
+  # reference's share then stands without bounds (§13.1.4 item 2).
   ds <- make_patient_entry_test_ds(
     n_dep = 1L, patients_per_department = 5L, stay_days = 10L,
     entries = tibble::tibble(
@@ -3408,8 +3572,8 @@ test_that("the utilization table gives the group of no ATC5 code its counts and 
   expect_equal(nc$n_receiving, 1L)
   expect_equal(nc$n_any_antibiotic, 3L)
   expect_equal(nc$pooled_share, 100 / 3)
-  expect_equal(nc$ci_lower_share, stats::qbeta(0.025, 1, 2 + 1) * 100)
-  expect_equal(nc$ci_upper_share, stats::qbeta(0.975, 2, 2) * 100)
+  expect_true(is.na(nc$ci_lower_share))
+  expect_true(is.na(nc$ci_upper_share))
 })
 
 test_that("the utilization table leaves the share empty where no patient received any antibiotic", {
@@ -3582,17 +3746,16 @@ test_that("the utilization table without quartiles leaves out the share quartile
 # as a per cent, with Clopper-Pearson on the effective days and the
 # departments' quartiles over each department's own substance-days.
 
-test_that("the usage-density table gives the Access share with its interval on Kish's effective number", {
+test_that("the usage-density table gives the reference Access share no interval where the one department leaves no design effect", {
   # One department of five infants, every stay 40 patient-days: two infants
   # given 10 days of the Access substance J01CA04 (20 Access days), two given
   # 20 days of J01CF04, for which the fixture's AWaRe metadata names no
   # category (40 not-classified days), and one given 40 days of the Watch
   # substance J01XA02 - 20 of 100 substance-days, 20 per cent. The one
-  # department leaves no design effect to estimate, so the interval is
-  # Clopper-Pearson on Kish's effective number of the infants over their
-  # substance-days (API design §13.1.4 item 3): (10+10+20+20+40)^2 over
-  # 10^2+10^2+20^2+20^2+40^2, on which the share's 20 days stand as 20 times
-  # that number over 100.
+  # department leaves no design effect to estimate, and a reference's
+  # pooled figure from fewer than two departments stands without an
+  # interval there (API design §13.1.4 item 2); Kish's fallback (item 3)
+  # belongs to the department's own row.
   ds <- make_patient_entry_test_ds(
     n_dep = 1L, patients_per_department = 5L, stay_days = 40L,
     entries = tibble::tibble(
@@ -3609,12 +3772,8 @@ test_that("the usage-density table gives the Access share with its interval on K
                c("nc", "access_share"))
   expect_equal(row$n, 20L)
   expect_equal(row$pooled, 20)
-  kish <- (10 + 10 + 20 + 20 + 40)^2 / (10^2 + 10^2 + 20^2 + 20^2 + 40^2)
-  effective <- 20 * kish / 100
-  expect_equal(row$ci_lower,
-               stats::qbeta(0.025, effective, kish - effective + 1) * 100)
-  expect_equal(row$ci_upper,
-               stats::qbeta(0.975, effective + 1, kish - effective) * 100)
+  expect_true(is.na(row$ci_lower))
+  expect_true(is.na(row$ci_upper))
   # The one department enters the row's quartiles with its 100 substance-days,
   # and the quartiles stay hidden below five departments.
   expect_equal(row$quartile_departments, 1L)

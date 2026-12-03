@@ -23,10 +23,12 @@ classified (\code{nc}) row of the substance-days its AWaRe metadata gives
 no category and the Access share (\code{access_share}) of those days over all
 substance-days, Not classified included, always included. The Access
 share's row counts the Access substance-days in \code{n} and gives their per
-cent of all substance-days in \code{pooled}; its interval is Clopper-Pearson on
-the days divided by the design effect of their clustering in the
-departments, or by Kish's effective number of the dataset's patients where
-the departments leave no design effect to estimate. The row is empty where
+cent of all substance-days in \code{pooled}; its interval is Clopper-Pearson
+on the days divided by the design effect of their clustering in the
+departments, and, where a department's own figure leaves no design
+effect to estimate, on Kish's effective number of the dataset's
+patients; a reference's figure there stands without an interval. The
+row is empty where
 the dataset holds no substance-days, and a reference's pooled 0 and pooled
 share of 100 per cent stand without bounds, which leave no variance to
 estimate a design effect from; a department's own row keeps its interval

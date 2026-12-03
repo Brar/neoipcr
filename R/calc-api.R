@@ -394,6 +394,17 @@ calculate_department_data <- function(x, use_cache = TRUE) {
 
   ds_opts <- serializable_dataset_options(
     x$metadata$dataset_options, keep_department_filter = TRUE)
+  # Kish's effective number of the department's patients over their
+  # patient-days, which a backfilled 0 of the antibiotic table's rows
+  # takes as the dataset's own 0 does (§13.1.3, API design §13.1.4
+  # item 3); the benchmark reads it from the metadata. No patient-day
+  # leaves no number to estimate.
+  kish_effective_patients <- if (rt$patient_days > 0)
+    .kish_effective_number(get_risk_time(
+      x, group_cols = "patient_key", use_cache = use_cache)$patient_days)
+  else
+    NA_real_
+
   assert_serializable_dataset_options(ds_opts, allow_department_filter = TRUE)
 
   structure(
@@ -408,7 +419,8 @@ calculate_department_data <- function(x, use_cache = TRUE) {
         effective_analysis_period = get_effective_analysis_period(x),
         hospitals = x$metadata$hospitals,
         departments = x$metadata$departments,
-        countries = get_countries_with_wb_class(x)
+        countries = get_countries_with_wb_class(x),
+        kish_effective_patients = kish_effective_patients
       ),
       birth_weight_figure = get_birthweight_figure_data(x),
       gestational_age_figure = get_gestational_age_figure_data(x),
@@ -499,7 +511,9 @@ calculate_department_data <- function(x, use_cache = TRUE) {
 #' The joined antibiotic utilization table holds each side's count of
 #' patients given any antibiotic in `n_any_antibiotic`, the same in every
 #' row of that side, the rows backfilled from the other side included; a
-#' side whose antibiotic table holds no row reads 0 there.
+#' side whose antibiotic table holds no row reads 0 there. A row the other
+#' side holds alone reads a share of 0 over that count, with Clopper-
+#' Pearson's bounds on a department's side and none on a reference's.
 #'
 #' The tables whose rows are infectious agents are joined on `node_id`, within
 #' the resistance category `abr` where they have one, and take the order of
@@ -596,6 +610,18 @@ get_benchmark_data <- function(...) {
   # Which of the datasets are reference datasets: a backfilled 0 on one of
   # their sides takes no interval (API design §13.1.4 item 2).
   is_reference <- vapply(x, is_neoipcr_ref_ds, logical(1))
+  # Each dataset's Kish effective number of its patients, which the fill
+  # of a department side's antibiotic rows reads so that its backfilled 0
+  # takes its row's own method on it, as the department's own 0 does
+  # (§13.1.3). A reference dataset carries no such number, and a
+  # department dataset serialized before the slot existed gives no way to
+  # derive it: NEOIPC-PERMANENT(kish-from-metadata), see
+  # fix_zero_event_ci().
+  kish_patients <- vapply(
+    x, \(d) {
+      k <- d[["metadata"]][["kish_effective_patients"]]
+      if (is.null(k)) NA_real_ else as.numeric(k)
+    }, numeric(1))
 
   # The columns that each table holds of the datasets not joined into it,
   # which stay empty whatever a later dataset's join fills in.
@@ -756,7 +782,7 @@ get_benchmark_data <- function(...) {
         # the rows it lacks takes that count, not a 0: the value the
         # side's matched rows carry, or 0 where its table holds no row at
         # all, which is a dataset that gave no patient an antibiotic.
-        for (sfx in suffixes[suffixes != ""]) {
+        for (sfx in suffixes) {
           any_col <- paste0("n_any_antibiotic", sfx)
           if (any_col %in% names(output$antibiotic_utilization_table)) {
             table <- output$antibiotic_utilization_table[[any_col]]
@@ -767,10 +793,45 @@ get_benchmark_data <- function(...) {
           }
         }
 
+        # A row only the other side holds is a row whose patients
+        # received nothing of its substance or group: 0 of the side's
+        # patients given any antibiotic, which reads a share of 0 per
+        # cent, not an empty share (§13.1.3). The department's side
+        # takes Clopper-Pearson's interval on 0 of that count; a
+        # reference's stands without bounds, as its pooled 0 leaves no
+        # design effect to estimate (§13.1.4 item 2).
+        for (i in seq_along(suffixes)) {
+          sfx <- suffixes[[i]]
+          n_col <- paste0("n_receiving", sfx)
+          any_col <- paste0("n_any_antibiotic", sfx)
+          share_col <- paste0("pooled_share", sfx)
+          lo_col <- paste0("ci_lower_share", sfx)
+          hi_col <- paste0("ci_upper_share", sfx)
+          tbl <- output$antibiotic_utilization_table
+          if (!all(c(n_col, any_col, share_col, lo_col, hi_col) %in%
+                   names(tbl)))
+            next
+          zero <- !is.na(tbl[[n_col]]) & tbl[[n_col]] == 0L &
+            !is.na(tbl[[any_col]]) & tbl[[any_col]] > 0L &
+            is.na(tbl[[share_col]])
+          if (!any(zero))
+            next
+          tbl[[share_col]][zero] <- 0
+          if (!is_reference[[i]]) {
+            tbl[[lo_col]][zero] <- 0
+            tbl[[hi_col]][zero] <- vapply(
+              tbl[[any_col]][zero],
+              \(n) .clopper_pearson_ci(0L, n, scale = 100)$upper,
+              numeric(1))
+          }
+          output$antibiotic_utilization_table <- tbl
+        }
+
         output$antibiotic_utilization_table <- fix_zero_event_ci(
           output$antibiotic_utilization_table, suffixes,
           denominator_tbl = denominators$n_patient_days,
-          multiplier = 1000, reference = is_reference)
+          multiplier = 1000, reference = is_reference,
+          kish = kish_patients, row_type = "row_type")
 
         # Re-sort after merge: ATC5 group, then header before substances
         output$antibiotic_utilization_table <-
@@ -792,8 +853,9 @@ get_benchmark_data <- function(...) {
           dplyr::full_join(tbl, dplyr::join_by("pro_cat")) |>
           # The counts backfill to 0; `fix_zero_event_ci()` fills a named
           # side's backfilled pooled rate over that side's own patients,
-          # and none over 0 patients. A side carrying no name suffix keeps
-          # its backfilled rate empty, as the fill skips the empty suffix.
+          # and none over 0 patients; an unnamed side takes no fill, as
+          # the fill loops over the named suffixes alone, so its rate
+          # columns stay as the join left them.
           dplyr::mutate(
             dplyr::across(
               !tidyselect::matches("^q|^ci_|^pooled", ignore.case = F),
@@ -1075,19 +1137,29 @@ ensure_quartile_cols <- function(df) {
 # fill leaves a row one dataset holds with a count of 0 and no rate or
 # interval on the other's side. Where that side's own denominator is known
 # and above 0, the row is a rate of 0 over those patient-days, not an empty
-# cell; which interval it takes is the edition's. A department dataset's
-# backfilled 0 keeps the Poisson interval over that denominator (§13.1.3);
-# a reference dataset's stands without one, as the reference table gives no
-# interval where no design effect is estimable (§13.1.4 item 2).
+# cell; which interval it takes is the edition's and the row's. A department
+# dataset's backfilled 0 takes its row's own method on the department's Kish
+# effective number of its patients (§13.1.3): Clopper-Pearson for a
+# substance, a share of the patient-days, and the gamma interval for a
+# group, a ratio of days of therapy over them (§13.1.4 item 4). The `kish`
+# number of the side's dataset and the `row_type` column naming each row's
+# kind give it both; where the number is absent or the table names no row
+# kinds, the exact Poisson over the denominator stands, and a reference
+# dataset's backfilled 0 stands without an interval, as the reference table
+# gives no interval where no design effect is estimable (§13.1.4 item 2).
 # `reference` says per suffix which side is a reference dataset's, a side it
 # leaves out counting as a department's. Where the denominator is 0 or
 # absent, the rate and its bounds stay empty: a 0 rate would claim an
-# exposure not there.
+# exposure not there. NEOIPC-PERMANENT(kish-from-metadata): a department
+# dataset serialized before its metadata carried the Kish number gives no
+# way to derive it afterwards, and such collected datasets outlive every
+# deployment, so the exact Poisson stands for them and nothing removes it.
 fix_zero_event_ci <- function(tbl, suffixes, denominator_tbl,
                               denom_prefix = "total",
                               n_prefix = "n",
                               multiplier = 100,
-                              reference = NULL) {
+                              reference = NULL,
+                              row_type = NULL, kish = NULL) {
   if (is.null(reference))
     reference <- rep_len(FALSE, length(suffixes))
   for (i in which(suffixes != "")) {
@@ -1104,10 +1176,34 @@ fix_zero_event_ci <- function(tbl, suffixes, denominator_tbl,
         if (pooled_col %in% names(tbl))
           tbl[[pooled_col]][zero] <- 0
         if (!reference[i]) {
-          ci <- neoipc_poisson_ci(0, denominator_tbl[[d_col]],
-                                  multiplier = multiplier)
-          tbl[[ci_lo]][zero] <- ci$lower
-          tbl[[ci_hi]][zero] <- ci$upper
+          side_kish <- if (!is.null(row_type) && !is.null(kish) &&
+                           row_type %in% names(tbl) && i <= length(kish))
+            kish[[i]]
+          else
+            NA_real_
+          if (isTRUE(side_kish > 0)) {
+            # The row's own method on the department's Kish effective
+            # number of its patients, so that the same 0 in the same
+            # column reads one bound, as the department's own 0 does.
+            kinds <- as.character(tbl[[row_type]])
+            rows_substance <- zero & !is.na(kinds) & kinds == "substance"
+            rows_group <- zero & !is.na(kinds) & kinds == "atc5"
+            if (any(rows_substance)) {
+              ci <- .clopper_pearson_ci(0, side_kish, scale = multiplier)
+              tbl[[ci_lo]][rows_substance] <- ci$lower
+              tbl[[ci_hi]][rows_substance] <- ci$upper
+            }
+            if (any(rows_group)) {
+              ci <- .gamma_rate_ci(0, side_kish, multiplier = multiplier)
+              tbl[[ci_lo]][rows_group] <- ci$lower
+              tbl[[ci_hi]][rows_group] <- ci$upper
+            }
+          } else {
+            ci <- neoipc_poisson_ci(0, denominator_tbl[[d_col]],
+                                    multiplier = multiplier)
+            tbl[[ci_lo]][zero] <- ci$lower
+            tbl[[ci_hi]][zero] <- ci$upper
+          }
         }
       }
     }

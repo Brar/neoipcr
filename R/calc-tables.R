@@ -234,10 +234,12 @@ usage_density_access_share_level <- "access_share"
 #'  no category and the Access share (`access_share`) of those days over all
 #'  substance-days, Not classified included, always included. The Access
 #'  share's row counts the Access substance-days in `n` and gives their per
-#'  cent of all substance-days in `pooled`; its interval is Clopper-Pearson on
-#'  the days divided by the design effect of their clustering in the
-#'  departments, or by Kish's effective number of the dataset's patients where
-#'  the departments leave no design effect to estimate. The row is empty where
+#'  cent of all substance-days in `pooled`; its interval is Clopper-Pearson
+#'  on the days divided by the design effect of their clustering in the
+#'  departments, and, where a department's own figure leaves no design
+#'  effect to estimate, on Kish's effective number of the dataset's
+#'  patients; a reference's figure there stands without an interval. The
+#'  row is empty where
 #'  the dataset holds no substance-days, and a reference's pooled 0 and pooled
 #'  share of 100 per cent stand without bounds, which leave no variance to
 #'  estimate a design effect from; a department's own row keeps its interval
@@ -389,12 +391,15 @@ get_usage_density_rate_table <- function(
 # health as a whole, not the care of high-risk neonates. Its interval is
 # Clopper-Pearson on the effective days: the design effect of the substance-days
 # clustering in the departments (§13.1.4 item 2) divides both sides, and, where
-# the departments leave no design effect to estimate, Kish's effective number of
-# the dataset's patients over their substance-days takes it (item 3). A dataset
-# without substance-days has no rate. The pooled 0 and the pooled share of 100
-# per cent of a reference (`reference`) leave no variance to estimate a design
-# effect from and stand without an interval (item 2); a department's own row
-# keeps its interval there (§13.1.3), taking Kish's fallback (item 3).
+# the departments leave no design effect to estimate, Kish's effective
+# number of the dataset's patients over their substance-days takes it, in
+# the department edition alone (item 3); a reference's figure there stands
+# without an interval, which item 2 reaches only where a design effect is
+# estimable. A dataset without substance-days has no rate. The pooled 0
+# and the pooled share of 100 per cent of a reference (`reference`) leave
+# no variance to estimate a design effect from and stand without an
+# interval (item 2); a department's own row keeps its interval there
+# (§13.1.3), taking Kish's fallback (item 3).
 .usage_access_share_row <- function(x, risk_time, use_cache, reference = TRUE) {
   aware <- as.matrix(risk_time[, paste0(aware_levels, "_days"), drop = FALSE])
   access <- sum(aware[, "a_days"])
@@ -413,17 +418,23 @@ get_usage_density_rate_table <- function(
     effect <- .design_effect(
       dept_aware[dept_total > 0, "a_days"], dept_total[dept_total > 0],
       family = "binomial")
-    bounds <- if (identical(effect$status, "ok")) {
-      .clopper_pearson_ci(access / effect$effect, total / effect$effect,
-                          scale = 100)
-    } else {
+    if (identical(effect$status, "ok")) {
+      bounds <- .clopper_pearson_ci(access / effect$effect,
+                                    total / effect$effect, scale = 100)
+      ci_lower <- bounds$lower
+      ci_upper <- bounds$upper
+    } else if (!reference) {
+      # The Kish fallback belongs to the department edition alone: item 2
+      # gives a reference's figure, which no design effect is estimated
+      # from, no interval.
       kish <- .kish_effective_number(rowSums(as.matrix(get_risk_time(
         x, group_cols = "patient_key", use_cache = use_cache)[,
         paste0(aware_levels, "_days"), drop = FALSE])))
-      .clopper_pearson_ci(access * kish / total, kish, scale = 100)
+      bounds <- .clopper_pearson_ci(access * kish / total, kish,
+                                    scale = 100)
+      ci_lower <- bounds$lower
+      ci_upper <- bounds$upper
     }
-    ci_lower <- bounds$lower
-    ci_upper <- bounds$upper
   }
 
   tibble::tibble(
@@ -462,11 +473,13 @@ get_usage_density_rate_table <- function(
 # estimated from, its rows at a pooled 0, a share of 100 per cent, fewer
 # than two departments contributing a positive denominator, and a
 # not-estimable design effect included; a department's figure keeps its
-# interval (§13.1.3), the group's rate standing at the raw counts, where
-# the gamma interval is the exact Poisson one, and the substance's share on
-# Kish's effective number of the dataset's patients (item 3). Before either
-# edition and both branches, a substance whose days exceed the patient-days
-# has no interval (§13.1.2), and neither has any row without patient-days.
+# interval (§13.1.3), the group's rate and the substance's share both
+# standing on Kish's effective number of the dataset's patients, which the
+# group's gamma interval divides and the substance's share counts
+# (item 3).
+# Before either edition and both branches, a substance whose days exceed
+# the patient-days has no interval (§13.1.2), and neither has any row
+# without patient-days.
 .utilization_pooled_ci <- function(x, counts, patient_days, rows, use_cache,
                                    reference = TRUE) {
   if (nrow(rows) == 0L)
@@ -515,7 +528,11 @@ get_usage_density_rate_table <- function(
           .gamma_rate_ci(n / ratio_effect, patient_days / ratio_effect,
                          multiplier = 1000)
         else
-          .gamma_rate_ci(n, patient_days, multiplier = 1000)
+          # The department edition's group of a rate, without a design
+          # effect to divide by, stands on the Kish effective number its
+          # substances' shares take (§13.1.4 item 4).
+          .gamma_rate_ci(n * kish / patient_days, kish,
+                         multiplier = 1000)
       } else if (n > patient_days) {
         # A share whose days exceed their denominator has no interval
         # (§13.1.2) on either of its branches: the guard precedes the
@@ -545,9 +562,13 @@ get_usage_density_rate_table <- function(
 # dataset's patients with any substance entry, the same in every row,
 # `pooled_share`, the first over the second times 100, empty where no
 # patient received any antibiotic, and its interval `ci_lower_share` and
-# `ci_upper_share`: Clopper-Pearson on the counts, since the patients are
-# counted once each, which makes every patient their own cluster and the
-# design effect 1 (§13.1.4 item 4). The departments' quartiles of the
+# `ci_upper_share`: for a department's own table (`reference` false)
+# Clopper-Pearson on the counts at a design effect of 1, since the
+# patients are counted once each, which makes every patient their own
+# cluster (§13.1.4 item 4); a reference's share divides the counts by the
+# CR2 design effect of the patients clustering in the departments with a
+# patient given any antibiotic (item 2), and stands without an interval
+# where that effect is not estimable. The departments' quartiles of the
 # share, `q1_share` to `q3_share`, take a department holding at least the
 # 5 patients given any antibiotic `quartile_minimum_denominator` gives a
 # count denominator, at a share of 0 where none of its patients received
@@ -560,7 +581,8 @@ get_usage_density_rate_table <- function(
 # and the department of its stay come from
 # get_substance_receiving_patients(), which counts an entry as it is
 # entered, whether or not it records days.
-.utilization_share_columns <- function(x, keys, use_cache = TRUE) {
+.utilization_share_columns <- function(x, keys, use_cache = TRUE,
+                                       reference = TRUE) {
   receiving <- get_substance_receiving_patients(
     x, level = "substance", group_cols = "enrollment_department_key",
     use_cache = use_cache)
@@ -607,18 +629,7 @@ get_usage_density_rate_table <- function(
     dplyr::mutate(
       pooled_share = .data$n_receiving /
         dplyr::na_if(.data$n_any_antibiotic, 0L) * 100)
-  bounds <- purrr::pmap(
-    pooled[c("n_receiving", "n_any_antibiotic")],
-    function(n_receiving, n_any_antibiotic) {
-      if (n_any_antibiotic == 0L)
-        return(tibble::tibble(ci_lower_share = NA_real_,
-                              ci_upper_share = NA_real_))
-      ci <- .clopper_pearson_ci(n_receiving, n_any_antibiotic, scale = 100)
-      tibble::tibble(ci_lower_share = ci$lower, ci_upper_share = ci$upper)
-    }) |>
-    purrr::list_rbind(
-      ptype = tibble::tibble(ci_lower_share = numeric(),
-                          ci_upper_share = numeric()))
+
 
   # The departments' shares: every department of the risk time enters
   # every row's grid, at a share of 0 where none of its patients received
@@ -645,6 +656,57 @@ get_usage_density_rate_table <- function(
     dplyr::mutate(n_receiving = dplyr::coalesce(.data$n_receiving, 0L)) |>
     dplyr::left_join(department_denominators, by = "department_key",
                      na_matches = "na")
+
+  # The reference's share divides the counts by the CR2 design effect of
+  # the patients clustering in the departments with a patient given any
+  # antibiotic (§13.1.4 item 2); a department's own share stands at the
+  # raw counts, the patients their own clusters (item 4).
+  entered <- counts |>
+    dplyr::filter(!is.na(.data$n_any_antibiotic),
+                  .data$n_any_antibiotic > 0)
+  effects <- if (nrow(entered) == 0L)
+    # No department gives a patient any antibiotic: no design effect
+    # stands anywhere, so the rows carry no effects to divide by and the
+    # bounds pmap reads them all as empty.
+    tibble::tibble(row_id = character(), row_type = character(),
+                   share_ok = logical(), share_effect = numeric())
+  else
+    entered |>
+    dplyr::summarise(
+      share = list(.design_effect(.data$n_receiving,
+                                  .data$n_any_antibiotic,
+                                  family = "binomial")),
+      .by = c("row_id", "row_type")) |>
+    dplyr::mutate(
+      share_ok = purrr::map_lgl(.data$share, ~ identical(.x$status, "ok")),
+      share_effect = purrr::map_dbl(.data$share, ~ .x$effect)) |>
+    dplyr::select("row_id", "row_type", "share_ok", "share_effect")
+  bounds <- purrr::pmap(
+    pooled |>
+      dplyr::left_join(effects, by = c("row_id", "row_type"),
+                       na_matches = "na") |>
+      dplyr::select("n_receiving", "n_any_antibiotic", "share_ok",
+                    "share_effect"),
+    function(n_receiving, n_any_antibiotic, share_ok, share_effect) {
+      if (n_any_antibiotic == 0L)
+        return(tibble::tibble(ci_lower_share = NA_real_,
+                              ci_upper_share = NA_real_))
+      if (!reference) {
+        ci <- .clopper_pearson_ci(n_receiving, n_any_antibiotic,
+                                  scale = 100)
+      } else if (!isTRUE(share_ok)) {
+        return(tibble::tibble(ci_lower_share = NA_real_,
+                              ci_upper_share = NA_real_))
+      } else {
+        ci <- .clopper_pearson_ci(n_receiving / share_effect,
+                                  n_any_antibiotic / share_effect,
+                                  scale = 100)
+      }
+      tibble::tibble(ci_lower_share = ci$lower, ci_upper_share = ci$upper)
+    }) |>
+    purrr::list_rbind(
+      ptype = tibble::tibble(ci_lower_share = numeric(),
+                          ci_upper_share = numeric()))
 
   entering <- counts |>
     dplyr::filter(!is.na(.data$n_any_antibiotic),
@@ -729,9 +791,9 @@ get_usage_density_rate_table <- function(
 #'  estimate, the rows at a pooled 0, a substance share of 100 per cent,
 #'  a figure to which fewer than two departments contribute patient-days,
 #'  and a not-estimable design effect included; a department's own figure
-#'  keeps its interval there, the group's rate standing at the raw counts,
-#'  where the gamma interval is the exact Poisson one, and the substance's
-#'  share on Kish's effective number of the dataset's patients. Both
+#'  keeps its interval there, the group's rate and the substance's share
+#'  both standing on Kish's effective number of the dataset's patients.
+#'  Both
 #'  editions leave the bounds empty where a substance's days exceed the
 #'  patient-days, and where the pooled patient-days are 0. With
 #'  `include_quartiles`, the departments' quartiles of the rate
@@ -747,10 +809,13 @@ get_usage_density_rate_table <- function(
 #'  Each row also carries the patients the entries of its substance or group
 #'  record (`n_receiving`), the patients with any antibiotic entry
 #'  (`n_any_antibiotic`, the same in every row), their share as a per cent
-#'  (`pooled_share`, empty where no patient received any antibiotic) with
-#'  its Clopper-Pearson interval at a design effect of 1
-#'  (`ci_lower_share`, `ci_upper_share`), and the departments' quartiles of
-#'  that share (`q1_share` to `q3_share`), their order-statistic interval
+#'  (`pooled_share`, empty where no patient received any antibiotic) with its
+#'  Clopper-Pearson interval (`ci_lower_share`, `ci_upper_share`): at a
+#'  design effect of 1 in a department's own table, on the counts divided
+#'  by the CR2 design effect of the patients clustering in the departments
+#'  in a reference's, empty there wherever that effect is not estimable.
+#'  With `include_quartiles`, the departments' quartiles of that share
+#'  (`q1_share` to `q3_share`), their order-statistic interval
 #'  (`q1_share_ci_lower` to `q3_share_ci_upper`) and their entering count
 #'  (`share_quartile_departments`); a department enters a row's share
 #'  quartiles with at least 5 of its patients given any antibiotic, and
@@ -849,9 +914,6 @@ get_antibiotic_utilization_table <- function(
       total = .data$patient_days,
       .keep = "none")
 
-  # Every substance and group with an entry keeps its row, at 0 known days
-  # where all its entries lack days. The rate stands per 1000 patient-days,
-  # as the protocol's text gives it (API design §13.7).
   # The share columns beside either edition: the quartiles and their
   # entering count stand only where the quartiles are asked for, as the
   # rate quartiles beside them do.
@@ -859,13 +921,17 @@ get_antibiotic_utilization_table <- function(
     "ci_lower_share", "ci_upper_share",
     if (include_quartiles) share_quartile_cols)
 
+  # Every substance and group with an entry keeps its row, at 0 known days
+  # where all its entries lack days. The rate stands per 1000 patient-days,
+  # as the protocol's text gives it (API design §13.7).
   r <- dplyr::bind_rows(atc5_totals, substance_totals) |>
     dplyr::mutate(
       pooled = .data$n / dplyr::na_if(patient_days, 0L) * 1000) |>
     (\(d) dplyr::bind_cols(
       d, .utilization_pooled_ci(x, counts, patient_days, d, use_cache,
                                reference = include_quartiles),
-      .utilization_share_columns(x, d, use_cache = use_cache)))()
+      .utilization_share_columns(x, d, use_cache = use_cache,
+                                   reference = include_quartiles)))()
 
   if (include_quartiles) {
     # Every department with the minimum of its patient-days enters every
