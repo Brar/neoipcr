@@ -884,3 +884,113 @@ test_that("the completion never leaves a presence marker in a benchmark table", 
   for (bench in cases)
     expect_false(has_marker(bench))
 })
+
+test_that("withholding the first reference row whole does not deny a lacking row its shared denominator", {
+  # A row withheld whole is held, so `shared()` may draw a lacking row's
+  # denominator from it; its measures are missing, so `shared()` must take the
+  # first reported value, not the first held row's. Drop a node the reference
+  # then lacks, withhold the first real row whole: the lacking row still shares
+  # the denominator the plain merge gave it, not a missing one.
+  ds <- make_infectious_agent_calc_test_ds()
+  slot <- "infectious_agent_detection_rate_per_agent_table"
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  ref[[slot]] <- ref[[slot]][ref[[slot]]$node_id != "parasites", ]
+  plain <- get_benchmark_data(own = own, ref = ref)
+  withheld <- withhold_cells(
+    ref, slot, part = "",
+    keys = c(node_id = "gram_reaction|positive", group = "Gram-positive"))
+  merged <- get_benchmark_data(own = own, ref = withheld)
+  kp <- which(plain[[slot]]$node_id == "parasites")
+  k <- which(merged[[slot]]$node_id == "parasites")
+  expect_length(k, 1L)
+  expect_false(is.na(merged[[slot]]$total_ref[k]))
+  expect_equal(merged[[slot]]$total_ref[k], plain[[slot]]$total_ref[k])
+  expect_equal(merged[[slot]]$ci_upper_ref[k], plain[[slot]]$ci_upper_ref[k])
+})
+
+test_that("withholding a reference incidence count and lower bound keeps its real upper bound", {
+  # A part coordinate blanks only the measures it names, so the reference's real
+  # `ci_upper` survives the join. A present row with a withheld count must not be
+  # zero-filled and recomputed as a zero-event row: that would overwrite the real
+  # upper bound with the zero-event one while leaving it unmarked. `n_ref` and the
+  # withheld `ci_lower_ref` go missing; the unmarked `ci_upper_ref` stays the plain
+  # merge's value.
+  ds <- make_calc_test_ds()
+  idr <- "incidence_density_rate_table"
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  plain <- get_benchmark_data(own = own, ref = ref)
+  pk <- which(plain[[idr]]$inf == "si")
+  expect_gt(plain[[idr]]$n_ref[pk], 0)
+  withheld <- withhold_cells(ref, idr, part = "n", keys = c(inf = "si"))
+  withheld <- withhold_cells(withheld, idr, part = "ci_lower", keys = c(inf = "si"))
+  merged <- get_benchmark_data(own = own, ref = withheld)
+  k <- which(merged[[idr]]$inf == "si")
+  expect_true(is.na(merged[[idr]]$n_ref[k]))
+  expect_true(is.na(merged[[idr]]$ci_lower_ref[k]))
+  expect_equal(merged[[idr]]$ci_upper_ref[k], plain[[idr]]$ci_upper_ref[pk])
+})
+
+test_that("a reference row the reference genuinely lacks still gets its zero-event bounds", {
+  # The presence marker's job is to spare a present withheld row from the
+  # zero-event fill, not a row the reference does not report. Drop a row the
+  # department has from the reference: it is lacking, and keeps the zero-event
+  # interval and zero count the plain merge gives it.
+  ds <- make_calc_test_ds()
+  idr <- "incidence_density_rate_table"
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  ref[[idr]] <- ref[[idr]][as.character(ref[[idr]]$inf) != "si", ]
+  plain <- get_benchmark_data(own = own, ref = ref)
+  k <- which(plain[[idr]]$inf == "si")
+  expect_length(k, 1L)
+  expect_equal(plain[[idr]]$n_ref[k], 0L)
+  expect_equal(plain[[idr]]$ci_lower_ref[k], 0)
+  expect_false(is.na(plain[[idr]]$ci_upper_ref[k]))
+})
+
+test_that("the surgery table's zero-event fill respects the presence marker both ways", {
+  # Surgery's zero-fill matches every non-`q`/`ci` column, so it must leave every
+  # dataset's presence marker alone: coercing a marker fills a row one dataset
+  # lacks as reported and denies it the zero-event interval, and reporting a
+  # withheld row leaves it to be recomputed as a zero-event one. A row the
+  # department lacks still gets its zero-event bounds; the reference's row with a
+  # withheld count keeps its real upper bound.
+  ds <- make_calc_test_ds()
+  srt <- "surgery_rate_table"
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  head_lacking <- own[[srt]]$pro_cat[1]
+  own[[srt]] <- own[[srt]][own[[srt]]$pro_cat != head_lacking, ]
+  plain <- get_benchmark_data(own = own, ref = ref)
+  khl <- which(plain[[srt]]$pro_cat == head_lacking)
+  expect_equal(plain[[srt]]$n_own[khl], 0L)
+  expect_equal(plain[[srt]]$ci_lower_own[khl], 0)
+  expect_false(is.na(plain[[srt]]$ci_upper_own[khl]))
+  withheld <- withhold_cells(
+    ref, srt, part = "n", keys = c(pro_cat = "overall"))
+  withheld <- withhold_cells(
+    withheld, srt, part = "ci_lower", keys = c(pro_cat = "overall"))
+  merged <- get_benchmark_data(own = own, ref = withheld)
+  wo <- which(plain[[srt]]$pro_cat == "overall")
+  mw <- which(merged[[srt]]$pro_cat == "overall")
+  expect_true(is.na(merged[[srt]]$n_ref[mw]))
+  expect_equal(merged[[srt]]$ci_upper_ref[mw], plain[[srt]]$ci_upper_ref[wo])
+})
+
+test_that("the stale withheld mark's refusal names a repair that works", {
+  # `withhold_cells()` checks the dataset before blanking, so a dataset already
+  # holding a stale mark fails the same check with the same message. Advice that
+  # says to blank the cell with `withhold_cells()` is circular on that dataset;
+  # the repair must be dropping the mark or recalculating.
+  ref <- calculate_reference_data(make_calc_test_ds(), use_cache = FALSE)
+  ref$withheld <- neoipcr:::withheld_mark(
+    ref$withheld, "incidence_density_rate_table", keys = c(inf = "bsi"))
+  msg <- expect_error(
+    neoipcr:::check_neoipcr_rep_ds(ref), class = "neoipcr_withheld_value")
+  advice <- conditionMessage(msg)
+  expect_false(grepl("Blank the cell with `withhold_cells()`", advice, fixed = TRUE))
+  expect_true(grepl("recalculate", advice, fixed = TRUE) ||
+                grepl("drop", advice, fixed = TRUE))
+})

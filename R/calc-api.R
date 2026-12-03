@@ -549,6 +549,21 @@ calculate_department_data <- function(x, use_cache = TRUE) {
 #'  `reconciliationSummary` do. `not_comparable` holds one row per table and
 #'  dataset not joined: `table`, the table's slot, and `dataset`, the dataset's
 #'  name.
+# Add the presence marker to the dataset's own table `tbl` (already suffixed by
+# `suffix`), TRUE for every row the dataset reports and FALSE where it has no `n`
+# to report, so the zero-event fill and `fix_zero_event_ci()` touch only the rows
+# the dataset lacks after the join, never a row it withholds a count from. The
+# join zero-fills a blanked `n` exactly as it fills a row the dataset lacks;
+# presence is read from the dataset's own `n`, before the join, so a withheld count
+# keeps its real upper bound. The global strip in `get_benchmark_data()` removes
+# the marker once every join has run.
+.mark_present_rows <- function(tbl, suffix) {
+  n_col <- tbl[[paste0("n", suffix)]]
+  marker <- if (is.null(n_col)) rep(FALSE, nrow(tbl)) else !is.na(n_col)
+  tbl[[paste0(neoipcr_row_present_column, suffix)]] <- marker
+  tbl
+}
+
 #' @export
 get_benchmark_data <- function(...) {
   x <- list(...)
@@ -663,7 +678,9 @@ get_benchmark_data <- function(...) {
     if (!is.na(joins[["usage_density_rate_table"]])) {
       tbl <- ds$usage_density_rate_table
       tbl <- tbl |>
-        dplyr::rename_with(~ paste0(.x, suffix), !"factor")
+        dplyr::rename_with(~ paste0(.x, suffix),
+                           !dplyr::any_of("factor"))
+      tbl <- .mark_present_rows(tbl, suffix)
 
       if (is.null(output$usage_density_rate_table)) {
         output$usage_density_rate_table <- tbl
@@ -689,7 +706,8 @@ get_benchmark_data <- function(...) {
         output$usage_density_rate_table <- fix_zero_event_ci(
           output$usage_density_rate_table, suffixes,
           denominator_tbl = denominators$n_patient_days,
-          multiplier = 100)
+          multiplier = 100,
+          marker_columns = paste0(neoipcr_row_present_column, suffixes))
       }
     }
     if (!is.na(joins[["antibiotic_utilization_table"]])) {
@@ -697,6 +715,7 @@ get_benchmark_data <- function(...) {
       tbl <- ds$antibiotic_utilization_table |>
         dplyr::rename_with(~ paste0(.x, suffix),
                            !tidyselect::any_of(structural))
+      tbl <- .mark_present_rows(tbl, suffix)
 
       if (is.null(output$antibiotic_utilization_table)) {
         output$antibiotic_utilization_table <- tbl
@@ -731,7 +750,8 @@ get_benchmark_data <- function(...) {
         output$antibiotic_utilization_table <- fix_zero_event_ci(
           output$antibiotic_utilization_table, suffixes,
           denominator_tbl = denominators$n_patient_days,
-          multiplier = 100)
+          multiplier = 100,
+          marker_columns = paste0(neoipcr_row_present_column, suffixes))
 
         # Re-sort after merge: ATC5 group, then header before substances
         output$antibiotic_utilization_table <-
@@ -741,8 +761,10 @@ get_benchmark_data <- function(...) {
     }
     if (!is.na(joins[["surgery_rate_table"]])) {
       tbl <- ds$surgery_rate_table
+      surgery_marker <- paste0(neoipcr_row_present_column, suffix)
       tbl <- tbl |>
         dplyr::rename_with(~ paste0(.x, suffix), !"pro_cat")
+      tbl[[surgery_marker]] <- !is.na(tbl[[paste0("n", suffix)]])
 
       if (is.null(output$surgery_rate_table)) {
         output$surgery_rate_table <- tbl
@@ -753,7 +775,8 @@ get_benchmark_data <- function(...) {
           dplyr::full_join(tbl, dplyr::join_by("pro_cat")) |>
           dplyr::mutate(
             dplyr::across(
-              !tidyselect::matches("^q|^ci_", ignore.case = F),
+              !tidyselect::matches("^q|^ci_", ignore.case = FALSE) &
+                !tidyselect::starts_with(neoipcr_row_present_column),
               ~ tidyr::replace_na(.x, 0)),
             dplyr::across(
               c(dplyr::starts_with("ci_lower_"), dplyr::starts_with("ci_upper_")),
@@ -762,13 +785,15 @@ get_benchmark_data <- function(...) {
         output$surgery_rate_table <- fix_zero_event_ci(
           output$surgery_rate_table, suffixes,
           denominator_tbl = denominators$n_patients,
-          multiplier = 100)
+          multiplier = 100,
+          marker_columns = paste0(neoipcr_row_present_column, suffixes))
       }
     }
     if (!is.na(joins[["incidence_density_rate_table"]])) {
       tbl <- ds$incidence_density_rate_table
       tbl <- tbl |>
         dplyr::rename_with(~ paste0(.x, suffix), !"inf")
+      tbl <- .mark_present_rows(tbl, suffix)
 
       if (is.null(output$incidence_density_rate_table)) {
         output$incidence_density_rate_table <- tbl
@@ -789,7 +814,8 @@ get_benchmark_data <- function(...) {
         output$incidence_density_rate_table <- fix_zero_event_ci(
           output$incidence_density_rate_table, suffixes,
           denominator_tbl = denominators$n_patient_days,
-          multiplier = 1000)
+          multiplier = 1000,
+          marker_columns = paste0(neoipcr_row_present_column, suffixes))
       }
     }
     if (!is.na(joins[["dev_ass_incidence_density_rate_table"]])) {
@@ -1302,10 +1328,18 @@ ensure_quartile_cols <- function(df) {
 # upstream missing-level backfill.  A rate of 0 with a known denominator
 # has a valid CI (lower = 0, upper > 0). A denominator left empty, where the
 # dataset's counts were not joined, gives none.
+#
+# `marker_columns` are the presence markers, one per suffix, marking the rows a
+# dataset reports. A row a dataset reports with a withheld count reads as `n` 0
+# with a missing lower bound once the join zero-fills it, exactly like a row it
+# lacks; the marker keeps the fill off that row, so its real upper bound is not
+# overwritten with the zero-event one. Where a marker is absent, every `n` 0
+# row with a missing lower bound is a genuine zero-event row, as before.
 fix_zero_event_ci <- function(tbl, suffixes, denominator_tbl,
                               denom_prefix = "total",
                               n_prefix = "n",
-                              multiplier = 100) {
+                              multiplier = 100,
+                              marker_columns = NULL) {
   for (sfx in suffixes[suffixes != ""]) {
     n_col  <- paste0(n_prefix, sfx)
     ci_lo  <- paste0("ci_lower", sfx)
@@ -1314,6 +1348,11 @@ fix_zero_event_ci <- function(tbl, suffixes, denominator_tbl,
     if (all(c(n_col, ci_lo) %in% names(tbl)) &&
         d_col %in% names(denominator_tbl)) {
       zero <- !is.na(tbl[[n_col]]) & tbl[[n_col]] == 0 & is.na(tbl[[ci_lo]])
+      if (!is.null(marker_columns)) {
+        marker <- marker_columns[suffixes == sfx]
+        if (length(marker) == 1L && marker %in% names(tbl))
+          zero <- zero & is.na(tbl[[marker]])
+      }
       if (any(zero) && isTRUE(denominator_tbl[[d_col]] > 0)) {
         ci <- neoipc_poisson_ci(0, denominator_tbl[[d_col]],
                                  multiplier = multiplier)
@@ -1748,9 +1787,12 @@ neoipcr_row_present_column <- "neoipcr_withheld_row_present"
     if (!any(lacking))
       next
     # The value the dataset's rows `rows` share, `default` where it has none.
+    # The held rows include a row withheld whole, whose measures are missing; the
+    # shared value is the first one the dataset actually reports, not that row's.
     shared <- function(name, rows = held & !is.na(tbl$node_id),
                        default = 0L) {
       values <- tbl[[col(name)]][rows]
+      values <- values[!is.na(values)]
       if (length(values) > 0L) values[[1]] else default
     }
     quartile_departments <- col("quartile_departments")
@@ -2474,7 +2516,7 @@ withheld_is_withheld <- function(index, table, part = "",
         c(gettextf(
             "The calculated dataset still holds a value under the withheld coordinate %s.",
             paste0("`", cell$table, "`")),
-          "i" = gettext("Blank the cell with `withhold_cells()` so its measures become missing, or drop the stale mark.")),
+          "i" = gettext("Drop the stale coordinate from the dataset's `withheld` index, or recalculate the dataset and blank the cell with `withhold_cells()`.")),
         class = "neoipcr_withheld_value", call = call)
   }
   invisible(NULL)
