@@ -549,18 +549,28 @@ calculate_department_data <- function(x, use_cache = TRUE) {
 #'  `reconciliationSummary` do. `not_comparable` holds one row per table and
 #'  dataset not joined: `table`, the table's slot, and `dataset`, the dataset's
 #'  name.
-# Add the presence marker to the dataset's own table `tbl` (already suffixed by
-# `suffix`), TRUE for every row the dataset reports and FALSE where it has no `n`
-# to report, so the zero-event fill and `fix_zero_event_ci()` touch only the rows
-# the dataset lacks after the join, never a row it withholds a count from. The
-# join zero-fills a blanked `n` exactly as it fills a row the dataset lacks;
-# presence is read from the dataset's own `n`, before the join, so a withheld count
-# keeps its real upper bound. The global strip in `get_benchmark_data()` removes
-# the marker once every join has run.
-.mark_present_rows <- function(tbl, suffix) {
-  n_col <- tbl[[paste0("n", suffix)]]
-  marker <- if (is.null(n_col)) rep(FALSE, nrow(tbl)) else !is.na(n_col)
-  tbl[[paste0(neoipcr_row_present_column, suffix)]] <- marker
+# Mark the rows of the dataset's own table `tbl` (already suffixed by `suffix`)
+# that the dataset's withheld index marks, in the slot `table`, on its count or one
+# of its bounds, so `fix_zero_event_ci()` leaves those rows' intervals alone. The
+# index's keys match the unsuffixed key columns the own table keeps through
+# `rename_with()`; a whole-row or whole-table mark (an empty part) covers the count
+# too. A row the dataset reports with a zero count — a level its builder backfilled,
+# or a real zero — is not in the index, so it stays unmarked and keeps its
+# zero-event interval. The join zero-fills a blanked `n` exactly as it fills a row
+# the dataset lacks; reading the mark from the index, not the blanked figure, is
+# what tells a withheld count apart from that zero, so the withheld count keeps its
+# real upper bound. The global pass in `get_benchmark_data()` strips the marker once
+# every join has run.
+.mark_withheld_measure_rows <- function(tbl, suffix, index, table) {
+  marker <- rep(FALSE, nrow(tbl))
+  for (cell in .withheld_index_cells(index)) {
+    if (!identical(cell$table, table))
+      next
+    if (!(cell$part == "" || cell$part %in% c("n", "ci_lower", "ci_upper")))
+      next
+    marker <- marker | .withheld_row_matches(tbl, cell$keys)
+  }
+  tbl[[paste0(neoipcr_withheld_measure_column, suffix)]] <- marker
   tbl
 }
 
@@ -680,7 +690,8 @@ get_benchmark_data <- function(...) {
       tbl <- tbl |>
         dplyr::rename_with(~ paste0(.x, suffix),
                            !dplyr::any_of("factor"))
-      tbl <- .mark_present_rows(tbl, suffix)
+      tbl <- .mark_withheld_measure_rows(
+        tbl, suffix, ds[["withheld"]], "usage_density_rate_table")
 
       if (is.null(output$usage_density_rate_table)) {
         output$usage_density_rate_table <- tbl
@@ -707,7 +718,7 @@ get_benchmark_data <- function(...) {
           output$usage_density_rate_table, suffixes,
           denominator_tbl = denominators$n_patient_days,
           multiplier = 100,
-          marker_columns = paste0(neoipcr_row_present_column, suffixes))
+          withheld_columns = paste0(neoipcr_withheld_measure_column, suffixes))
       }
     }
     if (!is.na(joins[["antibiotic_utilization_table"]])) {
@@ -715,7 +726,8 @@ get_benchmark_data <- function(...) {
       tbl <- ds$antibiotic_utilization_table |>
         dplyr::rename_with(~ paste0(.x, suffix),
                            !tidyselect::any_of(structural))
-      tbl <- .mark_present_rows(tbl, suffix)
+      tbl <- .mark_withheld_measure_rows(
+        tbl, suffix, ds[["withheld"]], "antibiotic_utilization_table")
 
       if (is.null(output$antibiotic_utilization_table)) {
         output$antibiotic_utilization_table <- tbl
@@ -751,7 +763,7 @@ get_benchmark_data <- function(...) {
           output$antibiotic_utilization_table, suffixes,
           denominator_tbl = denominators$n_patient_days,
           multiplier = 100,
-          marker_columns = paste0(neoipcr_row_present_column, suffixes))
+          withheld_columns = paste0(neoipcr_withheld_measure_column, suffixes))
 
         # Re-sort after merge: ATC5 group, then header before substances
         output$antibiotic_utilization_table <-
@@ -761,10 +773,10 @@ get_benchmark_data <- function(...) {
     }
     if (!is.na(joins[["surgery_rate_table"]])) {
       tbl <- ds$surgery_rate_table
-      surgery_marker <- paste0(neoipcr_row_present_column, suffix)
       tbl <- tbl |>
         dplyr::rename_with(~ paste0(.x, suffix), !"pro_cat")
-      tbl[[surgery_marker]] <- !is.na(tbl[[paste0("n", suffix)]])
+      tbl <- .mark_withheld_measure_rows(
+        tbl, suffix, ds[["withheld"]], "surgery_rate_table")
 
       if (is.null(output$surgery_rate_table)) {
         output$surgery_rate_table <- tbl
@@ -776,7 +788,7 @@ get_benchmark_data <- function(...) {
           dplyr::mutate(
             dplyr::across(
               !tidyselect::matches("^q|^ci_", ignore.case = FALSE) &
-                !tidyselect::starts_with(neoipcr_row_present_column),
+                !tidyselect::starts_with(neoipcr_withheld_measure_column),
               ~ tidyr::replace_na(.x, 0)),
             dplyr::across(
               c(dplyr::starts_with("ci_lower_"), dplyr::starts_with("ci_upper_")),
@@ -786,14 +798,15 @@ get_benchmark_data <- function(...) {
           output$surgery_rate_table, suffixes,
           denominator_tbl = denominators$n_patients,
           multiplier = 100,
-          marker_columns = paste0(neoipcr_row_present_column, suffixes))
+          withheld_columns = paste0(neoipcr_withheld_measure_column, suffixes))
       }
     }
     if (!is.na(joins[["incidence_density_rate_table"]])) {
       tbl <- ds$incidence_density_rate_table
       tbl <- tbl |>
         dplyr::rename_with(~ paste0(.x, suffix), !"inf")
-      tbl <- .mark_present_rows(tbl, suffix)
+      tbl <- .mark_withheld_measure_rows(
+        tbl, suffix, ds[["withheld"]], "incidence_density_rate_table")
 
       if (is.null(output$incidence_density_rate_table)) {
         output$incidence_density_rate_table <- tbl
@@ -815,7 +828,7 @@ get_benchmark_data <- function(...) {
           output$incidence_density_rate_table, suffixes,
           denominator_tbl = denominators$n_patient_days,
           multiplier = 1000,
-          marker_columns = paste0(neoipcr_row_present_column, suffixes))
+          withheld_columns = paste0(neoipcr_withheld_measure_column, suffixes))
       }
     }
     if (!is.na(joins[["dev_ass_incidence_density_rate_table"]])) {
@@ -996,15 +1009,18 @@ get_benchmark_data <- function(...) {
   for (tbl_name in names(left_empty))
     for (col in left_empty[[tbl_name]])
       output[[tbl_name]][[col]][] <- NA
-  # Strip the completion's presence marker from every merged table. Completion
-  # cannot do it itself: it skips a legacy table without `node_id`, and a dataset
-  # left empty for a table brings the marker in without completing. One pass over
-  # every table removes the head dataset's unsuffixed marker and each other
-  # dataset's suffixed copy, wherever it stands.
+  # Strip the join's step markers from every merged table: the completion's
+  # presence marker and the `fix_zero_event_ci()` withheld marker. Neither can do
+  # it itself: completion skips a legacy table without `node_id`, and a dataset
+  # left empty for a table brings a marker in without completing. One pass over
+  # every table removes the head dataset's unsuffixed copy and each other
+  # dataset's suffixed copy of both, wherever it stands.
   for (slot in names(output)) {
-    if (is.data.frame(output[[slot]]))
-      output[[slot]][startsWith(names(output[[slot]]),
-                                neoipcr_row_present_column)] <- NULL
+    if (is.data.frame(output[[slot]])) {
+      internal <- startsWith(names(output[[slot]]), neoipcr_row_present_column) |
+        startsWith(names(output[[slot]]), neoipcr_withheld_measure_column)
+      output[[slot]][internal] <- NULL
+    }
   }
   # Every later join refills a withheld row's blanked figures as it fills the
   # rows a dataset lacks, the zero-fill and the zero-event interval included:
@@ -1329,17 +1345,19 @@ ensure_quartile_cols <- function(df) {
 # has a valid CI (lower = 0, upper > 0). A denominator left empty, where the
 # dataset's counts were not joined, gives none.
 #
-# `marker_columns` are the presence markers, one per suffix, marking the rows a
-# dataset reports. A row a dataset reports with a withheld count reads as `n` 0
-# with a missing lower bound once the join zero-fills it, exactly like a row it
-# lacks; the marker keeps the fill off that row, so its real upper bound is not
-# overwritten with the zero-event one. Where a marker is absent, every `n` 0
-# row with a missing lower bound is a genuine zero-event row, as before.
+# `withheld_columns` are the withheld markers, one per suffix, marking the rows
+# whose count or one of whose bounds that dataset's withheld index marks. A row
+# reported with a withheld count reads as `n` 0 with a missing lower bound once the
+# join zero-fills it, exactly like a row it lacks; the marker keeps the fill off
+# that row alone, so its real upper bound is not overwritten with the zero-event
+# one. Everywhere else a present `n` 0 row with a missing lower bound — a row one
+# side lacks, or a level its builder backfilled with a zero count — is a genuine
+# zero-event row and gets its interval.
 fix_zero_event_ci <- function(tbl, suffixes, denominator_tbl,
                               denom_prefix = "total",
                               n_prefix = "n",
                               multiplier = 100,
-                              marker_columns = NULL) {
+                              withheld_columns = NULL) {
   for (sfx in suffixes[suffixes != ""]) {
     n_col  <- paste0(n_prefix, sfx)
     ci_lo  <- paste0("ci_lower", sfx)
@@ -1348,10 +1366,10 @@ fix_zero_event_ci <- function(tbl, suffixes, denominator_tbl,
     if (all(c(n_col, ci_lo) %in% names(tbl)) &&
         d_col %in% names(denominator_tbl)) {
       zero <- !is.na(tbl[[n_col]]) & tbl[[n_col]] == 0 & is.na(tbl[[ci_lo]])
-      if (!is.null(marker_columns)) {
-        marker <- marker_columns[suffixes == sfx]
+      if (!is.null(withheld_columns)) {
+        marker <- withheld_columns[suffixes == sfx]
         if (length(marker) == 1L && marker %in% names(tbl))
-          zero <- zero & is.na(tbl[[marker]])
+          zero <- zero & !(!is.na(tbl[[marker]]) & tbl[[marker]])
       }
       if (any(zero) && isTRUE(denominator_tbl[[d_col]] > 0)) {
         ci <- neoipc_poisson_ci(0, denominator_tbl[[d_col]],
@@ -1770,6 +1788,16 @@ rate_definition_columns <- c(
 # them exactly as an absent one is. It is stripped from every merged table in
 # `get_benchmark_data()` once the joins are done, so it is never a figure there.
 neoipcr_row_present_column <- "neoipcr_withheld_row_present"
+
+# A column the usage, antibiotic, surgery, and incidence tables carry into the
+# benchmark join, suffixed like their measures, marking the rows whose count or one
+# of whose bounds that dataset's withheld index marks. Unlike the presence marker
+# above, it marks a WITHHELD row, not a reported one: `fix_zero_event_ci()` skips
+# the zero-event fill on the rows it marks alone, so a withheld count keeps its real
+# upper bound while a row the dataset reports with a zero count — a level its
+# builder backfilled — still gets its zero-event bounds. The global pass in
+# `get_benchmark_data()` strips it once every join has run.
+neoipcr_withheld_measure_column <- "neoipcr_withheld_measure_row"
 
 .complete_infectious_agent_table <- function(tbl, slot, suffixes, reference,
                                              patient_days) {
