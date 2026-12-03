@@ -779,3 +779,108 @@ test_that("every withholdable table slot names its key columns and they stand in
       expect_true(all(kc[[slot]] %in% names(ds[[slot]])), info = slot)
     }
 })
+
+test_that("a dataset name with regular-expression characters still masks the withheld coordinate", {
+  # A dataset's name is the suffix of its columns in the merged benchmark, and
+  # the masking pass strips that suffix to find the columns to blank. The strip
+  # must read the name literally: with a name such as `ref (2025)` a regular
+  # expression selects no column, so the completion's zero-fill of a row the
+  # reference lacks stays visible instead of being re-blanked. Blank the whole
+  # `n` column so a lacking row's completion is a visible 0, then mask it: the
+  # honest name and the metacharacter name must agree that it is missing.
+  ds <- make_infectious_agent_calc_test_ds()
+  slot <- "infectious_agent_detection_rate_per_agent_table"
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  # Drop one reported node so the department reports a row the reference lacks.
+  absent_node <- ref[[slot]]$node_id[2]
+  ref[[slot]] <- ref[[slot]][ref[[slot]]$node_id != absent_node, ]
+  withheld_ref <- withhold_cells(ref, slot, part = "n")  # whole n column
+  honest <- get_benchmark_data(own = own, ref = withheld_ref)
+  meta <- get_benchmark_data(own = own, "ref (2025)" = withheld_ref)
+  k <- which(honest[[slot]]$node_id == absent_node)
+  expect_length(k, 1L)
+  # The honest name re-blanks the completed count to missing; the metacharacter
+  # name must not leave its zero-event count visible.
+  expect_true(is.na(honest[[slot]]$n_ref[k]))
+  expect_true(is.na(meta[[slot]][["n_ref (2025)"]][k]))
+})
+
+test_that("withholding the reference's count and denominator of a row keeps its interval", {
+  # Withholding `n` and then `total` of one reference row leaves that row with
+  # every figure missing, the same shape as a row the reference does not report.
+  # Completion must not read the withheld row as absent and overwrite its real
+  # rate with a zero-event one; the interval the plain merge reports stands.
+  ds <- make_infectious_agent_calc_test_ds()
+  slot <- "infectious_agent_detection_rate_per_agent_table"
+  gp <- c(node_id = "gram_reaction|positive", group = "Gram-positive")
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  plain <- get_benchmark_data(own = own, ref = ref)
+  r <- which(plain[[slot]]$node_id == "gram_reaction|positive")
+  expect_length(r, 1L)
+  n_only <- withhold_cells(ref, slot, part = "n", keys = gp)
+  n_and_total <- withhold_cells(n_only, slot, part = "total", keys = gp)
+  merged <- get_benchmark_data(own = own, ref = n_and_total)
+  expect_equal(merged[[slot]]$pooled_ref[r], plain[[slot]]$pooled_ref[r])
+  expect_equal(merged[[slot]]$ci_lower_ref[r], plain[[slot]]$ci_lower_ref[r])
+  expect_equal(merged[[slot]]$ci_upper_ref[r], plain[[slot]]$ci_upper_ref[r])
+  expect_false(isTRUE(all.equal(merged[[slot]]$pooled_ref[r], 0)))
+})
+
+test_that("withholding the reference's whole count column fills a lacking row from its other rows", {
+  # Blank the reference's whole `n` column. The completion takes the denominator
+  # for a row the reference lacks from a row it holds; a held row is one the
+  # reference reports, not one whose count survives the blank. With no held row
+  # that denominator falls to 0 and the filled row loses the exposure it should
+  # share. Drop a node so the department reports a lacking row, and withhold the
+  # whole column: the lacking row keeps the denominator the plain merge shared.
+  ds <- make_infectious_agent_calc_test_ds()
+  slot <- "infectious_agent_detection_rate_per_agent_table"
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  absent_node <- ref[[slot]]$node_id[2]
+  ref[[slot]] <- ref[[slot]][ref[[slot]]$node_id != absent_node, ]
+  plain <- get_benchmark_data(own = own, ref = ref)
+  whole_n <- withhold_cells(ref, slot, part = "n")
+  merged <- get_benchmark_data(own = own, ref = whole_n)
+  k <- which(plain[[slot]]$node_id == absent_node)
+  expect_length(k, 1L)
+  expect_gt(plain[[slot]]$total_ref[k], 0)
+  # The whole-column blank must not collapse the shared denominator to 0.
+  expect_equal(merged[[slot]]$total_ref[k], plain[[slot]]$total_ref[k])
+  expect_equal(merged[[slot]]$ci_upper_ref[k], plain[[slot]]$ci_upper_ref[k])
+})
+
+test_that("the completion never leaves a presence marker in a benchmark table", {
+  # Completion marks each dataset's rows as present, suffixed like the rest, to
+  # tell a withheld row from an absent one. That column is a step of the join,
+  # not a figure: it must be dropped before the benchmark is returned, from every
+  # table, so no caller, serialisation, or provenance check sees it. It rides the
+  # paths completion itself skips — a dataset left empty for a table, and a legacy
+  # table without `node_id` — so those are the cases that would leak.
+  ds <- make_infectious_agent_calc_test_ds()
+  slot <- "infectious_agent_detection_rate_per_agent_table"
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  withheld <- withhold_cells(
+    ref, slot, part = "n",
+    keys = c(node_id = "gram_reaction|positive", group = "Gram-positive"))
+  # An unstamped reference does not share its rate definitions, so it is left
+  # empty for the agent tables rather than joined and completed.
+  unstamped <- function(calculated) {
+    calculated$metadata$rate_definitions <- NULL
+    calculated$metadata$infectious_agent_tables <- NULL
+    calculated$metadata$neoipcr_version <- NULL
+    calculated
+  }
+  has_marker <- function(bench)
+    any(vapply(bench[vapply(bench, is.data.frame, logical(1))], function(t)
+      any(startsWith(names(t), "neoipcr_withheld_row_present")), logical(1)))
+  cases <- list(
+    get_benchmark_data(own = own, ref = ref),
+    get_benchmark_data(own = own, ref = withheld),
+    suppressWarnings(get_benchmark_data(own = own, ref = unstamped(ref))))
+  for (bench in cases)
+    expect_false(has_marker(bench))
+})

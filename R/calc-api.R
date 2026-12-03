@@ -839,6 +839,9 @@ get_benchmark_data <- function(...) {
       if (is.na(joins[[tbl_name]]))
         next
       tbl <- .benchmark_table(ds, tbl_name)
+      # Carry a marker of the rows this dataset reports before any join, suffixed
+      # with the rest below, so completion can tell a held row from an absent one.
+      tbl[[neoipcr_row_present_column]] <- TRUE
       key_cols <- intersect(c("abr", "node_id"), names(tbl))
       row_cols <- intersect(
         c("abr", "level", "rank", "node_id", "parent_id", "group"),
@@ -967,6 +970,16 @@ get_benchmark_data <- function(...) {
   for (tbl_name in names(left_empty))
     for (col in left_empty[[tbl_name]])
       output[[tbl_name]][[col]][] <- NA
+  # Strip the completion's presence marker from every merged table. Completion
+  # cannot do it itself: it skips a legacy table without `node_id`, and a dataset
+  # left empty for a table brings the marker in without completing. One pass over
+  # every table removes the head dataset's unsuffixed marker and each other
+  # dataset's suffixed copy, wherever it stands.
+  for (slot in names(output)) {
+    if (is.data.frame(output[[slot]]))
+      output[[slot]][startsWith(names(output[[slot]]),
+                                neoipcr_row_present_column)] <- NULL
+  }
   # Every later join refills a withheld row's blanked figures as it fills the
   # rows a dataset lacks, the zero-fill and the zero-event interval included:
   # each dataset's marks are masked over the merged columns once every join
@@ -1011,6 +1024,17 @@ get_benchmark_data <- function(...) {
   stats::setNames(!keep, columns)
 }
 
+# `columns`, each with the literal suffix `suffix` removed from its end. Every
+# caller passes columns already known to end with the suffix; the suffix is a
+# dataset's name, so it is cut by length, never matched as a regular expression —
+# a name such as `ref (2025)` carries characters a regular expression would read
+# as grouping.
+.withheld_strip_suffix <- function(columns, suffix) {
+  if (suffix == "")
+    return(columns)
+  substring(columns, 1L, nchar(columns) - nchar(suffix))
+}
+
 # The columns of the merged table `tbl` that hold the dataset whose columns are
 # `slot_columns`, suffixed with `suffix` (unsuffixed where the dataset stands at
 # the head of the table): a column belongs to that dataset when stripping its
@@ -1019,16 +1043,13 @@ get_benchmark_data <- function(...) {
   if (suffix == "") {
     return(names(tbl)[names(tbl) %in% slot_columns])
   }
-  pattern <- paste0(suffix, "$")
   columns <- names(tbl)[endsWith(names(tbl), suffix)]
-  columns[sub(pattern, "", columns) %in% slot_columns]
+  columns[.withheld_strip_suffix(columns, suffix) %in% slot_columns]
 }
 
 # The base names of `columns`, the suffix `suffix` stripped from each.
 .withheld_base_names <- function(columns, suffix) {
-  if (suffix == "")
-    return(columns)
-  sub(paste0(suffix, "$"), "", columns)
+  .withheld_strip_suffix(columns, suffix)
 }
 
 # `benchmark` with each coordinate `ds$withheld` marked as one whose figures the
@@ -1703,19 +1724,27 @@ rate_definition_columns <- c(
 #      share, and no department enters its quartiles.
 # The quartiles of a row a dataset lacks stay empty, its pooled rate being 0
 # or missing. The Totals are in every dataset.
+# A column each dataset's infectious-agent table carries into the benchmark join,
+# suffixed like its measures, marking every row that dataset reports. Completion
+# reads it to tell a row a dataset holds but has withheld from one it does not
+# report at all; the measures alone cannot, since a row withheld whole is missing
+# them exactly as an absent one is. It is stripped from every merged table in
+# `get_benchmark_data()` once the joins are done, so it is never a figure there.
+neoipcr_row_present_column <- "neoipcr_withheld_row_present"
+
 .complete_infectious_agent_table <- function(tbl, slot, suffixes, reference,
                                              patient_days) {
   tbl <- tbl[.benchmark_row_order(tbl, reference), ]
   for (suffix in suffixes) {
     col <- function(name) paste0(name, suffix)
-    # A row the benchmark fills with 0 events: its node present, its count and
-    # its denominator both missing. A withheld count leaves the denominator
-    # standing, so a row whose only withheld figure is `n` keeps its rate and
-    # loses only its count; keying the fill on `n` alone would rewrite that real
-    # rate as a zero-event one.
-    held <- !is.na(tbl[[col("n")]])
-    lacking <- is.na(tbl[[col("n")]]) & is.na(tbl[[col("total")]]) &
-      !is.na(tbl$node_id)
+    # A row the dataset reports, whether or not its measures survive a withhold;
+    # `shared()` draws a lacking row's denominator from these. A withheld row is
+    # held, so it keeps its rate rather than being rewritten as a zero-event one.
+    held <- !is.na(tbl[[col(neoipcr_row_present_column)]])
+    # A row the benchmark fills with 0 events: its node in the merged table, this
+    # dataset's marker absent. A present row, its marker set, is never lacking,
+    # however much of it a coordinate has withheld.
+    lacking <- is.na(tbl[[col(neoipcr_row_present_column)]]) & !is.na(tbl$node_id)
     if (!any(lacking))
       next
     # The value the dataset's rows `rows` share, `default` where it has none.
@@ -1757,6 +1786,10 @@ rate_definition_columns <- c(
         tbl[[quartile_departments]][lacking] <- 0L
     }
   }
+  # The presence marker is left on the table for the caller to strip once from
+  # every merged table: it rides a dataset left empty for this table, and a legacy
+  # table without `node_id` never reaches here, so a strip inside completion alone
+  # would leave it in both.
   tbl
 }
 
