@@ -1,11 +1,11 @@
 # Helpers of the provenance tests of R/calc-api.R, of which the benchmark tests
 # use `groups_tables()`, `tree_tables()`, and `benchmark_warnings()` too.
 
-# The tables of a calculated dataset: every slot but its metadata and the
-# import's summaries.
+# The tables of a calculated dataset: every slot but its metadata, the import's
+# summaries, and the index of the cells it withholds.
 calculated_tables <- function(calculated)
   setdiff(names(calculated),
-          c("metadata", "validationSummary", "reconciliationSummary"))
+          c("metadata", "validationSummary", "reconciliationSummary", "withheld"))
 
 # The tables that read the tree of the infectious-agent list over the
 # reporting groups, those that read it over the full ontology, those that

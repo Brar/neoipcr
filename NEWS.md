@@ -14,6 +14,24 @@ section above it for the next changes.
 
 # neoipcr (development version)
 
+* A calculated dataset carries a `withheld` index recording the cells the report
+  suppresses by their coordinate — their table, part, and row-key column and value,
+  never the count behind them — so a consumer is told that a cell was withheld
+  rather than that nothing was found for it. The new `withhold_cells()` records a
+  coordinate and blanks the cell's measures to `NA`, keeping the columns that place
+  the row and a figure's axis; the dataset check and `write_json()` then refuse a
+  dataset whose index marks a cell that still holds a value, so a suppressed count
+  cannot leave the package through a stored or serialized dataset. A dataset whose index is of another shape, or holds a row without its cell, table, or part, is refused (class `neoipcr_malformed_withheld_index`) rather than read as marking nothing. `get_benchmark_data()`
+  keeps a withheld reference row figureless, so its absent count is never read as the
+  zero of a row the reference lacks. A dataset serialized before the slot existed
+  carries no index and is accepted without one.
+* The import's validation pass gains 2 department warnings: an event recorded under a department other than its
+  stay's (rule 64), and a patient whose record sits in a department none of the patient's stays stands under (65).
+  The counts already answer to the stay's department wherever a record was recorded, so both query the record and
+  remove nothing; a rule leaves a record alone where the comparison proves nothing, a recording department left
+  empty or a patient whose record sits in one of its stays' departments. An import that validates now needs a
+  department tier, `"pseudo"` or `"full"`: rules 64 and 65 read the pair, so `"no"` goes with
+  `include_invalid_patients = TRUE` alone.
 * neoipcr places a surgical procedure in 1 of 8 procedure groups by the site its ICHI codes place it
   at: neurosurgery; cardiac and great-vessel surgery; non-cardiac thoracic surgery; abdominal surgery;
   abdominal wall surgery; inguinal and umbilical hernia repair; head, neck, and upper airway surgery;

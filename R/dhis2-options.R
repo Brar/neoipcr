@@ -64,7 +64,10 @@
 #' @param include_hospital Include the hospital into the dataset. Possible
 #'  values are "no", "pseudo" and "full"
 #' @param include_department Include the department into the dataset. Possible
-#'  values are "no", "pseudo" and "full"
+#'  values are "no", "pseudo" and "full". A validating import needs a
+#'  department tier, since rules 64 and 65 compare a record's department with
+#'  its stay's (see [import_dhis2()]); "no" goes with
+#'  `include_invalid_patients = TRUE` alone.
 #' @param include_trials Include the NeoIPC trials the imported departments
 #'  take part in: `metadata$trials` lists the trials and
 #'  `metadata$departmentTrials` links each department to its trials by
@@ -227,9 +230,10 @@
 #'  `include_patient = "no"` there is nothing to validate, the pass is
 #'  skipped and a list is not read. When it does run — patients present and
 #'  this option not `TRUE` — it needs `include_enrollment` and
-#'  `include_event` set to `"full"`, and an import asking for less, or
-#'  handing over a malformed exception list, aborts before its first
-#'  request; `TRUE` imposes no such requirement.
+#'  `include_event` set to `"full"` and `include_department` set to
+#'  `"pseudo"` or `"full"`, and an import asking for less, or handing over
+#'  a malformed exception list, aborts before its first request; `TRUE`
+#'  imposes no such requirement.
 #' @param include_incomplete Include incomplete records into the dataset.
 #'  Possible values are "enrollments" and "events"
 #' @param include_notes Include notes into the dataset. Possible values are
