@@ -105,3 +105,102 @@ test_that("serialized reference metadata names neither the exception records nor
   expect_false(grepl("DEPT_ONLY", json, fixed = TRUE))
   expect_true(grepl("exception_list_applied", json, fixed = TRUE))
 })
+
+test_that("the withheld index serializes as coordinates only and carries no value", {
+  # A withheld cell rides in the JSON only as its coordinate, so the dataset
+  # the reporting service binds cannot leak what the report withholds.
+  index <- neoipcr:::withheld_index() |>
+    neoipcr:::withheld_mark("birth_weight_figure", part = "density") |>
+    neoipcr:::withheld_mark("n_infections", part = "q1",
+                            keys = c(inf_type = "ssi"))
+
+  parsed <- jsonlite::fromJSON(write_json(index))
+
+  # Only coordinates: no column can carry a withheld value.
+  expect_setequal(names(parsed),
+                  c("cell", "table", "part", "key_column", "key_value"))
+  # The coordinates themselves ride, key columns and values included.
+  expect_equal(parsed$table, c("birth_weight_figure", "n_infections"))
+  expect_equal(parsed$part, c("density", "q1"))
+  expect_equal(parsed$key_column, c(NA_character_, "inf_type"))
+  expect_equal(parsed$key_value, c(NA_character_, "ssi"))
+})
+
+test_that("a freshly calculated dataset serializes its empty withheld index as an empty array", {
+  # A calculated dataset carries the withheld index with no coordinates; its
+  # wire form is the JSON empty array, and the dataset passes write_json's
+  # check because no marked cell holds a value.
+  ref <- calculate_reference_data(make_calc_test_ds(), use_cache = FALSE)
+  json <- as.character(write_json(ref))
+  expect_match(json, '"withheld"\\s*:\\s*\\[\\]')
+})
+
+test_that("a withheld dataset serializes the coordinates and never the blanked figures", {
+  # The reporting service binds a serialized dataset: it must see the
+  # coordinates, and the write itself proves the invariant — the guard runs
+  # before the first byte. The index block carries no column that could hold
+  # a value.
+  ds <- withhold_cells(
+    calculate_department_data(make_calc_test_ds(), use_cache = FALSE),
+    "incidence_density_rate_table", keys = c(inf = "bsi"))
+  json <- write_json(ds)
+  parsed <- jsonlite::fromJSON(json)
+
+  expect_equal(parsed$withheld$table, "incidence_density_rate_table")
+  expect_equal(parsed$withheld$key_column, "inf")
+  expect_equal(parsed$withheld$key_value, "bsi")
+  expect_named(parsed$withheld,
+               c("cell", "table", "part", "key_column", "key_value"))
+  # The blanked measures reach the wire as null, which `fromJSON` reads back as
+  # no number: the withheld row carries none of n, pooled, or the interval
+  # bounds, while another infectious agent keeps its figures.
+  idrt <- parsed$incidence_density_rate_table
+  bi <- which(as.character(idrt$inf) == "bsi")
+  expect_true(all(is.na(unlist(idrt[bi, c("n", "pooled", "ci_lower", "ci_upper")]))))
+  expect_true(any(!is.na(unlist(idrt[-bi, c("n", "pooled", "ci_lower", "ci_upper")]))))
+})
+
+test_that("a withheld figure serializes every piece's measures as null and keeps its axes", {
+  # The reporting service must see a withheld figure's parameters and scale as
+  # null too, and only the two subplots keep the x axis they would draw.
+  ds <- withhold_cells(
+    calculate_department_data(make_calc_test_ds(), use_cache = FALSE),
+    "birth_weight_figure")
+  fig <- jsonlite::fromJSON(write_json(ds))$birth_weight_figure
+  # location_parameters (q1, q2, q3, mean) and scale (min, max) are all measures.
+  expect_false(any(!is.na(unlist(fig$location_parameters))))
+  expect_false(any(!is.na(unlist(fig$scale))))
+  # The density and frequency pieces keep their x column; their measures are null.
+  expect_true(all(!is.na(fig$density$birth_weight)))
+  expect_false(any(!is.na(fig$density$density)))
+  expect_true(all(!is.na(fig$frequency$birth_weight_cat)))
+  expect_false(any(!is.na(fig$frequency$n)))
+})
+
+test_that("write_json refuses a dataset that marks a cell it still holds a value for", {
+  # The guard sits where the dataset is serialized: a mark that did not come
+  # from `withhold_cells()` must not turn into a file that carries the
+  # withheld count beside its coordinate.
+  ds <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
+  ds$withheld <- neoipcr:::withheld_mark(
+    ds$withheld, "incidence_density_rate_table", keys = c(inf = "bsi"))
+  expect_error(write_json(ds), class = "neoipcr_withheld_value")
+})
+
+test_that("the benchmark serializes its withheld accounts as an empty array or an object keyed by dataset", {
+  # `validationSummary` and `reconciliationSummary` take the same two shapes:
+  # no dataset carrying the slot gives the JSON empty array, one carrying it
+  # gives an object under its name.
+  ds <- make_calc_test_ds()
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  empty_json <- as.character(write_json(get_benchmark_data(own = own, ref = ref)))
+  expect_match(empty_json, '"withheld"\\s*:\\s*\\[\\]')
+
+  marked <- get_benchmark_data(
+    own = withhold_cells(own, "n_patients", part = "total"),
+    ref = ref)
+  parsed <- jsonlite::fromJSON(as.character(write_json(marked)))
+  expect_equal(names(parsed$withheld), "own")
+  expect_equal(parsed$withheld$own$table, "n_patients")
+})

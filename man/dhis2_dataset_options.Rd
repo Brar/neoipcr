@@ -97,7 +97,10 @@ are "no", "pseudo" and "full"}
 values are "no", "pseudo" and "full"}
 
 \item{include_department}{Include the department into the dataset. Possible
-values are "no", "pseudo" and "full"}
+values are "no", "pseudo" and "full". A validating import needs a
+department tier, since rules 64 and 65 compare a record's department with
+its stay's (see \code{\link[=import_dhis2]{import_dhis2()}}); "no" goes with
+\code{include_invalid_patients = TRUE} alone.}
 
 \item{include_trials}{Include the NeoIPC trials the imported departments
 take part in: \code{metadata$trials} lists the trials and
@@ -273,9 +276,10 @@ reporting it. Validation is patient-anchored: with
 \code{include_patient = "no"} there is nothing to validate, the pass is
 skipped and a list is not read. When it does run — patients present and
 this option not \code{TRUE} — it needs \code{include_enrollment} and
-\code{include_event} set to \code{"full"}, and an import asking for less, or
-handing over a malformed exception list, aborts before its first
-request; \code{TRUE} imposes no such requirement.}
+\code{include_event} set to \code{"full"} and \code{include_department} set to
+\code{"pseudo"} or \code{"full"}, and an import asking for less, or handing over
+a malformed exception list, aborts before its first request; \code{TRUE}
+imposes no such requirement.}
 
 \item{include_incomplete}{Include incomplete records into the dataset.
 Possible values are "enrollments" and "events"}
