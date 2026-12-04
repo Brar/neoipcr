@@ -503,6 +503,43 @@ test_that("a withheld antibiotic row keeps its display label, row type, and AWaR
   expect_error(neoipcr:::check_neoipcr_rep_ds(own), NA)
 })
 
+test_that("withholding every antibiotic row of a side leaves its backfilled counts empty", {
+  # The backfill of a side's lacking rows takes the count of patients given
+  # any antibiotic that the side's held rows show, or 0 where its table holds
+  # no row at all. A side whose every row is withheld shows no count: the
+  # withholding blanks it before the join, and the mask that follows blanks
+  # only the withheld rows. The backfilled rows must then read an empty count,
+  # as their shares already do, not the 0 of a dataset that gave no patient an
+  # antibiotic (API design §13.7). Drop the department's substance row and
+  # withhold the row it keeps: the row only the reference holds is the probe.
+  ds <- make_calc_test_ds()
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  aur <- own$antibiotic_utilization_table
+  own$antibiotic_utilization_table <-
+    aur[as.character(aur$row_id) != "J01CA04", ]
+  aur <- own$antibiotic_utilization_table
+  for (i in seq_len(nrow(aur)))
+    own <- withhold_cells(
+      own, "antibiotic_utilization_table",
+      keys = c(row_id = as.character(aur$row_id[i]),
+               atc5_group = as.character(aur$atc5_group[i])))
+  ant <- get_benchmark_data(own = own, ref = ref)$antibiotic_utilization_table
+
+  k <- which(as.character(ant$row_id) == "J01CA04")
+  expect_length(k, 1L)
+  expect_true(is.na(ant$n_any_antibiotic_own[k]))
+  # The share and its bounds on that row are empty in the plain read too;
+  # the withheld count must not leave a 0 denominator beside them.
+  expect_true(is.na(ant$pooled_share_own[k]))
+  expect_true(is.na(ant$ci_lower_share_own[k]))
+  expect_true(is.na(ant$ci_upper_share_own[k]))
+  # The reference side is unaffected: its rows are not withheld, and it
+  # reports its own count in the backfilled row.
+  expect_equal(ant$n_any_antibiotic_ref[k],
+               unique(ref$antibiotic_utilization_table$n_any_antibiotic))
+})
+
 test_that("the withheld check refuses a whole figure whose measures survive, apart from the blanking", {
   # The invariant the check guards, asserted independently of the blanking rule:
   # a whole-figure mark placed without blanking leaves the quartiles and the min

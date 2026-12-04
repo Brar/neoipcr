@@ -523,9 +523,12 @@ calculate_department_data <- function(x, use_cache = TRUE) {
 #' The joined antibiotic utilization table holds each side's count of
 #' patients given any antibiotic in `n_any_antibiotic`, the same in every
 #' row of that side, the rows backfilled from the other side included; a
-#' side whose antibiotic table holds no row reads 0 there. A row the other
-#' side holds alone reads a share of 0 over that count, with Clopper-
-#' Pearson's bounds on a department's side and none on a reference's.
+#' side whose antibiotic table holds no row reads 0 there. Where the table
+#' holds rows and every count among them is withheld, the side shows no
+#' count: the rows it lacks stand empty there, as their shares already do.
+#' A row the other side holds alone reads a share of 0 over that count,
+#' with Clopper-Pearson's bounds on a department's side and none on a
+#' reference's.
 #'
 #' The tables whose rows are infectious agents are joined on `node_id`, within
 #' the resistance category `abr` where they have one, and take the order of
@@ -826,14 +829,20 @@ get_benchmark_data <- function(...) {
         # the rows it lacks takes that count, not a 0: the value the
         # side's matched rows carry, or 0 where its table holds no row at
         # all, which is a dataset that gave no patient an antibiotic.
-        for (sfx in suffixes) {
+        # Where its table holds rows and every count among them is
+        # withheld, none of them shows a count: the rows the side lacks
+        # stay empty there, as their shares already are.
+        for (i in seq_along(suffixes)) {
+          sfx <- suffixes[[i]]
           any_col <- paste0("n_any_antibiotic", sfx)
           if (any_col %in% names(output$antibiotic_utilization_table)) {
             table <- output$antibiotic_utilization_table[[any_col]]
             held <- table[!is.na(table)]
-            output$antibiotic_utilization_table[[any_col]] <-
-              tidyr::replace_na(
-                table, if (length(held) == 0L) 0L else held[[1]])
+            side <- x[[i]][["antibiotic_utilization_table"]]
+            if (length(held) > 0L || is.null(side) || nrow(side) == 0L)
+              output$antibiotic_utilization_table[[any_col]] <-
+                tidyr::replace_na(
+                  table, if (length(held) == 0L) 0L else held[[1]])
           }
         }
 
