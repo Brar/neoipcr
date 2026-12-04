@@ -49,25 +49,24 @@ section above it for the next changes.
   the incidence-density rates of a department whose stays hold no risk time, the device-associated rates
   over 0 device-days, grouped and ungrouped alike, and the secondary-BSI shares of a type with no infections
   or a department that followed none of its infections up. A department's row of 0 known days over
-  patient-days that are known still carries its rate of 0 and its interval, and a reference's pooled 0
-  carries its rate and no interval: none does a substance share of 100 per cent, a figure to which fewer
-  than two departments contribute patient-days, or a figure whose design effect is not estimable. In a
-  benchmark, a substance one dataset recorded and the other did not is now a rate of 0 over the second
-  dataset's own patient-days, not an empty cell, where that dataset is passed with a name: a
-  department's backfilled 0 takes its row's own method on the department's Kish effective number of its
-  patients, Clopper-Pearson for a substance and the gamma interval for a group, and a reference's stands
-  without one; where that number is absent, the exact Poisson interval over the raw patient-days stands;
-  where that dataset has no patient-days of its own, the rate and its bounds stay empty; a dataset
-  passed without a name keeps its backfilled rate and bounds empty, while its counts and its share fill.
-  The backfill is shared, so the rate of 0 also reaches the usage-density, surgery, and
-  incidence-density tables of a dataset passed with a name. The usage-density and incidence-density rows
-  come in fixed sets, so it fires there rarely; the surgery table's rows are the categories recorded, so
-  it fires where the datasets record different categories. In a benchmark, the antibiotic table's
-  `n_any_antibiotic` column counts the dataset, not the row: it reads each side's own count in every
-  row of its side, in every suffix column of that side with the unmarked one included and the
-  backfilled rows included, and 0 for a side whose table holds no row. In a benchmark,
-  a table serialized before the Access share row existed keeps that row empty on the side whose table
-  lacks it.
+  patient-days that are known still carries its rate of 0 and its interval, and the reference table gives
+  its figures no interval at a pooled 0, a substance share of 100 per cent, a figure to which fewer than
+  two departments contribute patient-days, or a figure whose design effect is not estimable, while a
+  department's own figure keeps its interval there. In a benchmark, a substance one dataset recorded and the
+  other did not is now a rate of 0 over the second dataset's own patient-days, not an empty cell, where that
+  dataset is passed with a name: a department's backfilled 0 takes its row's own method on the department's
+  Kish effective number of its patients, Clopper-Pearson for a substance and the gamma interval for a group,
+  and a reference's stands without one; where that number is absent, the exact Poisson interval over the raw
+  patient-days stands; where that dataset has no patient-days of its own, the rate and its bounds stay empty;
+  a dataset passed without a name keeps its backfilled rate and bounds empty, while its counts and its share
+  fill. The backfill is shared, so the rate of 0 also reaches the usage-density, surgery, and
+  incidence-density tables of a dataset passed with a name. The usage-density and incidence-density rows come
+  in fixed sets, so it fires there rarely; the surgery table's rows are the categories recorded, so it fires
+  where the datasets record different categories. In a benchmark, the antibiotic table's `n_any_antibiotic`
+  column counts the dataset, not the row: it reads each side's own count in every row of its side, in every
+  suffix column of that side with the unmarked one included and the backfilled rows included, and 0 for a side
+  whose table holds no row. In a benchmark, a table serialized before the Access share row existed keeps that
+  row empty on the side whose table lacks it.
 * Events and the form-data tables carry their hierarchy keys as a symmetric pair over the organisation-unit chain:
   the side the record's own organisation unit shows, `event_department_key` with its `event_hospital_key`,
   `event_country_key`, and `event_world_bank_class_key`, beside the stay's side, `enrollment_department_key` and its
