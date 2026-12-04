@@ -283,6 +283,10 @@ test_that("an entry on a stay outside the surveillance period counts no patient"
     entries = tibble::tibble(
       patient_key = c(1L, 2L), substance_code = c("J01CA04", "J01CF04"),
       days = c(2L, 3L)))
+  # Both stays are in the dataset before the period takes one out.
+  raw_rec <- neoipcr:::get_substance_receiving_patients(ds, use_cache = FALSE)
+  expect_equal(nrow(ds$substanceDays), 2L)
+  expect_equal(sort(as.character(raw_rec$code)), c("J01CA04", "J01CF04"))
   opts <- dhis2_dataset_options(
     surveillance_end_to = as.Date("2024-01-02"),
     include_ineligible_patients = TRUE)
@@ -296,6 +300,22 @@ test_that("an entry on a stay outside the surveillance period counts no patient"
   # The stay that left the dataset leaves its risk time too.
   expect_equal(neoipcr:::get_risk_time(kept, use_cache = FALSE)$patient_days,
                10L)
+})
+
+test_that("a dataset without a period keeps both stays and their receivers", {
+  # No period is set and both admissions carry their form, so both stays stay in.
+  ds <- make_patient_entry_test_ds(
+    n_dep = 2L,
+    entries = tibble::tibble(
+      patient_key = c(1L, 2L), substance_code = c("J01CA04", "J01CF04"),
+      days = c(2L, 3L)))
+  opts <- dhis2_dataset_options(include_ineligible_patients = TRUE)
+  kept <- neoipcr:::filter_dataset(ds, opts, remove_orphans = TRUE)
+  expect_equal(nrow(kept$substanceDays), 2L)
+  rec <- neoipcr:::get_substance_receiving_patients(kept, use_cache = FALSE)
+  expect_equal(sort(as.character(rec$code)), c("J01CA04", "J01CF04"))
+  expect_equal(neoipcr:::get_risk_time(kept, use_cache = FALSE)$patient_days,
+               20L)
 })
 
 test_that("two entries of one substance on one stay count the patient once", {

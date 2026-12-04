@@ -1620,6 +1620,8 @@ make_patient_entry_test_ds <- function(n_dep = 2L,
     enrollment_department_key = rep(department_of, each = 2L),
     event_department_key = rep(department_of, each = 2L),
     include_department = "full")
+  adm_keys <- ds$events$event_key[ds$events$event_type_key == "adm"]
+  ds$admissionData <- make_test_admission_data(adm_keys)
   end_keys <- ds$events$event_key[ds$events$event_type_key == "end"]
   ds$surveillanceEndData <- make_test_surveillance_end_data(
     end_keys, patient_days = rep_len(as.integer(stay_days), n_patients))
