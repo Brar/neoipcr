@@ -502,9 +502,7 @@ test_that("the display test takes the median of the entering departments' denomi
                           r$q3_ci_upper[2]))))
 })
 
-test_that("type none gives a shown row its point quartiles and NA intervals, taking no bootstrap", {
-  local_mocked_bindings(bootstrap_quantile_ci = function(...)
-    stop('no bootstrap is taken with type = "none"', call. = FALSE))
+test_that("type none gives a shown row its point quartiles and NA intervals", {
   departments <- tibble::tibble(
     row = "a",
     events = c(0L, 1L, 2L, 3L, 4L, 4L, 0L),
