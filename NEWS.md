@@ -62,6 +62,29 @@ section above it for the next changes.
   date: an event dated earlier than the enrolment date or the admission event is reported whether or not the stay
   has that date, and an event after the window is judged only where it does. A finding whose stay lacks the
   surveillance-end date keeps all four declared context fields, with `endOccurredAt` left missing.
+* A rate over a zero denominator is now `NA_real_` where it was the `Inf` or `NaN` of a division by zero:
+  the risk time's per-day rates, the antibiotic utilization table's pooled rate, the surgery rate over 0 patients,
+  the incidence-density rates of a department whose stays hold no risk time, the device-associated rates
+  over 0 device-days, grouped and ungrouped alike, and the secondary-BSI shares of a type with no infections
+  or a department that followed none of its infections up. A department's row of 0 known days over
+  patient-days that are known still carries its rate of 0 and its interval, and the reference table gives
+  its figures no interval at a pooled 0, a share of 100 per cent, a figure to which fewer than two
+  departments contribute patient-days, or a figure whose design effect is not estimable, while a
+  department's own figure keeps its interval there. In a benchmark, a substance one dataset recorded and the
+  other did not is now a rate of 0 over the second dataset's own patient-days, not an empty cell, where that
+  dataset is passed with a name: a department's backfilled 0 takes its row's own method on the department's
+  Kish effective number of its patients, Clopper-Pearson for a substance and the gamma interval for a group,
+  and a reference's stands without one; where that number is absent, the exact Poisson interval over the raw
+  patient-days stands; where that dataset has no patient-days of its own, the rate and its bounds stay empty;
+  a dataset passed without a name keeps its backfilled rate and bounds empty, while its counts and its share
+  fill. The backfill is shared, so the rate of 0 also reaches the usage-density, surgery, and
+  incidence-density tables of a dataset passed with a name. The usage-density and incidence-density rows come
+  in fixed sets, so it fires there rarely; the surgery table's rows are the categories recorded, so it fires
+  where the datasets record different categories. In a benchmark, the antibiotic table's `n_any_antibiotic`
+  column counts the dataset, not the row: it reads each side's own count in every row of its side, in every
+  suffix column of that side with the unmarked one included and the backfilled rows included, and 0 for a side
+  whose table holds no row. In a benchmark, a table serialized before the Access share row existed keeps that
+  row empty on the side whose table lacks it.
 * Events and the form-data tables carry their hierarchy keys as a symmetric pair over the organisation-unit chain:
   the side the record's own organisation unit shows, `event_department_key` with its `event_hospital_key`,
   `event_country_key`, and `event_world_bank_class_key`, beside the stay's side, `enrollment_department_key` and its
@@ -210,6 +233,59 @@ section above it for the next changes.
   share (`tested_n`, `tested_total`, `tested_pooled`, `tested_ci_lower`, `tested_ci_upper`) over the
   infections with an infectious agent of the node to which the list applies the category. A
   department enters a row's quartiles with at least 5 infections with a result.
+* `get_risk_time()` and `get_surgery_risk()` take their denominators over every infant's
+  surveillance-end form, not only those whose form holds an antimicrobial-substance entry: a stay
+  without one is at risk just the same, and counted in its departments' patient-days and the risk
+  factors of the other stays, where it left them and its department's row out. The tables read
+  through these denominators, the rates of `calculate_department_data()` and
+  `calculate_reference_data()` among them, count the stays thus in. A stay without an entry
+  contributes no substance-days, its AWaRe columns `a_days`, `w_days`, `r_days`, and `nc_days` at 0, and these
+  four columns stand on every stay of a dataset with the event forms imported, entries or none.
+* An antimicrobial-substance entry that records no days adds no days: every sum of substance-days,
+  per substance, ATC group, and AWaRe category, pooled or per department, counts the days that are
+  known, where one entry without days made its total missing and dropped the substance and its group
+  from the utilization table or failed the quartiles. A substance without an AWaRe category counts in
+  a category of its own, "Not classified" (`nc_days` beside `a_days`, `w_days`, and `r_days`), which
+  the risk-density table holds as a row and the substance and category totals name like Access,
+  Watch, and Reserve; ungrouped, the category totals always hold a row for each of the four
+  categories, at 0 known days where no entry names it, and grouped, a department without
+  entries holds none. The risk-density table always holds its Not classified row, reading 0
+  where nothing is unclassified.
+* The antibiotic utilization table's use rates now stand per 1000 patient-days, as the NeoIPC Core Protocol
+  defines them: the days of therapy of the substance, or of the group's substances summed, over the
+  patient-days, with a Clopper-Pearson interval for a substance and the exact gamma interval for a group on the
+  effective counts of the days clustering in the departments. The quartiles of the rate now carry
+  order-statistic intervals.
+* Each row of the antibiotic utilization table stands beside the patients receiving its substance or group
+  (`n_receiving`), the patients given any antibiotic (`n_any_antibiotic`, the same in every row), the share of
+  the patients given any antibiotic who receive it (`pooled_share`, with its Clopper-Pearson interval
+  at a design effect of 1 in a department's own table, the reference's dividing the counts by the CR2
+  design effect of the patients clustering in the departments and standing empty where that effect is
+  not estimable), and the departments' quartiles of that share (`q1_share` to `q3_share`), which a
+  department enters with at least 5 of its patients given any antibiotic. A patient receives a substance
+  where an entry records it, whether or not the entry records that substance's days.
+* The usage-density table gains the Access share row: the Access substance-days over all substance-days, Not
+  classified included, as a per cent with its Clopper-Pearson interval on the effective days, that
+  interval of a department's own figure on Kish's effective number of its patients where no design
+  effect is estimable and none on a reference's figure there, and the
+  departments' quartiles of their shares, with the order-statistic intervals and a department entering with
+  at least 50 of its substance-days. No target stands beside it: the World Health Organization's and the
+  United Nations General Assembly's targets for the Access share concern antibiotic use in human health as a
+  whole, not the care of high-risk neonates.
+* Every table that gives department quartiles, the surgery table's quartiles and the
+  secondary-BSI table's follow-up quartiles excepted, takes them, their
+  intervals, and their gate over the same departments: those whose own denominator of the row is
+  positive and reaches the minimum, 50 of a day denominator or 5 of a count denominator, a department
+  at a rate of 0 where it holds none of the row's events. The incidence densities gain the
+  departments without the type's infections, which no longer leave a row of the table without an
+  infection type, and enter them at 0; the device-associated rates leave out the departments without
+  days of the device; the antibiotic utilization table takes the departments that used none of a
+  substance or group at 0; the risk-density table enters every department with the minimum of its
+  patient-days; and the secondary-BSI quartiles stand over each type's followed-up infections, their
+  count taken per row. Each of these tables gives the number of departments that enter a row's
+  quartiles as `quartile_departments`, whether or not the row shows them. A department below the
+  minimum leaves the row's quartiles, its count, and its gate but stays in the pooled rate, and a row
+  with fewer than five entering departments shows its pooled rate and interval only.
 * `get_resistance_test_rate_table()` gives, for each category, the share of the detections to which
   the list applies it that have a result, a blank counting as undocumented in the denominator, where
   it counted every slot holding a value of the category and left the blanks out. "Not listed" counts

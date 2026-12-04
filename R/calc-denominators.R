@@ -77,10 +77,9 @@ get_surgery_risk <- function(x, group_cols = NULL, use_cache = TRUE) {
           x$events |>
             dplyr::select("enrollment_key", "event_key") |>
             dplyr::inner_join(
-              x$surveillanceEndData |>
-                dplyr::inner_join(
-                  get_aware_days(x, use_cache),
-                  dplyr::join_by("event_key")),
+              .join_aware_days(
+                x$surveillanceEndData,
+                get_aware_days(x, use_cache)),
               dplyr::join_by("event_key")),
           dplyr::join_by("enrollment_key")) |>
         dplyr::inner_join(
@@ -111,6 +110,21 @@ get_surgery_risk <- function(x, group_cols = NULL, use_cache = TRUE) {
     cache(x, cache_key)
 }
 
+# The surveillance-end forms with their substance-day categories' days: one
+# row per form, since a stay without an antimicrobial-substance entry is at
+# risk like the others. The aware days reach the form through a left join:
+# get_aware_days() holds a column for every category, so what the join leaves
+# NA is a stay whose form names no substance at all, and its days stand at 0
+# rather than missing.
+.join_aware_days <- function(end_data, aware_days) {
+  aware_cols <- names(aware_days)[names(aware_days) != "event_key"]
+  end_data |>
+    dplyr::left_join(aware_days, dplyr::join_by("event_key")) |>
+    dplyr::mutate(dplyr::across(
+      dplyr::any_of(aware_cols),
+      ~ dplyr::if_else(is.na(.x), 0L, as.integer(.x))))
+}
+
 get_risk_time <- function(x, group_cols = NULL, use_cache = TRUE) {
   if(is.null(group_cols))
     cache_key <- "risk_time"
@@ -139,10 +153,9 @@ get_risk_time <- function(x, group_cols = NULL, use_cache = TRUE) {
           x$events |>
             dplyr::select("enrollment_key", "event_key") |>
             dplyr::inner_join(
-              x$surveillanceEndData |>
-                dplyr::inner_join(
-                  get_aware_days(x, use_cache),
-                  dplyr::join_by("event_key")),
+              .join_aware_days(
+                x$surveillanceEndData,
+                get_aware_days(x, use_cache)),
               dplyr::join_by("event_key")),
           dplyr::join_by("enrollment_key")),
       dplyr::join_by("patient_key")) |>
@@ -151,7 +164,8 @@ get_risk_time <- function(x, group_cols = NULL, use_cache = TRUE) {
     dplyr::mutate(
       dplyr::across(
         !tidyselect::all_of(c(group_cols,"patient_days")),
-        ~ .x / .data$patient_days * 100,
+        ~ dplyr::if_else(
+          .data$patient_days == 0L, NA_real_, .x / .data$patient_days * 100),
         .names = "{.col}_rate")) |>
     dplyr::rename_with(~ stringr::str_remove_all(.x, "days_")) |>
     cache(x, cache_key)
@@ -187,6 +201,32 @@ get_procedures <- function(x, group_cols = NULL, use_cache = TRUE) {
     cache(x, cache_key)
 }
 
+# The AWaRe categories a substance's days are counted under, in the order they
+# become the risk time's `<level>_days` columns: Access, Watch, Reserve, and
+# the not-classified category of `.aware_level()`.
+aware_levels <- c("a", "w", "r", "nc")
+
+# The factors the usage density tables show, in the order they show them:
+# the catheters' and the ventilations' days, the antibiotics' days standing
+# over their substance entries, the AWaRe categories, and the care factors.
+usage_density_display_levels <- c(
+  "cvc", "pvc", "vs", "inv", "niv", "ab",
+  aware_levels,
+  "human_milk", "probiotic", "kangaroo_care")
+
+# The AWaRe category a substance's option carries, with "Not classified" for
+# a substance the AWaRe classification names no category of — a substance
+# with none, or with an option-set value that is neither Access, Watch, nor
+# Reserve, counts in its own category beside those three, never in a row no
+# report can label.
+.aware_level <- function(who_aware) {
+  dplyr::coalesce(
+    tolower(
+      stringr::str_extract(who_aware, "^WHO_AWARE_(A|W|R).+$", group = 1)),
+    "nc") |>
+    factor(levels = aware_levels)
+}
+
 get_substance_days <- function(
     x, level = c("substance", "atc5", "aware"), use_cache = TRUE) {
   level <- match.arg(level)
@@ -194,10 +234,11 @@ get_substance_days <- function(
   if (use_cache && !is.null(r <- get_cached(x, cache_key)))
     return(r)
 
-  # Per-event, per-substance base data
+  # Per-event, per-substance base data. An entry that records a substance but
+  # no days adds no days; every sum counts the days that are known.
   base <- x$substanceDays |>
     dplyr::group_by(.data$event_key, .data$substance_code) |>
-    dplyr::summarise(days = sum(.data$days), .groups = "drop") |>
+    dplyr::summarise(days = sum(.data$days, na.rm = TRUE), .groups = "drop") |>
     dplyr::inner_join(
       x$metadata$antimicrobialSubstances |>
         dplyr::select(tidyselect::all_of(c("code", "displayName", "WHO_AWARE", "ATC5"))),
@@ -223,7 +264,7 @@ get_substance_days <- function(
         dplyr::mutate(atc5_code = as.character(.data$ATC5)) |>
         dplyr::left_join(atc5_names, dplyr::join_by("atc5_code")) |>
         dplyr::group_by(.data$event_key, .data$atc5_code, .data$atc5_name) |>
-        dplyr::summarise(days = sum(.data$days), .groups = "drop") |>
+        dplyr::summarise(days = sum(.data$days, na.rm = TRUE), .groups = "drop") |>
         dplyr::mutate(
           event_key = .data$event_key,
           code = .data$atc5_code,
@@ -233,16 +274,9 @@ get_substance_days <- function(
     },
 
     aware = base |>
-      dplyr::mutate(
-        AWaRe = factor(
-          tolower(
-            stringr::str_extract(
-              .data$WHO_AWARE,
-              "^WHO_AWARE_(A|W|R).+$",
-              group = 1)),
-          levels = c("a", "w", "r"))) |>
+      dplyr::mutate(AWaRe = .aware_level(.data$WHO_AWARE)) |>
       dplyr::group_by(.data$event_key, .data$AWaRe) |>
-      dplyr::summarise(days = sum(.data$days), .groups = "drop") |>
+      dplyr::summarise(days = sum(.data$days, na.rm = TRUE), .groups = "drop") |>
       dplyr::mutate(
         event_key = .data$event_key,
         code = .data$AWaRe,
@@ -265,10 +299,11 @@ summarise_substance_days <- function(
   if (use_cache && !is.null(r <- get_cached(x, cache_key)))
     return(r)
 
-  # Per-event, per-substance base data
+  # Per-event, per-substance base data. An entry that records a substance but
+  # no days adds no days; every sum counts the days that are known.
   base <- x$substanceDays |>
     dplyr::group_by(.data$event_key, .data$substance_code) |>
-    dplyr::summarise(days = sum(.data$days), .groups = "drop") |>
+    dplyr::summarise(days = sum(.data$days, na.rm = TRUE), .groups = "drop") |>
     dplyr::inner_join(
       x$metadata$antimicrobialSubstances |>
         dplyr::select(tidyselect::all_of(c("code", "displayName", "WHO_AWARE", "ATC5"))),
@@ -289,7 +324,7 @@ summarise_substance_days <- function(
         dplyr::across(tidyselect::all_of(group_cols)),
         code = .data$substance_code,
         display_name = as.character(.data$displayName)) |>
-      dplyr::summarise(days = sum(.data$days), .groups = "drop"),
+      dplyr::summarise(days = sum(.data$days, na.rm = TRUE), .groups = "drop"),
 
     atc5 = {
       atc5_names <- x$metadata$atc5Categories |>
@@ -305,24 +340,93 @@ summarise_substance_days <- function(
           dplyr::across(tidyselect::all_of(group_cols)),
           code = .data$atc5_code,
           display_name = .data$atc5_name) |>
-        dplyr::summarise(days = sum(.data$days), .groups = "drop")
+      dplyr::summarise(days = sum(.data$days, na.rm = TRUE), .groups = "drop")
     },
 
     aware = base |>
-      dplyr::mutate(
-        AWaRe = factor(
-          tolower(
-            stringr::str_extract(
-              .data$WHO_AWARE,
-              "^WHO_AWARE_(A|W|R).+$",
-              group = 1)),
-          levels = c("a", "w", "r"))) |>
+      dplyr::mutate(AWaRe = .aware_level(.data$WHO_AWARE)) |>
+      # Ungrouped, every category holds a row, at 0 known days where no
+      # entry names it; grouped, a department without entries holds none: a
+      # missing row reads as no data, a 0 reads as none used.
       dplyr::group_by(
         dplyr::across(tidyselect::all_of(group_cols)),
-        code = .data$AWaRe) |>
-      dplyr::summarise(days = sum(.data$days), .groups = "drop") |>
+        code = .data$AWaRe,
+        .drop = FALSE) |>
+      dplyr::summarise(days = sum(.data$days, na.rm = TRUE), .groups = "drop") |>
       dplyr::mutate(display_name = NA_character_)
   )
+
+  cache(r, x, cache_key)
+}
+
+# The patients receiving a substance or an ATC5 group: the (patient, code)
+# pairs of the entries that record a substance of the metadata in a stay
+# counted in the period, a patient once per code however many entries
+# record it. An entry receives as it is entered, whether or not it records
+# days: the API design's §13.7 gives a patient as receiving a substance
+# where an entry records it, and the share of the patients given any
+# antibiotic, over these patients and their group's, must therefore rest
+# on the entries, not on the day totals, whose known days an entry without
+# days adds nothing to. A stay counts in the period as the risk time counts
+# it: its surveillance-end event, the surveillance ended within the
+# dataset's period, stands on an enrolment of a patient of the dataset.
+# The patient of an entry is the entry's stay's, and the department of
+# both is the stay's, read off the events: the patient record's own unit
+# owns neither. The day totals' discipline stands: an entry naming a
+# substance the metadata lacks records no substance and counts nowhere. At
+# the "atc5" level, code is the group's, and the group of no ATC5 code
+# stands at the code of none, as at the day totals.
+get_substance_receiving_patients <- function(
+    x, level = c("substance", "atc5"), group_cols = NULL,
+    use_cache = TRUE) {
+  level <- match.arg(level)
+  cache_key <- paste0("substance_receiving.", level)
+  if (!is.null(group_cols))
+    cache_key <- paste0(cache_key, ".", paste0(group_cols, collapse = "."))
+  if (use_cache && !is.null(r <- get_cached(x, cache_key)))
+    return(r)
+
+  # The stays counted in the period: the chain get_risk_time() counts a
+  # stay over, kept to its identity, beside the events columns it groups
+  # the entries by. The join carries event_key, which the stay keys on, to
+  # the entry side.
+  enrollments <- .enrollment_hierarchy_cols(x$enrollments)
+  stays <- x$patients |>
+    dplyr::select("patient_key") |>
+    dplyr::inner_join(
+      enrollments |>
+        dplyr::select(tidyselect::all_of(
+          c("patient_key", "enrollment_key"))),
+      dplyr::join_by("patient_key")) |>
+    dplyr::inner_join(
+      x$events |>
+        dplyr::filter(.data$event_type_key == "end") |>
+        dplyr::select(tidyselect::all_of(
+          c("event_key", "enrollment_key", "patient_key", group_cols))),
+      dplyr::join_by("enrollment_key", "patient_key"))
+
+  base <- x$substanceDays |>
+    dplyr::inner_join(
+      x$metadata$antimicrobialSubstances |>
+        dplyr::select(tidyselect::all_of(c("code", "displayName", "ATC5"))),
+      dplyr::join_by("substance_code" == "code")) |>
+    dplyr::inner_join(stays, dplyr::join_by("event_key"))
+
+  r <- switch(level,
+    substance = base |>
+      dplyr::mutate(
+        code = .data$substance_code,
+        display_name = as.character(.data$displayName),
+        .keep = "all"),
+    atc5 = base |>
+      dplyr::mutate(
+        code = as.character(.data$ATC5),
+        display_name = NA_character_,
+        .keep = "all")
+  ) |>
+    dplyr::distinct(
+      dplyr::across(tidyselect::any_of(group_cols)),
+      .data$code, .data$display_name, .data$patient_key)
 
   cache(r, x, cache_key)
 }
@@ -331,12 +435,23 @@ get_aware_days <- function(x, use_cache = TRUE) {
   if (use_cache && !is.null(r <- get_cached(x, "aware_days")))
     return(r)
 
-  get_substance_days(x, level = "aware", use_cache = use_cache) |>
+  r <- get_substance_days(x, level = "aware", use_cache = use_cache) |>
     dplyr::select("event_key", AWaRe = "code", "days") |>
     tidyr::pivot_wider(
       names_from = "AWaRe",
       values_from = "days",
       names_glue = "{AWaRe}_{.value}",
-      values_fill = 0L) |>
-    cache(x, "aware_days")
+      values_fill = 0L)
+  # pivot_wider builds a column only for a category present in the data; every
+  # stay needs one for each AWaRe category, so add those the pivot left out.
+  # `aware_days` reaches its forms through the left join of
+  # `.join_aware_days()`, where an absent stay's days are set to 0.
+  for (col in paste0(aware_levels, "_days"))
+    if (!col %in% names(r))
+      r[[col]] <- 0L
+  r <- r |>
+    dplyr::mutate(dplyr::across(
+      tidyselect::ends_with("_days"), as.integer))
+
+  cache(r, x, "aware_days")
 }

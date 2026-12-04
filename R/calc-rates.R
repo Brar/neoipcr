@@ -30,6 +30,14 @@ get_dev_ass_incidence_density_rates <- function(
     dplyr::group_by(dplyr::across(tidyselect::all_of(
       c(group_cols,"dev")))) |>
     dplyr::summarise(n = dplyr::n(), .groups = "drop") |>
+    # A group the risk time lacks drops out here: the counts right-join onto
+    # it, so a department whose stays hold no surveillance-end form leaves the
+    # device-associated grid. The incidence-density grid keys on the
+    # departments of the risk time and the counts together and keeps such a
+    # department over 0 patient-days instead. Under the report pipeline's
+    # period filter, with the surveillance period set, no enrolment without a
+    # surveillance-end event remains, and every form that remains carries a
+    # risk-time row, so report data reaches both grids with its risk time.
     dplyr::right_join(
       get_risk_time(x, group_cols, use_cache) |>
         dplyr::select(
@@ -59,6 +67,8 @@ get_dev_ass_incidence_density_rates <- function(
           !tidyselect::all_of(c(group_cols)),
           names_to = "dev",
           values_to = "n") |>
+        # The ventilation grid joins onto the risk time the same way, so the
+        # same constraint on a group without risk time holds.
         dplyr::right_join(
           get_risk_time(x, group_cols, use_cache) |>
             dplyr::select(
@@ -71,9 +81,16 @@ get_dev_ass_incidence_density_rates <- function(
           by = c(group_cols,"dev"))) |>
     dplyr::mutate(
       n = tidyr::replace_na(.data$n, 0),
-      rate = .data$n / .data$days * 1000) |>
+      rate = dplyr::if_else(
+        .data$days == 0, NA_real_, .data$n / .data$days * 1000)) |>
     cache(x, cache_key)
 }
+
+# The infection types the incidence-density tables count, in the order the
+# grouped rates return them: the three time-dependent-risk types and the
+# severe-infection composite over sepsis and pneumonia. The rate tables show
+# the composite first, by their own display order.
+incidence_density_types <- c("bsi", "hap", "nec", "si")
 
 get_incidence_density_rates <- function(
     x, group_cols = NULL, use_cache = TRUE) {
@@ -85,7 +102,13 @@ get_incidence_density_rates <- function(
   if(use_cache && !is.null(r <- get_cached(x, cache_key)))
     return(r)
 
-  r <- x$events |>
+  # The grid of every group and every infection type: the groups are those
+  # the risk time and the counts each carry, so that a group without
+  # infections of a type holds that type's row with a count of 0, a group
+  # whose stays hold no surveillance-end form holds its counts over 0
+  # patient-days, and no row lacks an infection type or a denominator.
+  risk_time <- get_risk_time(x, group_cols, use_cache)
+  counts <- x$events |>
     dplyr::filter(.data$event_type_key %in% c("bsi","nec","hap")) |>
     dplyr::group_by(dplyr::across(tidyselect::all_of(
       c("event_type_key",group_cols)))) |>
@@ -98,23 +121,36 @@ get_incidence_density_rates <- function(
     dplyr::mutate(si = sum(dplyr::c_across(tidyselect::any_of(c("bsi","hap"))))) |>
     dplyr::ungroup() |>
     tidyr::pivot_longer(!tidyselect::all_of(group_cols), names_to = "inf", values_to = "n")
-
-  if(is.null(group_cols))
-    r <- r |>
-    dplyr::bind_cols(
-      get_risk_time(x, use_cache = use_cache) |>
-        dplyr::select("patient_days"))
+  r <- if (is.null(group_cols)) {
+    tibble::tibble(inf = incidence_density_types) |>
+      dplyr::left_join(counts, by = "inf")
+  } else {
+    dplyr::cross_join(
+      dplyr::bind_rows(
+        dplyr::select(risk_time, tidyselect::all_of(group_cols)),
+        counts |>
+          dplyr::select(tidyselect::all_of(group_cols)) |>
+          dplyr::distinct()) |>
+        dplyr::distinct(),
+      tibble::tibble(inf = incidence_density_types)) |>
+      dplyr::left_join(counts, by = c(group_cols, "inf"))
+  }
+  r <- r |>
+    dplyr::mutate(n = dplyr::coalesce(.data$n, 0L))
+  risk_days <- risk_time |>
+    dplyr::select(
+      tidyselect::all_of(c(group_cols, "patient_days")))
+  r <- if (is.null(group_cols))
+    dplyr::bind_cols(r, risk_days)
   else
-    r <- r |>
-    dplyr::right_join(
-      get_risk_time(x, group_cols, use_cache) |>
-        dplyr::select(tidyselect::all_of(c(group_cols,"patient_days"))),
-      by = group_cols)
+    dplyr::left_join(r, risk_days, by = group_cols) |>
+    dplyr::mutate(patient_days = dplyr::coalesce(.data$patient_days, 0L))
 
   r |>
     dplyr::mutate(
-      n = tidyr::replace_na(.data$n, 0),
-      rate = .data$n / .data$patient_days * 1000) |>
+      rate = dplyr::if_else(
+        .data$patient_days == 0L, NA_real_,
+        .data$n / .data$patient_days * 1000)) |>
     cache(x, cache_key)
 }
 
@@ -729,8 +765,10 @@ get_secondary_bsi_rates <- function(x, group_cols = NULL, use_cache = TRUE) {
   r |>
     dplyr::mutate(
       event_type_key = as.character(.data$event_type_key),
-      rate = .data$n / .data$followup_n * 100,
-      followup_rate = .data$followup_n / .data$total_n * 100) |>
+      rate = dplyr::if_else(
+        .data$followup_n == 0L, NA_real_, .data$n / .data$followup_n * 100),
+      followup_rate = dplyr::if_else(
+        .data$total_n == 0L, NA_real_, .data$followup_n / .data$total_n * 100)) |>
     cache(x, cache_key)
 }
 
@@ -1119,7 +1157,11 @@ infectious_agent_residual_suffix <- "~n.o.s."
             n = sum(.data$n),
             total = sum(.data$total),
             .by = tidyselect::all_of(by)),
-        by = by) |>
+        by = by,
+        # A table's rows may legitimately carry an NA key (the antibiotic
+        # utilization table's group of no ATC5 code): it is one row, so it
+        # joins to its own counts like any other key.
+        na_matches = "na") |>
       dplyr::mutate(
         n = dplyr::coalesce(.data$n, 0L),
         total = dplyr::coalesce(.data$total, 0L),
@@ -1150,7 +1192,7 @@ infectious_agent_residual_suffix <- "~n.o.s."
           scale = scale,
           type = if (interval == "wilson") "binomial" else "poisson",
           denominator = denominator),
-        by = by)
+        by = by, na_matches = "na")
 
   for (type in types)
     r <- dplyr::bind_cols(
@@ -1198,7 +1240,7 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
       .by = tidyselect::all_of(by))
   r <- pooled |>
     dplyr::select(tidyselect::all_of(c(by, "pooled"))) |>
-    dplyr::left_join(entering, by = by) |>
+    dplyr::left_join(entering, by = by, na_matches = "na") |>
     dplyr::mutate(
       quartile_departments = dplyr::coalesce(.data$quartile_departments, 0L),
       shown = .data$quartile_departments >= 5L &
@@ -1215,7 +1257,7 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
     function(shown, events, exposure) {
       if (!shown)
         return(hidden)
-      q <- stats::quantile(events / exposure * scale, quartile_probs,
+      q <- stats::quantile(events / exposure * scale, probs = quartile_probs,
                            names = FALSE)
       dplyr::bind_cols(
         tibble::tibble(q1 = q[1], q2 = q[2], q3 = q[3]),
