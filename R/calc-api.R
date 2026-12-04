@@ -230,6 +230,8 @@ calculate_reference_data <- function(x, use_cache = TRUE) {
       withheld = withheld_index(),
       usage_density_rate_table =
         get_usage_density_rate_table(x, use_cache),
+      patients_exposed_table =
+        get_patients_exposed_table(x, use_cache),
       antibiotic_utilization_table =
         get_antibiotic_utilization_table(x, use_cache),
       surgery_rate_table =
@@ -453,6 +455,8 @@ calculate_department_data <- function(x, use_cache = TRUE) {
       # newly calculated dataset.
       withheld = withheld_index(),
       usage_density_rate_table = usage_density_rate_table,
+      patients_exposed_table =
+        get_patients_exposed_table(x, use_cache, include_quartiles = FALSE),
       antibiotic_utilization_table =
         get_antibiotic_utilization_table(x, use_cache, include_quartiles = FALSE),
       surgery_rate_table =
@@ -781,6 +785,21 @@ get_benchmark_data <- function(...) {
           withheld_columns = paste0(neoipcr_withheld_measure_column, suffixes))
         udr[!share_row, ] <- filled
         output$usage_density_rate_table <- udr
+      }
+    }
+    if (!is.na(joins[["patients_exposed_table"]])) {
+      tbl <- ds$patients_exposed_table |>
+        dplyr::rename_with(~ paste0(.x, suffix),
+                           !tidyselect::any_of(c("factor", "measure")))
+
+      if (is.null(output$patients_exposed_table)) {
+        output$patients_exposed_table <- tbl
+      } else if (!joins[["patients_exposed_table"]]) {
+        leave_empty("patients_exposed_table", tbl, c("factor", "measure"))
+      } else {
+        output$patients_exposed_table <- output$patients_exposed_table |>
+          dplyr::full_join(tbl, dplyr::join_by("factor", "measure")) |>
+          dplyr::arrange(.data$factor, .data$measure)
       }
     }
     if (!is.na(joins[["antibiotic_utilization_table"]])) {
@@ -1678,6 +1697,7 @@ rate_definition_versions <- c(
   birth_weight_figure = 1L,
   gestational_age_figure = 1L,
   usage_density_rate_table = 1L,
+  patients_exposed_table = 1L,
   antibiotic_utilization_table = 1L,
   surgery_rate_table = 1L,
   incidence_density_rate_table = 1L,
@@ -2562,6 +2582,7 @@ withheld_is_withheld <- function(index, table, part = "",
   abr_infection_rate_ontology_table = c("abr", "node_id", "group"),
   infectious_agent_resistance_rate_table = c("abr", "node_id", "group"),
   infectious_agent_resistance_rate_ontology_table = c("abr", "node_id", "group"),
+  patients_exposed_table = c("factor", "measure"),
   resistance_test_rate_table = c("cond", "abr")
 )
 

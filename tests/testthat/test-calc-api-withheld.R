@@ -463,6 +463,34 @@ test_that("a single infectious-agent row and a single resistance row can be with
   expect_equal(as.character(rt2$abr), as.character(rt$abr))
 })
 
+test_that("the exposed patients' row can be withheld by factor and measure together", {
+  # A factor's share of patients and its mean days share nothing but the
+  # factor: the row key must name the measure too, so withholding the share
+  # leaves the mean days standing beside it and the withheld row keeps the
+  # two columns that name it.
+  ds <- calculate_department_data(
+    make_exposure_patients_test_ds(), use_cache = FALSE)
+  pe <- ds$patients_exposed_table
+  i <- which(pe$factor == "cvc" & pe$measure == "patients_exposed")
+  j <- which(pe$factor == "cvc" & pe$measure == "mean_days")
+  expect_false(is.na(pe$n[i]))
+  expect_false(is.na(pe$pooled[i]))
+  expect_false(is.na(pe$ci_lower[i]))
+  own <- withhold_cells(
+    ds, "patients_exposed_table",
+    keys = c(factor = "cvc", measure = "patients_exposed"))
+  kept <- own$patients_exposed_table
+  expect_true(is.na(kept$n[i]))
+  expect_true(is.na(kept$pooled[i]))
+  expect_true(is.na(kept$ci_lower[i]))
+  expect_true(is.na(kept$ci_upper[i]))
+  expect_identical(kept$n[j], pe$n[j])
+  expect_identical(kept$pooled[j], pe$pooled[j])
+  expect_equal(as.character(kept$factor), as.character(pe$factor))
+  expect_equal(as.character(kept$measure), as.character(pe$measure))
+  expect_error(neoipcr:::check_neoipcr_rep_ds(own), NA)
+})
+
 test_that("the withheld check refuses a whole-row mark whose surviving measure is logical, apart from the blanking", {
   # The check is independent of the blanking rule: a logical measure that is
   # neither a declared key nor a row-layout column is one it must require
