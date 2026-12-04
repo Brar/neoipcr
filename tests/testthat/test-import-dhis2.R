@@ -3517,6 +3517,87 @@ test_that("import_dhis2 neither flags nor removes a patient whose only stay is c
   expect_equal(nrow(ds$enrollments), 1L)
 })
 
+# The pass fixtures with a second department: the organisation-unit
+# response carries both units, so a stay or an event under either resolves
+# to a department of its own. The served patient's record sits at OU_DEPT_1.
+pass_fixtures_two_departments <- function(enrolments, events) {
+  fx <- pass_fixtures(enrolments, events)
+  fx$organisationUnits <-
+    '{"organisationUnits": [{"id": "OU_DEPT_1"}, {"id": "OU_DEPT_2"}]}'
+  fx
+}
+
+# One of the pass helpers' records moved under the other department: the
+# import resolves a stay's and an event's department from the unit the
+# record names.
+at_other_department <- function(record)
+  utils::modifyList(record, list(orgUnit = "OU_DEPT_2"))
+
+# The period's completed stay, its forms and the stay itself under the
+# other department than the record's.
+period_stay_elsewhere <- function() {
+  list(
+    pass_enrolment("ENR_1", "TE_1", "2024-01-01"),
+    pass_admission("EVT_A1", "ENR_1", "TE_1", "2024-01-01", 1),
+    pass_bsi("EVT_B1", "ENR_1", "TE_1", "2024-01-05"),
+    pass_end("EVT_E1", "ENR_1", "TE_1", "2024-01-10")) |>
+    lapply(at_other_department)
+}
+
+test_that("import_dhis2 reports rule 65 where only a cancelled stay shares the record's department", {
+  # The patient's record stands at its own department and the period's
+  # completed stay under the other one; only the cancelled stay shares the
+  # record's department. A cancelled stay leaves the pass with everything
+  # it carries, so the snapshot rule 65 judges on holds the period's stay
+  # alone and the patient's department matches no stay in it.
+  stay <- period_stay_elsewhere()
+  record <- list(
+    enrolments = c(stay[1], list(pass_enrolment(
+      "ENR_0", "TE_1", "2023-12-15", status = "CANCELLED"))),
+    events = c(stay[2:4], list(pass_admission(
+      "EVT_A0", "ENR_0", "TE_1", "2023-12-15", 1))))
+  m <- new_dhis2_mock(pass_fixtures_two_departments(
+    record$enrolments, record$events))
+  httr2::local_mocked_responses(m$mock)
+
+  ds <- import_dhis2(test_conn(), pass_opts())
+
+  # One warning of rule 65 names the patient, and its context holds the
+  # single row for the period's stay's department. The cancelled stay's
+  # share of the record's department bases nothing.
+  expect_equal(ds$validationResults$rule_id, 65L)
+  finding <- ds$validationResults[ds$validationResults$rule_id == 65L, ]
+  expect_equal(nrow(finding), 1L)
+  context <- finding$context[[1L]]
+  expect_equal(nrow(context), 1L)
+  expect_equal(context$enrollment_department_key,
+               ds$enrollments$department_key)
+  expect_only_period_stay(ds)
+})
+
+test_that("import_dhis2 leaves rule 65 silent where an active stay shares the record's department", {
+  # The same record with the cancelled stay made active: an active stay is
+  # no cancelled one and stays in the snapshot, where it carries the
+  # record's department, so rule 65 finds the record under one of the
+  # patient's stays. The stay stands 38 days open on the fixture's server
+  # date, below rule 43's 120, so it warns nothing else; the options ask no
+  # incomplete records, and the dataset leaves it out with those.
+  stay <- period_stay_elsewhere()
+  record <- list(
+    enrolments = c(stay[1], list(pass_enrolment(
+      "ENR_0", "TE_1", "2024-10-01", status = "ACTIVE"))),
+    events = c(stay[2:4], list(pass_admission(
+      "EVT_A0", "ENR_0", "TE_1", "2024-10-01", 1))))
+  m <- new_dhis2_mock(pass_fixtures_two_departments(
+    record$enrolments, record$events))
+  httr2::local_mocked_responses(m$mock)
+
+  ds <- import_dhis2(test_conn(), pass_opts())
+
+  expect_equal(nrow(ds$validationResults), 0L)
+  expect_only_period_stay(ds)
+})
+
 test_that("import_dhis2 lets no not-yet-completed infection of the period's stay base the repeat rule", {
   record <- two_stay_record()
   record$enrolments <- list(pass_enrolment("ENR_1", "TE_1", "2024-01-01"))

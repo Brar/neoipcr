@@ -430,15 +430,17 @@ import_dhis2 <- function(
   # its stays, a question about the whole record: the stays the reporting
   # period narrows away further down are outside the period, not gone from
   # the record, and the pass may not read them as gone — under a period it
-  # judges the patient on the stays this import read, which is what keeps a
-  # transfer within the network silent. The findings can name only the
-  # patients the narrowed dataset holds, so nothing reaches a dropped one.
-  # Both keys of the pair belong in the offer: the patient tier gates
-  # `patient_key` on the enrolments on its own, independently of the
+  # judges the patient on the stays this import read that are not cancelled,
+  # which is what keeps a transfer within the network silent; a cancelled
+  # stay leaves the pass with everything it carries. The findings can name
+  # only the patients the narrowed dataset holds, so nothing reaches a
+  # dropped one. Both keys of the pair belong in the offer: the patient tier
+  # gates `patient_key` on the enrolments on its own, independently of the
   # department tier that gates the stay's department key.
   if (all(c("patient_key", "department_key") %in% names(enrollments)))
     metadata$.stays_read <-
-      dplyr::select(enrollments, "patient_key", "department_key")
+      .non_cancelled_enrolments(enrollments) |>
+        dplyr::select("patient_key", "department_key")
 
   events_result <- read_events(events_raw, enrollments, metadata, read_options)
   events <- events_result$public

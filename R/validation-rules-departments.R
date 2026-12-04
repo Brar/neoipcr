@@ -49,8 +49,8 @@ validation_rule_64 <- function(x, exceptions)
 # finding names the patient; its context holds one row per stay, naming
 # the patient's own department beside that stay's. The rule compares
 # against `metadata$.stays_read` where the import supplies it — the stays
-# it read, on which a reporting period narrows nothing — and against the
-# dataset's own enrolments elsewhere.
+# it read that are not cancelled, on which a reporting period narrows
+# nothing — and against the dataset's own enrolments elsewhere.
 validation_rule_65 <- function(x, exceptions)
 {
   check_neoipcr_ds(x)

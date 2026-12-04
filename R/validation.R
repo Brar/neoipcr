@@ -359,12 +359,19 @@ validation_rules <- list(
   .with_status(x$events, .event_status_levels) |>
     dplyr::filter(is.na(.data$status) | .data$status == "COMPLETED")
 
-# The keys of the enrolments that are not cancelled. A cancelled stay bases
-# and judges nothing in those rules and covers no infection as a window, as
-# the import's wide read holds no cancelled stay either.
+# The enrolments that are not cancelled. A cancelled stay bases and judges
+# nothing and covers no infection as a window; the keys the rules exclude
+# them by, and the snapshot of stay departments that the department rule 65
+# reads, both run through this filter. A dataset that carries no status
+# column was fetched for completed records only, so `.with_status()` reads
+# every enrolment completed.
+.non_cancelled_enrolments <- function(enrollments)
+  .with_status(enrollments, .enrollment_status_levels) |>
+    dplyr::filter(is.na(.data$status) | .data$status != "CANCELLED")
+
+# The keys of the enrolments that are not cancelled.
 .non_cancelled_enrolment_keys <- function(x)
-  .with_status(x$enrollments, .enrollment_status_levels) |>
-    dplyr::filter(is.na(.data$status) | .data$status != "CANCELLED") |>
+  .non_cancelled_enrolments(x$enrollments) |>
     dplyr::pull("enrollment_key")
 
 # A rule that cannot run on this dataset — a narrower option tier left out a
@@ -997,11 +1004,11 @@ validation_summary <- function(findings)
 #' of one of its stays stays silent even where another stay sits elsewhere,
 #' which is what a transfer within the network looks like, and a patient
 #' without stays or without a department of its own has nothing to compare.
-#' A period-limited import judges the patient on the stays it read before
-#' the period narrowed the dataset, so a transfer within the network stays
-#' silent there too. Below the full patient tier the context holds the
-#' stays' departments with the record's own department masked, since the
-#' returned dataset does not carry it.
+#' A period-limited import judges the patient on the stays it read that are
+#' not cancelled, before the period narrowed the dataset, so a transfer
+#' within the network stays silent there too. Below the full patient tier
+#' the context holds the stays' departments with the record's own
+#' department masked, since the returned dataset does not carry it.
 #'
 #' | Rules | Level | Context fields |
 #' |---|---|---|
