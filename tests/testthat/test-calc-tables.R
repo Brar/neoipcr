@@ -358,8 +358,11 @@ test_that("patients_exposed_table gives the exposed patients and their mean days
   # were they counted apart, the row would hold eight.
   expect_equal(cvc$n, 7L)
   expect_equal(cvc$pooled, 7 / 16 * 100, tolerance = 0.01)
-  expect_lt(cvc$ci_lower, cvc$pooled)
-  expect_gt(cvc$ci_upper, cvc$pooled)
+  # The share's interval is Clopper-Pearson's, as the API design's table for
+  # this reference (§13.6.2) gives it: the exact beta quantiles on 7 of 16,
+  # qbeta(0.025, 7, 10) and qbeta(0.975, 8, 9), in percent.
+  expect_equal(cvc$ci_lower, 19.75341, tolerance = 1e-6)
+  expect_equal(cvc$ci_upper, 70.12231, tolerance = 1e-6)
 
   cvc_days <- result[result$factor == "cvc" & result$measure == "mean_days", ]
   expect_equal(cvc_days$n, 31L)
@@ -373,6 +376,8 @@ test_that("patients_exposed_table gives the exposed patients and their mean days
   hm <- result[result$factor == "human_milk" & result$measure == "patients_exposed", ]
   hm_days <- result[result$factor == "human_milk" & result$measure == "mean_days", ]
   expect_equal(hm$n, 8L)
+  expect_equal(hm$ci_lower, 24.65101, tolerance = 1e-6)
+  expect_equal(hm$ci_upper, 75.34899, tolerance = 1e-6)
   expect_equal(hm_days$n, 55L)
   expect_equal(hm_days$pooled, 55 / 8, tolerance = 0.01)
 })
@@ -383,6 +388,10 @@ test_that("patients_exposed_table keeps a factor without exposed patients, at ze
                     result$measure == "patients_exposed", ]
   expect_equal(share$n, 0L)
   expect_equal(share$pooled, 0)
+  # A share of none stands at its lower bound of zero, with the exact upper
+  # on 0 of 16: qbeta(0.975, 1, 16), in percent.
+  expect_equal(share$ci_lower, 0)
+  expect_equal(share$ci_upper, 20.590721, tolerance = 1e-6)
   mean_days <- result[result$factor == "probiotic" &
                         result$measure == "mean_days", ]
   expect_equal(mean_days$n, 0L)
@@ -426,9 +435,11 @@ test_that("patients_exposed_table of an empty dataset holds every factor at no e
     result$n[result$measure == "patients_exposed"],
     rep(0L, 8L))
   # No patient gives no share: the percent is `NA`, not the `NaN` of a
-  # zero divided by zero.
+  # zero divided by zero, and its interval bounds stay empty with it.
   expect_false(any(is.nan(result$pooled)))
   expect_true(all(is.na(result$pooled)))
+  expect_true(all(is.na(result$ci_lower)))
+  expect_true(all(is.na(result$ci_upper)))
 })
 
 test_that("patients_exposed_table gives the departments' quartiles where five enter", {

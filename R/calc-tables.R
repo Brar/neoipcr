@@ -419,6 +419,19 @@ get_patients_exposed_table <- function(
       n_exposed = dplyr::coalesce(.data$n_exposed, 0L),
       days = dplyr::coalesce(.data$days, 0L))
 
+  # The share's interval is Clopper-Pearson's, as the API design's table for
+  # this reference (§13.6.2) gives it; a dataset of no patients leaves the
+  # bounds empty, as it leaves the pooled share.
+  share_ci <- vapply(
+    rows$n_exposed,
+    \(n_exposed) {
+      if (n_patients == 0)
+        return(c(lower = NA_real_, upper = NA_real_))
+      ci <- .clopper_pearson_ci(n_exposed, n_patients, scale = 100)
+      c(lower = ci$lower, upper = ci$upper)
+    },
+    numeric(2))
+
   shares <- rows |>
     dplyr::mutate(
       .keep = "none",
@@ -428,9 +441,9 @@ get_patients_exposed_table <- function(
       pooled = if (n_patients > 0)
         .data$n_exposed / n_patients * 100
       else
-        NA_real_) |>
-    dplyr::bind_cols(wilson_ci_cols(
-      rows$n_exposed, rep(n_patients, nrow(rows)), scale = 100))
+        NA_real_,
+      ci_lower = share_ci["lower", ],
+      ci_upper = share_ci["upper", ])
 
   mean_days <- rows |>
     dplyr::mutate(
