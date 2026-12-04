@@ -1044,3 +1044,59 @@ test_that("the stale withheld mark's refusal names a repair that works", {
   expect_true(grepl("recalculate", advice, fixed = TRUE) ||
                 grepl("drop", advice, fixed = TRUE))
 })
+
+test_that("a damaged withheld index is refused, not read as marking nothing", {
+  # The one reader every withheld pass goes through splits the index by `cell`,
+  # which drops a row whose `cell` is missing, and a stored index that lost a
+  # column reads back with the wrong shape. Either then marks nothing in the
+  # blanking pass, the benchmark mask, and the check before `write_json()`, so a
+  # withheld figure stands. `.withheld_index_cells()` is the single reader all
+  # three call, so it refuses the damaged index instead.
+  idx <- neoipcr:::withheld_mark(
+    neoipcr:::withheld_index(), "incidence_density_rate_table",
+    part = "n", keys = c(inf = "bsi"))
+  expect_length(neoipcr:::.withheld_index_cells(idx), 1L)
+  expect_null(neoipcr:::.withheld_index_cells(NULL))
+  expect_null(neoipcr:::.withheld_index_cells(neoipcr:::withheld_index()))
+  expect_null(neoipcr:::.withheld_index_cells(list()))
+  no_cell <- idx[, setdiff(names(idx), "cell")]
+  expect_error(neoipcr:::.withheld_index_cells(no_cell),
+               class = "neoipcr_malformed_withheld_index")
+  extra_col <- idx
+  extra_col$extra <- NA_character_
+  expect_error(neoipcr:::.withheld_index_cells(extra_col),
+               class = "neoipcr_malformed_withheld_index")
+  expect_error(neoipcr:::.withheld_index_cells(as.list(idx)),
+               class = "neoipcr_malformed_withheld_index")
+  miss_cell <- idx
+  miss_cell$cell <- NA_integer_
+  expect_error(neoipcr:::.withheld_index_cells(miss_cell),
+               class = "neoipcr_malformed_withheld_index")
+  miss_table <- idx
+  miss_table$table <- NA_character_
+  expect_error(neoipcr:::.withheld_index_cells(miss_table),
+               class = "neoipcr_malformed_withheld_index")
+  miss_part <- idx
+  miss_part$part <- NA_character_
+  expect_error(neoipcr:::.withheld_index_cells(miss_part),
+               class = "neoipcr_malformed_withheld_index")
+})
+
+test_that("a damaged withheld index is refused wherever a dataset is checked", {
+  # The check that runs before `write_json()` and on every calculated dataset
+  # reads the index through the same reader as the blanking pass and the
+  # benchmark mask, so it refuses a stored dataset whose index lost its
+  # coordinate rather than treating it as one that withholds nothing and letting
+  # the withheld figure through. The row must hold a value before the mark, or
+  # the refusal proves nothing.
+  ds <- calculate_reference_data(make_calc_test_ds(), use_cache = FALSE)
+  before <- ds$incidence_density_rate_table
+  bi <- which(as.character(before$inf) == "bsi")
+  expect_false(any(is.na(unlist(
+    before[bi, c("n", "pooled", "ci_lower", "ci_upper")]))))
+  ds$withheld <- neoipcr:::withheld_mark(
+    ds$withheld, "incidence_density_rate_table", keys = c(inf = "bsi"))
+  ds$withheld$cell <- NA_integer_
+  expect_error(neoipcr:::check_neoipcr_rep_ds(ds),
+               class = "neoipcr_malformed_withheld_index")
+})

@@ -21,7 +21,7 @@ section above it for the next changes.
   coordinate and blanks the cell's measures to `NA`, keeping the columns that place
   the row and a figure's axis; the dataset check and `write_json()` then refuse a
   dataset whose index marks a cell that still holds a value, so a suppressed count
-  cannot leave the package through a stored or serialized dataset. `get_benchmark_data()`
+  cannot leave the package through a stored or serialized dataset. A dataset whose index is of another shape, or holds a row without its cell, table, or part, is refused (class `neoipcr_malformed_withheld_index`) rather than read as marking nothing. `get_benchmark_data()`
   keeps a withheld reference row figureless, so its absent count is never read as the
   zero of a row the reference lacks. A dataset serialized before the slot existed
   carries no index and is accepted without one.

@@ -549,31 +549,6 @@ calculate_department_data <- function(x, use_cache = TRUE) {
 #'  `reconciliationSummary` do. `not_comparable` holds one row per table and
 #'  dataset not joined: `table`, the table's slot, and `dataset`, the dataset's
 #'  name.
-# Mark the rows of the dataset's own table `tbl` (already suffixed by `suffix`)
-# that the dataset's withheld index marks, in the slot `table`, on its count or one
-# of its bounds, so `fix_zero_event_ci()` leaves those rows' intervals alone. The
-# index's keys match the unsuffixed key columns the own table keeps through
-# `rename_with()`; a whole-row or whole-table mark (an empty part) covers the count
-# too. A row the dataset reports with a zero count — a level its builder backfilled,
-# or a real zero — is not in the index, so it stays unmarked and keeps its
-# zero-event interval. The join zero-fills a blanked `n` exactly as it fills a row
-# the dataset lacks; reading the mark from the index, not the blanked figure, is
-# what tells a withheld count apart from that zero, so the withheld count keeps its
-# real upper bound. The global pass in `get_benchmark_data()` strips the marker once
-# every join has run.
-.mark_withheld_measure_rows <- function(tbl, suffix, index, table) {
-  marker <- rep(FALSE, nrow(tbl))
-  for (cell in .withheld_index_cells(index)) {
-    if (!identical(cell$table, table))
-      next
-    if (!(cell$part == "" || cell$part %in% c("n", "ci_lower", "ci_upper")))
-      next
-    marker <- marker | .withheld_row_matches(tbl, cell$keys)
-  }
-  tbl[[paste0(neoipcr_withheld_measure_column, suffix)]] <- marker
-  tbl
-}
-
 #' @export
 get_benchmark_data <- function(...) {
   x <- list(...)
@@ -1033,6 +1008,31 @@ get_benchmark_data <- function(...) {
   .warn_tables_not_comparable(output$not_comparable, x)
 
   structure(output, class = c("neoipcr_bnch_ds", "list"))
+}
+
+# Mark the rows of the dataset's own table `tbl` (already suffixed by `suffix`)
+# that the dataset's withheld index marks, in the slot `table`, on its count or one
+# of its bounds, so `fix_zero_event_ci()` leaves those rows' intervals alone. The
+# index's keys match the unsuffixed key columns the own table keeps through
+# `rename_with()`; a whole-row or whole-table mark (an empty part) covers the count
+# too. A row the dataset reports with a zero count — a level its builder backfilled,
+# or a real zero — is not in the index, so it stays unmarked and keeps its
+# zero-event interval. The join zero-fills a blanked `n` exactly as it fills a row
+# the dataset lacks; reading the mark from the index, not the blanked figure, is
+# what tells a withheld count apart from that zero, so the withheld count keeps its
+# real upper bound. The global pass in `get_benchmark_data()` strips the marker once
+# every join has run.
+.mark_withheld_measure_rows <- function(tbl, suffix, index, table) {
+  marker <- rep(FALSE, nrow(tbl))
+  for (cell in .withheld_index_cells(index)) {
+    if (!identical(cell$table, table))
+      next
+    if (!(cell$part == "" || cell$part %in% c("n", "ci_lower", "ci_upper")))
+      next
+    marker <- marker | .withheld_row_matches(tbl, cell$keys)
+  }
+  tbl[[paste0(neoipcr_withheld_measure_column, suffix)]] <- marker
+  tbl
 }
 
 # A named logical over the merged-table columns `columns`: TRUE for one the mask
@@ -2472,10 +2472,39 @@ withheld_is_withheld <- function(index, table, part = "",
 }
 
 # The cells `index` marks in `ds`, as the coordinate triples a blanking pass
-# takes: one row per marked cell.
+# takes: one row per marked cell. An index that holds no cell marks nothing and
+# returns none, whatever its shape; the blanking pass, the benchmark mask, and
+# the check before `write_json()` all read a non-empty index through here, so a
+# stored one of a foreign shape, or whose rows lost a coordinate, table, or part,
+# is refused at this one point: split by `cell` would drop such a row and read it
+# as marking nothing, letting a withheld figure stand.
 .withheld_index_cells <- function(index) {
-  if (is.null(index) || nrow(index) == 0L)
+  if (is.null(index))
     return(NULL)
+  if (is.data.frame(index)) {
+    if (nrow(index) == 0L)
+      return(NULL)
+  } else if (length(index) == 0L) {
+    return(NULL)
+  }
+  declared <- c("cell", "table", "part", "key_column", "key_value")
+  if (!is.data.frame(index) || !identical(names(index), declared))
+    rlang::abort(c(
+      gettext("The withheld index is malformed: it is not the index the package writes."),
+      "x" = if (!is.data.frame(index))
+        gettext("It is not a data frame.")
+      else
+        gettextf("It has the columns %s.",
+                 paste0("`", names(index), "`", collapse = ", ")),
+      "i" = gettextf("A withheld index has %s.",
+                     paste0("`", declared, "`", collapse = ", "))),
+      class = "neoipcr_malformed_withheld_index")
+  if (any(is.na(index$cell) | is.na(index$table) | is.na(index$part)))
+    rlang::abort(c(
+      gettext("The withheld index is malformed: a marked cell has no coordinate, table, or part."),
+      "x" = gettext("A row is missing `cell`, `table`, or `part`."),
+      "i" = gettext("`withheld_mark()` records all three, so a stored index that lost one was edited or damaged after it was written.")),
+      class = "neoipcr_malformed_withheld_index")
   lapply(split(index, index$cell), \(rows) {
     keyed <- !is.na(rows$key_column)
     list(
