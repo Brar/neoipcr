@@ -16,7 +16,7 @@ include_quartiles is TRUE.}
 
 \item{include_quartiles}{Choose the table's clustering: TRUE builds the
 reference table, whose figures are pooled over the departments and whose
-quartile columns (q1, q2, q3) rest on them; FALSE builds a department's
+quartile columns (q1, q2, and q3) rest on them; FALSE builds a department's
 own table, pooled over its stays and clustered by patient, without those
 columns. FALSE is what a department-level report asks for.}
 }

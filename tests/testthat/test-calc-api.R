@@ -308,8 +308,16 @@ test_that("the benchmark of a department against the reference carries both shar
   expect_equal(c(hap$q1_ref, hap$q2_ref, hap$q3_ref), c(25, 40, 60))
   expect_equal(c(hap$tested_q1_ref, hap$tested_q2_ref, hap$tested_q3_ref),
                c(50, 75, 100))
-  expect_false(anyNA(unlist(hap[paste0(
-    "tested_q", rep(1:3, each = 2), c("_ci_lower_ref", "_ci_upper_ref"))])))
+  # An order-statistic interval stores no limit on the side that is open:
+  # each limit is missing exactly where that side's flag says it opens.
+  expect_equal(c(hap$tested_q1_ci_upper_ref, hap$tested_q3_ci_lower_ref),
+               c(100, 50))
+  expect_identical(
+    unname(is.na(unlist(hap[paste0(
+      "tested_q", rep(1:3, each = 2), c("_ci_lower_ref", "_ci_upper_ref"))]))),
+    unname(as.logical(unlist(hap[paste0(
+      "tested_q", rep(1:3, each = 2),
+      c("_ci_lower_open_ref", "_ci_upper_open_ref"))]))))
   expect_equal(
     c(hap$quartile_departments_ref, hap$tested_quartile_departments_ref),
     c(5L, 5L))
@@ -523,15 +531,43 @@ test_that("the benchmark keeps no contributing-patient count for the reference s
   own <- calculate_department_data(ds, use_cache = FALSE)
   ref <- calculate_reference_data(ds, use_cache = FALSE)
   bm <- get_benchmark_data(own = own, ref = ref)
-  for (table in c("usage_density_rate_table", "antibiotic_utilization_table",
-                  "incidence_density_rate_table")) {
+  tables <- c("usage_density_rate_table", "antibiotic_utilization_table",
+              "incidence_density_rate_table", "surgery_rate_table",
+              "dev_ass_incidence_density_rate_table",
+              "secondary_bsi_rate_table",
+              "infectious_agent_detection_rate_per_inf_type_table",
+              "resistance_test_rate_table",
+              neoipcr:::infectious_agent_detection_table_names,
+              neoipcr:::abr_infection_rate_table_names,
+              neoipcr:::infectious_agent_resistance_rate_table_names)
+  seen <- 0L
+  for (table in tables) {
     tbl <- bm[[table]]
+    if (!is.data.frame(tbl))
+      next
+    seen <- seen + 1L
     # A pooled figure has no count of contributing patients to lose: the
-    # reference table stores NA, and the join must not turn that into a 0.
-    expect_true(all(is.na(tbl$n_contributing_patients_ref)), label = table)
-    # A department's own figures keep their counts through the join.
-    expect_true(all(!is.na(tbl$n_contributing_patients_own)), label = table)
+    # reference table stores NA, and the join must not turn that into a 0 -
+    # under the type suffixes and the `tested_` prefix alike. A department's
+    # own row holds its count, standing 0 where the row has no denominator
+    # to divide; only a tested count over infection findings no test was
+    # recorded against stays unknown, and one known tested count suffices
+    # there.
+    ref_cols <- grep("n_contributing_patients.*_ref$", names(tbl),
+                     value = TRUE)
+    own_cols <- grep("n_contributing_patients.*_own$", names(tbl),
+                     value = TRUE)
+    expect_gt(length(ref_cols), 0L, label = table)
+    expect_gt(length(own_cols), 0L, label = table)
+    for (col in own_cols)
+      if (startsWith(col, "tested_"))
+        expect_true(any(!is.na(tbl[[col]])), label = paste(table, col))
+      else
+        expect_true(all(!is.na(tbl[[col]])), label = paste(table, col))
+    for (col in ref_cols)
+      expect_true(all(is.na(tbl[[col]])), label = paste(table, col))
   }
+  expect_gte(seen, 8L)
 })
 
 test_that("a benchmark's backfilled zero row takes the repair's gamma interval, capped at the measure's whole", {
@@ -556,6 +592,9 @@ test_that("a benchmark's backfilled zero row takes the repair's gamma interval, 
   expect_equal(spar$n_own, 0L)
   expect_equal(spar$ci_lower_own, 0)
   expect_equal(spar$ci_upper_own, 100)
+  # The row is backfilled, so its count of contributing patients stays
+  # unknown: the join zero-fills the counts it can, never this one.
+  expect_true(is.na(spar$n_contributing_patients_own))
 })
 
 test_that("a benchmark's backfilled zero ATC5 header passes the substance rows' cap, its zero substances staying capped", {
@@ -595,6 +634,86 @@ test_that("a benchmark's backfilled zero ATC5 header passes the substance rows' 
   expect_gt(header$ci_upper_own, 100)
   expect_equal(carb$n_own, 0L)
   expect_equal(carb$ci_upper_own, 100)
+  # Both rows are backfilled from the reference side, so neither knows a
+  # count of contributing patients: the join zero-fills its counts around
+  # this column, never it.
+  expect_true(is.na(header$n_contributing_patients_own))
+  expect_true(is.na(carb$n_contributing_patients_own))
+})
+
+test_that("a backfilled row the reference lacks prints no interval, its flags saying so", {
+  # The department used sparfloxacin the reference never saw, so the
+  # reference side of that row is backfilled at 0 events. A reference's
+  # pooled 0 leaves no interval (§13.1.4, item 2): the row keeps its limits
+  # `NA` and says so with `no_interval`, `sparse_data` included as always
+  # flagged. The department's own row is real and keeps its interval.
+  ref_ds <- make_clustered_calc_test_ds(tibble::tribble(
+    ~patient_key, ~department_key, ~patient_days, ~ab_days,
+    1L, 1L, 2L, 2L,
+    2L, 2L, 2L, 2L),
+    substances = tibble::tribble(
+      ~stay, ~substance_code, ~days,
+      1L, "J01CA04", 2L,
+      2L, "J01CA04", 2L))
+  own_ds <- make_clustered_calc_test_ds(tibble::tribble(
+    ~patient_key, ~department_key, ~patient_days, ~ab_days,
+    1L, 1L, 2L, 1L),
+    substances = tibble::tribble(
+      ~stay, ~substance_code, ~days,
+      1L, "J01MA09", 1L))
+  bm <- get_benchmark_data(
+    own = calculate_department_data(own_ds, use_cache = FALSE),
+    ref = calculate_reference_data(ref_ds, use_cache = FALSE))
+  abx <- bm$antibiotic_utilization_table
+  spar <- dplyr::filter(abx, .data$row_id == "J01MA09",
+                        .data$row_type == "substance")
+
+  expect_equal(spar$n_ref, 0L)
+  expect_true(is.na(spar$ci_lower_ref))
+  expect_true(is.na(spar$ci_upper_ref))
+  expect_true(spar$no_interval_ref)
+  expect_true(spar$sparse_data_ref)
+  expect_false(is.na(spar$ci_lower_own))
+})
+
+test_that("a department's backfilled zero keeps its interval, its flag saying so", {
+  # On the same fixture, the row the department lacks: its 0 over its own
+  # days keeps an interval (§13.1.3), which the backfill gives it, capped at
+  # the substance's whole - and the flag says the row does print one, as the
+  # builder would have left it.
+  ref_ds <- make_clustered_calc_test_ds(tibble::tribble(
+    ~patient_key, ~department_key, ~patient_days, ~ab_days,
+    1L, 1L, 2L, 2L,
+    2L, 2L, 2L, 2L),
+    substances = tibble::tribble(
+      ~stay, ~substance_code, ~days,
+      1L, "J01CA04", 2L,
+      2L, "J01CA04", 2L))
+  own_ds <- make_clustered_calc_test_ds(tibble::tribble(
+    ~patient_key, ~department_key, ~patient_days, ~ab_days,
+    1L, 1L, 2L, 1L),
+    substances = tibble::tribble(
+      ~stay, ~substance_code, ~days,
+      1L, "J01MA09", 1L))
+  bm <- get_benchmark_data(
+    own = calculate_department_data(own_ds, use_cache = FALSE),
+    ref = calculate_reference_data(ref_ds, use_cache = FALSE))
+  amox <- dplyr::filter(
+    bm$antibiotic_utilization_table,
+    .data$row_id == "J01CA04", .data$row_type == "substance")
+
+  expect_equal(amox$n_own, 0L)
+  expect_equal(amox$ci_lower_own, 0)
+  expect_gt(amox$ci_upper_own, 0)
+  expect_equal(amox$ci_upper_own, 100)
+  expect_false(amox$no_interval_own)
+  # An interval prints with its flags: an effective count of 0, no degrees
+  # of freedom, flagged sparse and on few patients, as the builder leaves a
+  # zero row - only the contributing-patient count stays unknown.
+  expect_equal(amox$effective_value_own, 0)
+  expect_true(is.na(amox$ci_df_own))
+  expect_true(amox$sparse_data_own)
+  expect_true(amox$few_patients_own)
 })
 
 test_that("the zero-event backfill refuses a cap vector that stands to no row", {
@@ -606,4 +725,84 @@ test_that("the zero-event backfill refuses a cap vector that stands to no row", 
       tbl, "_own", tibble::tibble(total_own = 2),
       family = "rate", cap = c(100, 100)),
     "one whole per row")
+})
+
+test_that("a backfilled zero without a positive denominator flags itself instead of standing NA", {
+  # A zero row the repair cannot figure over - its denominator is missing or
+  # 0 - keeps no limits, and the flag says there is no interval rather than
+  # standing `NA` beside limits that will never come. Like every repaired
+  # row, it states its quartiles too: every side open, no zero-department
+  # note, no degrees-of-freedom flag, and the department's role on the
+  # few-patients flag.
+  tbl <- tibble::tibble(
+    n_own = 0L, ci_lower_own = NA_real_, ci_upper_own = NA_real_,
+    no_interval_own = NA, sparse_data_own = NA, few_patients_own = NA,
+    df_low_own = NA, q1_zero_note_own = NA,
+    q1_ci_lower_open_own = NA, q1_ci_upper_open_own = NA,
+    q2_ci_lower_open_own = NA, q2_ci_upper_open_own = NA,
+    q3_ci_lower_open_own = NA, q3_ci_upper_open_own = NA)
+
+  filled <- neoipcr:::fix_zero_event_ci(
+    tbl, "_own", tibble::tibble(total_own = 0))
+
+  expect_true(filled$no_interval_own)
+  expect_true(filled$sparse_data_own)
+  expect_true(is.na(filled$ci_lower_own))
+  expect_true(is.na(filled$ci_upper_own))
+  for (col in paste0("q", rep(1:3, each = 2L), "_ci_",
+                     rep(c("lower", "upper"), 3L), "_open_own"))
+    expect_true(isTRUE(filled[[col]]), label = col)
+  expect_identical(filled$q1_zero_note_own, FALSE)
+  expect_identical(filled$df_low_own, FALSE)
+  expect_identical(filled$few_patients_own, TRUE)
+})
+
+test_that("every ci_lower slot of both calculated datasets carries the engine's columns", {
+  # No interval in a calculated dataset may stand without the effective
+  # number its flag tests, its degrees of freedom, and its flags beside it
+  # (§13.1.2, §13.1.4): the contract holds at column granularity, so the
+  # reference table's type-suffixed figures and the benchmark's second share
+  # answer to it under their own suffix and prefix.
+  engine_cols <- c("ci_upper", "effective_value", "ci_df", "no_interval",
+                   "sparse_data", "df_low", "few_patients",
+                   "n_contributing_patients")
+  missing <- character()
+  seen <- 0L
+  check_table <- function(tbl, where) {
+    limits <- names(tbl)[grepl("(^|_)ci_lower(_|$)", names(tbl)) &
+                         !grepl("q[123]_ci_lower", names(tbl))]
+    seen <<- seen + length(limits)
+    for (col in limits) {
+      tested <- grepl("^tested_ci_lower", col)
+      suffix <- sub("^ci_lower", "", col)
+      suffix <- sub("^tested_ci_lower", "", suffix)
+      prefix <- if (tested) "tested_" else ""
+      need <- paste0(prefix, engine_cols, suffix)
+      lack <- setdiff(need, names(tbl))
+      if (length(lack) > 0L)
+        missing <<- c(missing,
+                      paste(where, col, paste(lack, collapse = ", ")))
+    }
+  }
+  check_slot <- function(obj, where) {
+    if (is.data.frame(obj))
+      check_table(obj, where)
+    else if (is.list(obj))
+      for (name in names(obj))
+        check_slot(obj[[name]], paste0(where, "$", name))
+  }
+  ds <- make_calc_test_ds()
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  bm <- get_benchmark_data(own = own, ref = ref)
+  for (name in names(own))
+    check_slot(own[[name]], paste("own", name))
+  for (name in names(ref))
+    check_slot(ref[[name]], paste("ref", name))
+  for (name in names(bm))
+    check_slot(bm[[name]], paste("benchmark", name))
+  # The scan found intervals to visit: a scan that matched nothing would
+  # pass the assertion above vacuously.
+  expect_gte(seen, 50L)
+  expect_equal(missing, character())
 })

@@ -530,6 +530,11 @@ get_benchmark_data <- function(...) {
     not_comparable = .benchmark_not_comparable(comparable, ds_names))
   suffixes = ds_names |>
     sapply(\(x)ifelse(x=="",x,paste0("_",x)), USE.NAMES = FALSE)
+  # The suffixes whose columns hold a reference dataset's figures: a
+  # reference's pooled 0 has no interval (§13.1.4, item 2), so the backfills
+  # below must tell the two sides of every merged table apart by the class
+  # of the dataset each suffix came from.
+  ref_suffixes <- suffixes[vapply(x, is_neoipcr_ref_ds, logical(1))]
 
   # The columns that each table holds of the datasets not joined into it,
   # which stay empty whatever a later dataset's join fills in.
@@ -619,18 +624,19 @@ get_benchmark_data <- function(...) {
           dplyr::full_join(tbl, dplyr::join_by("factor")) |>
           dplyr::mutate(
             dplyr::across(
-              dplyr::starts_with("days_"),
+              tidyselect::matches("^days$|^days_"),
               ~tidyr::replace_na(.x, 0L)),
             # A row that joined from one side keeps the other side's absent
-            # contributing-patient count absent: a pooled figure stores none.
+            # contributing-patient count absent: a reference's pooled figure
+            # stores none, and a backfilled zero's contributors are unknown.
             dplyr::across(
-              c(dplyr::starts_with("n_"),
-                -dplyr::starts_with("n_contributing_patients")),
+              c(tidyselect::matches("^n$|^n_"),
+                -tidyselect::matches("^n_contributing_patients$|^n_contributing_patients_")),
               ~tidyr::replace_na(.x, 0L)),
             dplyr::across(
-              c(dplyr::starts_with("rate_"), dplyr::starts_with("pooled_"),
+              c(tidyselect::matches("^rate$|^rate_"), tidyselect::matches("^pooled$|^pooled_"),
                 dplyr::starts_with("q"),
-                dplyr::starts_with("ci_lower_"), dplyr::starts_with("ci_upper_")),
+                tidyselect::matches("^ci_lower$|^ci_lower_"), tidyselect::matches("^ci_upper$|^ci_upper_")),
               ~tidyr::replace_na(.x, NA_real_))
           )
 
@@ -641,7 +647,8 @@ get_benchmark_data <- function(...) {
           denominator_tbl = denominators$n_patient_days,
           multiplier = 100, family = "rate",
           cap = ifelse(output$usage_density_rate_table$factor %in%
-                         c("a", "w", "r"), NA_real_, 100))
+                         c("a", "w", "r"), NA_real_, 100),
+          ref_suffixes = ref_suffixes)
       }
     }
     if (!is.na(joins[["antibiotic_utilization_table"]])) {
@@ -671,16 +678,17 @@ get_benchmark_data <- function(...) {
           dplyr::select(!tidyselect::ends_with(".y")) |>
           dplyr::mutate(
             # A row that joined from one side keeps the other side's absent
-            # contributing-patient count absent: a pooled figure stores none.
+            # contributing-patient count absent: a reference's pooled figure
+            # stores none, and a backfilled zero's contributors are unknown.
             dplyr::across(
-              c(dplyr::starts_with("n_"),
-                -dplyr::starts_with("n_contributing_patients")),
+              c(tidyselect::matches("^n$|^n_"),
+                -tidyselect::matches("^n_contributing_patients$|^n_contributing_patients_")),
               ~ tidyr::replace_na(.x, 0L)),
             dplyr::across(
-              c(dplyr::starts_with("pooled_"),
+              c(tidyselect::matches("^pooled$|^pooled_"),
                 dplyr::starts_with("q"),
-                dplyr::starts_with("ci_lower_"),
-                dplyr::starts_with("ci_upper_")),
+                tidyselect::matches("^ci_lower$|^ci_lower_"),
+                tidyselect::matches("^ci_upper$|^ci_upper_")),
               ~ tidyr::replace_na(.x, NA_real_)))
 
         # Only the single substances are bounded by the patient-days'
@@ -691,7 +699,8 @@ get_benchmark_data <- function(...) {
           multiplier = 100, family = "rate",
           cap = ifelse(
             output$antibiotic_utilization_table$row_type == "substance",
-            100, NA_real_))
+            100, NA_real_),
+          ref_suffixes = ref_suffixes)
 
         # Re-sort after merge: ATC5 group, then header before substances
         output$antibiotic_utilization_table <-
@@ -712,17 +721,25 @@ get_benchmark_data <- function(...) {
         output$surgery_rate_table <- output$surgery_rate_table |>
           dplyr::full_join(tbl, dplyr::join_by("pro_cat")) |>
           dplyr::mutate(
+            # A row that joined from one side keeps the other side's absent
+            # contributing-patient count absent: a reference's pooled figure
+            # stores none, and a backfilled zero's contributors are unknown.
             dplyr::across(
-              !tidyselect::matches("^q|^ci_", ignore.case = F),
-              ~ tidyr::replace_na(.x, 0)),
+              c(tidyselect::matches("^n$|^n_"),
+                -tidyselect::matches("^n_contributing_patients$|^n_contributing_patients_")),
+              ~ tidyr::replace_na(.x, 0L)),
             dplyr::across(
-              c(dplyr::starts_with("ci_lower_"), dplyr::starts_with("ci_upper_")),
-              ~tidyr::replace_na(.x, NA_real_)))
+              c(tidyselect::matches("^pooled$|^pooled_"), dplyr::starts_with("q"),
+                tidyselect::matches("^ci_lower$|^ci_lower_"),
+                tidyselect::matches("^ci_upper$|^ci_upper_")),
+              ~ tidyr::replace_na(.x, NA_real_)))
 
         output$surgery_rate_table <- fix_zero_event_ci(
           output$surgery_rate_table, suffixes,
           denominator_tbl = denominators$n_patients,
-          multiplier = 100)
+          multiplier = 100,
+          family = "rate",
+          ref_suffixes = ref_suffixes)
       }
     }
     if (!is.na(joins[["incidence_density_rate_table"]])) {
@@ -740,21 +757,23 @@ get_benchmark_data <- function(...) {
           dplyr::full_join(tbl, dplyr::join_by("inf")) |>
           dplyr::mutate(
             # A row that joined from one side keeps the other side's absent
-            # contributing-patient count absent: a pooled figure stores none.
+            # contributing-patient count absent: a reference's pooled figure
+            # stores none, and a backfilled zero's contributors are unknown.
             dplyr::across(
-              c(dplyr::starts_with("n_"),
-                -dplyr::starts_with("n_contributing_patients")),
+              c(tidyselect::matches("^n$|^n_"),
+                -tidyselect::matches("^n_contributing_patients$|^n_contributing_patients_")),
               ~tidyr::replace_na(.x, 0)),
             dplyr::across(
-              c(dplyr::starts_with("pooled_"), dplyr::starts_with("q"),
-                dplyr::starts_with("ci_lower_"), dplyr::starts_with("ci_upper_")),
+              c(tidyselect::matches("^pooled$|^pooled_"), dplyr::starts_with("q"),
+                tidyselect::matches("^ci_lower$|^ci_lower_"), tidyselect::matches("^ci_upper$|^ci_upper_")),
               ~tidyr::replace_na(.x, NA_real_))
           )
 
         output$incidence_density_rate_table <- fix_zero_event_ci(
           output$incidence_density_rate_table, suffixes,
           denominator_tbl = denominators$n_patient_days,
-          multiplier = 1000, family = "rate")
+          multiplier = 1000, family = "rate",
+          ref_suffixes = ref_suffixes)
       }
     }
     if (!is.na(joins[["dev_ass_incidence_density_rate_table"]])) {
@@ -771,12 +790,16 @@ get_benchmark_data <- function(...) {
           output$dev_ass_incidence_density_rate_table |>
           dplyr::full_join(tbl, dplyr::join_by("dev")) |>
           dplyr::mutate(
+            # A row that joined from one side keeps the other side's absent
+            # contributing-patient count absent: a reference's pooled figure
+            # stores none, and a backfilled zero's contributors are unknown.
             dplyr::across(
-              dplyr::starts_with("n_"),
+              c(tidyselect::matches("^n$|^n_"),
+                -tidyselect::matches("^n_contributing_patients$|^n_contributing_patients_")),
               ~tidyr::replace_na(.x, 0)),
             dplyr::across(
-              c(dplyr::starts_with("pooled_"), dplyr::starts_with("q"),
-                dplyr::starts_with("ci_lower_"), dplyr::starts_with("ci_upper_")),
+              c(tidyselect::matches("^pooled$|^pooled_"), dplyr::starts_with("q"),
+                tidyselect::matches("^ci_lower$|^ci_lower_"), tidyselect::matches("^ci_upper$|^ci_upper_")),
               ~tidyr::replace_na(.x, NA_real_))
           )
       }
@@ -849,13 +872,17 @@ get_benchmark_data <- function(...) {
         output$secondary_bsi_rate_table <- output$secondary_bsi_rate_table |>
           dplyr::full_join(tbl, dplyr::join_by("event_type_key")) |>
           dplyr::mutate(
+            # A row that joined from one side keeps the other side's absent
+            # contributing-patient count absent: a reference's pooled figure
+            # stores none, and a backfilled zero's contributors are unknown.
             dplyr::across(
-              dplyr::starts_with("n_"),
+              c(tidyselect::matches("^n$|^n_"),
+                -tidyselect::matches("^n_contributing_patients$|^n_contributing_patients_")),
               ~tidyr::replace_na(.x, 0)),
             dplyr::across(
-              c(dplyr::starts_with("pooled_"), dplyr::starts_with("q"),
-                dplyr::starts_with("ci_lower_"),
-                dplyr::starts_with("ci_upper_")),
+              c(tidyselect::matches("^pooled$|^pooled_"), dplyr::starts_with("q"),
+                tidyselect::matches("^ci_lower$|^ci_lower_"),
+                tidyselect::matches("^ci_upper$|^ci_upper_")),
               ~tidyr::replace_na(.x, NA_real_))
           )
       }
@@ -876,13 +903,17 @@ get_benchmark_data <- function(...) {
           output$infectious_agent_detection_rate_per_inf_type_table |>
           dplyr::full_join(tbl, dplyr::join_by("inf")) |>
           dplyr::mutate(
+            # A row that joined from one side keeps the other side's absent
+            # contributing-patient count absent: a reference's pooled figure
+            # stores none, and a backfilled zero's contributors are unknown.
             dplyr::across(
-              dplyr::starts_with("n_"),
+              c(tidyselect::matches("^n$|^n_"),
+                -tidyselect::matches("^n_contributing_patients$|^n_contributing_patients_")),
               ~tidyr::replace_na(.x, 0)),
             dplyr::across(
-              c(dplyr::starts_with("pooled_"), dplyr::starts_with("q"),
-                dplyr::starts_with("ci_lower_"),
-                dplyr::starts_with("ci_upper_")),
+              c(tidyselect::matches("^pooled$|^pooled_"), dplyr::starts_with("q"),
+                tidyselect::matches("^ci_lower$|^ci_lower_"),
+                tidyselect::matches("^ci_upper$|^ci_upper_")),
               ~tidyr::replace_na(.x, NA_real_))
           )
       }
@@ -903,13 +934,17 @@ get_benchmark_data <- function(...) {
           output$resistance_test_rate_table |>
           dplyr::full_join(tbl, dplyr::join_by("abr", "cond")) |>
           dplyr::mutate(
+            # A row that joined from one side keeps the other side's absent
+            # contributing-patient count absent: a reference's pooled figure
+            # stores none, and a backfilled zero's contributors are unknown.
             dplyr::across(
-              dplyr::starts_with("n_"),
+              c(tidyselect::matches("^n$|^n_"),
+                -tidyselect::matches("^n_contributing_patients$|^n_contributing_patients_")),
               ~tidyr::replace_na(.x, 0)),
             dplyr::across(
-              c(dplyr::starts_with("pooled_"), dplyr::starts_with("q"),
-                dplyr::starts_with("ci_lower_"),
-                dplyr::starts_with("ci_upper_")),
+              c(tidyselect::matches("^pooled$|^pooled_"), dplyr::starts_with("q"),
+                tidyselect::matches("^ci_lower$|^ci_lower_"),
+                tidyselect::matches("^ci_upper$|^ci_upper_")),
               ~tidyr::replace_na(.x, NA_real_))
           )
       }
@@ -926,7 +961,8 @@ get_benchmark_data <- function(...) {
     if ("node_id" %in% names(output[[tbl_name]]))
       output[[tbl_name]] <- .complete_infectious_agent_table(
         output[[tbl_name]], tbl_name, agent_suffixes[[tbl_name]],
-        agent_order[[tbl_name]]$rows, denominators$n_patient_days)
+        agent_order[[tbl_name]]$rows, denominators$n_patient_days,
+        ref_suffixes = ref_suffixes)
   # A later join may have filled in a column left empty, such as a count
   # set to 0 where a row lacked it.
   for (tbl_name in names(left_empty))
@@ -993,6 +1029,29 @@ ensure_quartile_cols <- function(df) {
   df
 }
 
+# Store the open-row state on a row a benchmark join repaired: its quartile
+# bounds stand unknown, which the six open-side flags say with no
+# zero-department note and no degrees-of-freedom flag, and its few-patients
+# flag follows the side's role as the engine's row without departments gives
+# it: FALSE for a reference, TRUE for a department.
+mark_repaired_row_flags <- function(tbl, sfx, rows, few) {
+  for (side in paste0(c("q1_ci_lower_open", "q1_ci_upper_open",
+                        "q2_ci_lower_open", "q2_ci_upper_open",
+                        "q3_ci_lower_open", "q3_ci_upper_open"), sfx))
+    if (side %in% names(tbl))
+      tbl[[side]][rows] <- TRUE
+  note_col <- paste0("q1_zero_note", sfx)
+  if (note_col %in% names(tbl))
+    tbl[[note_col]][rows] <- FALSE
+  df_col <- paste0("df_low", sfx)
+  if (df_col %in% names(tbl))
+    tbl[[df_col]][rows] <- FALSE
+  few_col <- paste0("few_patients", sfx)
+  if (few_col %in% names(tbl))
+    tbl[[few_col]][rows] <- few
+  tbl
+}
+
 # Recompute the intervals of zero-event rows created by full_join or
 # upstream missing-level backfill.  A rate of 0 with a known denominator
 # has a valid interval (lower = 0, upper > 0) in its row's own family: the
@@ -1006,16 +1065,26 @@ ensure_quartile_cols <- function(df) {
 # dataset's counts were not joined, gives none. A row whose table already
 # decided it prints no interval keeps that: the flag says the row has no
 # interval on purpose, and a recomputed bound here would contradict it.
+# `ref_suffixes` names the suffixes standing for a reference dataset's
+# columns: a reference's pooled 0 has no interval (§13.1.4, item 2), so such
+# a backfilled row keeps its limits `NA` and gains the `no_interval` and
+# `sparse_data` flags where the table has them; a department's 0 keeps one
+# (§13.1.3), the repair fills it, and the flag says the row prints one.
+# An unnamed dataset's side carries the empty suffix and joins under its
+# bare column names; it stands by its role like a named side. Every
+# repaired row states its quartiles with mark_repaired_row_flags().
 fix_zero_event_ci <- function(tbl, suffixes, denominator_tbl,
                               denom_prefix = "total",
                               n_prefix = "n",
                               multiplier = 100,
                               family = c("poisson", "rate"),
-                              cap = NULL) {
+                              cap = NULL,
+                              ref_suffixes = character()) {
   family <- rlang::arg_match(family)
   if (!is.null(cap) && length(cap) > 1L && length(cap) != nrow(tbl))
-    rlang::abort("`cap` must be a single whole or one whole per row of `tbl`.")
-  for (sfx in suffixes[suffixes != ""]) {
+    rlang::abort("`cap` must be a single whole or one whole per row of `tbl`.",
+                 .internal = TRUE)
+  for (sfx in suffixes) {
     n_col  <- paste0(n_prefix, sfx)
     ci_lo  <- paste0("ci_lower", sfx)
     ci_hi  <- paste0("ci_upper", sfx)
@@ -1026,6 +1095,16 @@ fix_zero_event_ci <- function(tbl, suffixes, denominator_tbl,
       flag_col <- paste0("no_interval", sfx)
       if (flag_col %in% names(tbl)) {
         zero <- zero & !(tbl[[flag_col]] %in% TRUE)
+      }
+      if (sfx %in% ref_suffixes) {
+        if (any(zero) && flag_col %in% names(tbl)) {
+          tbl[[flag_col]][zero] <- TRUE
+          sparse_col <- paste0("sparse_data", sfx)
+          if (sparse_col %in% names(tbl))
+            tbl[[sparse_col]][zero] <- TRUE
+          tbl <- mark_repaired_row_flags(tbl, sfx, zero, few = FALSE)
+        }
+        next
       }
       if (any(zero) && isTRUE(denominator_tbl[[d_col]] > 0)) {
         ci <- if (family == "rate")
@@ -1044,6 +1123,34 @@ fix_zero_event_ci <- function(tbl, suffixes, denominator_tbl,
         }
         tbl[[ci_lo]][zero] <- ci$lower
         tbl[[ci_hi]][zero] <- ci$upper
+        if (flag_col %in% names(tbl))
+          tbl[[flag_col]][zero] <- FALSE
+        # The filled row prints an interval on counts the join cannot
+        # know: an effective count of 0 and no degrees of freedom to
+        # store. How many patients a backfilled zero rests on is unknown
+        # here, so it is flagged sparse and with few patients, and its
+        # contributing-patient count stays unknown.
+        ev_col <- paste0("effective_value", sfx)
+        if (ev_col %in% names(tbl))
+          tbl[[ev_col]][zero] <- 0
+        df_col <- paste0("ci_df", sfx)
+        if (df_col %in% names(tbl))
+          tbl[[df_col]][zero] <- NA_real_
+        sparse_col <- paste0("sparse_data", sfx)
+        if (sparse_col %in% names(tbl))
+          tbl[[sparse_col]][zero] <- TRUE
+        few_col <- paste0("few_patients", sfx)
+        if (few_col %in% names(tbl))
+          tbl[[few_col]][zero] <- TRUE
+        tbl <- mark_repaired_row_flags(tbl, sfx, zero, few = TRUE)
+      } else if (any(zero) && flag_col %in% names(tbl)) {
+        # No positive denominator to figure over: the row keeps no limits,
+        # and the flag says so rather than standing `NA`.
+        tbl[[flag_col]][zero] <- TRUE
+        sparse_col <- paste0("sparse_data", sfx)
+        if (sparse_col %in% names(tbl))
+          tbl[[sparse_col]][zero] <- TRUE
+        tbl <- mark_repaired_row_flags(tbl, sfx, zero, few = TRUE)
       }
     }
   }
@@ -1449,11 +1556,21 @@ rate_definition_columns <- c(
 #      share, and no department enters its quartiles.
 # The quartiles of a row a dataset lacks stay empty, its pooled rate being 0
 # or missing. The Totals are in every dataset.
+#
+# A backfilled 0 stands by its side's role (§13.1.4 item 2): a reference's
+# zero row over a positive denominator prints no limits and says so with
+# `no_interval` and `sparse_data`, while a department's zero keeps its
+# interval; a row without a denominator stores neither figure nor limits
+# either way. `ref_suffixes` names, among `suffixes`, the datasets of the
+# reference's side. A row a dataset lacks likewise leaves its quartiles
+# unknown, which the open-bound columns state rather than bare `NA`.
 .complete_infectious_agent_table <- function(tbl, slot, suffixes, reference,
-                                             patient_days) {
+                                             patient_days,
+                                             ref_suffixes = character()) {
   tbl <- tbl[.benchmark_row_order(tbl, reference), ]
   for (suffix in suffixes) {
     col <- function(name) paste0(name, suffix)
+    reference_side <- suffix %in% ref_suffixes
     held <- !is.na(tbl[[col("n")]])
     lacking <- !held & !is.na(tbl$node_id)
     if (!any(lacking))
@@ -1467,17 +1584,17 @@ rate_definition_columns <- c(
     quartile_departments <- col("quartile_departments")
     if (slot %in% infectious_agent_detection_table_names) {
       tbl <- .zero_event_measures(tbl, lacking, col, shared("total"),
-                                  100, "wilson")
+                                  100, "wilson", reference_side)
       for (type in infectious_agent_infection_types)
         tbl <- .zero_event_measures(
           tbl, lacking, \(name) col(paste0(name, "_", type)),
-          shared(paste0("total_", type)), 100, "wilson")
+          shared(paste0("total_", type)), 100, "wilson", reference_side)
       if (quartile_departments %in% names(tbl))
         tbl[[quartile_departments]][lacking] <- shared("quartile_departments")
     } else if (slot %in% abr_infection_rate_table_names) {
       tbl <- .zero_event_measures(
         tbl, lacking, col, as.integer(patient_days[[col("total")]]), 1000,
-        "poisson")
+        "poisson", reference_side)
       if (quartile_departments %in% names(tbl)) {
         # NEOIPC-PERMANENT(dataset-format): never remove the `NULL` branch. A
         # reference dataset serialized before its patient-days counted the
@@ -1489,12 +1606,37 @@ rate_definition_columns <- c(
           if (is.null(departments)) NA_integer_ else as.integer(departments)
       }
     } else {
-      tbl <- .zero_event_measures(tbl, lacking, col, 0L, 100, "wilson")
+      tbl <- .zero_event_measures(tbl, lacking, col, 0L, 100, "wilson",
+                                  reference_side)
       tbl <- .zero_event_measures(
         tbl, lacking, \(name) col(paste0("tested_", name)), 0L, 100,
-        "wilson")
+        "wilson", reference_side)
       if (quartile_departments %in% names(tbl))
         tbl[[quartile_departments]][lacking] <- 0L
+    }
+    # The quartiles of the lacking rows stay unknown: open bounds, no
+    # zero-note, and no department counts.
+    if (col("q1") %in% names(tbl)) {
+      open <- intersect(
+        col(paste0("q", rep(1:3, each = 2L), "_ci_",
+                   rep(c("lower", "upper"), 3L), "_open")),
+        names(tbl))
+      limits <- intersect(
+        col(paste0("q", rep(1:3, each = 2L), "_ci_",
+                   rep(c("lower", "upper"), 3L))),
+        names(tbl))
+      for (name in open)
+        tbl[[name]][lacking] <- TRUE
+      for (name in limits)
+        tbl[[name]][lacking] <- NA_real_
+      for (name in intersect(col(c("q1", "q2", "q3")), names(tbl)))
+        tbl[[name]][lacking] <- NA_real_
+      if (col("q1_zero_note") %in% names(tbl))
+        tbl[[col("q1_zero_note")]][lacking] <- FALSE
+      for (name in intersect(
+                 col(c("zero_departments", "entering_departments")),
+                 names(tbl)))
+        tbl[[name]][lacking] <- NA_integer_
     }
   }
   tbl
@@ -1503,23 +1645,44 @@ rate_definition_columns <- c(
 # `tbl` with the measures named by `name` (a function of the measure: `n`,
 # `total`, `pooled`, `ci_lower`, or `ci_upper`) set, on the rows `rows`, to 0
 # events over `denominator` on the scale `scale`, with the `interval` of 0
-# events, and no rate without a denominator.
+# events, and no rate without a denominator. Where `reference` marks the
+# side of a reference, the zero row instead stores no limits at all and
+# flags itself with `no_interval` and `sparse_data`, as §13.1.4 item 2 gives
+# a reference's pooled 0; `effective_value` of a 0 is 0 over any design
+# effect, and the row holds the engine's no-cluster degrees-of-freedom
+# flags: `df_low` FALSE, `few_patients` TRUE only on the department's
+# own side.
 .zero_event_measures <- function(tbl, rows, name, denominator, scale,
-                                 interval = c("wilson", "poisson")) {
+                                 interval = c("wilson", "poisson"),
+                                 reference = FALSE) {
   interval <- rlang::arg_match(interval)
   if (!name("n") %in% names(tbl))
     return(tbl)
   events <- rep(0L, sum(rows))
   exposure <- rep(denominator, sum(rows))
-  ci <- if (interval == "wilson")
+  keeps_interval <- !reference && isTRUE(denominator > 0)
+  ci <- if (keeps_interval && interval == "wilson")
     wilson_ci_cols(events, exposure, scale = scale)
-  else
+  else if (keeps_interval)
     poisson_ci_cols(events, exposure, multiplier = scale)
   tbl[[name("n")]][rows] <- 0L
   tbl[[name("total")]][rows] <- denominator
   tbl[[name("pooled")]][rows] <- if (isTRUE(denominator > 0)) 0 else NA_real_
-  tbl[[name("ci_lower")]][rows] <- ci$ci_lower
-  tbl[[name("ci_upper")]][rows] <- ci$ci_upper
+  tbl[[name("ci_lower")]][rows] <-
+    if (is.null(ci)) NA_real_ else ci$ci_lower
+  tbl[[name("ci_upper")]][rows] <-
+    if (is.null(ci)) NA_real_ else ci$ci_upper
+  if (name("no_interval") %in% names(tbl))
+    tbl[[name("no_interval")]][rows] <- !keeps_interval
+  if (name("sparse_data") %in% names(tbl))
+    tbl[[name("sparse_data")]][rows] <- TRUE
+  if (name("df_low") %in% names(tbl))
+    tbl[[name("df_low")]][rows] <- FALSE
+  if (name("few_patients") %in% names(tbl))
+    tbl[[name("few_patients")]][rows] <- !reference
+  if (name("effective_value") %in% names(tbl))
+    tbl[[name("effective_value")]][rows] <-
+      if (isTRUE(denominator > 0)) 0 else NA_real_
   tbl
 }
 

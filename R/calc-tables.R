@@ -105,12 +105,18 @@ get_gestational_age_figure_data <- function(x) {
 }
 
 # The departments' quartiles of a rate or share as `.department_quartiles()`
-# gives them: the quartiles, their bootstrap intervals, and the number of
-# departments that enter them.
+# gives them: the quartiles, their order-statistic intervals with their open
+# sides and zero-note, the department counts, and the number of departments
+# that enter them.
 department_quartile_cols <- c(
   "q1", "q2", "q3",
   "q1_ci_lower", "q1_ci_upper", "q2_ci_lower", "q2_ci_upper",
-  "q3_ci_lower", "q3_ci_upper", "quartile_departments")
+  "q3_ci_lower", "q3_ci_upper",
+  "q1_ci_lower_open", "q1_ci_upper_open",
+  "q2_ci_lower_open", "q2_ci_upper_open",
+  "q3_ci_lower_open", "q3_ci_upper_open",
+  "q1_zero_note", "zero_departments", "entering_departments",
+  "quartile_departments")
 
 # The columns a table without quartiles leaves out: the departments'
 # quartiles, the secondary-BSI table's quartiles of the departments'
@@ -200,7 +206,7 @@ check_ds_and_try_get_table <- function(
   return(NULL)
 }
 
-# The reading the wired tables make of a stay whose patient-days are missing:
+# The reading §13.1.4 item 5 gives a stay whose patient-days are missing:
 # the stay leaves whole - its events, its surveillance-end forms, and the
 # substance slots of those forms - before any sum is taken, so both clustering
 # roles divide the same figures and neither the count nor the figure carries
@@ -246,7 +252,7 @@ check_ds_and_try_get_table <- function(
 #' @param use_cache Use the cache. Ignored if x is a neoipcr_rep_ds object
 #' @param include_quartiles Choose the table's clustering: TRUE builds the
 #'  reference table, whose figures are pooled over the departments and whose
-#'  quartile columns (q1, q2, q3) rest on them; FALSE builds a department's
+#'  quartile columns (q1, q2, and q3) rest on them; FALSE builds a department's
 #'  own table, pooled over its stays and clustered by patient, without those
 #'  columns. FALSE is what a department-level report asks for.
 #'
@@ -395,16 +401,7 @@ get_usage_density_rate_table <- function(
 
     # Order-statistic intervals for the quartiles: the bounds are ranks of
     # the entering departments' rates, open where the rank does not exist.
-    q_na <- tibble::tibble(
-      q1_ci_lower = NA_real_, q1_ci_upper = NA_real_,
-      q2_ci_lower = NA_real_, q2_ci_upper = NA_real_,
-      q3_ci_lower = NA_real_, q3_ci_upper = NA_real_,
-      q1_ci_lower_open = TRUE, q1_ci_upper_open = TRUE,
-      q2_ci_lower_open = TRUE, q2_ci_upper_open = TRUE,
-      q3_ci_lower_open = TRUE, q3_ci_upper_open = TRUE,
-      q1_zero_note = FALSE,
-      zero_departments = NA_integer_,
-      entering_departments = NA_integer_)
+    q_na <- .open_quartile_storage()
     q_cis <- dplyr::bind_cols(
       tibble::tibble(factor = r$factor),
       if (nrow(r) > 0L)
@@ -474,7 +471,7 @@ get_usage_density_rate_table <- function(
 #' @param use_cache Use the cache. Ignored if x is a neoipcr_rep_ds object
 #' @param include_quartiles Choose the table's clustering: TRUE builds the
 #'  reference table, whose figures are pooled over the departments and whose
-#'  quartile columns (q1, q2, q3) rest on them; FALSE builds a department's
+#'  quartile columns (q1, q2, and q3) rest on them; FALSE builds a department's
 #'  own table, pooled over its stays and clustered by patient, without those
 #'  columns. FALSE is what a department-level report asks for.
 #'
@@ -657,16 +654,7 @@ get_antibiotic_utilization_table <- function(
 
     # Order-statistic intervals for the quartiles: the bounds are ranks of
     # the entering departments' rates, open where the rank does not exist.
-    q_na <- tibble::tibble(
-      q1_ci_lower = NA_real_, q1_ci_upper = NA_real_,
-      q2_ci_lower = NA_real_, q2_ci_upper = NA_real_,
-      q3_ci_lower = NA_real_, q3_ci_upper = NA_real_,
-      q1_ci_lower_open = TRUE, q1_ci_upper_open = TRUE,
-      q2_ci_lower_open = TRUE, q2_ci_upper_open = TRUE,
-      q3_ci_lower_open = TRUE, q3_ci_upper_open = TRUE,
-      q1_zero_note = FALSE,
-      zero_departments = NA_integer_,
-      entering_departments = NA_integer_)
+    q_na <- .open_quartile_storage()
     q_cis <- dplyr::bind_cols(
       tibble::tibble(row_id = r$row_id),
       if (nrow(r) > 0L)
@@ -705,13 +693,39 @@ get_antibiotic_utilization_table <- function(
     cache(x, cache_key)
 }
 
+# The surgical counts of `x`: one row `overall` over every placed
+# procedure, then one row per procedure category the dataset places.
+.surgery_counts <- function(x, use_cache = TRUE) {
+  tibble::tibble(
+    pro_cat = "overall",
+    n = get_procedures(x, use_cache = use_cache) |>
+      dplyr::pull()) |>
+    dplyr::bind_rows(
+      get_procedures(
+        x,
+        group_cols = "pro_cat",
+        use_cache = use_cache)
+    )
+}
+
 #' Get the table with rates of surgical procedures
 #'
 #' @param x A `neoipcr_ds` dataset.
 #' @param use_cache Use the per-dataset cache to short-circuit recomputation.
 #'
-#' @returns A tibble of surgical-procedure rates per category, with pooled rate
-#'  and CI columns.
+#' @returns A tibble of surgical-procedure rates per category (`pro_cat`):
+#'  `n`, the procedures counted - the dataset filter's orphan cascade ties
+#'  every procedure to a surviving event, its event to a surviving
+#'  enrollment, so this is exactly the set of procedures the figure divides -
+#'  and the wired figure for a department's own table, clustered by patient -
+#'  `pooled`, the procedures per 100 patients;
+#'  its exact gamma interval `ci_lower` and `ci_upper` (`NA` on a row whose
+#'  figure carries no interval, which `no_interval` then says);
+#'  `effective_value`, the procedures divided by the row's design effect,
+#'  the quantity the flags test; `ci_df`; the flag `no_interval`; and the
+#'  flags `sparse_data`, `df_low`, and `few_patients` with
+#'  `n_contributing_patients`, the patients that contribute a positive
+#'  denominator of the row.
 #' @export
 get_surgery_rate_table <- function(x, use_cache = TRUE) {
   # ToDo: Class for unit dataset
@@ -730,25 +744,47 @@ get_surgery_rate_table <- function(x, use_cache = TRUE) {
   # for the dataset is served even when its events lack the pair.
   assert_hierarchy_pair(x, fn_name = "get_surgery_rate_table")
 
-  tibble::tibble(
-    pro_cat = "overall",
-    n = get_procedures(x, use_cache = use_cache) |>
-      dplyr::pull()) |>
-    dplyr::bind_rows(
-      get_procedures(
-        x,
-        group_cols = "pro_cat",
-        use_cache = use_cache)
-    ) |>
+  r <- .surgery_counts(x, use_cache)
+  # The printed count and the figure's numerator divide the same procedures:
+  # the import's orphan cascade in apply_postfilter() ties every surgery form
+  # to a surviving event and every event to a surviving enrollment and
+  # patient, so a procedure's patient holds an enrollment and is of the risk
+  # population the figure clusters over. The table divides patients, not
+  # patient-days, so the exclusion of unmeasurable stays that the
+  # day-denominator tables apply stands nowhere in its pipeline and cannot
+  # pull the two counts apart.
+  # The clusters of a department's own figure: its patients, each holding
+  # one patient of the row's denominator - the procedures cluster within the
+  # patient operated on more than once.
+  patients <- get_risk_population(
+    x, group_cols = "patient_key", use_cache = use_cache)
+  pat_keys <- patients$patient_key
+  cluster_weight <- patients$n_patients
+  proc_by_patient <- get_procedures(
+    x, group_cols = "patient_key", use_cache = use_cache)
+  proc_by_patient_cat <- get_procedures(
+    x, group_cols = c("patient_key", "pro_cat"), use_cache = use_cache)
+  y_of <- function(pro_cat) {
+    if (identical(pro_cat, "overall")) {
+      held <- stats::setNames(proc_by_patient$n, proc_by_patient$patient_key)
+    } else {
+      rows <- proc_by_patient_cat[
+        as.character(proc_by_patient_cat$pro_cat) == pro_cat, ]
+      held <- stats::setNames(rows$n, rows$patient_key)
+    }
+    v <- held[as.character(pat_keys)]
+    as.numeric(ifelse(is.na(v), 0L, v))
+  }
+  # `.surgery_counts()` always carries the `overall` row, so there is a
+  # figure to compute for every row.
+  r <- r |>
     dplyr::bind_cols(
-      get_risk_population(x, use_cache = use_cache) |>
-        dplyr::select("n_patients")
-    ) |>
-    dplyr::mutate(pooled = .data$n / .data$n_patients * 100) |>
-    (\(d) dplyr::bind_cols(d, poisson_ci_cols(d$n, d$n_patients, multiplier = 100)))() |>
-    dplyr::select(!"n_patients") |>
+      dplyr::bind_rows(lapply(as.character(r$pro_cat), \(k)
+        .wired_rate_figure(y_of(k), cluster_weight, multiplier = 100,
+                           role = "own", family = "poisson")))) |>
     add_class("neoipcr_tbl_sr") |>
     cache(x, cache_key)
+  r
 }
 
 
@@ -758,8 +794,16 @@ get_surgery_rate_table <- function(x, use_cache = TRUE) {
 #'  neoipcr_ds object
 #' @param use_cache Use the cache. Ignored if ref is a neoipcr_ref_ds object
 #'
-#' @returns A table containing the reference rates of surgical procedures and
-#'  the 25%, 50%, and 75% quantiles
+#' @returns A table containing the reference rates of surgical procedures:
+#'  `n`, the procedures counted, and the wired pooled figure clustered by
+#'  department - `pooled`, `ci_lower` and `ci_upper` (a pooled 0 stores no
+#'  limits and says so with `no_interval`), `effective_value`, `ci_df`, and
+#'  the flags `no_interval`, `sparse_data` and `df_low`, with `few_patients`
+#'  and `n_contributing_patients` `FALSE` and `NA`; the departments' quartiles
+#'  `q1`, `q2`, and `q3` with their order-statistic intervals
+#'  `q1_ci_lower` to `q3_ci_upper` (an open side `NA` with its flag among
+#'  `q1_ci_lower_open` to `q3_ci_upper_open` TRUE), the `q1_zero_note`, and
+#'  the department counts `zero_departments` and `entering_departments`.
 #' @export
 get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
   check_neoipcr_ds_or_ref_ds(ref)
@@ -783,95 +827,126 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
   n_deps <- nrow(pats_per_dept)
   median_patients <- stats::median(dplyr::pull(pats_per_dept, "n_patients"))
 
-  r <- ref |>
-    get_surgery_rate_table(use_cache = use_cache)
+  r <- .surgery_counts(ref, use_cache)
 
-  if(nrow(r) == 1 && r$n == 0)
-    return(
-      dplyr::bind_cols(r, q1 = NA_real_, q2 = NA_real_, q3 = NA_real_) |>
-        add_class("neoipcr_tbl_sr_ref") |>
-        cache(ref, cache_key))
-
-  # Department-level procedure data: n procedures + n_patients per dept per category
-  dept_rates <- get_procedures(
+  # Department-level procedure data: one row per department and category.
+  # A category a department never operated counts in that department with
+  # no procedure of its own: the category's figure divides by its patients
+  # too, and the quartiles and their interval rank one and the same set of
+  # departments, every one that holds patients.
+  observed <- get_procedures(
     ref,
     group_cols = c("enrollment_department_key", "pro_cat"),
     use_cache = use_cache) |>
-    dplyr::bind_rows(
-      get_procedures(
-        ref,
-        group_cols = "enrollment_department_key",
-        use_cache = use_cache)) |>
-    dplyr::right_join(
+    dplyr::mutate(pro_cat = as.character(.data$pro_cat))
+  dept_rates <- tidyr::expand_grid(
       pats_per_dept,
-      dplyr::join_by("enrollment_department_key")) |>
+      pro_cat = unique(c(observed$pro_cat, "overall"))) |>
+    dplyr::left_join(
+      dplyr::bind_rows(
+        observed,
+        get_procedures(
+          ref,
+          group_cols = "enrollment_department_key",
+          use_cache = use_cache) |>
+          dplyr::mutate(pro_cat = "overall")),
+      dplyr::join_by("enrollment_department_key", "pro_cat")) |>
     dplyr::mutate(
-      n = tidyr::replace_na(.data$n, 0),
-      pro_cat = tidyr::replace_na(
-        as.character(.data$pro_cat), "overall"),
+      n = tidyr::replace_na(.data$n, 0L),
       pooled = .data$n / .data$n_patients * 100)
 
-  # Compute quartiles from dept-level rates
-  quartiles <- dept_rates |>
-    dplyr::select(!c("n","n_patients")) |>
-    tidyr::pivot_wider(
-      names_from = "pro_cat",
-      values_from = "pooled",
-      values_fill = 0) |>
-    dplyr::select(!"enrollment_department_key") |>
-    dplyr::reframe(
-      dplyr::across(
-        tidyselect::everything(),
-        ~stats::quantile(.x, prob = c(.25,.5,.75), na.rm = TRUE))) |>
-    dplyr::bind_cols(tibble::tibble(name = c("q1","q2","q3"))) |>
-    tidyr::pivot_wider(values_from = !"name") |>
-    tidyr::pivot_longer(
-      tidyselect::everything(),
-      names_pattern = "^(.+)_(q(?:1|2|3))$",
-      names_to = c("pro_cat",".value"))
-
+  # `.surgery_counts()` always carries the `overall` row, so there is a
+  # figure to compute for every row. The printed `n` is what the pooled
+  # figure divides, for the reason stated in get_surgery_rate_table().
   r <- r |>
-    dplyr::inner_join(quartiles, dplyr::join_by("pro_cat")) |>
-    dplyr::mutate(
-      drop_quartiles = tidyr::replace_na(
-        n_deps < 5 | round(100 / .data$pooled) >= median_patients,
-        TRUE),
-      q1 = dplyr::if_else(
-        .data$drop_quartiles,
-        NA,
-        .data$q1),
-      q2 = dplyr::if_else(
-        .data$drop_quartiles,
-        NA,
-        .data$q2),
-      q3 = dplyr::if_else(
-        .data$drop_quartiles,
-        NA,
-        .data$q3))
-
-  # Bootstrap CIs for quartiles where gate passes
-  na_boot <- tibble::tibble(q1_ci_lower = NA_real_, q1_ci_upper = NA_real_,
-                            q2_ci_lower = NA_real_, q2_ci_upper = NA_real_,
-                            q3_ci_lower = NA_real_, q3_ci_upper = NA_real_)
-  boot_cis <- r |>
-    dplyr::group_by(.data$pro_cat) |>
-    dplyr::group_map(~ {
-      ci <- if (.x$drop_quartiles[1]) {
-        na_boot
-      } else {
+    dplyr::bind_cols(
+      dplyr::bind_rows(lapply(as.character(r$pro_cat), \(k) {
         d <- dept_rates |>
-          dplyr::filter(.data$pro_cat == .y$pro_cat, .data$n_patients > 0)
-        if (nrow(d) < 2) na_boot
-        else bootstrap_quantile_ci(d$n, d$n_patients,
-                                    type = "poisson", multiplier = 100)
-      }
-      dplyr::bind_cols(.y, ci)
-    }) |>
-    dplyr::bind_rows()
+          dplyr::filter(.data$pro_cat == k, .data$n_patients > 0)
+        .wired_rate_figure(as.numeric(d$n), d$n_patients,
+                           multiplier = 100, role = "reference",
+                           family = "poisson")
+      })))
+
+  # Open-sided quartile storage for every row the gate below drops, for the
+  # rows the department-level path never reaches, and for a dataset whose
+  # departments hold no patient.
+  q_na <- .open_quartile_storage(with_values = TRUE)
+
+  # The pivot chain below names a quartile column after its procedure
+  # category, `<category>_q1`, but `pivot_wider()` names a single-column
+  # `values_from` result by the `names_from` values alone: with one category
+  # - an untested dataset's lone overall row - the quartile pivot would
+  # yield bare `q1` columns without the category prefix, and the following
+  # `pivot_longer()` would match nothing. Those quartiles go to the
+  # open-sided storage instead.
+  if (n_deps > 0L && dplyr::n_distinct(dept_rates$pro_cat) > 1L) {
+    # Compute quartiles from dept-level rates
+    quartiles <- dept_rates |>
+      dplyr::select(!c("n","n_patients")) |>
+      tidyr::pivot_wider(
+        names_from = "pro_cat",
+        values_from = "pooled",
+        values_fill = 0) |>
+      dplyr::select(!"enrollment_department_key") |>
+      dplyr::reframe(
+        dplyr::across(
+          tidyselect::everything(),
+          ~stats::quantile(.x, prob = c(.25,.5,.75), na.rm = TRUE))) |>
+      dplyr::bind_cols(tibble::tibble(name = c("q1","q2","q3"))) |>
+      tidyr::pivot_wider(values_from = !"name") |>
+      tidyr::pivot_longer(
+        tidyselect::everything(),
+        names_pattern = "^(.+)_(q(?:1|2|3))$",
+        names_to = c("pro_cat",".value"))
+
+    r <- r |>
+      dplyr::left_join(quartiles, dplyr::join_by("pro_cat")) |>
+      dplyr::mutate(
+        drop_quartiles = tidyr::replace_na(
+          n_deps < 5 | round(100 / .data$pooled) >= median_patients,
+          TRUE),
+        q1 = dplyr::if_else(
+          .data$drop_quartiles,
+          NA,
+          .data$q1),
+        q2 = dplyr::if_else(
+          .data$drop_quartiles,
+          NA,
+          .data$q2),
+        q3 = dplyr::if_else(
+          .data$drop_quartiles,
+          NA,
+          .data$q3))
+
+    # Order-statistic intervals for the quartiles: the bounds are ranks of
+    # the entering departments' rates, open where the rank does not exist.
+    q_cis <- dplyr::bind_cols(
+      tibble::tibble(pro_cat = r$pro_cat),
+      if (nrow(r) > 0L)
+        dplyr::bind_rows(lapply(seq_len(nrow(r)), function(i) {
+          if (isTRUE(r$drop_quartiles[i])) {
+            q_na |> dplyr::select(!c("q1", "q2", "q3"))
+          } else {
+            d <- dept_rates |>
+              dplyr::filter(.data$pro_cat == r$pro_cat[i],
+                            .data$n_patients > 0)
+            .order_statistic_quartile_ci(as.numeric(d$n), d$n_patients,
+                                         multiplier = 100)
+          }
+        }))
+      else dplyr::slice(q_na, 0L))
+
+    r <- r |>
+      dplyr::left_join(q_cis, by = "pro_cat") |>
+      dplyr::select(!"drop_quartiles")
+  } else {
+    r <- r |>
+      dplyr::bind_cols(
+        if (nrow(r) > 0L) q_na else dplyr::slice(q_na, 0L))
+  }
 
   r |>
-    dplyr::left_join(boot_cis, by = "pro_cat") |>
-    dplyr::select(!"drop_quartiles") |>
     add_class("neoipcr_tbl_sr_ref") |>
     cache(ref, cache_key)
 }
@@ -885,7 +960,7 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
 #' @param use_cache Use the cache. Ignored if x is a neoipcr_rep_ds object
 #' @param include_quartiles Choose the table's clustering: TRUE builds the
 #'  reference table, whose figures are pooled over the departments and whose
-#'  quartile columns (q1, q2, q3) rest on them; FALSE builds a department's
+#'  quartile columns (q1, q2, and q3) rest on them; FALSE builds a department's
 #'  own table, pooled over its stays and clustered by patient, without those
 #'  columns. FALSE is what a department-level report asks for.
 #'
@@ -928,18 +1003,17 @@ get_incidence_density_rate_table <- function(
     else get_risk_time(x, group_cols = "patient_key", use_cache = use_cache)
   wired_role <- if (reference) "reference" else "own"
 
+  events_by_cluster <- x |>
+    get_incidence_density_rates(group_cols = group_col,
+                                use_cache = use_cache) |>
+    dplyr::filter(!is.na(.data$inf)) |>
+    dplyr::select(tidyselect::all_of(c(group_col, "inf", "n")))
   # Every cluster times every infection type, the clusters that hold no
   # infection of a type entered for it at 0.
   rates_by_cluster <- tidyr::expand_grid(
       !!group_col := days_by_cluster[[group_col]],
       inf = expected_levels) |>
-    dplyr::left_join(
-      x |>
-        get_incidence_density_rates(group_cols = group_col,
-                                    use_cache = use_cache) |>
-        dplyr::filter(!is.na(.data$inf)) |>
-        dplyr::select(tidyselect::all_of(c(group_col, "inf", "n"))),
-      by = c(group_col, "inf")) |>
+    dplyr::left_join(events_by_cluster, by = c(group_col, "inf")) |>
     dplyr::mutate(
       n = as.integer(tidyr::replace_na(.data$n, 0L))) |>
     dplyr::inner_join(
@@ -953,11 +1027,32 @@ get_incidence_density_rate_table <- function(
       tibble::tibble(inf = infs),
       dplyr::bind_rows(lapply(infs, \(i) {
         j <- rates_by_cluster$inf == i
-        .wired_rate_figure(as.numeric(rates_by_cluster$n[j]),
-                           rates_by_cluster$patient_days[j],
-                           multiplier = 1000, role = wired_role)
+        # The figure, and the count beside it, cover exactly the clusters
+        # with a denominator to divide by: the count of a cluster with no
+        # risk time divides nothing, so it enters the row no more than its
+        # zero days do.
+        kept <- j & rates_by_cluster$patient_days > 0
+        dplyr::bind_cols(
+          tibble::tibble(
+            n_row = as.integer(sum(rates_by_cluster$n[kept]))),
+          .wired_rate_figure(as.numeric(rates_by_cluster$n[kept]),
+                             rates_by_cluster$patient_days[kept],
+                             multiplier = 1000, role = wired_role))
       })))
-    else .wired_figure_columns("inf")
+    else if (nrow(events_by_cluster) > 0L)
+      # No cluster holds any risk time, so no figure has a denominator:
+      # the types with events take the engine's figure-less state and the
+      # count beside it, like the clusters of zero days in the branch
+      # above - their events stand on nothing to divide by.
+      dplyr::bind_cols(
+        tibble::tibble(inf = unique(events_by_cluster$inf), n_row = 0L),
+        dplyr::slice(
+          .wired_rate_figure(numeric(0), numeric(0),
+                             multiplier = 1000, role = wired_role),
+          rep(1L, length(unique(events_by_cluster$inf)))))
+    else dplyr::bind_cols(
+      .wired_figure_columns("inf"),
+      tibble::tibble(n_row = integer(0)))
 
   r <- x |>
     get_incidence_density_rates(use_cache = use_cache) |>
@@ -966,7 +1061,8 @@ get_incidence_density_rate_table <- function(
     dplyr::select(!"patient_days") |>
     # A type the data holds none of still prints its row: its count is 0,
     # not missing, over the wired figure the grid gave it.
-    dplyr::mutate(n = as.integer(tidyr::replace_na(.data$n, 0L))) |>
+    dplyr::mutate(n = as.integer(dplyr::coalesce(.data$n_row, .data$n, 0L))) |>
+    dplyr::select(-"n_row") |>
     add_class("neoipcr_tbl_idr")
 
   if(include_quartiles) {
@@ -1028,16 +1124,7 @@ get_incidence_density_rate_table <- function(
 
     # Order-statistic intervals for the quartiles: the bounds are ranks of
     # the entering departments' rates, open where the rank does not exist.
-    q_na <- tibble::tibble(
-      q1_ci_lower = NA_real_, q1_ci_upper = NA_real_,
-      q2_ci_lower = NA_real_, q2_ci_upper = NA_real_,
-      q3_ci_lower = NA_real_, q3_ci_upper = NA_real_,
-      q1_ci_lower_open = TRUE, q1_ci_upper_open = TRUE,
-      q2_ci_lower_open = TRUE, q2_ci_upper_open = TRUE,
-      q3_ci_lower_open = TRUE, q3_ci_upper_open = TRUE,
-      q1_zero_note = FALSE,
-      zero_departments = NA_integer_,
-      entering_departments = NA_integer_)
+    q_na <- .open_quartile_storage()
     q_cis <- dplyr::bind_cols(
       tibble::tibble(inf = r$inf),
       if (nrow(r) > 0L)
@@ -1071,6 +1158,19 @@ get_incidence_density_rate_table <- function(
       dplyr::bind_cols(
         tibble::tibble(inf = missing, n = 0L),
         dplyr::slice(zero_figure, rep(1L, length(missing)))))
+    if (include_quartiles)
+      # The absent type's quartiles stand unknown, which the open-side
+      # flags say rather than bare NA, as elsewhere in these tables.
+      r <- r |>
+        dplyr::mutate(
+          dplyr::across(
+            tidyselect::any_of(c("q1_ci_lower_open", "q1_ci_upper_open",
+                                 "q2_ci_lower_open", "q2_ci_upper_open",
+                                 "q3_ci_lower_open", "q3_ci_upper_open")),
+            ~tidyr::replace_na(.x, TRUE)),
+          dplyr::across(
+            tidyselect::any_of("q1_zero_note"),
+            ~tidyr::replace_na(.x, FALSE)))
   }
 
   r |>
@@ -1087,11 +1187,25 @@ get_incidence_density_rate_table <- function(
 #'  object. In case of a neoipcr_rep_ds it has to be a neoipcr_ref_ds if
 #'  include_quartiles is TRUE.
 #' @param use_cache Use the cache. Ignored if x is a neoipcr_rep_ds object
-#' @param include_quartiles Include quartile columns (q1, q2, q3) in the output.
-#'  Set to FALSE for department-level reports to simplify output.
+#' @param include_quartiles Choose the table's clustering: TRUE builds the
+#'  reference table, whose figures are pooled over the departments and whose
+#'  quartile columns (q1, q2, and q3) rest on them; FALSE builds a department's
+#'  own table, clustered by patient, without those columns. FALSE is what
+#'  a department-level report asks for.
 #'
 #' @returns A table containing device associated incidence density rates of the
-#'  infections with device associated risks
+#'  infections with device associated risks: `n`, the device-associated
+#'  infections counted, and the wired figure for the row's role - `pooled`,
+#'  the infections per 1000 device-days, its exact interval `ci_lower` and
+#'  `ci_upper`, `effective_value`, `ci_df`, and the flags `no_interval`,
+#'  `sparse_data`, and `df_low`, with `few_patients` and
+#'  `n_contributing_patients` only
+#'  meaningful in a department's own table - `FALSE` and `NA` in a
+#'  reference's. With `include_quartiles` the departments' quartiles `q1`,
+#'  `q2`, and `q3`, their order-statistic intervals `q1_ci_lower` to
+#'  `q3_ci_upper` (an open side `NA` with its flag among
+#'  `q1_ci_lower_open` to `q3_ci_upper_open` TRUE), the `q1_zero_note`, and
+#'  the department counts `zero_departments` and `entering_departments`.
 #' @export
 get_dev_ass_incidence_density_rate_table <- function(
     x, use_cache = TRUE, include_quartiles = TRUE) {
@@ -1100,11 +1214,52 @@ get_dev_ass_incidence_density_rate_table <- function(
     cache_key, use_cache, include_quartiles)))
     return(r)
 
+  x <- .without_unmeasurable_stays(x)
+  # The clusters of every row's figure, as in the usage table: departments
+  # for a reference table, whose figures are pooled even from a single
+  # department, and patients for a department's own one. A device row
+  # counts events over device-days, so each cluster enters with its days of
+  # that device; clusters with none of it hold nothing of the row, and the
+  # engine drops them. Its numerator counts events, not days, so its design
+  # effect without one of its own to rest on is 1 (§13.1.4 item 4).
+  reference <- include_quartiles
+  wired_role <- if (reference) "reference" else "own"
+  cluster_col <- if (reference) "enrollment_department_key" else "patient_key"
+  rates_by_cluster <- x |>
+    get_dev_ass_incidence_density_rates(
+      group_cols = cluster_col, use_cache = use_cache)
+
   r <- x |>
     get_dev_ass_incidence_density_rates(use_cache = use_cache)
+
+  devs <- unique(rates_by_cluster$dev)
+  wired <- if (length(devs) > 0L)
+    dplyr::bind_cols(
+      tibble::tibble(dev = devs),
+      dplyr::bind_rows(lapply(devs, \(d) {
+        j <- rates_by_cluster$dev == d
+        # The figure covers exactly the clusters with device-days to divide
+        # by: an infection of a cluster without any enters no rate.
+        kept <- rates_by_cluster$days[j] > 0
+        cluster_days <- rates_by_cluster$days[j][kept]
+        .wired_rate_figure(
+          as.numeric(rates_by_cluster$n[j][kept]), cluster_days,
+          multiplier = 1000, role = wired_role)
+      })))
+    else .wired_figure_columns("dev")
+
+  # The printed count covers exactly the clusters the figure divides -
+  # those with device-days to divide by, as [.wired_rate_figure()] takes
+  # them - so an infection of a cluster without any enters neither the rate
+  # nor the count, as in [.infectious_agent_rate_columns()].
+  n_kept <- rates_by_cluster |>
+    dplyr::filter(.data$days > 0) |>
+    dplyr::summarise(n_kept = sum(.data$n), .by = "dev")
   r <- r |>
-    dplyr::bind_cols(poisson_ci_cols(r$n, r$days, multiplier = 1000)) |>
-    dplyr::select(!"days") |>
+    dplyr::select(!c("rate", "days")) |>
+    dplyr::full_join(wired, dplyr::join_by("dev")) |>
+    dplyr::mutate(n = dplyr::coalesce(
+      n_kept$n_kept[match(as.character(.data$dev), n_kept$dev)], 0L)) |>
     add_class("neoipcr_tbl_daidr")
 
   if(include_quartiles) {
@@ -1157,7 +1312,7 @@ get_dev_ass_incidence_density_rate_table <- function(
       ensure_quartile_cols() |>
       dplyr::mutate(
         drop_quartiles = tidyr::replace_na(
-          .data$n_deps < 5 | round(1000 / .data$rate) >= .data$median,
+          .data$n_deps < 5 | round(1000 / .data$pooled) >= .data$median,
           TRUE),
         q1 = dplyr::if_else(
           .data$drop_quartiles,
@@ -1172,44 +1327,55 @@ get_dev_ass_incidence_density_rate_table <- function(
           NA,
           .data$q3))
 
-    # Bootstrap CIs for quartiles where gate passes
-    boot_cis <- r |>
-      dplyr::group_by(.data$dev) |>
-      dplyr::group_map(~ {
-        if (.x$drop_quartiles[1]) {
-          ci <- tibble::tibble(q1_ci_lower = NA_real_, q1_ci_upper = NA_real_,
-                         q2_ci_lower = NA_real_, q2_ci_upper = NA_real_,
-                         q3_ci_lower = NA_real_, q3_ci_upper = NA_real_)
-        } else {
-          d <- dept_rates |> dplyr::filter(.data$dev == .y$dev,
-                                                    .data$days > 0)
-          ci <- bootstrap_quantile_ci(d$n, d$days,
-                                type = "poisson", multiplier = 1000)
-        }
-        dplyr::bind_cols(.y, ci)
-      }) |>
-      dplyr::bind_rows()
+    # Order-statistic intervals for the quartiles: the bounds are ranks of
+    # the rates of the departments with days of the device to divide by,
+    # open where the rank does not exist.
+    q_na <- .open_quartile_storage()
+    q_cis <- dplyr::bind_cols(
+      tibble::tibble(dev = r$dev),
+      if (nrow(r) > 0L)
+        dplyr::bind_rows(lapply(seq_len(nrow(r)), function(i) {
+          if (isTRUE(r$drop_quartiles[i])) {
+            q_na
+          } else {
+            d <- dept_rates |>
+              dplyr::filter(.data$dev == r$dev[i], .data$days > 0)
+            .order_statistic_quartile_ci(as.numeric(d$n), d$days,
+                                         multiplier = 1000)
+          }
+        }))
+      else dplyr::slice(q_na, 0L))
 
     r <- r |>
-      dplyr::left_join(boot_cis, by = "dev") |>
+      dplyr::left_join(q_cis, by = "dev") |>
       dplyr::select(!c("drop_quartiles","n_deps","median")) |>
       add_class("neoipcr_tbl_daidr_ref")
   }
 
   expected_levels <- c("cvc","pvc","vs","inv","niv")
   missing <- setdiff(expected_levels, r$dev)
-  if(length(missing) > 0)
+  if(length(missing) > 0) {
+    # A device the dataset tracks nowhere still prints its row: no cluster
+    # carries a day of it, so the engine's figure-less row stands for it.
+    zero_figure <- .wired_rate_figure(
+      numeric(0), numeric(0), multiplier = 1000, role = wired_role)
     r <- r |>
-    dplyr::bind_rows(
-      tibble::tibble(
-        dev = missing,
-        n = 0L,
-        pooled = NA_real_,
-        ci_lower = NA_real_,
-        ci_upper = NA_real_))
+      dplyr::bind_rows(
+        dplyr::bind_cols(
+          tibble::tibble(dev = missing, n = 0L),
+          dplyr::slice(zero_figure, rep(1L, length(missing))))) |>
+      dplyr::mutate(
+        dplyr::across(
+          tidyselect::any_of(c("q1_ci_lower_open", "q1_ci_upper_open",
+                               "q2_ci_lower_open", "q2_ci_upper_open",
+                               "q3_ci_lower_open", "q3_ci_upper_open")),
+          ~tidyr::replace_na(.x, TRUE)),
+        dplyr::across(
+          tidyselect::any_of("q1_zero_note"),
+          ~tidyr::replace_na(.x, FALSE)))
+  }
 
   r |>
-    dplyr::rename("pooled" = "rate") |>
     dplyr::mutate(dev = factor(.data$dev, expected_levels)) |>
     dplyr::arrange(.data$dev) |>
     cache(x, cache_key)
@@ -1371,32 +1537,39 @@ get_cumulative_incidence_table <- function(
 #' its denominator of the share, at 0 where none of them is in its numerator.
 #' A share shows its quartiles where at least 5 departments enter and their
 #' median denominator exceeds the number of infections in which the pooled
-#' share gives 1 infection; the bootstrap of their intervals takes the same
-#' departments.
+#' share gives 1 infection; the order statistics of their intervals take the
+#' same departments.
 #'
 #' @param x The data set which can be either a neoipcr_ds or a neoipcr_rep_ds
 #'  object. In case of a neoipcr_rep_ds it has to be a neoipcr_ref_ds if
 #'  include_quartiles is TRUE.
 #' @param use_cache Use the cache. Ignored if x is a neoipcr_rep_ds object
-#' @param include_quartiles Include the quartile columns of both shares in the
-#'  output. Set to FALSE for department-level reports to simplify output.
+#' @param include_quartiles Choose the table's clustering: TRUE builds the
+#'  reference table, whose figures are pooled over the departments and whose
+#'  quartile columns of both shares rest on them; FALSE builds a department's
+#'  own table, clustered by patient, without those columns. FALSE is what
+#'  a department-level report asks for.
 #'
 #' @returns A table with a row for each of `"bsi"`, `"hap"`, and `"ssi"`
 #'  (`inf`), in that order:
 #'
 #'  * the positive share: `n`, the positive infections; `tested`, its
 #'    denominator, the tested infections, every episode for `"bsi"`;
-#'    `pooled`, the share, `NA` without a denominator; `ci_lower` and
-#'    `ci_upper`, its Wilson interval; and with `include_quartiles` the
-#'    departments' quartiles (`q1`, `q2`, `q3`), their bootstrap intervals
-#'    (`q1_ci_lower` to `q3_ci_upper`), and `quartile_departments`, the
-#'    number of departments that enter them, given whether or not the
-#'    quartiles are shown;
+#'    `pooled`, the wired share, `NA` without a denominator; its exact
+#'    Clopper-Pearson interval `ci_lower` and `ci_upper`, `effective_value`,
+#'    `ci_df`, and the flags `no_interval`, `sparse_data`, and `df_low`,
+#'    with `few_patients` and `n_contributing_patients` only meaningful in a
+#'    department's own table; and with `include_quartiles` the departments'
+#'    quartiles (`q1`, `q2`, and `q3`), their order-statistic intervals
+#'    (`q1_ci_lower` to
+#'    `q3_ci_upper`, an open side `NA` with its flag among
+#'    `q1_ci_lower_open` to `q3_ci_upper_open` TRUE), the `q1_zero_note`,
+#'    the department counts `zero_departments` and `entering_departments`,
+#'    and `quartile_departments`, the number of departments that enter the
+#'    quartiles, given whether or not the quartiles are shown;
 #'  * the tested share: `total`, every infection of the type, its
-#'    denominator; `tested_pooled`, the share; `tested_ci_lower` and
-#'    `tested_ci_upper`, its Wilson interval; and with `include_quartiles` the
-#'    departments' quartiles (`tested_q1`, `tested_q2`, `tested_q3`), their
-#'    bootstrap intervals (`tested_q1_ci_lower` to `tested_q3_ci_upper`), and
+#'    denominator; `tested_pooled`, the wired share, with the same wired
+#'    columns under its `tested_` prefix, the quartiles among them; and
 #'    `tested_quartile_departments`. The share and all its columns but
 #'    `total` are `NA` for `"bsi"`, whose `total` counts every episode.
 #' @export
@@ -1407,9 +1580,14 @@ get_infectious_agent_detection_rate_per_inf_type_table <- function(
     cache_key, use_cache, include_quartiles, include_event = "full")))
     return(r)
 
+  x <- .without_unmeasurable_stays(x)
   types <- testing_infection_types
+  # The clusters of every figure: the departments of a reference table, the
+  # patients of a department's own one, as in the usage table.
   counts <- get_infectious_agent_detection_rates_per_inf_type(
-    x, use_cache = use_cache)
+    x, use_cache = use_cache,
+    cluster_col = if (include_quartiles) "enrollment_department_key"
+                  else "patient_key")
   # The measures of the share of the infections of `share_types` counted in
   # the column `events` among those counted in `denominator`.
   share <- function(share_types, events, denominator)
@@ -1445,8 +1623,14 @@ get_infectious_agent_detection_rate_per_inf_type_table <- function(
       total = dplyr::coalesce(.data$total, 0L)) |>
     dplyr::select(tidyselect::any_of(c(
       "inf", "n", "tested", "pooled", "ci_lower", "ci_upper",
+      "effective_value", "ci_df", "no_interval", "sparse_data", "df_low",
+      "few_patients", "n_contributing_patients",
       department_quartile_cols, "total", "tested_pooled", "tested_ci_lower",
-      "tested_ci_upper", paste0("tested_", department_quartile_cols)))) |>
+      "tested_ci_upper",
+      paste0("tested_",
+             c("effective_value", "ci_df", "no_interval", "sparse_data",
+               "df_low", "few_patients", "n_contributing_patients")),
+      paste0("tested_", department_quartile_cols)))) |>
     add_class("neoipcr_tbl_iadrpit")
   if (include_quartiles)
     r <- add_class(r, "neoipcr_tbl_iadrpit_ref")
@@ -1468,11 +1652,13 @@ get_infectious_agent_detection_rate_per_inf_type_table <- function(
 #'
 #' The first row, the Total, gives the infectious agents per 100 confirmed
 #' infections, "Not listed", "Unidentifiable", and the codes the
-#' infectious-agent list lacks included, with an exact Poisson interval;
+#' infectious-agent list lacks included, over the confirmed infections,
+#' clustered by department or by the department's own patients as the wired
+#' engine gives it;
 #' `n_total_only` gives how many of them no row counts. Every other row
 #' gives the share of the confirmed infections with an infectious agent in the
 #' tree in which an infectious agent at or beneath the row's node was found,
-#' with a Wilson interval. An infection counts once in each row, so a parent's
+#' with the same clustering. An infection counts once in each row, so a parent's
 #' share need not be the sum of its children's, and the shares can add up to
 #' more than 100%. A table has a row for each node at or above an infectious
 #' agent found; each row's children follow it, siblings by their share,
@@ -1499,14 +1685,17 @@ get_infectious_agent_detection_rate_per_inf_type_table <- function(
 #' are in its denominator of the row, at 0 where none of them is the row's; a
 #' row shows its quartiles where at least 5 departments enter and their median
 #' denominator exceeds the number of infections in which the pooled rate gives
-#' 1 event; the bootstrap of their intervals takes the same departments.
+#' 1 event; the order statistics of their intervals take the same departments.
 #'
 #' @param x The data set which can be either a neoipcr_ds or a neoipcr_rep_ds
 #'  object. In case of a neoipcr_rep_ds it has to be a neoipcr_ref_ds if
 #'  include_quartiles is TRUE.
 #' @param use_cache Use the cache. Ignored if x is a neoipcr_rep_ds object
-#' @param include_quartiles Include quartile columns (q1, q2, q3) in the output.
-#'  Set to FALSE for department-level reports to simplify output.
+#' @param include_quartiles Choose the table's clustering: TRUE builds the
+#'  reference table, whose figures are pooled over the departments and whose
+#'  quartile columns (q1, q2, and q3) rest on them; FALSE builds a department's
+#'  own table, clustered by patient, without those columns. FALSE is what
+#'  a department-level report asks for.
 #' @param rows The rows of the table: `"groups"`, the default, over the
 #'  reporting groups, or `"ontology"`, over the full ontology. A calculated
 #'  dataset carries both.
@@ -1519,13 +1708,20 @@ get_infectious_agent_detection_rate_per_inf_type_table <- function(
 #'  that keep it; `parent_id`, the `node_id` of the row's parent, `NA` for a
 #'  top-level row; `group`, the row's label; `n`, the infectious agents (the
 #'  Total) or the infections (every other row) counted; `total`, the
-#'  denominator; `pooled`, the rate per 100, `NA` without a denominator;
-#'  `ci_lower` and `ci_upper`, its interval; with `include_quartiles`, the
-#'  departments' quartiles `q1`, `q2`, and `q3`, their bootstrap intervals
-#'  `q1_ci_lower` to `q3_ci_upper`, and `quartile_departments`, the number of
+#'  denominator; `pooled`, the wired rate per 100, `NA` without a denominator;
+#'  its exact interval `ci_lower` and `ci_upper`, `effective_value`, `ci_df`,
+#'  and the flags `no_interval`, `sparse_data`, and `df_low`, with
+#'  `few_patients` and `n_contributing_patients` only meaningful in a
+#'  department's own table;
+#'  with `include_quartiles`, the departments' quartiles `q1`, `q2`, and `q3`,
+#'  their order-statistic intervals `q1_ci_lower` to `q3_ci_upper` (an open
+#'  side `NA` with its flag among `q1_ci_lower_open` to `q3_ci_upper_open`
+#'  TRUE), the `q1_zero_note`, the department counts `zero_departments` and
+#'  `entering_departments`, and `quartile_departments`, the number of
 #'  departments that enter them; `n_total_only`, on the Total only; and, for
-#'  each infection type (`bsi`, `hap`, `nec`, and `ssi`), `n_<type>`,
-#'  `total_<type>`, `pooled_<type>`, `ci_lower_<type>`, and `ci_upper_<type>`.
+#'  each infection type (`bsi`, `hap`, `nec`, and `ssi`), the same measures
+#'  under a `_<type>` suffix - `n_<type>`, `total_<type>`, `pooled_<type>`,
+#'  `ci_lower_<type>`, and the rest - without quartiles.
 #' @export
 get_infectious_agent_detection_rate_per_agent_table <- function(
     x, use_cache = TRUE, include_quartiles = TRUE,
@@ -1536,7 +1732,13 @@ get_infectious_agent_detection_rate_per_agent_table <- function(
     cache_key, use_cache, include_quartiles, include_event = "full")))
     return(r)
 
-  d <- get_infectious_agent_detection_rates(x, rows = rows, use_cache = use_cache)
+  x <- .without_unmeasurable_stays(x)
+  # The clusters of every figure: the departments of a reference table, the
+  # patients of a department's own one, as in the usage table.
+  d <- get_infectious_agent_detection_rates(
+    x, rows = rows, use_cache = use_cache,
+    cluster_col = if (include_quartiles) "enrollment_department_key"
+                  else "patient_key")
 
   total <- .infectious_agent_rate_columns(
     dplyr::mutate(d$total, .row = "total"),
@@ -1588,9 +1790,10 @@ infectious_agent_detection_table_names <- c(
 #' (3GCR), carbapenem resistance, colistin resistance, methicillin-resistant
 #' *Staphylococcus aureus* (MRSA), and vancomycin-resistant *Enterococcus*
 #' (VRE), a block gives the density of the infections with a resistant
-#' infectious agent per 1000 patient-days, with an exact Poisson interval,
-#' every infant being at risk: first the category's Total, the infections
-#' with at least one infectious agent recorded resistant in the category,
+#' infectious agent per 1000 patient-days, the exact gamma interval of the
+#' wired engine on the effective count, every infant being at risk: first the
+#' category's Total, the infections with at least one infectious agent recorded
+#' resistant in the category,
 #' then the rows on the paths of the infectious agents to which the NeoIPC
 #' infectious-agent list applies the category, each with the infections in
 #' which an infectious agent at or beneath its node is recorded resistant in
@@ -1643,14 +1846,17 @@ infectious_agent_detection_table_names <- c(
 #' without such detections stays in the row or Total. A row shows its
 #' quartiles where at least 5 departments enter and their median patient-days
 #' exceed the patient-days in which the pooled density gives 1 infection; the
-#' bootstrap of their intervals takes the same departments.
+#' order statistics of their intervals take the same departments.
 #'
 #' @param x The data set which can be either a neoipcr_ds or a neoipcr_rep_ds
 #'  object. In case of a neoipcr_rep_ds it has to be a neoipcr_ref_ds if
 #'  include_quartiles is TRUE.
 #' @param use_cache Use the cache. Ignored if x is a neoipcr_rep_ds object
-#' @param include_quartiles Include quartile columns (q1, q2, q3) in the output.
-#'  Set to FALSE for department-level reports to simplify output.
+#' @param include_quartiles Choose the table's clustering: TRUE builds the
+#'  reference table, whose figures are pooled over the departments and whose
+#'  quartile columns (q1, q2, and q3) rest on them; FALSE builds a department's
+#'  own table, clustered by patient, without those columns. FALSE is what
+#'  a department-level report asks for.
 #' @param rows The rows of the table: `"groups"`, the default, over the
 #'  reporting groups, or `"ontology"`, over the full ontology. A calculated
 #'  dataset carries both.
@@ -1663,12 +1869,17 @@ infectious_agent_detection_table_names <- c(
 #'  reporting group, and a residual row; `node_id`, the row's key, `NA` for a
 #'  Total; `parent_id`, the `node_id` of the row's parent, `NA` for a
 #'  top-level row; `group`, the row's label; `n`, the infections counted;
-#'  `total`, the patient-days; `pooled`, the density per 1000 patient-days,
-#'  `NA` without patient-days; `ci_lower` and `ci_upper`, its interval; with
-#'  `include_quartiles`, the departments' quartiles `q1`, `q2`, and `q3`,
-#'  their bootstrap intervals `q1_ci_lower` to `q3_ci_upper`, and
-#'  `quartile_departments`, the number of departments that enter them; and
-#'  `n_total_only`, on a Total only.
+#'  `total`, the patient-days; `pooled`, the wired density per 1000
+#'  patient-days, `NA` without patient-days; its exact gamma interval
+#'  `ci_lower` and `ci_upper`, `effective_value`, `ci_df`, and the flags
+#'  `no_interval`, `sparse_data`, and `df_low`, with `few_patients` and
+#'  `n_contributing_patients` only meaningful in a department's own table;
+#'  with `include_quartiles`, the departments' quartiles `q1`, `q2`, and `q3`,
+#'  their order-statistic intervals `q1_ci_lower` to `q3_ci_upper` (an open
+#'  side `NA` with its flag among `q1_ci_lower_open` to `q3_ci_upper_open`
+#'  TRUE), the `q1_zero_note`, the department counts `zero_departments` and
+#'  `entering_departments`, and `quartile_departments`, the number of
+#'  departments that enter them; and `n_total_only`, on a Total only.
 #' @export
 get_abr_infection_rate_table <- function(
     x, use_cache = TRUE, include_quartiles = TRUE,
@@ -1679,16 +1890,23 @@ get_abr_infection_rate_table <- function(
     cache_key, use_cache, include_quartiles, include_event = "full")))
     return(r)
 
+  x <- .without_unmeasurable_stays(x)
+  # The clusters of every figure and the leave-out of untested ones: the
+  # departments of a reference table, the patients of a department's own
+  # one, as in the usage table.
+  cluster_col <- if (include_quartiles) "enrollment_department_key"
+                 else "patient_key"
   d <- get_infectious_agent_resistance_rates(
-    x, rows = rows, use_cache = use_cache)
+    x, rows = rows, use_cache = use_cache, cluster_col = cluster_col)
   # The stay leg, renamed to the plain name the resistance counts carry.
   patient_days <- get_risk_time(
-    x, group_cols = "enrollment_department_key", use_cache = use_cache) |>
-    dplyr::select("department_key" = "enrollment_department_key",
+    x, group_cols = cluster_col, use_cache = use_cache) |>
+    dplyr::select("department_key" = tidyselect::all_of(cluster_col),
                   "patient_days")
   # A Total tests all of a department's detections to which the list applies
   # its category, as the plain row of the testing's completeness counts them.
-  untested <- get_resistance_test_counts(x, use_cache = use_cache) |>
+  untested <- get_resistance_test_counts(
+    x, use_cache = use_cache, cluster_col = cluster_col) |>
     dplyr::filter(.data$cond == "routine", .data$total > 0L, .data$n == 0L)
 
   # Each department's patient-days for each row of `keys`, with the row's
@@ -1789,7 +2007,7 @@ abr_infection_rate_table_names <- c(
 #' lies at or above an infectious agent found to which the list applies the
 #' category or that has a result for it, so that whether a row is there
 #' depends only on the infectious agents at or beneath it. A row's rate is
-#' the share, in percent with a Wilson interval, of the infections in which
+#' the share, in percent as the wired engine gives it, of the infections in which
 #' an infectious agent at or beneath the row's node has a result for the
 #' category, recorded resistant or not, in which one is recorded resistant.
 #' Beside it, the Tested share gives, of the infections
@@ -1830,15 +2048,18 @@ abr_infection_rate_table_names <- c(
 #' its denominator of the row, at 0 where none of them is resistant; a row
 #' shows its quartiles where at least 5 departments enter and their median
 #' denominator exceeds the number of infections in which the pooled rate
-#' gives 1 resistant one; the bootstrap of their intervals takes the same
+#' gives 1 resistant one; the order statistics of their intervals take the same
 #' departments. The Tested share has no quartiles.
 #'
 #' @param x The data set which can be either a neoipcr_ds or a neoipcr_rep_ds
 #'  object. In case of a neoipcr_rep_ds it has to be a neoipcr_ref_ds if
 #'  include_quartiles is TRUE.
 #' @param use_cache Use the cache. Ignored if x is a neoipcr_rep_ds object
-#' @param include_quartiles Include quartile columns (q1, q2, q3) in the output.
-#'  Set to FALSE for department-level reports to simplify output.
+#' @param include_quartiles Choose the table's clustering: TRUE builds the
+#'  reference table, whose figures are pooled over the departments and whose
+#'  quartile columns (q1, q2, and q3) rest on them; FALSE builds a department's
+#'  own table, clustered by patient, without those columns. FALSE is what
+#'  a department-level report asks for.
 #' @param rows The rows of the table: `"groups"`, the default, over the
 #'  reporting groups, or `"ontology"`, over the full ontology. A calculated
 #'  dataset carries both.
@@ -1851,14 +2072,20 @@ abr_infection_rate_table_names <- c(
 #'  row; `node_id`, the row's key; `parent_id`, the `node_id` of the row's
 #'  parent, `NA` for a top-level row; `group`, the row's label; `n`, the
 #'  infections with a resistant infectious agent; `total`, those with a
-#'  result; `pooled`, the rate in percent, `NA` without a result; `ci_lower`
-#'  and `ci_upper`, its interval; with `include_quartiles`, the departments'
-#'  quartiles `q1`, `q2`, and `q3`, their bootstrap intervals `q1_ci_lower` to
-#'  `q3_ci_upper`, and `quartile_departments`, the number of departments that
-#'  enter them; and the Tested share: `tested_n`, the infections with a result
+#'  result; `pooled`, the wired rate in percent, `NA` without a result; its
+#'  exact Clopper-Pearson interval `ci_lower` and `ci_upper`,
+#'  `effective_value`, `ci_df`, and the flags `no_interval`, `sparse_data`,
+#'  and `df_low`, with `few_patients` and `n_contributing_patients` only
+#'  meaningful in a department's own table; with `include_quartiles`, the departments'
+#'  quartiles `q1`, `q2`, and `q3`, their order-statistic intervals
+#'  `q1_ci_lower` to `q3_ci_upper` (an open side `NA` with its flag among
+#'  `q1_ci_lower_open` to `q3_ci_upper_open` TRUE), the `q1_zero_note`, the
+#'  department counts `zero_departments` and `entering_departments`, and
+#'  `quartile_departments`, the number of departments that enter them; and
+#'  the Tested share: `tested_n`, the infections with a result
 #'  for an infectious agent the category applies to, `tested_total`, those
-#'  with such an infectious agent, `tested_pooled`, the share in percent, and
-#'  `tested_ci_lower` and `tested_ci_upper`, its interval.
+#'  with such an infectious agent, and its wired share `tested_pooled` with
+#'  the same wired columns under its `tested_` prefix.
 #' @export
 get_infectious_agent_resistance_rate_table <- function(
     x, use_cache = TRUE, include_quartiles = TRUE,
@@ -1869,8 +2096,13 @@ get_infectious_agent_resistance_rate_table <- function(
     cache_key, use_cache, include_quartiles, include_event = "full")))
     return(r)
 
+  x <- .without_unmeasurable_stays(x)
+  # The clusters of every figure: the departments of a reference table, the
+  # patients of a department's own one, as in the usage table.
   d <- get_infectious_agent_resistance_rates(
-    x, rows = rows, use_cache = use_cache)
+    x, rows = rows, use_cache = use_cache,
+    cluster_col = if (include_quartiles) "enrollment_department_key"
+                  else "patient_key")
 
   block <- function(category) {
     counts <- d$rows[d$rows$abr == category, ]
@@ -1897,8 +2129,11 @@ get_infectious_agent_resistance_rate_table <- function(
       by = "node_id",
       scale = 100,
       interval = "wilson",
-      denominator = "count") |>
-      dplyr::rename_with(\(name) paste0("tested_", name), !"node_id")
+      denominator = "count",
+      include_quartiles = include_quartiles) |>
+      dplyr::rename_with(\(name) paste0("tested_", name), !"node_id") |>
+      dplyr::select(!dplyr::starts_with(
+        paste0("tested_", department_quartile_cols)))
     layout <- .infectious_agent_layout(
       tibble::tibble(node_id = rate$node_id, rate = rate$pooled), rows)
 
@@ -1931,7 +2166,7 @@ infectious_agent_resistance_rate_table_names <- c(
 #' (`"3gcr"`), carbapenem resistance (`"car"`), colistin resistance
 #' (`"cor"`), methicillin-resistant *Staphylococcus aureus* (`"mrsa"`), and
 #' vancomycin-resistant *Enterococcus* (`"vre"`), a row gives the share, in
-#' percent with a Wilson interval, of the detections of an infectious agent to
+#' percent as the wired engine gives it, of the detections of an infectious agent to
 #' which the NeoIPC infectious-agent list applies the category that have a
 #' result for it, recorded resistant or not. A detection is an infectious
 #' agent in an infection, counted once per infection and only in a slot the
@@ -1955,24 +2190,34 @@ infectious_agent_resistance_rate_table_names <- c(
 #' its denominator of the row, at 0 where none of them has a result; a row
 #' shows its quartiles where at least 5 departments enter and their median
 #' denominator exceeds the number of detections in which the pooled share
-#' gives 1 with a result; the bootstrap of their intervals takes the same
+#' gives 1 with a result; the order statistics of their intervals take the same
 #' departments.
 #'
 #' @param x The data set which can be either a neoipcr_ds or a neoipcr_rep_ds
 #'  object. In case of a neoipcr_rep_ds it has to be a neoipcr_ref_ds if
 #'  include_quartiles is TRUE.
 #' @param use_cache Use the cache. Ignored if x is a neoipcr_rep_ds object
-#' @param include_quartiles Include quartile columns (q1, q2, q3) in the output.
-#'  Set to FALSE for department-level reports to simplify output.
+#' @param include_quartiles Choose the table's clustering: TRUE builds the
+#'  reference table, whose figures are pooled over the departments and whose
+#'  quartile columns (q1, q2, and q3) rest on them; FALSE builds a department's
+#'  own table, clustered by patient, without those columns. FALSE is what
+#'  a department-level report asks for.
 #'
 #' @returns A table with seven rows: `abr`, the resistance category, a factor
 #'  with the levels above; `cond`, the row, a factor with the levels
 #'  `"routine"`, `"if_3gcr"`, and `"if_3gcr&car"`; `n`, the detections with a
-#'  result; `total`, the detections the row holds; `pooled`, their share in
-#'  percent, `NA` without a detection; `ci_lower` and `ci_upper`, its
-#'  interval; and with `include_quartiles` the departments' quartiles `q1`,
-#'  `q2`, and `q3`, their bootstrap intervals `q1_ci_lower` to `q3_ci_upper`,
-#'  and `quartile_departments`, the number of departments that enter them.
+#'  result; `total`, the detections the row holds; `pooled`, their wired
+#'  share in percent, `NA` without a detection; its exact Clopper-Pearson
+#'  interval `ci_lower` and `ci_upper`, `effective_value`, `ci_df`, and the
+#'  flags `no_interval`, `sparse_data`, and `df_low`, with `few_patients`
+#'  and `n_contributing_patients` only meaningful in a department's own
+#'  table; and with `include_quartiles` the departments' quartiles `q1`,
+#'  `q2`, and
+#'  `q3`, their order-statistic intervals `q1_ci_lower` to `q3_ci_upper` (an
+#'  open side `NA` with its flag among `q1_ci_lower_open` to
+#'  `q3_ci_upper_open` TRUE), the `q1_zero_note`, the department counts
+#'  `zero_departments` and `entering_departments`, and
+#'  `quartile_departments`, the number of departments that enter them.
 #' @export
 get_resistance_test_rate_table <- function(
     x, use_cache = TRUE, include_quartiles = TRUE) {
@@ -1981,8 +2226,14 @@ get_resistance_test_rate_table <- function(
     cache_key, use_cache, include_quartiles, include_event = "full")))
     return(r)
 
+  x <- .without_unmeasurable_stays(x)
   r <- .infectious_agent_rate_columns(
-    get_resistance_test_counts(x, use_cache = use_cache),
+    # The clusters of every figure: the departments of a reference table,
+    # the patients of a department's own one, as in the usage table.
+    get_resistance_test_counts(
+      x, use_cache = use_cache,
+      cluster_col = if (include_quartiles) "enrollment_department_key"
+                    else "patient_key"),
     keys = resistance_test_rows,
     by = c("abr", "cond"),
     scale = 100,
@@ -2016,20 +2267,34 @@ get_resistance_test_rate_table <- function(
 #'  object. In case of a neoipcr_rep_ds it has to be a neoipcr_ref_ds if
 #'  include_quartiles is TRUE.
 #' @param use_cache Use the cache. Ignored if x is a neoipcr_rep_ds object
-#' @param include_quartiles Include quartile columns (q1, q2, q3) in the output.
-#'  Set to FALSE for department-level reports to simplify output.
+#' @param include_quartiles Choose the table's clustering: TRUE builds the
+#'  reference table, whose figures are pooled over the departments and whose
+#'  quartile columns (q1, q2, and q3) rest on them; FALSE builds a department's
+#'  own table, clustered by patient, without those columns. FALSE is what
+#'  a department-level report asks for.
 #'
 #' @returns A table containing secondary BSI rates, a row per infection type
 #'  (`event_type_key`): `n`, the infections with a secondary BSI; `pooled`,
-#'  their share of the infections followed up, in percent; `ci_lower` and
-#'  `ci_upper`, its Wilson interval; with `include_quartiles` the
-#'  departments' quartiles of the rate (`q1`, `q2`, `q3`) and their bootstrap
-#'  intervals; `followup_n`, the infections followed up; `total_n`, all
-#'  infections of the type; `followup_pooled`, the share followed up, in
-#'  percent; and with `include_quartiles` the quartiles of the departments'
-#'  follow-up shares (`followup_q1`, `followup_q2`, `followup_q3`) over the
-#'  departments with at least 5 infections of the type, `NA` with fewer than
-#'  5 such departments.
+#'  their wired share of the infections followed up, in percent - its exact
+#'  Clopper-Pearson interval `ci_lower` and `ci_upper` (a pooled share that
+#'  reaches its whole stores no limits and says so with `no_interval`, while
+#'  a department's own full share keeps its limits),
+#'  `effective_value`, `ci_df`, and the flags `no_interval`, `sparse_data`
+#'  and `df_low`,
+#'  with `few_patients` and `n_contributing_patients` only meaningful in a
+#'  department's own table; with `include_quartiles` the quartiles of the
+#'  rate over the departments with some infection of the type followed up
+#'  (`q1`, `q2`, and `q3`) and their order-statistic
+#'  intervals `q1_ci_lower` to `q3_ci_upper` (an open side `NA` with its
+#'  flag among `q1_ci_lower_open` to `q3_ci_upper_open` TRUE), the
+#'  `q1_zero_note`, and the department counts `zero_departments` and
+#'  `entering_departments`; `followup_n`, the infections followed up;
+#'  `total_n`, all infections of the type; `followup_pooled`, the share
+#'  followed up, in percent; and with `include_quartiles` the quartiles of
+#'  the departments' follow-up shares (`followup_q1`, `followup_q2`,
+#'  `followup_q3`) over the departments with at least 5 infections of the
+#'  type - one that followed none up enters at share 0 -, `NA` with fewer
+#'  than 5 such departments.
 #' @export
 get_secondary_bsi_rate_table <- function(
     x, use_cache = TRUE, include_quartiles = TRUE) {
@@ -2038,14 +2303,36 @@ get_secondary_bsi_rate_table <- function(
     cache_key, use_cache, include_quartiles, include_event = "full")))
     return(r)
 
+  x <- .without_unmeasurable_stays(x)
   # Calculate pooled rates
   rates <- x |>
     get_secondary_bsi_rates(use_cache = use_cache)
+
+  # The clusters of every row's figure, as in the usage table: departments
+  # for a reference table, whose figures are pooled even from a single
+  # department, and patients for a department's own one. A department of no
+  # followed-up infection of a type holds nothing of its row, and the
+  # engine drops it.
+  reference <- include_quartiles
+  wired_role <- if (reference) "reference" else "own"
+  cluster_col <- if (reference) "enrollment_department_key" else "patient_key"
+  rates_by_cluster <- x |>
+    get_secondary_bsi_rates(
+      group_cols = cluster_col, use_cache = use_cache)
+
+  # `get_secondary_bsi_rates()` answers all three types pooled, followed-up
+  # or not, so every row has a figure to compute.
   r <- rates |>
-    dplyr::rename("pooled" = "rate")
-  r <- r |>
-    dplyr::bind_cols(wilson_ci_cols(r$n, r$followup_n, scale = 100)) |>
-    dplyr::select("event_type_key", "n", "pooled", "ci_lower", "ci_upper") |>
+    # The follow-up counts and share join in at the end, once.
+    dplyr::select("event_type_key", "n") |>
+    dplyr::bind_cols(
+      dplyr::bind_rows(lapply(seq_len(nrow(rates)), function(i) {
+        j <- rates_by_cluster$event_type_key == rates$event_type_key[i]
+        .wired_rate_figure(
+          as.numeric(rates_by_cluster$n[j]),
+          as.numeric(rates_by_cluster$followup_n[j]),
+          multiplier = 100, role = wired_role, family = "binomial")
+      }))) |>
     add_class("neoipcr_tbl_sec_bsi")
 
   # Calculate quartiles if needed
@@ -2072,9 +2359,14 @@ get_secondary_bsi_rate_table <- function(
       dplyr::pull("total_n") |>
       stats::median()
 
+    # Open-sided quartile storage for every row the gate below drops and
+    # for a dataset whose departments followed up nothing.
+    q_na <- .open_quartile_storage(with_values = TRUE)
+
     if (nrow(dept_rates) < 1) {
       r <- r |>
-        dplyr::mutate(q1 = NA_real_, q2 = NA_real_, q3 = NA_real_) |>
+        dplyr::bind_cols(
+          if (nrow(r) > 0L) q_na else dplyr::slice(q_na, 0L)) |>
         add_class("neoipcr_tbl_sec_bsi_ref")
     } else {
       # Calculate quartiles for each infection type
@@ -2104,30 +2396,30 @@ get_secondary_bsi_rate_table <- function(
             c("q1", "q2", "q3"),
             ~dplyr::if_else(.data$drop_quartiles, NA_real_, .x)))
 
-      # Bootstrap CIs for quartiles where gate passes
+      # Order-statistic intervals for the quartiles: the bounds are ranks
+      # of the entering departments' shares, open where the rank does not
+      # exist.
       if (nrow(r) > 0L) {
-        boot_cis <- r |>
-          dplyr::group_by(.data$event_type_key) |>
-          dplyr::group_map(~ {
-            if (.x$drop_quartiles[1]) {
-              ci <- tibble::tibble(q1_ci_lower = NA_real_, q1_ci_upper = NA_real_,
-                             q2_ci_lower = NA_real_, q2_ci_upper = NA_real_,
-                             q3_ci_lower = NA_real_, q3_ci_upper = NA_real_)
+        q_cis <- dplyr::bind_cols(
+          tibble::tibble(event_type_key = r$event_type_key),
+          dplyr::bind_rows(lapply(seq_len(nrow(r)), function(i) {
+            if (isTRUE(r$drop_quartiles[i])) {
+              q_na |> dplyr::select(!c("q1", "q2", "q3"))
             } else {
               d <- dept_rates |>
-                dplyr::filter(.data$event_type_key == .y$event_type_key)
-              ci <- bootstrap_quantile_ci(d$n, d$followup_n,
-                                    type = "binomial", multiplier = 100)
+                dplyr::filter(
+                  .data$event_type_key == r$event_type_key[i])
+              .order_statistic_quartile_ci(
+                as.numeric(d$n), as.numeric(d$followup_n),
+                multiplier = 100)
             }
-            dplyr::bind_cols(.y, ci)
-          }) |>
-          dplyr::bind_rows()
+          })))
 
-        r <- r |> dplyr::left_join(boot_cis, by = "event_type_key")
+        r <- r |> dplyr::left_join(q_cis, by = "event_type_key")
       }
 
       r <- r |>
-        dplyr::select(!"drop_quartiles") |>
+          dplyr::select(!"drop_quartiles") |>
         add_class("neoipcr_tbl_sec_bsi_ref")
     }
   }
@@ -2152,17 +2444,26 @@ get_secondary_bsi_rate_table <- function(
   expected_types <- c("nec", "hap", "ssi")
   missing <- setdiff(expected_types, r$event_type_key)
   if(length(missing) > 0) {
-    missing_rows <- tibble::tibble(
-      event_type_key = missing,
-      n = 0L,
-      pooled = NA_real_,
-      ci_lower = NA_real_,
-      ci_upper = NA_real_)
-    if(include_quartiles) {
-      missing_rows <- missing_rows |>
-        dplyr::mutate(q1 = NA_real_, q2 = NA_real_, q3 = NA_real_)
-    }
-    r <- r |> dplyr::bind_rows(missing_rows)
+    # A type the dataset holds no followed-up infection of still prints its
+    # row: no cluster carries a share of it, so the engine's figure-less
+    # row stands for it.
+    zero_figure <- .wired_rate_figure(
+      numeric(0), numeric(0), multiplier = 100, role = wired_role,
+      family = "binomial")
+    missing_rows <- dplyr::bind_cols(
+      tibble::tibble(event_type_key = missing, n = 0L),
+      dplyr::slice(zero_figure, rep(1L, length(missing))))
+    r <- r |>
+      dplyr::bind_rows(missing_rows) |>
+      dplyr::mutate(
+        dplyr::across(
+          tidyselect::any_of(c("q1_ci_lower_open", "q1_ci_upper_open",
+                               "q2_ci_lower_open", "q2_ci_upper_open",
+                               "q3_ci_lower_open", "q3_ci_upper_open")),
+          ~tidyr::replace_na(.x, TRUE)),
+        dplyr::across(
+          tidyselect::any_of("q1_zero_note"),
+          ~tidyr::replace_na(.x, FALSE)))
   }
 
   # Convert to factor and sort

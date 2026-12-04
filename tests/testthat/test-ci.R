@@ -1048,32 +1048,39 @@ test_that(".department_design_effect reads a reference storing no number as none
 })
 
 test_that(".department_design_effect asks its callers for the values a branch needs", {
-  # Zero defaults once let a caller forget these and take 1 as the design
-  # effect of a row counting days of nothing, or 9 on nothing: each branch
-  # now refuses where it needs what the call left out.
+  # Each branch refuses where it needs what the call left out, so a missing
+  # argument cannot read as a design effect of 1 on a row counting days of
+  # nothing or of 9 on nothing.
   expect_error(neoipcr:::.department_design_effect(
     own = NULL, network = NULL, has_reference = FALSE, counts_days = TRUE,
-    is_zero = TRUE, denominator = 1000))                      # no kish
+    is_zero = TRUE, denominator = 1000),
+  "kish` is required")                       # no kish
   expect_error(neoipcr:::.department_design_effect(
     own = NULL, network = NULL, has_reference = FALSE, counts_days = TRUE,
-    is_zero = TRUE, kish = 400))                             # no denominator
+    is_zero = TRUE, kish = 400),
+  "denominator` is required")                # no denominator
   expect_error(neoipcr:::.department_design_effect(
     own = NULL, network = NULL, has_reference = FALSE,
-    effective_count_patients = TRUE, is_zero = FALSE, numerator = 260))
+    effective_count_patients = TRUE, is_zero = FALSE, numerator = 260),
+  "n_patients` are required")
   expect_error(neoipcr:::.department_design_effect(
     own = NULL, network = NULL, has_reference = FALSE,
-    effective_count_patients = TRUE, is_zero = FALSE, n_patients = 8))
+    effective_count_patients = TRUE, is_zero = FALSE, n_patients = 8),
+  "numerator` and `n_patients` are required")
   # The own-versus-fallback comparison needs the patient count too.
   expect_error(neoipcr:::.department_design_effect(
     own = list(effect = 42, df = 4), network = NULL, has_reference = FALSE,
-    counts_days = TRUE, denominator = 1000, kish = 400))
+    counts_days = TRUE, denominator = 1000, kish = 400),
+  "n_patients` is required beside")
   # No effect a figure takes sits below 1: a reference storing one, or a
   # row whose fallback comes below it, contradicts its own row.
   expect_error(neoipcr:::.department_design_effect(
-    own = NULL, network = 0.5, has_reference = TRUE))
+    own = NULL, network = 0.5, has_reference = TRUE),
+  "must be at least 1")
   expect_error(neoipcr:::.department_design_effect(
     own = NULL, network = NULL, has_reference = FALSE, counts_days = TRUE,
-    is_zero = TRUE, denominator = 100, kish = 400))
+    is_zero = TRUE, denominator = 100, kish = 400),
+  "must be at least 1")
 })
 
 test_that(".department_design_effect takes nothing that is not a finite number at or above 1", {
@@ -1404,4 +1411,15 @@ test_that("a figure whose sums overflow or whose variance leaves no effect store
   expect_true(huge_own$no_interval)
   expect_true(all(is.na(c(huge_own$ci_lower, huge_own$ci_upper))))
   expect_true(huge_own$sparse_data)
+})
+
+test_that("the wired engine refuses a multiplier that scales nothing", {
+  # A row scaled by 0 or below is a bug in its builder, not a figure: the
+  # engine refuses at its entry, as its sibling engines do.
+  expect_error(neoipcr:::.wired_rate_figure(1, 1, multiplier = 0),
+               "`multiplier`")
+  expect_error(neoipcr:::.wired_rate_figure(1, 1, multiplier = -100),
+               "`multiplier`")
+  expect_error(neoipcr:::.wired_rate_figure(1, 1, multiplier = "1000"),
+               "`multiplier`")
 })

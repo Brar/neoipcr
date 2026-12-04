@@ -162,13 +162,14 @@ wilson_ci_cols <- function(x, n, scale = 1, conf.level = 0.95) {
     purrr::list_rbind()
 }
 
-#' Two-level parametric bootstrap CI for benchmark quartiles
+#' Two-level parametric bootstrap CI for the quartiles of department rates
 #'
 #' Computes confidence intervals for the departmental quartiles (Q1, Q2, Q3)
-#' of a surveillance metric. This is the only CI method in the pipeline that
+#' of a surveillance metric. This is the only CI method in the package that
 #' uses simulation, because no closed-form solution exists for the two-layer
 #' uncertainty structure: within-department sampling noise and cross-department
-#' quantile estimation uncertainty.
+#' quantile estimation uncertainty. No table builder calls it: every reference
+#' table's quartiles take the order-statistic interval of §13.1.4.
 #'
 #' Uses Jeffreys non-informative priors to propagate parameter uncertainty even
 #' for zero-count departments. For Poisson rates, the prior is
@@ -1094,7 +1095,9 @@ bootstrap_quantile_ci <- function(events, exposure,
 #' one -, the exact interval of the row's `family` on the counts and the
 #' exposure each divided by that effect, and the flags of
 #' [.figure_flags()]. Clusters whose denominator is 0 or missing hold nothing
-#' of the row and are dropped before the effect is taken; a row with a
+#' of the row and are dropped before the effect is taken - a caller printing
+#' the row's own count drops them from it too, so the count never carries
+#' what no rate divides; a row with a
 #' missing numerator leaves the figure unknown, and the row stores that as no
 #' figure, flagged, rather than guessing over the rest. The `"binomial"`
 #' family, the shares of days, takes the exact Clopper-Pearson interval of
@@ -1109,9 +1112,11 @@ bootstrap_quantile_ci <- function(events, exposure,
 #' passes its whole stores no limits as a pooled one does, since no printed
 #' interval may exclude its own figure.
 #'
-#' @param y Numeric vector >= 0. Each cluster's numerator of the row.
-#' @param w Numeric vector >= 0. Each cluster's denominator of the row, same
-#'   length as `y`.
+#' @param y Numeric vector >= 0, `NA` allowed: a missing numerator leaves
+#'   the row without a figure. Each cluster's numerator of the row.
+#' @param w Numeric vector >= 0, `NA` allowed: a cluster whose denominator
+#'   is missing enters no figure, as a zero one does. Each cluster's
+#'   denominator of the row, same length as `y`.
 #' @param multiplier Numeric scalar. Scaling factor of the rate.
 #' @param role `"own"` for a department's figure, `"reference"` for a pooled
 #'   one.
@@ -1280,4 +1285,32 @@ bootstrap_quantile_ci <- function(events, exposure,
     df_low = logical(),
     few_patients = logical(),
     n_contributing_patients = integer())
+}
+
+#' The shape of a row that stores quartiles without bounds
+#'
+#' One row of the open-sided quartile storage: the `q1` to `q3` values `NA`
+#' where the table carries them, the six limits `NA` with all six sides
+#' open, no zero-note, and the entering-department counts unknown.
+#'
+#' @param with_values Logical scalar. Whether the `q1` to `q3` value columns
+#'  stand before the limits.
+#'
+#' @returns A one-row tibble.
+#'
+#' @noRd
+.open_quartile_storage <- function(with_values = FALSE) {
+  columns <- stats::setNames(
+    rep(list(NA_real_), 6L),
+    c("q1_ci_lower", "q1_ci_upper", "q2_ci_lower", "q2_ci_upper",
+      "q3_ci_lower", "q3_ci_upper"))
+  open <- stats::setNames(rep(list(TRUE), 6L), unlist(lapply(
+    c("q1", "q2", "q3"), \(q) paste0(q, "_ci_", c("lower", "upper"), "_open"))))
+  if (with_values)
+    columns <- c(stats::setNames(rep(list(NA_real_), 3L), c("q1", "q2", "q3")),
+                 columns)
+  tibble::tibble(!!!columns, !!!open,
+                 q1_zero_note = FALSE,
+                 zero_departments = NA_integer_,
+                 entering_departments = NA_integer_)
 }
