@@ -18,7 +18,35 @@ Set to FALSE for department-level reports to simplify output.}
 }
 \value{
 A table containing usage density rates of the time dependent risk
-factors
+factors: one row per factor, at 0 where no stay had it, the Not
+classified (\code{nc}) row of the substance-days its AWaRe metadata gives
+no category and the Access share (\code{access_share}) of those days over all
+substance-days, Not classified included, always included. The Access
+share's row counts the Access substance-days in \code{n} and gives their per
+cent of all substance-days in \code{pooled}; its interval is Clopper-Pearson
+on the days divided by the design effect of their clustering in the
+departments, and, where a department's own figure leaves no design
+effect to estimate, on Kish's effective number of the dataset's
+patients; a reference's figure there stands without an interval. The
+row is empty where
+the dataset holds no substance-days, and a reference's pooled 0 and pooled
+share of 100 per cent stand without bounds, which leave no variance to
+estimate a design effect from; a department's own row keeps its interval
+there.
+No target stands beside it: the World Health Organization's and the United
+Nations General Assembly's targets for the Access share cover antibiotic use
+in human health as a whole, not the care of high-risk neonates. With
+\code{include_quartiles}, the departments' quartiles (\code{q1}, \code{q2}, \code{q3}) and their
+intervals (\code{q1_ci_lower} to \code{q3_ci_upper}), the order-statistic ones on the
+entering departments' shares for the Access share and the bootstrap ones for
+the factors over patient-days: a department enters a factor's quartiles with
+at least 50 of its patient-days and the Access share's with at least 50 of
+its substance-days, at 0 where it had none of the row's days; the quartiles
+are shown where at least five departments enter, the row's pooled figure is
+above 0, and the entering departments' median denominator exceeds the
+denominator in which the pooled rate gives one event;
+\code{quartile_departments} gives that number whether or not the quartiles are
+shown.
 }
 \description{
 Get the table with usage density rates of the time dependent risk factors
