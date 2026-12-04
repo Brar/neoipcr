@@ -185,10 +185,6 @@ exposure_factor_day_columns <- c(
 # stays. The enrolments pass through `.enrollment_hierarchy_cols()` so the
 # stay's own key survives the join's name exclusion at every tier and the
 # patient record's department never wins, as in `get_risk_time()`.
-# Unlike `get_risk_time()`, this joins only the surveillance-end forms: a
-# stay without an antibiotic entry keeps its exposure days here, since
-# `get_risk_time()`'s inner join of `get_aware_days()` leaves such a stay
-# out of the patient-days it divides by.
 get_patient_exposure_days <- function(x, use_cache = TRUE) {
   cache_key <- "patient_exposure_days"
   if (use_cache && !is.null(r <- get_cached(x, cache_key)))
