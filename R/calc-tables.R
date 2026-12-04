@@ -426,11 +426,14 @@ get_usage_density_rate_table <- function(
     } else if (!reference) {
       # The Kish fallback belongs to the department edition alone: item 2
       # gives a reference's figure, which no design effect is estimated
-      # from, no interval.
+      # from, no interval. The effective count is the share times Kish's
+      # number, not the days scaled by it and divided: a share of at most 1
+      # cannot round its product above the effective number, where scaling
+      # the days first can, and the interval then refuses its count.
       kish <- .kish_effective_number(rowSums(as.matrix(get_risk_time(
         x, group_cols = "patient_key", use_cache = use_cache)[,
         paste0(aware_levels, "_days"), drop = FALSE])))
-      bounds <- .clopper_pearson_ci(access * kish / total, kish,
+      bounds <- .clopper_pearson_ci((access / total) * kish, kish,
                                     scale = 100)
       ci_lower <- bounds$lower
       ci_upper <- bounds$upper
@@ -547,8 +550,11 @@ get_usage_density_rate_table <- function(
         bounds <- .clopper_pearson_ci(
           n / share_effect, patient_days / share_effect, scale = 1000)
       } else {
+        # The same fallback as the Access share's, on Kish's effective
+        # number above: the share of the patient-days times that number, so
+        # that rounding cannot lift the effective count above it.
         bounds <- .clopper_pearson_ci(
-          n * kish / patient_days, kish, scale = 1000)
+          (n / patient_days) * kish, kish, scale = 1000)
       }
       tibble::tibble(ci_lower = bounds$lower, ci_upper = bounds$upper)
     }) |>

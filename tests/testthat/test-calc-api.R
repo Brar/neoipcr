@@ -247,6 +247,72 @@ test_that("the department's Access share shows 0 and 100 per cent with their Kis
   expect_true(is.na(empty$row$ci_upper))
 })
 
+test_that("a department whose every substance-day is Access keeps its report at an aborting Kish number", {
+  # One department of four patients with 19, 2, 1 and 1 substance-days, every
+  # entry the Access substance J01CA04: the share fills its whole at 100 per
+  # cent, no design effect stands to be estimated, and the interval is
+  # Clopper-Pearson on Kish's effective number of the patients' substance-days
+  # (API design §13.1.4 item 3). Scaling the days by that number and dividing
+  # them by the whole rounds just above it here, where the interval aborts
+  # on its own check that the count not exceed the effective number and takes
+  # the whole department report down, denominators included; the share times
+  # that number stands at the whole exactly, the interval keeps its bound at
+  # it, and the report carries the department's denominators.
+  ds <- make_patient_entry_test_ds(
+    n_dep = 1L, patients_per_department = 4L, stay_days = 19L,
+    entries = tibble::tibble(
+      patient_key = 1:4,
+      substance_code = rep("J01CA04", 4L),
+      days = c(19L, 2L, 1L, 1L)))
+  result <- calculate_department_data(ds, use_cache = FALSE)
+  udr <- result$usage_density_rate_table
+  row <- udr[udr$factor == "access_share", ]
+  expect_equal(nrow(row), 1L)
+  expect_equal(row$days, 23L)
+  expect_equal(row$rate, 100)
+  # Kish's effective number of the patients' substance-days, 529 over 367:
+  # the full share reaches it exactly, so the interval stands on its whole.
+  kish <- (19 + 2 + 1 + 1)^2 / (19^2 + 2^2 + 1^2 + 1^2)
+  expect_equal(row$ci_lower,
+               neoipcr:::.clopper_pearson_ci(kish, kish, scale = 100)$lower)
+  expect_equal(row$ci_upper, 100)
+  expect_true(all(is.finite(c(row$ci_lower, row$ci_upper))))
+  # The denominators survive the share that fills its whole: the four stays
+  # of 19 patient-days each, counted after the share's row.
+  expect_equal(result$n_patient_days$total, 76L)
+})
+
+test_that("a substance given on every patient-day keeps its report at an aborting Kish number", {
+  # Two patients with 9 and 3 patient-days, every day the substance
+  # J01CA04: the substance's share of the patient-days fills its whole, no
+  # design effect stands to be estimated, and the interval is
+  # Clopper-Pearson on Kish's effective number, 144 over 90 (API design
+  # §13.1.4 item 4). The days scaled by that number and divided by
+  # themselves round just above it, where the interval aborts and takes the
+  # report down; the share times that number stands at the whole exactly,
+  # and the row keeps its interval with its upper bound at 1000 per mille.
+  # The Access share of the same dataset carries the same rounding, so the
+  # unfixed call dies there first.
+  ds <- make_patient_entry_test_ds(
+    n_dep = 1L, patients_per_department = 2L, stay_days = c(9L, 3L),
+    entries = tibble::tibble(
+      patient_key = c(1L, 2L),
+      substance_code = c("J01CA04", "J01CA04"),
+      days = c(9L, 3L)))
+  result <- calculate_department_data(ds, use_cache = FALSE)
+  audit <- result$antibiotic_utilization_table
+  row <- audit[which(audit$row_id == "J01CA04"), ]
+  expect_equal(nrow(row), 1L)
+  expect_equal(row$n, 12L)
+  expect_equal(row$pooled, 1000)
+  kish <- (9 + 3)^2 / (9^2 + 3^2)
+  expect_equal(row$ci_lower,
+               neoipcr:::.clopper_pearson_ci(kish, kish, scale = 1000)$lower)
+  expect_equal(row$ci_upper, 1000)
+  # The denominators survive the share that fills its whole.
+  expect_equal(result$n_patient_days$total, 12L)
+})
+
 test_that("calculate_department_data incidence_density_rate_table has structure", {
   ds <- make_calc_test_ds()
   result <- calculate_department_data(ds, use_cache = FALSE)

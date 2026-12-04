@@ -68,8 +68,8 @@ section above it for the next changes.
   over 0 device-days, grouped and ungrouped alike, and the secondary-BSI shares of a type with no infections
   or a department that followed none of its infections up. A department's row of 0 known days over
   patient-days that are known still carries its rate of 0 and its interval, and the reference table gives
-  its figures no interval at a pooled 0, a substance share of 100 per cent, a figure to which fewer than
-  two departments contribute patient-days, or a figure whose design effect is not estimable, while a
+  its figures no interval at a pooled 0, a share of 100 per cent, a figure to which fewer than two
+  departments contribute patient-days, or a figure whose design effect is not estimable, while a
   department's own figure keeps its interval there. In a benchmark, a substance one dataset recorded and the
   other did not is now a rate of 0 over the second dataset's own patient-days, not an empty cell, where that
   dataset is passed with a name: a department's backfilled 0 takes its row's own method on the department's
