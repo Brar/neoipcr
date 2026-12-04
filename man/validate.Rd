@@ -338,14 +338,16 @@ side of the pair proves no difference, and the import leaves a side empty
 where the department it names is not among the imported departments.
 Rule 65
 flags a patient whose own department differs from the department of every
-stay of the patient (\code{department_key}, beside \code{enrollment_department_key},
-one context row per stay); a patient whose record sits in the department
-of one of its stays stays silent even where another stay sits elsewhere,
-which is what a transfer within the network looks like, and a patient
-without stays or without a department of its own has nothing to compare.
-A period-limited import judges the patient on the stays it read that are
-not cancelled, before the period narrowed the dataset, so a transfer
-within the network stays silent there too. Below the full patient tier
+stay of the patient that is not cancelled (\code{department_key}, beside
+\code{enrollment_department_key}, one context row per stay): a cancelled stay
+covers no department, and a patient whose record sits in the department
+of one of its stays that are not cancelled stays silent even where
+another stay sits elsewhere, which is what a transfer within the network
+looks like; a patient with no stay that is not cancelled or without a
+department of its own has nothing to compare. A period-limited import
+makes the comparison on the stays it read before the period narrowed the
+dataset, so a transfer within the network stays silent there too. Below
+the full patient tier
 the context holds the stays' departments with the record's own
 department masked, since the returned dataset does not carry it.\tabular{lll}{
    Rules \tab Level \tab Context fields \cr

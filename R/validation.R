@@ -361,10 +361,11 @@ validation_rules <- list(
 
 # The enrolments that are not cancelled. A cancelled stay bases and judges
 # nothing and covers no infection as a window; the keys the rules exclude
-# them by, and the snapshot of stay departments that the department rule 65
-# reads, both run through this filter. A dataset that carries no status
-# column was fetched for completed records only, so `.with_status()` reads
-# every enrolment completed.
+# them by, the snapshot of stay departments that the department rule 65
+# reads, and, where that snapshot is absent, the dataset's own enrolments
+# the same rule compares, all run through this filter. A dataset that
+# carries no status column was fetched for completed records only, so
+# `.with_status()` reads every enrolment completed.
 .non_cancelled_enrolments <- function(enrollments)
   .with_status(enrollments, .enrollment_status_levels) |>
     dplyr::filter(is.na(.data$status) | .data$status != "CANCELLED")
@@ -999,14 +1000,16 @@ validation_summary <- function(findings)
 #' where the department it names is not among the imported departments.
 #' Rule 65
 #' flags a patient whose own department differs from the department of every
-#' stay of the patient (`department_key`, beside `enrollment_department_key`,
-#' one context row per stay); a patient whose record sits in the department
-#' of one of its stays stays silent even where another stay sits elsewhere,
-#' which is what a transfer within the network looks like, and a patient
-#' without stays or without a department of its own has nothing to compare.
-#' A period-limited import judges the patient on the stays it read that are
-#' not cancelled, before the period narrowed the dataset, so a transfer
-#' within the network stays silent there too. Below the full patient tier
+#' stay of the patient that is not cancelled (`department_key`, beside
+#' `enrollment_department_key`, one context row per stay): a cancelled stay
+#' covers no department, and a patient whose record sits in the department
+#' of one of its stays that are not cancelled stays silent even where
+#' another stay sits elsewhere, which is what a transfer within the network
+#' looks like; a patient with no stay that is not cancelled or without a
+#' department of its own has nothing to compare. A period-limited import
+#' makes the comparison on the stays it read before the period narrowed the
+#' dataset, so a transfer within the network stays silent there too. Below
+#' the full patient tier
 #' the context holds the stays' departments with the record's own
 #' department masked, since the returned dataset does not carry it.
 #'

@@ -3598,6 +3598,38 @@ test_that("import_dhis2 leaves rule 65 silent where an active stay shares the re
   expect_only_period_stay(ds)
 })
 
+test_that("validate() on a returned dataset that holds a cancelled stay reports rule 65 too", {
+  # The same record as the pass test where only a cancelled stay shares
+  # the record's department, imported without a period and with the
+  # incomplete records the options keep: the returned dataset holds both
+  # stays, and the import's pass names rule 65, for a cancelled stay
+  # leaves the pass with everything it carries. The returned dataset
+  # carries no snapshot, so validate() on it compares the record with the
+  # stays of its own enrolments; there too a cancelled stay covers no
+  # department, and validate() names rule 65 as the pass does.
+  stay <- period_stay_elsewhere()
+  record <- list(
+    enrolments = c(stay[1], list(pass_enrolment(
+      "ENR_0", "TE_1", "2023-12-15", status = "CANCELLED"))),
+    events = c(stay[2:4], list(pass_admission(
+      "EVT_A0", "ENR_0", "TE_1", "2023-12-15", 1))))
+  m <- new_dhis2_mock(pass_fixtures_two_departments(
+    record$enrolments, record$events))
+  httr2::local_mocked_responses(m$mock)
+
+  ds <- import_dhis2(test_conn(), pass_opts(
+    include_incomplete = c("enrollments", "events"),
+    surveillance_end_from = NULL))
+
+  # The premises: both stays stand in the dataset, and the pass reported
+  # rule 65 on the record.
+  expect_equal(nrow(ds$enrollments), 2L)
+  expect_equal(ds$validationResults$rule_id, 65L)
+
+  findings <- neoipcr::validate(ds)
+  expect_equal(nrow(findings[findings$rule_id == 65L, ]), 1L)
+})
+
 test_that("import_dhis2 lets no not-yet-completed infection of the period's stay base the repeat rule", {
   record <- two_stay_record()
   record$enrolments <- list(pass_enrolment("ENR_1", "TE_1", "2024-01-01"))
