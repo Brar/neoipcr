@@ -372,9 +372,10 @@ patients_exposed_factor_levels <- stringr::str_remove(
 #'
 #' @inheritParams get_usage_density_rate_table
 #' @returns A table with `factor`, `measure`, the row's count `n`, its
-#'  pooled figure `pooled` with its interval `ci_lower` and `ci_upper`, and,
-#'  in a reference table, the departments' quartiles `q1` to `q3` with their
-#'  intervals and the number of departments that enter them
+#'  pooled figure `pooled` with its interval `ci_lower` and `ci_upper` — a
+#'  share's is the exact Clopper-Pearson interval, empty where the dataset has
+#'  no patients — and, in a reference table, the departments' quartiles `q1`
+#'  to `q3` with their intervals and the number of departments that enter them
 #'  `quartile_departments`. A department enters a share's quartiles with at
 #'  least 5 patients and the mean days' with at least 5 exposed patients.
 #'  The mean days' rows carry no interval, theirs included.

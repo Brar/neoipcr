@@ -101,9 +101,10 @@ section above it for the next changes.
 * `get_patients_exposed_table()` is a new export: one row per exposure factor — central venous
   catheter, peripheral venous catheter, invasive and non-invasive ventilation, any antibiotic,
   human milk, probiotics, and kangaroo care — and measure, giving the share of exposed patients
-  and the factor's days over those patients. The mean days carry no interval: a Poisson interval
-  on the exposed patients as exposures counts every day of one stay as an independent event, so
-  the mean days' `ci_lower` and `ci_upper` and their quartiles' intervals are `NA`.
+  and the factor's days over those patients. The share carries the exact Clopper-Pearson interval,
+  empty where the dataset has no patients. The mean days carry no interval: a Poisson interval on
+  the exposed patients as exposures treats every day of one patient's stay as an independent
+  event, so the mean days' `ci_lower` and `ci_upper` and their quartiles' intervals are `NA`.
 * Both calculated datasets carry the new `patients_exposed_table` slot with the stamp of its
   rate definitions; datasets calculated before it lack the slot, and `get_benchmark_data()`
   joins the table on `factor` and `measure`, taking the rows of the datasets that hold it.

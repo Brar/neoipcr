@@ -18,9 +18,10 @@ Set to FALSE for department-level reports to simplify output.}
 }
 \value{
 A table with \code{factor}, \code{measure}, the row's count \code{n}, its
-pooled figure \code{pooled} with its interval \code{ci_lower} and \code{ci_upper}, and,
-in a reference table, the departments' quartiles \code{q1} to \code{q3} with their
-intervals and the number of departments that enter them
+pooled figure \code{pooled} with its interval \code{ci_lower} and \code{ci_upper} — a
+share's is the exact Clopper-Pearson interval, empty where the dataset has
+no patients — and, in a reference table, the departments' quartiles \code{q1}
+to \code{q3} with their intervals and the number of departments that enter them
 \code{quartile_departments}. A department enters a share's quartiles with at
 least 5 patients and the mean days' with at least 5 exposed patients.
 The mean days' rows carry no interval, theirs included.
