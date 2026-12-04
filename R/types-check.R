@@ -40,8 +40,14 @@ check_neoipcr_dhis2_dsopt <- function(x, require_scalar = TRUE, allow_null = FAL
 
 check_neoipcr_rep_ds <- function(x, require_scalar = TRUE, allow_null = FALSE) {
   if (!missing(x)) {
-    if (require_scalar && is_scalar_neoipcr_rep_ds(x)) return(invisible(NULL))
-    if (is_neoipcr_rep_ds(x)) return(invisible(NULL))
+    if (require_scalar && is_scalar_neoipcr_rep_ds(x)) {
+      .assert_withheld_cells_blank(x)
+      return(invisible(NULL))
+    }
+    if (is_neoipcr_rep_ds(x)) {
+      .assert_withheld_cells_blank(x)
+      return(invisible(NULL))
+    }
     if (allow_null && is_null(x)) return(invisible(NULL))
   }
   stop_input_type(x, "a neoipcr_rep_ds object")
