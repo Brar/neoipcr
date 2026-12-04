@@ -215,7 +215,7 @@ The four main classes span two shapes: dataset lists (`neoipcr_ds`, `neoipcr_rep
 
 ### §4.3. `neoipcr_ref_ds` → post-1.2 `neoipcr_reference_ds`
 
-**Constructor site**: [R/calc-api.R:157](R/calc-api.R#L157) — `structure(..., class = c("neoipcr_ref_ds", "neoipcr_rep_ds", "list"))`. **Inherits from `neoipcr_rep_ds`.**
+**Constructor site**: the `structure(..., class = c("neoipcr_ref_ds", "neoipcr_rep_ds", "list"))` call of `calculate_reference_data()` in [R/calc-api.R](R/calc-api.R). **Inherits from `neoipcr_rep_ds`.**
 
 **Shape**: same member structure as `neoipcr_rep_ds` with additional quartile statistics.
 

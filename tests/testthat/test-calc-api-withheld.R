@@ -933,12 +933,14 @@ test_that("withholding a reference incidence count and lower bound keeps its rea
 })
 
 test_that("a row the reference lacks takes no bounds and a row the department lacks keeps its bounds", {
-  # The withheld marker spares a row whose count is withheld from the
-  # zero-event fill, and nothing else: a row either side genuinely lacks
-  # keeps what the plain merge backfills for it. Case 1 drops a reported
-  # row from the reference, case 2 the same row from the department's
-  # dataset, and each pins the lacking side's zero count and its bounds,
-  # so a wrong exemption on either side fails the test.
+  # The withheld marker spares a row whose count or a bound is
+  # withheld from the zero-event fill, and nothing else: a row either
+  # side genuinely lacks keeps what the plain merge backfills for it.
+  # Case 1 drops a reported row from the reference, case 2 the same
+  # row from the department's dataset, and each pins the lacking
+  # side's zero count and its bounds, so case 1 fails if the reference
+  # side ever gets the fill and case 2 if the marker wrongly exempts
+  # a row the dataset lacks.
   ds <- make_calc_test_ds()
   idr <- "incidence_density_rate_table"
   own <- calculate_department_data(ds, use_cache = FALSE)
