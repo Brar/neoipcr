@@ -230,6 +230,8 @@ calculate_reference_data <- function(x, use_cache = TRUE) {
       withheld = withheld_index(),
       usage_density_rate_table =
         get_usage_density_rate_table(x, use_cache),
+      patients_exposed_table =
+        get_patients_exposed_table(x, use_cache),
       antibiotic_utilization_table =
         get_antibiotic_utilization_table(x, use_cache),
       surgery_rate_table =
@@ -320,22 +322,39 @@ calculate_department_data <- function(x, use_cache = TRUE) {
     get_surgery_risk(use_cache = use_cache)
 
   usage_density_rate_table <- rt |>
-    dplyr::select(!"patient_days") |>
+    dplyr::select(!"patient_days" & tidyselect::ends_with("_days")) |>
     tidyr::pivot_longer(
-      cols = tidyselect::everything(),
-      names_to = c("factor","name"),
-      names_pattern = "^(.+)_([^_]+)$") |>
-    tidyr::pivot_wider() |>
+      cols = tidyselect::ends_with("_days"),
+      names_to = "factor",
+      values_to = "days") |>
     dplyr::mutate(
-      factor = factor(.data$factor,
-        levels = c("cvc","pvc","vs","inv","niv","human_milk","probiotic",
-                   "kangaroo_care","ab","a","w","r"))
+      factor = stringr::str_remove(.data$factor, "_days$"),
+      .before = 1) |>
+    dplyr::full_join(
+      rt |>
+        dplyr::select(!"patient_days" & tidyselect::ends_with("_rate")) |>
+        tidyr::pivot_longer(
+          cols = tidyselect::ends_with("_rate"),
+          names_to = "factor",
+          values_to = "rate") |>
+        dplyr::mutate(
+          factor = stringr::str_remove(.data$factor, "_rate$")),
+      dplyr::join_by("factor")) |>
+    dplyr::mutate(
+      # The display levels in the table's order, then any factor the risk
+      # time adds beyond them.
+      factor = factor(
+        .data$factor,
+        levels = union(
+          usage_density_display_levels,
+          setdiff(unique(.data$factor), usage_density_display_levels)))
     ) |>
+    dplyr::filter(!is.na(.data$factor)) |>
     (\(d) dplyr::bind_cols(d, poisson_ci_cols(d$days, rt$patient_days, multiplier = 100)))() |>
     (\(r) {
-      expected_levels <- c("cvc","pvc","vs","inv","niv","human_milk","probiotic",
-                           "kangaroo_care","ab","a","w","r")
-      missing <- setdiff(expected_levels, as.character(r$factor))
+      # A level of the factor the data left out still stands in the table, at
+      # 0 days: the factor's levels are what the table holds.
+      missing <- setdiff(levels(r$factor), as.character(r$factor))
       if (length(missing) > 0)
         r <- r |>
           dplyr::bind_rows(
@@ -347,6 +366,30 @@ calculate_department_data <- function(x, use_cache = TRUE) {
               ci_upper = NA_real_))
       r
     })() |>
+    dplyr::arrange(.data$factor)
+
+  # The Access share's row: the department's Access substance-days over
+  # its substance-days, Not classified included, as a per cent - the row
+  # §13.6.1 gives in the reference and the department tables alike. The
+  # reference table's helper computes it and its interval; the dataset
+  # holds one department, which leaves no design effect to estimate, so
+  # the department's figure stands on Kish's effective number of the
+  # department's patients (§13.1.4 item 3), so the row keeps its interval
+  # even at a share of 0 or 100 per cent (§13.1.3); one over no
+  # substance-day stands without a rate. The
+  # row carries the department's Access days in `days` as the rows beside
+  # it carry theirs, and the per cent in `rate`.
+  dept_udr_levels <- append(
+    levels(usage_density_rate_table$factor),
+    usage_density_access_share_level,
+    after = match("nc", levels(usage_density_rate_table$factor)))
+  usage_density_rate_table <- dplyr::bind_rows(
+    usage_density_rate_table |>
+      dplyr::mutate(factor = as.character(.data$factor)),
+    .usage_access_share_row(x, rt, use_cache,
+                            reference = FALSE) |>
+      dplyr::rename(days = "n", rate = "pooled")) |>
+    dplyr::mutate(factor = factor(.data$factor, levels = dept_udr_levels)) |>
     dplyr::arrange(.data$factor)
 
   # Extract infection counts for metadata
@@ -362,6 +405,17 @@ calculate_department_data <- function(x, use_cache = TRUE) {
 
   ds_opts <- serializable_dataset_options(
     x$metadata$dataset_options, keep_department_filter = TRUE)
+  # Kish's effective number of the department's patients over their
+  # patient-days, which a backfilled 0 of the antibiotic table's rows
+  # takes as the dataset's own 0 does (§13.1.3, API design §13.1.4
+  # item 3); the benchmark reads it from the metadata. No patient-day
+  # leaves no number to estimate.
+  kish_effective_patients <- if (rt$patient_days > 0)
+    .kish_effective_number(get_risk_time(
+      x, group_cols = "patient_key", use_cache = use_cache)$patient_days)
+  else
+    NA_real_
+
   assert_serializable_dataset_options(ds_opts, allow_department_filter = TRUE)
 
   structure(
@@ -376,7 +430,8 @@ calculate_department_data <- function(x, use_cache = TRUE) {
         effective_analysis_period = get_effective_analysis_period(x),
         hospitals = x$metadata$hospitals,
         departments = x$metadata$departments,
-        countries = get_countries_with_wb_class(x)
+        countries = get_countries_with_wb_class(x),
+        kish_effective_patients = kish_effective_patients
       ),
       birth_weight_figure = get_birthweight_figure_data(x),
       gestational_age_figure = get_gestational_age_figure_data(x),
@@ -400,6 +455,8 @@ calculate_department_data <- function(x, use_cache = TRUE) {
       # newly calculated dataset.
       withheld = withheld_index(),
       usage_density_rate_table = usage_density_rate_table,
+      patients_exposed_table =
+        get_patients_exposed_table(x, use_cache, include_quartiles = FALSE),
       antibiotic_utilization_table =
         get_antibiotic_utilization_table(x, use_cache, include_quartiles = FALSE),
       surgery_rate_table =
@@ -466,6 +523,16 @@ calculate_department_data <- function(x, use_cache = TRUE) {
 #' dataset has a value in it are not joined. A dataset calculated before the
 #' datasets carried these stamps counts, for every table, as calculated under
 #' other definitions.
+#'
+#' The joined antibiotic utilization table holds each side's count of
+#' patients given any antibiotic in `n_any_antibiotic`, the same in every
+#' row of that side, the rows backfilled from the other side included; a
+#' side whose antibiotic table holds no row reads 0 there. Where the table
+#' holds rows and every count among them is withheld, the side shows no
+#' count: the rows it lacks stand empty there, as their shares already do.
+#' A row the other side holds alone reads a share of 0 over that count,
+#' with Clopper-Pearson's bounds on a department's side and none on a
+#' reference's.
 #'
 #' The tables whose rows are infectious agents are joined on `node_id`, within
 #' the resistance category `abr` where they have one, and take the order of
@@ -567,6 +634,21 @@ get_benchmark_data <- function(...) {
     not_comparable = .benchmark_not_comparable(comparable, ds_names))
   suffixes = ds_names |>
     sapply(\(x)ifelse(x=="",x,paste0("_",x)), USE.NAMES = FALSE)
+  # Which of the datasets are reference datasets: a backfilled 0 on one of
+  # their sides takes no interval (API design §13.1.4 item 2).
+  is_reference <- vapply(x, is_neoipcr_ref_ds, logical(1))
+  # Each dataset's Kish effective number of its patients, which the fill
+  # of a department side's antibiotic rows reads so that its backfilled 0
+  # takes its row's own method on it, as the department's own 0 does
+  # (§13.1.3). A reference dataset carries no such number, and a
+  # department dataset serialized before the slot existed gives no way to
+  # derive it: NEOIPC-PERMANENT(kish-from-metadata), see
+  # fix_zero_event_ci().
+  kish_patients <- vapply(
+    x, \(d) {
+      k <- d[["metadata"]][["kish_effective_patients"]]
+      if (is.null(k)) NA_real_ else as.numeric(k)
+    }, numeric(1))
 
   # The columns that each table holds of the datasets not joined into it,
   # which stay empty whatever a later dataset's join fills in.
@@ -689,11 +771,35 @@ get_benchmark_data <- function(...) {
               ~tidyr::replace_na(.x, NA_real_))
           )
 
-        output$usage_density_rate_table <- fix_zero_event_ci(
-          output$usage_density_rate_table, suffixes,
+        # The Access share counts substance-days over substance-days, so the
+        # rate per 100 patient-days this fill computes does not belong in its
+        # row: a side whose dataset predates the row keeps the empty state the
+        # join leaves there (API design §13.6.1).
+        udr <- output$usage_density_rate_table
+        share_row <- as.character(udr$factor) %in%
+          usage_density_access_share_level
+        filled <- fix_zero_event_ci(
+          udr[!share_row, ], suffixes,
           denominator_tbl = denominators$n_patient_days,
-          multiplier = 100,
+          multiplier = 100, reference = is_reference,
           withheld_columns = paste0(neoipcr_withheld_measure_column, suffixes))
+        udr[!share_row, ] <- filled
+        output$usage_density_rate_table <- udr
+      }
+    }
+    if (!is.na(joins[["patients_exposed_table"]])) {
+      tbl <- ds$patients_exposed_table |>
+        dplyr::rename_with(~ paste0(.x, suffix),
+                           !tidyselect::any_of(c("factor", "measure")))
+
+      if (is.null(output$patients_exposed_table)) {
+        output$patients_exposed_table <- tbl
+      } else if (!joins[["patients_exposed_table"]]) {
+        leave_empty("patients_exposed_table", tbl, c("factor", "measure"))
+      } else {
+        output$patients_exposed_table <- output$patients_exposed_table |>
+          dplyr::full_join(tbl, dplyr::join_by("factor", "measure")) |>
+          dplyr::arrange(.data$factor, .data$measure)
       }
     }
     if (!is.na(joins[["antibiotic_utilization_table"]])) {
@@ -711,8 +817,10 @@ get_benchmark_data <- function(...) {
       } else {
         output$antibiotic_utilization_table <-
           output$antibiotic_utilization_table |>
+          # The row of the group with no ATC5 code carries no `row_id`,
+          # and each dataset holds that row once: the two NA keys join.
           dplyr::full_join(tbl, dplyr::join_by("row_id"),
-                           suffix = c("", ".y")) |>
+                           na_matches = "na", suffix = c("", ".y")) |>
           dplyr::mutate(
             atc5_group = dplyr::coalesce(
               .data$atc5_group, .data$atc5_group.y),
@@ -725,7 +833,8 @@ get_benchmark_data <- function(...) {
           dplyr::select(!tidyselect::ends_with(".y")) |>
           dplyr::mutate(
             dplyr::across(
-              dplyr::starts_with("n_"),
+              dplyr::starts_with("n_") &
+                !tidyselect::starts_with("n_any_antibiotic"),
               ~ tidyr::replace_na(.x, 0L)),
             dplyr::across(
               c(dplyr::starts_with("pooled_"),
@@ -734,10 +843,75 @@ get_benchmark_data <- function(...) {
                 dplyr::starts_with("ci_upper_")),
               ~ tidyr::replace_na(.x, NA_real_)))
 
+        # The patients given any antibiotic are the dataset's own count,
+        # the same in every row of its side (§13.7), so the backfill of
+        # the rows it lacks takes that count, not a 0: the value the
+        # side's matched rows carry, or 0 where its table holds no row at
+        # all, which is a dataset that gave no patient an antibiotic.
+        # Where its table holds rows and every count among them is
+        # withheld, none of them shows a count: the rows the side lacks
+        # stay empty there, as their shares already are.
+        for (i in seq_along(suffixes)) {
+          sfx <- suffixes[[i]]
+          any_col <- paste0("n_any_antibiotic", sfx)
+          if (any_col %in% names(output$antibiotic_utilization_table)) {
+            table <- output$antibiotic_utilization_table[[any_col]]
+            held <- table[!is.na(table)]
+            side <- x[[i]][["antibiotic_utilization_table"]]
+            if (length(held) > 0L || is.null(side) || nrow(side) == 0L)
+              output$antibiotic_utilization_table[[any_col]] <-
+                tidyr::replace_na(
+                  table, if (length(held) == 0L) 0L else held[[1]])
+          }
+        }
+
+        # A row only the other side holds is a row whose patients
+        # received nothing of its substance or group: 0 of the side's
+        # patients given any antibiotic, which reads a share of 0 per
+        # cent, not an empty share (§13.1.3). The department's side
+        # takes Clopper-Pearson's interval on 0 of that count; a
+        # reference's stands without bounds, as its pooled 0 leaves no
+        # design effect to estimate (§13.1.4 item 2).
+        for (i in seq_along(suffixes)) {
+          sfx <- suffixes[[i]]
+          n_col <- paste0("n_receiving", sfx)
+          any_col <- paste0("n_any_antibiotic", sfx)
+          share_col <- paste0("pooled_share", sfx)
+          lo_col <- paste0("ci_lower_share", sfx)
+          hi_col <- paste0("ci_upper_share", sfx)
+          tbl <- output$antibiotic_utilization_table
+          if (!all(c(n_col, any_col, share_col, lo_col, hi_col) %in%
+                   names(tbl)))
+            next
+          marker <- paste0(neoipcr_withheld_measure_column, sfx)
+          zero <- !is.na(tbl[[n_col]]) & tbl[[n_col]] == 0L &
+            !is.na(tbl[[any_col]]) & tbl[[any_col]] > 0L &
+            is.na(tbl[[share_col]])
+          # A row whose share the side withholds reads like a row it lacks
+          # once the join has set the blanked count to 0: the marker keeps
+          # the fill off it, as in fix_zero_event_ci(), so its real bounds
+          # the withholding left stand are not overwritten by a zero-event
+          # fill the side's own table never carried.
+          if (marker %in% names(tbl))
+            zero <- zero & !(!is.na(tbl[[marker]]) & tbl[[marker]])
+          if (!any(zero))
+            next
+          tbl[[share_col]][zero] <- 0
+          if (!is_reference[[i]]) {
+            tbl[[lo_col]][zero] <- 0
+            tbl[[hi_col]][zero] <- vapply(
+              tbl[[any_col]][zero],
+              \(n) .clopper_pearson_ci(0L, n, scale = 100)$upper,
+              numeric(1))
+          }
+          output$antibiotic_utilization_table <- tbl
+        }
+
         output$antibiotic_utilization_table <- fix_zero_event_ci(
           output$antibiotic_utilization_table, suffixes,
           denominator_tbl = denominators$n_patient_days,
-          multiplier = 100,
+          multiplier = 1000, reference = is_reference,
+          kish = kish_patients, row_type = "row_type",
           withheld_columns = paste0(neoipcr_withheld_measure_column, suffixes))
 
         # Re-sort after merge: ATC5 group, then header before substances
@@ -760,9 +934,14 @@ get_benchmark_data <- function(...) {
       } else {
         output$surgery_rate_table <- output$surgery_rate_table |>
           dplyr::full_join(tbl, dplyr::join_by("pro_cat")) |>
+          # The counts backfill to 0; `fix_zero_event_ci()` fills a named
+          # side's backfilled pooled rate over that side's own patients,
+          # and none over 0 patients; an unnamed side takes no fill, as
+          # the fill loops over the named suffixes alone, so its rate
+          # columns stay as the join left them.
           dplyr::mutate(
             dplyr::across(
-              !tidyselect::matches("^q|^ci_", ignore.case = FALSE) &
+              !tidyselect::matches("^q|^ci_|^pooled", ignore.case = FALSE) &
                 !tidyselect::starts_with(neoipcr_withheld_measure_column),
               ~ tidyr::replace_na(.x, 0)),
             dplyr::across(
@@ -772,7 +951,7 @@ get_benchmark_data <- function(...) {
         output$surgery_rate_table <- fix_zero_event_ci(
           output$surgery_rate_table, suffixes,
           denominator_tbl = denominators$n_patients,
-          multiplier = 100,
+          multiplier = 100, reference = is_reference,
           withheld_columns = paste0(neoipcr_withheld_measure_column, suffixes))
       }
     }
@@ -802,7 +981,7 @@ get_benchmark_data <- function(...) {
         output$incidence_density_rate_table <- fix_zero_event_ci(
           output$incidence_density_rate_table, suffixes,
           denominator_tbl = denominators$n_patient_days,
-          multiplier = 1000,
+          multiplier = 1000, reference = is_reference,
           withheld_columns = paste0(neoipcr_withheld_measure_column, suffixes))
       }
     }
@@ -985,8 +1164,8 @@ get_benchmark_data <- function(...) {
     for (col in left_empty[[tbl_name]])
       output[[tbl_name]][[col]][] <- NA
   # Strip the join's step markers from every merged table: the completion's
-  # presence marker and the `fix_zero_event_ci()` withheld marker. Neither can do
-  # it itself: completion skips a legacy table without `node_id`, and a dataset
+  # presence marker and the fills' withheld marker. Neither can do it itself:
+  # completion skips a legacy table without `node_id`, and a dataset
   # left empty for a table brings a marker in without completing. One pass over
   # every table removes the head dataset's unsuffixed copy and each other
   # dataset's suffixed copy of both, wherever it stands.
@@ -1011,23 +1190,33 @@ get_benchmark_data <- function(...) {
 }
 
 # Mark the rows of the dataset's own table `tbl` (already suffixed by `suffix`)
-# that the dataset's withheld index marks, in the slot `table`, on its count or one
-# of its bounds, so `fix_zero_event_ci()` leaves those rows' intervals alone. The
-# index's keys match the unsuffixed key columns the own table keeps through
-# `rename_with()`; a whole-row or whole-table mark (an empty part) covers the count
-# too. A row the dataset reports with a zero count — a level its builder backfilled,
-# or a real zero — is not in the index, so it stays unmarked and keeps its
-# zero-event interval. The join zero-fills a blanked `n` exactly as it fills a row
-# the dataset lacks; reading the mark from the index, not the blanked figure, is
-# what tells a withheld count apart from that zero, so the withheld count keeps its
-# real upper bound. The global pass in `get_benchmark_data()` strips the marker once
-# every join has run.
+# that the dataset's withheld index marks, in the slot `table`, on the rate's
+# count or bounds or on the antibiotic table's receiving count, share, or share
+# bounds, so `fix_zero_event_ci()` and the zero-share fill leave those rows
+# alone. The index's keys match the unsuffixed key columns the own table keeps
+# through `rename_with()`; a whole-row or whole-table mark (an empty part)
+# covers the count too. A row the dataset reports with a zero count — a level
+# its builder backfilled, or a real zero — is not in the index, so it stays
+# unmarked and keeps its zero-event interval. The join zero-fills a blanked
+# `n` exactly as it fills a row the dataset lacks, and zeroes a blanked
+# `n_receiving` just as freely; reading the mark from the index, not the
+# blanked figure, is what tells a withheld count apart from that zero, so the
+# withheld count keeps its real upper bound. The global pass in
+# `get_benchmark_data()` strips the marker once every join has run.
 .mark_withheld_measure_rows <- function(tbl, suffix, index, table) {
+  # The parts whose marks mean a fill must leave the row alone: the rate's
+  # count and bounds, and the antibiotic table's receiving count, share, and
+  # share bounds. The join zeroes a blanked receiving count and a blanked
+  # share reads as a row the side lacks, and each fill overwrites the bounds
+  # beside the figure it recomputes. n_any_antibiotic is not here: the
+  # backfill above restores the side's own count into it before any fill.
+  marked_parts <- c("n", "ci_lower", "ci_upper", "n_receiving",
+                    "pooled_share", "ci_lower_share", "ci_upper_share")
   marker <- rep(FALSE, nrow(tbl))
   for (cell in .withheld_index_cells(index)) {
     if (!identical(cell$table, table))
       next
-    if (!(cell$part == "" || cell$part %in% c("n", "ci_lower", "ci_upper")))
+    if (!(cell$part == "" || cell$part %in% marked_parts))
       next
     marker <- marker | .withheld_row_matches(tbl, cell$keys)
   }
@@ -1340,26 +1529,50 @@ ensure_quartile_cols <- function(df) {
   df
 }
 
-# Recompute Poisson CIs for zero-event rows created by full_join or
-# upstream missing-level backfill.  A rate of 0 with a known denominator
-# has a valid CI (lower = 0, upper > 0). A denominator left empty, where the
-# dataset's counts were not joined, gives none.
+# Repair a row a benchmark backfills: `full_join` or an upstream missing-level
+# fill leaves a row one dataset holds with a count of 0 and no rate or
+# interval on the other's side. Where that side's own denominator is known
+# and above 0, the row is a rate of 0 over those patient-days, not an empty
+# cell; which interval it takes is the edition's and the row's. A department
+# dataset's backfilled 0 takes its row's own method on the department's Kish
+# effective number of its patients (§13.1.3): Clopper-Pearson for a
+# substance, a share of the patient-days, and the gamma interval for a
+# group, a ratio of days of therapy over them (§13.1.4 item 4). The `kish`
+# number of the side's dataset and the `row_type` column naming each row's
+# kind give it both; where the number is absent or the table names no row
+# kinds, the exact Poisson over the denominator stands, and a reference
+# dataset's backfilled 0 stands without an interval, as the reference table
+# gives no interval where no design effect is estimable (§13.1.4 item 2).
+# `reference` says per suffix which side is a reference dataset's, a side it
+# leaves out counting as a department's. Where the denominator is 0 or
+# absent, the rate and its bounds stay empty: a 0 rate would claim an
+# exposure not there. NEOIPC-PERMANENT(kish-from-metadata): a department
+# dataset serialized before its metadata carried the Kish number gives no
+# way to derive it afterwards, and such collected datasets outlive every
+# deployment, so the exact Poisson stands for them and nothing removes it.
 #
 # `withheld_columns` are the withheld markers, one per suffix, marking the rows
-# whose count or one of whose bounds that dataset's withheld index marks. A row
-# reported with a withheld count reads as `n` 0 with a missing lower bound once the
-# join zero-fills it, exactly like a row it lacks; the marker keeps the fill off
-# that row alone, so its real upper bound is not overwritten with the zero-event
-# one. Everywhere else a present `n` 0 row with a missing lower bound — a row one
-# side lacks, or a level its builder backfilled with a zero count — is a genuine
-# zero-event row and gets its interval.
+# whose count, bounds, receiving count, share, or share bounds that dataset's
+# withheld index marks. A row reported with a withheld count reads as `n` 0
+# with a missing lower bound once the join zero-fills it, exactly like a row it
+# lacks; the marker keeps the fill off that row alone, so its real upper bound
+# is not overwritten with the zero-event one. Everywhere else a present `n` 0
+# row with a missing lower bound — a row one side lacks, or a level its
+# builder backfilled with a zero count — is a genuine zero-event row and the
+# fill above treats it as one.
 fix_zero_event_ci <- function(tbl, suffixes, denominator_tbl,
                               denom_prefix = "total",
                               n_prefix = "n",
                               multiplier = 100,
+                              reference = NULL,
+                              row_type = NULL, kish = NULL,
                               withheld_columns = NULL) {
-  for (sfx in suffixes[suffixes != ""]) {
+  if (is.null(reference))
+    reference <- rep_len(FALSE, length(suffixes))
+  for (i in which(suffixes != "")) {
+    sfx <- suffixes[i]
     n_col  <- paste0(n_prefix, sfx)
+    pooled_col <- paste0("pooled", sfx)
     ci_lo  <- paste0("ci_lower", sfx)
     ci_hi  <- paste0("ci_upper", sfx)
     d_col  <- paste0(denom_prefix, sfx)
@@ -1372,10 +1585,38 @@ fix_zero_event_ci <- function(tbl, suffixes, denominator_tbl,
           zero <- zero & !(!is.na(tbl[[marker]]) & tbl[[marker]])
       }
       if (any(zero) && isTRUE(denominator_tbl[[d_col]] > 0)) {
-        ci <- neoipc_poisson_ci(0, denominator_tbl[[d_col]],
-                                 multiplier = multiplier)
-        tbl[[ci_lo]][zero] <- ci$lower
-        tbl[[ci_hi]][zero] <- ci$upper
+        if (pooled_col %in% names(tbl))
+          tbl[[pooled_col]][zero] <- 0
+        if (!reference[i]) {
+          side_kish <- if (!is.null(row_type) && !is.null(kish) &&
+                           row_type %in% names(tbl) && i <= length(kish))
+            kish[[i]]
+          else
+            NA_real_
+          if (isTRUE(side_kish > 0)) {
+            # The row's own method on the department's Kish effective
+            # number of its patients, so that the same 0 in the same
+            # column reads one bound, as the department's own 0 does.
+            kinds <- as.character(tbl[[row_type]])
+            rows_substance <- zero & !is.na(kinds) & kinds == "substance"
+            rows_group <- zero & !is.na(kinds) & kinds == "atc5"
+            if (any(rows_substance)) {
+              ci <- .clopper_pearson_ci(0, side_kish, scale = multiplier)
+              tbl[[ci_lo]][rows_substance] <- ci$lower
+              tbl[[ci_hi]][rows_substance] <- ci$upper
+            }
+            if (any(rows_group)) {
+              ci <- .gamma_rate_ci(0, side_kish, multiplier = multiplier)
+              tbl[[ci_lo]][rows_group] <- ci$lower
+              tbl[[ci_hi]][rows_group] <- ci$upper
+            }
+          } else {
+            ci <- neoipc_poisson_ci(0, denominator_tbl[[d_col]],
+                                    multiplier = multiplier)
+            tbl[[ci_lo]][zero] <- ci$lower
+            tbl[[ci_hi]][zero] <- ci$upper
+          }
+        }
       }
     }
   }
@@ -1456,6 +1697,7 @@ rate_definition_versions <- c(
   birth_weight_figure = 1L,
   gestational_age_figure = 1L,
   usage_density_rate_table = 1L,
+  patients_exposed_table = 1L,
   antibiotic_utilization_table = 1L,
   surgery_rate_table = 1L,
   incidence_density_rate_table = 1L,
@@ -1790,13 +2032,14 @@ rate_definition_columns <- c(
 neoipcr_row_present_column <- "neoipcr_withheld_row_present"
 
 # A column the usage, antibiotic, surgery, and incidence tables carry into the
-# benchmark join, suffixed like their measures, marking the rows whose count or one
-# of whose bounds that dataset's withheld index marks. Unlike the presence marker
-# above, it marks a WITHHELD row, not a reported one: `fix_zero_event_ci()` skips
-# the zero-event fill on the rows it marks alone, so a withheld count keeps its real
-# upper bound while a row the dataset reports with a zero count — a level its
-# builder backfilled — still gets its zero-event bounds. The global pass in
-# `get_benchmark_data()` strips it once every join has run.
+# benchmark join, suffixed like their measures, marking the rows whose count,
+# bounds, receiving count, share, or share bounds that dataset's withheld index
+# marks. Unlike the presence marker above, it marks a WITHHELD row, not a
+# reported one: `fix_zero_event_ci()` and the antibiotic table's zero-share
+# fill skip their fills on the rows it marks alone, so a withheld count keeps
+# its real upper bound while a row the dataset reports with a zero count — a
+# level its builder backfilled — still gets its zero-event bounds. The global
+# pass in `get_benchmark_data()` strips it once every join has run.
 neoipcr_withheld_measure_column <- "neoipcr_withheld_measure_row"
 
 .complete_infectious_agent_table <- function(tbl, slot, suffixes, reference,
@@ -2339,6 +2582,7 @@ withheld_is_withheld <- function(index, table, part = "",
   abr_infection_rate_ontology_table = c("abr", "node_id", "group"),
   infectious_agent_resistance_rate_table = c("abr", "node_id", "group"),
   infectious_agent_resistance_rate_ontology_table = c("abr", "node_id", "group"),
+  patients_exposed_table = c("factor", "measure"),
   resistance_test_rate_table = c("cond", "abr")
 )
 

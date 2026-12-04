@@ -1320,13 +1320,17 @@ make_stale_import_ds <- function(ds = make_calc_test_ds()) {
 # with one patient and one enrolment, its admission and surveillance-end
 # forms, and the department's infections; `patient_days` gives each
 # department's stay its patient-days, one value per department, the
-# surveillance-end form's default where left out.
+# surveillance-end form's default where left out. `n_departments` extends the
+# departments past the highest in the forms, for departments that exist
+# without an infection.
 make_infection_calc_test_ds <- function(forms, findings = NULL,
-                                        patient_days = NULL) {
+                                        patient_days = NULL,
+                                        n_departments = NULL) {
   if (!"department_key" %in% names(forms))
     forms$department_key <- 1L
   forms$department_key <- as.integer(forms$department_key)
-  n_dep    <- max(forms$department_key)
+  n_dep    <- max(max(forms$department_key),
+                  if (is.null(n_departments)) 0L else n_departments)
   dep_keys <- seq_len(n_dep)
   n_inf    <- nrow(forms)
   inf_keys <- 2L * n_dep + seq_len(n_inf)
@@ -1382,7 +1386,8 @@ make_infection_calc_test_ds <- function(forms, findings = NULL,
     make_test_surveillance_end_data(n_dep + dep_keys)
   else
     make_test_surveillance_end_data(
-      n_dep + dep_keys, patient_days = as.integer(patient_days))
+      n_dep + dep_keys,
+      patient_days = rep_len(as.integer(patient_days), n_dep))
 
   make_test_ds(
     metadata                = md,
@@ -1523,34 +1528,124 @@ make_resistance_calc_test_ds <- function() {
       16L, TRUE,                   1807L, "yes",        NA,    NA,           NA,    NA,
       17L, FALSE,                   390L, "not_tested", NA,    NA,           NA,    NA,
       18L, FALSE,                   503L, NA,           NA,    NA,           NA,    "no")
-  with_antibiotic_entries(
-    make_infection_calc_test_ds(forms, findings, patient_days = 200L))
+  make_infection_calc_test_ds(forms, findings, patient_days = 200L)
 }
 
 # A sepsis per form of `findings` (columns `form`, numbered from 1,
 # `pathogen_key`, and any of the resistance categories), of the department
 # `department_key` gives it, by form, with a stay of `patient_days` per
-# department, departments 1 to the highest key, and an antibiotic entry on
-# it. A resistance category `findings` does not name is blank, where
-# make_test_iaf() records every category as not resistant.
+# department, departments 1 to the highest key. A resistance category
+# `findings` does not name is blank, where make_test_iaf() records every
+# category as not resistant.
 make_sepsis_findings_test_ds <- function(findings, department_key = 1L,
                                          patient_days = 100L) {
   for (category in c("3gcr", "car", "cor", "mrsa", "vre"))
     if (!category %in% names(findings))
       findings[[category]] <- NA_character_
   department_key <- rep_len(as.integer(department_key), max(findings$form))
-  with_antibiotic_entries(make_infection_calc_test_ds(
+  make_infection_calc_test_ds(
     forms = tibble::tibble(event_type_key = "bsi",
                            department_key = department_key),
     findings = findings,
-    patient_days = rep_len(as.integer(patient_days), max(department_key))))
+    patient_days = rep_len(as.integer(patient_days), max(department_key)))
 }
 
-# `ds` with an antibiotic entry on each surveillance-end form, since
-# `get_risk_time()` leaves a stay without one out of the patient-days.
-with_antibiotic_entries <- function(ds) {
-  ds$substanceDays <- make_test_substance_days(
-    ds$events$event_key[ds$events$event_type_key == "end"])
+# Departments' risk time: departments 1 to `n_dep`, each with one patient,
+# one enrolment, and its admission and surveillance-end forms, its stay of
+# `patient_days` patient-days, an antibiotic entry of `entry_days`
+# substance-days of the substance `substance_code` names (the fixture's
+# antibiotic) on the surveillance-end form of each department in
+# `entry_departments`, and the fixture's default sepsis infection on the
+# stay of department `n_dep`. `extra_forms` names the infection event types
+# to place on a department's stay in addition to the default sepsis,
+# `extra_departments` the department of each (department 1 where left out).
+# `entry_rows` replaces the entry rows, one per row with its `event_key`,
+# its `days` (NA where the entry records none), and its `substance_code`
+# (`substance_code` where the column is absent), for an entry that records
+# no days or a substance of a caller's choice.
+make_risk_time_test_ds <- function(n_dep = 2L, patient_days = NULL,
+                                   entry_departments = integer(0),
+                                   entry_days = 3L,
+                                   substance_code = "J01CA04",
+                                   extra_forms = character(),
+                                   extra_departments = NULL,
+                                   entry_rows = NULL) {
+  n_dep <- as.integer(n_dep)
+  if (is.null(extra_departments))
+    extra_departments <- rep(1L, length(extra_forms))
+  forms <- tibble::tibble(
+    event_type_key = c("bsi", extra_forms),
+    department_key = c(n_dep, extra_departments))
+  ds <- make_infection_calc_test_ds(
+    forms = forms,
+    patient_days = rep_len(patient_days, n_dep))
+  end_keys <- ds$events$event_key[ds$events$event_type_key == "end"]
+  if (is.null(entry_rows))
+    entry_rows <- tibble::tibble(
+      event_key = end_keys[entry_departments],
+      days = as.integer(entry_days))
+  if (!"substance_code" %in% names(entry_rows))
+    entry_rows$substance_code <- substance_code
+  ds$substanceDays <- if (nrow(entry_rows) == 0L)
+    make_test_substance_days(integer(0))
+  else
+    make_test_substance_days(
+      entry_rows$event_key,
+      index = seq_len(nrow(entry_rows)),
+      substance_code = as.character(entry_rows$substance_code),
+      days = as.integer(entry_rows$days))
+  ds
+}
+
+# Departments of several patients each, one stay per patient: departments
+# 1 to `n_dep`, `patients_per_department` patients in each (one value, or
+# one per department), every stay of `stay_days` patient-days, and the
+# antibiotic entries `entries` names: one row per entry with its
+# `patient_key`, its `substance_code`, and its `days` (NA where the entry
+# records none). The patients stand in their stay's department, so a
+# patient belongs to exactly one department.
+make_patient_entry_test_ds <- function(n_dep = 2L,
+                                       patients_per_department = 1L,
+                                       stay_days = 10L,
+                                       entries = NULL) {
+  counts <- rep_len(as.integer(patients_per_department),
+                   as.integer(n_dep))
+  n_dep <- length(counts)
+  department_of <- rep(seq_len(n_dep), times = counts)
+  ds <- make_infection_calc_test_ds(
+    forms = tibble::tibble(event_type_key = character(n_dep),
+                           department_key = seq_len(n_dep)),
+    patient_days = 1L)
+  n_patients <- sum(counts)
+  ds$patients <- make_test_patients(n_patients, department_key = department_of)
+  ds$enrollments <- make_test_enrollments(
+    n_patients, patient_keys = seq_len(n_patients),
+    department_key = department_of)
+  ds$events <- make_test_events(
+    n = 2L * n_patients,
+    enrollment_keys = rep(seq_len(n_patients), each = 2L),
+    patient_keys = rep(seq_len(n_patients), each = 2L),
+    event_type_keys = rep(c("adm", "end"), n_patients),
+    enrollment_department_key = rep(department_of, each = 2L),
+    event_department_key = rep(department_of, each = 2L),
+    include_department = "full")
+  adm_keys <- ds$events$event_key[ds$events$event_type_key == "adm"]
+  ds$admissionData <- make_test_admission_data(adm_keys)
+  end_keys <- ds$events$event_key[ds$events$event_type_key == "end"]
+  ds$surveillanceEndData <- make_test_surveillance_end_data(
+    end_keys, patient_days = rep_len(as.integer(stay_days), n_patients))
+  ds$substanceDays <- if (is.null(entries) || nrow(entries) == 0L)
+    make_test_substance_days(integer(0))
+  else {
+    entry_end_keys <- end_keys[as.integer(entries$patient_key)]
+    if (!"days" %in% names(entries))
+      entries$days <- 3L
+    make_test_substance_days(
+      entry_end_keys,
+      index = seq_len(nrow(entries)),
+      substance_code = as.character(entries$substance_code),
+      days = as.integer(entries$days))
+  }
   ds
 }
 
@@ -1567,7 +1662,7 @@ with_antibiotic_entries <- function(ds) {
 make_resistance_quartile_test_ds <- function() {
   departments <- c(rep(1:5, each = 5), rep(6L, 4), rep(7L, 5), 8L)
   resistant <- unlist(lapply(1:5, \(k) c(rep("yes", k - 1L), rep("no", 6L - k))))
-  with_antibiotic_entries(make_infection_calc_test_ds(
+  make_infection_calc_test_ds(
     forms = tibble::tibble(
       event_type_key = "bsi",
       department_key = departments),
@@ -1579,7 +1674,210 @@ make_resistance_quartile_test_ds <- function() {
       cor = NA_character_,
       mrsa = NA_character_,
       vre = NA_character_),
-    patient_days = c(rep(100L, 5), 40L, 100L, 100L)))
+    patient_days = c(rep(100L, 5), 40L, 100L, 100L))
+}
+
+# Exposure-days fixture: sixteen patients in three departments of six, six
+# and four patients, on seventeen completed stays — patient 1 of department 1
+# is readmitted, and its second stay carries no antibiotic entry. The days of
+# the eight exposure factors, summed over the stays:
+#   * CVC: seven patients, 31 days (patient 1's two stays carry 3 and 2 of
+#     them, so the readmission's days must sum in although its stay stands
+#     without an antibiotic entry);
+#   * PVC: two patients, 5 days; INV: one patient, 4 days;
+#     NIV: two patients, 7 days; any antibiotic: three patients, 12 days;
+#   * human milk: eight patients, 55 days — five of them, 40 days, in
+#     department 1, the one department of at least five exposed patients for
+#     one factor;
+#   * probiotics: no patient, no day; kangaroo care: two patients, 17 days.
+# Patients 11, 14 and 16 complete a stay with no exposure day.
+make_exposure_patients_test_ds <- function() {
+  md <- read_test_metadata(
+    dataset_options = dhis2_dataset_options(
+      include_department = "full",
+      include_country    = "full"))
+  md$departments      <- make_test_metadata_departments(3)
+  md$hospitals        <- make_test_metadata_hospitals(3)
+  md$countries        <- make_test_metadata_countries(3)
+  md$worldBankClasses <- make_test_metadata_wb_classes(3)
+  md$eventTypes       <- make_test_metadata_event_types()
+  md$dataset_options  <- dhis2_dataset_options(
+    include_department = "full",
+    include_country    = "full",
+    include_patient    = "full",
+    include_enrollment = "full",
+    include_event      = "full")
+
+  stay_patient    <- c(1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16)
+  stay_department <- c(rep(1L, 7), rep(2L, 6), rep(3L, 4))
+
+  patients <- make_test_patients(16,
+    department_key = c(rep(1L, 6), rep(2L, 6), rep(3L, 4)))
+
+  enrollments <- make_test_enrollments(
+    n              = 17,
+    patient_keys   = stay_patient,
+    department_key = stay_department)
+
+  events <- make_test_events(
+    n               = 34,
+    enrollment_keys = rep(seq_len(17), each = 2),
+    patient_keys    = rep(stay_patient, each = 2),
+    event_type_keys = rep(c("adm", "end"), 17),
+    department_key  = rep(stay_department, each = 2))
+
+  make_test_ds(
+    metadata            = md,
+    patients            = patients,
+    enrollments         = enrollments,
+    events              = events,
+    surveillanceEndData = make_test_surveillance_end_data(
+      event_keys = seq.int(2, 34, by = 2),
+      patient_days =
+        c(8L, 5L, 12L, 22L, 14L, 9L, 6L, 11L, 4L, 8L, 5L, 6L, 7L, 4L, 5L, 5L, 4L),
+      cvc_days =
+        c(3L, 2L, 4L, 10L, 7L, 0L, 0L, 3L, 1L, 0L, 0L, 0L, 0L, 1L, 0L, 0L, 0L),
+      pvc_days = c(0L, 0L, 0L, 0L, 0L, 3L, 0L, 0L, 0L, 0L, 2L, 0L, 0L, 0L, 0L, 0L, 0L),
+      vs_days = rep(0L, 17),
+      inv_days = c(0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 4L, 0L, 0L, 0L, 0L, 0L, 0L, 0L),
+      niv_days = c(0L, 1L, 6L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L),
+      ab_days = c(0L, 0L, 4L, 0L, 0L, 0L, 0L, 5L, 0L, 0L, 0L, 0L, 3L, 0L, 0L, 0L, 0L),
+      human_milk_days =
+        c(0L, 0L, 4L, 20L, 6L, 8L, 2L, 10L, 0L, 0L, 0L, 0L, 3L, 0L, 0L, 2L, 0L),
+      kangaroo_care_days =
+        c(0L, 0L, 0L, 0L, 12L, 0L, 0L, 0L, 0L, 5L, 0L, 0L, 0L, 0L, 0L, 0L, 0L),
+      probiotic_days = rep(0L, 17)),
+    # Stay 2, patient 1's readmission, holds no antibiotic entry: its event
+    # key is the one left out of the substance days.
+    substanceDays = make_test_substance_days(
+      event_keys = seq.int(2, 34, by = 2)[-2]))
+}
+
+# Exposure-days fixture for the departments' quartiles: thirty patients on
+# thirty completed stays, six in each of five departments, so five departments
+# reach the quartiles' denominator of five patients. CVC: one, two, three,
+# four and five exposed patients with six, eight, twelve, twenty and ten days
+# — fifteen patients, fifty-six days. Human milk: five, six, five, six and
+# five exposed patients with one, two, three, four and five days each —
+# twenty-seven patients, eighty-one days, mean days one to five by
+# department.
+make_exposure_quartiles_test_ds <- function() {
+  md <- read_test_metadata(
+    dataset_options = dhis2_dataset_options(
+      include_department = "full",
+      include_country    = "full"))
+  md$departments      <- make_test_metadata_departments(5)
+  md$hospitals        <- make_test_metadata_hospitals(5)
+  md$countries        <- make_test_metadata_countries(5)
+  md$worldBankClasses <- make_test_metadata_wb_classes(5)
+  md$eventTypes       <- make_test_metadata_event_types()
+  md$dataset_options  <- dhis2_dataset_options(
+    include_department = "full",
+    include_country    = "full",
+    include_patient    = "full",
+    include_enrollment = "full",
+    include_event      = "full")
+
+  patients <- make_test_patients(30,
+    department_key = rep(seq_len(5), each = 6))
+
+  enrollments <- make_test_enrollments(
+    n              = 30,
+    patient_keys   = seq_len(30),
+    department_key = rep(seq_len(5), each = 6))
+
+  events <- make_test_events(
+    n               = 60,
+    enrollment_keys = rep(seq_len(30), each = 2),
+    patient_keys    = rep(seq_len(30), each = 2),
+    event_type_keys = rep(c("adm", "end"), 30),
+    department_key  = rep(rep(seq_len(5), each = 6), each = 2))
+
+  make_test_ds(
+    metadata            = md,
+    patients            = patients,
+    enrollments         = enrollments,
+    events              = events,
+    surveillanceEndData = make_test_surveillance_end_data(
+      event_keys = seq.int(2, 60, by = 2),
+      patient_days = rep(10L, 30),
+      cvc_days = c(6L, rep(0L, 5), 4L, 4L, rep(0L, 4),
+                   4L, 4L, 4L, rep(0L, 3),
+                   5L, 5L, 5L, 5L, rep(0L, 2),
+                   2L, 2L, 2L, 2L, 2L, 0L),
+      pvc_days = rep(0L, 30),
+      vs_days = rep(0L, 30),
+      inv_days = rep(0L, 30),
+      niv_days = rep(0L, 30),
+      ab_days = rep(0L, 30),
+      human_milk_days = c(rep(1L, 5), 0L,
+                          rep(2L, 6),
+                          rep(3L, 5), 0L,
+                          rep(4L, 6),
+                          rep(5L, 5), 0L),
+      kangaroo_care_days = rep(0L, 30),
+      probiotic_days = rep(0L, 30)))
+}
+
+# Exposure-days fixture with the patients table pseudonymized: two patients
+# on three completed stays — patient 1 with one stay in each of two
+# departments and patient 2 a single stay in the first. The patients table of
+# the pseudo tier carries no department, so the only department left is the
+# enrolment's, and patient 1 stands in two rows of the per-department
+# figures: the pooled figures must count that patient once. CVC: patient 1
+# exposed 5 days over its two stays, patient 2 4.
+make_exposure_pseudo_patient_test_ds <- function() {
+  md <- read_test_metadata(
+    dataset_options = dhis2_dataset_options(
+      include_department = "full",
+      include_country    = "full"))
+  md$departments      <- make_test_metadata_departments(2)
+  md$hospitals        <- make_test_metadata_hospitals(2)
+  md$countries        <- make_test_metadata_countries(2)
+  md$worldBankClasses <- make_test_metadata_wb_classes(2)
+  md$eventTypes       <- make_test_metadata_event_types()
+  md$dataset_options  <- dhis2_dataset_options(
+    include_department = "full",
+    include_country    = "full",
+    include_patient    = "pseudo",
+    include_enrollment = "full",
+    include_event      = "full")
+
+  patients <- make_test_patients(2,
+    include_patient = "pseudo",
+    include_department = "full")
+
+  enrollments <- make_test_enrollments(
+    n                = 3,
+    patient_keys     = c(1L, 1L, 2L),
+    department_key   = c(1L, 2L, 1L),
+    include_patient  = "pseudo")
+
+  events <- make_test_events(
+    n               = 6,
+    enrollment_keys = rep(seq_len(3), each = 2),
+    patient_keys    = rep(c(1L, 1L, 2L), each = 2),
+    event_type_keys = rep(c("adm", "end"), 3),
+    department_key  = c(1L, 1L, 2L, 2L, 1L, 1L),
+    include_patient  = "pseudo")
+
+  make_test_ds(
+    metadata            = md,
+    patients            = patients,
+    enrollments         = enrollments,
+    events              = events,
+    surveillanceEndData = make_test_surveillance_end_data(
+      event_keys = c(2L, 4L, 6L),
+      patient_days = c(5L, 6L, 7L),
+      cvc_days = c(3L, 2L, 4L),
+      pvc_days = rep(0L, 3),
+      vs_days = rep(0L, 3),
+      inv_days = rep(0L, 3),
+      niv_days = rep(0L, 3),
+      ab_days = rep(0L, 3),
+      human_milk_days = rep(0L, 3),
+      kangaroo_care_days = rep(0L, 3),
+      probiotic_days = rep(0L, 3)))
 }
 
 

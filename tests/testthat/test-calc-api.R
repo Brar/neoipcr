@@ -13,7 +13,8 @@ test_that("calculate_department_data produces neoipcr_rep_ds", {
     "n_departments", "n_patients", "n_enrollments", "n_patient_days",
     "n_infections", "n_surgical_departments",
     "n_surgical_procedures", "n_surgical_patients",
-    "usage_density_rate_table", "antibiotic_utilization_table",
+    "usage_density_rate_table", "patients_exposed_table",
+    "antibiotic_utilization_table",
     "surgery_rate_table", "incidence_density_rate_table",
     "dev_ass_incidence_density_rate_table",
     "infectious_agent_detection_rate_per_agent_table",
@@ -25,6 +26,16 @@ test_that("calculate_department_data produces neoipcr_rep_ds", {
     "infectious_agent_detection_rate_per_inf_type_table",
     "resistance_test_rate_table")
   expect_true(all(expected_slots %in% names(result)))
+})
+
+test_that("calculate_reference_data carries the patients exposed and their days, stamped", {
+  ds <- make_calc_test_ds()
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  expect_s3_class(ref$patients_exposed_table, "tbl_df")
+  # The table joins no other's unless its own stamps are carried: the
+  # version of its rate definitions rides with it, because
+  # `get_benchmark_data()` compares it for every table it joins.
+  expect_true("patients_exposed_table" %in% ref$metadata$rate_definitions$table)
 })
 
 test_that("both calculation functions carry both versions of the table of the infectious agents detected", {
@@ -106,9 +117,211 @@ test_that("calculate_department_data usage_density_rate_table has expected struc
   expect_true("factor" %in% names(udr))
   expect_true("days" %in% names(udr))
   expect_true("rate" %in% names(udr))
-  # Should have rows for: cvc, pvc, vs, inv, niv, human_milk,
-  # probiotic, kangaroo_care, ab, a, w, r
-  expect_equal(nrow(udr), 12L)
+  # The table holds fourteen factors: cvc, pvc, vs, inv, niv, ab, a, w, r,
+  # nc, access_share, human_milk, probiotic, kangaroo_care.
+  expect_equal(nrow(udr), 14L)
+})
+
+
+test_that("the department's usage density table holds the not-classified factor at 0 with its interval", {
+  # The fixture's substances all carry an AWaRe category: the factor holds
+  # 0 days over the fixture's 47 patient-days, and the row stands there with
+  # the exact Poisson interval of that zero.
+  ds <- make_calc_test_ds()
+  udr <- calculate_department_data(ds, use_cache = FALSE)$usage_density_rate_table
+  row <- udr[udr$factor == "nc", ]
+  expect_equal(nrow(row), 1L)
+  expect_equal(row$days, 0L)
+  expect_equal(row$ci_lower, 0)
+  expect_equal(row$ci_upper, qgamma(0.975, 1) / 47 * 100)
+})
+
+test_that("the department's usage density table and the reference's show the same factor for a risk time carrying a further days column", {
+  # get_risk_time sums every `*_days` column the surveillance-end forms
+  # carry, so a column the display levels name nothing for reaches both
+  # tables' pivots: the two tables must treat that factor alike.
+  ds <- make_split_department_calc_ds()
+  ds$surveillanceEndData$surfactant_days <- 5L
+  dept <- calculate_department_data(
+    ds, use_cache = FALSE)$usage_density_rate_table
+  ref <- get_usage_density_rate_table(ds, use_cache = FALSE)
+  expect_true("surfactant" %in% as.character(dept$factor))
+  expect_equal(as.character(ref$factor), as.character(dept$factor))
+  expect_equal(ref$n[ref$factor == "surfactant"], 5L)
+  expect_equal(dept$days[dept$factor == "surfactant"], 5L)
+})
+
+test_that("the department's usage density table gives the Access share with its interval on Kish's effective number", {
+  # The department edition's copy of the reference row (API design
+  # §13.6.1), over the fixture the reference's own share test uses: one
+  # department of five infants, every stay 40 patient-days - two infants
+  # given 10 days of the Access substance J01CA04 (20 Access days), two
+  # given 20 days of J01CF04, for which the fixture's AWaRe metadata names
+  # no category (40 not-classified days), and one given 40 days of the
+  # Watch substance J01XA02: 20 of 100 substance-days, 20 per cent, with
+  # the not-classified days in the share's denominator and never in its
+  # numerator. The one department leaves no design effect to estimate, so
+  # the interval is Clopper-Pearson on Kish's effective number of the
+  # department's patients over their substance-days (API design §13.1.4
+  # items 3 and 4): (10+10+20+20+40)^2 over
+  # 10^2+10^2+20^2+20^2+40^2, on which the share's 20 days stand as 20
+  # times that number over 100.
+  ds <- make_patient_entry_test_ds(
+    n_dep = 1L, patients_per_department = 5L, stay_days = 40L,
+    entries = tibble::tibble(
+      patient_key = 1:5,
+      substance_code = c("J01CA04", "J01CA04", "J01CF04", "J01CF04",
+                         "J01XA02"),
+      days = c(10L, 10L, 20L, 20L, 40L)))
+  udr <- calculate_department_data(
+    ds, use_cache = FALSE)$usage_density_rate_table
+  row <- udr[udr$factor == "access_share", ]
+  expect_equal(nrow(row), 1L)
+  # The row stands after Not classified, beside the categories whose days
+  # it divides, as in the reference table.
+  expect_equal(
+    as.character(udr$factor)[udr$factor %in% c("nc", "access_share")],
+    c("nc", "access_share"))
+  expect_equal(row$days, 20L)
+  expect_equal(row$rate, 20)
+  expect_equal(udr$days[udr$factor == "nc"], 40L)
+  kish <- (10 + 10 + 20 + 20 + 40)^2 / (10^2 + 10^2 + 20^2 + 20^2 + 40^2)
+  effective <- 20 * kish / 100
+  expect_equal(row$ci_lower,
+               stats::qbeta(0.025, effective, kish - effective + 1) * 100)
+  expect_equal(row$ci_upper,
+               stats::qbeta(0.975, effective + 1, kish - effective) * 100)
+})
+
+test_that("the department's Access share shows 0 and 100 per cent with their Kish bounds and no substance-days without a rate", {
+  # The zero rules of the row (API design §13.1.3, §13.6.1): a department
+  # whose only substance carries no AWaRe category stands at a share of 0
+  # and one treated throughout with the Access
+  # substance J01CA04 at 100 per cent - each keeps its interval, taken on
+  # Kish's effective number of the department's patients, the fallback
+  # §13.1.4 item 4 gives a department's own figure at these states - and a
+  # department without substance-days shows no rate at all.
+  mk <- function(entries) {
+    ds <- make_patient_entry_test_ds(
+      n_dep = 1L, patients_per_department = 1L, stay_days = 100L,
+      entries = entries)
+    calc <- calculate_department_data(ds, use_cache = FALSE)
+    udr <- calc$usage_density_rate_table
+    list(row = udr[udr$factor == "access_share", ], ds = ds)
+  }
+
+  # Kish's effective number of the dataset's patients over their aware-days,
+  # the fallback design effect the department edition's row divides by
+  # (API design §13.1.4 item 3).
+  kish_of <- function(ds) {
+    neoipcr:::.kish_effective_number(rowSums(as.matrix(
+      neoipcr:::get_risk_time(
+        ds, group_cols = "patient_key", use_cache = FALSE)[,
+        paste0(neoipcr:::aware_levels, "_days"), drop = FALSE])))
+  }
+
+  none <- mk(tibble::tibble(patient_key = 1L, substance_code = "J01CF04",
+                            days = 20L))
+  expect_equal(nrow(none$row), 1L)
+  expect_equal(none$row$days, 0L)
+  expect_equal(none$row$rate, 0)
+  # On Kish's effective number of the patient's 20 aware-days, the share's
+  # 0 days stand with [0, upper].
+  kish <- kish_of(none$ds)
+  expect_equal(none$row$ci_lower,
+               neoipcr:::.clopper_pearson_ci(0, kish, scale = 100)$lower)
+  expect_equal(none$row$ci_upper,
+               neoipcr:::.clopper_pearson_ci(0, kish, scale = 100)$upper)
+  expect_equal(none$row$ci_lower, 0)
+
+  whole <- mk(tibble::tibble(patient_key = 1L, substance_code = "J01CA04",
+                             days = 20L))
+  expect_equal(nrow(whole$row), 1L)
+  expect_equal(whole$row$days, 20L)
+  expect_equal(whole$row$rate, 100)
+  # The share fills its whole, so its interval stands on the same effective
+  # days and keeps its upper bound at 100.
+  kish_whole <- kish_of(whole$ds)
+  expect_equal(whole$row$ci_lower,
+               neoipcr:::.clopper_pearson_ci(
+                 20 * kish_whole / 20, kish_whole, scale = 100)$lower)
+  expect_equal(whole$row$ci_upper,
+               neoipcr:::.clopper_pearson_ci(
+                 20 * kish_whole / 20, kish_whole, scale = 100)$upper)
+  expect_equal(whole$row$ci_upper, 100)
+
+  empty <- mk(NULL)
+  expect_equal(nrow(empty$row), 1L)
+  expect_equal(empty$row$days, 0L)
+  expect_true(is.na(empty$row$rate))
+  expect_true(is.na(empty$row$ci_lower))
+  expect_true(is.na(empty$row$ci_upper))
+})
+
+test_that("a department whose every substance-day is Access keeps its report at an aborting Kish number", {
+  # One department of four patients with 19, 2, 1 and 1 substance-days, every
+  # entry the Access substance J01CA04: the share fills its whole at 100 per
+  # cent, no design effect stands to be estimated, and the interval is
+  # Clopper-Pearson on Kish's effective number of the patients' substance-days
+  # (API design §13.1.4 item 3). Scaling the days by that number and dividing
+  # them by the whole rounds just above it here, where the interval aborts
+  # on its own check that the count not exceed the effective number and takes
+  # the whole department report down, denominators included; the share times
+  # that number stands at the whole exactly, the interval keeps its bound at
+  # it, and the report carries the department's denominators.
+  ds <- make_patient_entry_test_ds(
+    n_dep = 1L, patients_per_department = 4L, stay_days = 19L,
+    entries = tibble::tibble(
+      patient_key = 1:4,
+      substance_code = rep("J01CA04", 4L),
+      days = c(19L, 2L, 1L, 1L)))
+  result <- calculate_department_data(ds, use_cache = FALSE)
+  udr <- result$usage_density_rate_table
+  row <- udr[udr$factor == "access_share", ]
+  expect_equal(nrow(row), 1L)
+  expect_equal(row$days, 23L)
+  expect_equal(row$rate, 100)
+  # Kish's effective number of the patients' substance-days, 529 over 367:
+  # the full share reaches it exactly, so the interval stands on its whole.
+  kish <- (19 + 2 + 1 + 1)^2 / (19^2 + 2^2 + 1^2 + 1^2)
+  expect_equal(row$ci_lower,
+               neoipcr:::.clopper_pearson_ci(kish, kish, scale = 100)$lower)
+  expect_equal(row$ci_upper, 100)
+  expect_true(all(is.finite(c(row$ci_lower, row$ci_upper))))
+  # The denominators survive the share that fills its whole: the four stays
+  # of 19 patient-days each, counted after the share's row.
+  expect_equal(result$n_patient_days$total, 76L)
+})
+
+test_that("a substance given on every patient-day keeps its report at an aborting Kish number", {
+  # Two patients with 9 and 3 patient-days, every day the substance
+  # J01CA04: the substance's share of the patient-days fills its whole, no
+  # design effect stands to be estimated, and the interval is
+  # Clopper-Pearson on Kish's effective number, 144 over 90 (API design
+  # §13.1.4 item 4). The days scaled by that number and divided by
+  # themselves round just above it, where the interval aborts and takes the
+  # report down; the share times that number stands at the whole exactly,
+  # and the row keeps its interval with its upper bound at 1000 per mille.
+  # The Access share of the same dataset carries the same rounding, so the
+  # unfixed call dies there first.
+  ds <- make_patient_entry_test_ds(
+    n_dep = 1L, patients_per_department = 2L, stay_days = c(9L, 3L),
+    entries = tibble::tibble(
+      patient_key = c(1L, 2L),
+      substance_code = c("J01CA04", "J01CA04"),
+      days = c(9L, 3L)))
+  result <- calculate_department_data(ds, use_cache = FALSE)
+  audit <- result$antibiotic_utilization_table
+  row <- audit[which(audit$row_id == "J01CA04"), ]
+  expect_equal(nrow(row), 1L)
+  expect_equal(row$n, 12L)
+  expect_equal(row$pooled, 1000)
+  kish <- (9 + 3)^2 / (9^2 + 3^2)
+  expect_equal(row$ci_lower,
+               neoipcr:::.clopper_pearson_ci(kish, kish, scale = 1000)$lower)
+  expect_equal(row$ci_upper, 1000)
+  # The denominators survive the share that fills its whole.
+  expect_equal(result$n_patient_days$total, 12L)
 })
 
 test_that("calculate_department_data incidence_density_rate_table has structure", {
