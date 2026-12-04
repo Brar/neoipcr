@@ -864,9 +864,17 @@ get_benchmark_data <- function(...) {
           if (!all(c(n_col, any_col, share_col, lo_col, hi_col) %in%
                    names(tbl)))
             next
+          marker <- paste0(neoipcr_withheld_measure_column, sfx)
           zero <- !is.na(tbl[[n_col]]) & tbl[[n_col]] == 0L &
             !is.na(tbl[[any_col]]) & tbl[[any_col]] > 0L &
             is.na(tbl[[share_col]])
+          # A row whose share the side withholds reads like a row it lacks
+          # once the join has set the blanked count to 0: the marker keeps
+          # the fill off it, as in fix_zero_event_ci(), so its real bounds
+          # the withholding left stand are not overwritten by a zero-event
+          # fill the side's own table never carried.
+          if (marker %in% names(tbl))
+            zero <- zero & !(!is.na(tbl[[marker]]) & tbl[[marker]])
           if (!any(zero))
             next
           tbl[[share_col]][zero] <- 0
@@ -1137,8 +1145,8 @@ get_benchmark_data <- function(...) {
     for (col in left_empty[[tbl_name]])
       output[[tbl_name]][[col]][] <- NA
   # Strip the join's step markers from every merged table: the completion's
-  # presence marker and the `fix_zero_event_ci()` withheld marker. Neither can do
-  # it itself: completion skips a legacy table without `node_id`, and a dataset
+  # presence marker and the fills' withheld marker. Neither can do it itself:
+  # completion skips a legacy table without `node_id`, and a dataset
   # left empty for a table brings a marker in without completing. One pass over
   # every table removes the head dataset's unsuffixed copy and each other
   # dataset's suffixed copy of both, wherever it stands.
@@ -1163,23 +1171,33 @@ get_benchmark_data <- function(...) {
 }
 
 # Mark the rows of the dataset's own table `tbl` (already suffixed by `suffix`)
-# that the dataset's withheld index marks, in the slot `table`, on its count or one
-# of its bounds, so `fix_zero_event_ci()` leaves those rows' intervals alone. The
-# index's keys match the unsuffixed key columns the own table keeps through
-# `rename_with()`; a whole-row or whole-table mark (an empty part) covers the count
-# too. A row the dataset reports with a zero count — a level its builder backfilled,
-# or a real zero — is not in the index, so it stays unmarked and keeps its
-# zero-event interval. The join zero-fills a blanked `n` exactly as it fills a row
-# the dataset lacks; reading the mark from the index, not the blanked figure, is
-# what tells a withheld count apart from that zero, so the withheld count keeps its
-# real upper bound. The global pass in `get_benchmark_data()` strips the marker once
-# every join has run.
+# that the dataset's withheld index marks, in the slot `table`, on the rate's
+# count or bounds or on the antibiotic table's receiving count, share, or share
+# bounds, so `fix_zero_event_ci()` and the zero-share fill leave those rows
+# alone. The index's keys match the unsuffixed key columns the own table keeps
+# through `rename_with()`; a whole-row or whole-table mark (an empty part)
+# covers the count too. A row the dataset reports with a zero count — a level
+# its builder backfilled, or a real zero — is not in the index, so it stays
+# unmarked and keeps its zero-event interval. The join zero-fills a blanked
+# `n` exactly as it fills a row the dataset lacks, and zeroes a blanked
+# `n_receiving` just as freely; reading the mark from the index, not the
+# blanked figure, is what tells a withheld count apart from that zero, so the
+# withheld count keeps its real upper bound. The global pass in
+# `get_benchmark_data()` strips the marker once every join has run.
 .mark_withheld_measure_rows <- function(tbl, suffix, index, table) {
+  # The parts whose marks mean a fill must leave the row alone: the rate's
+  # count and bounds, and the antibiotic table's receiving count, share, and
+  # share bounds. The join zeroes a blanked receiving count and a blanked
+  # share reads as a row the side lacks, and each fill overwrites the bounds
+  # beside the figure it recomputes. n_any_antibiotic is not here: the
+  # backfill above restores the side's own count into it before any fill.
+  marked_parts <- c("n", "ci_lower", "ci_upper", "n_receiving",
+                    "pooled_share", "ci_lower_share", "ci_upper_share")
   marker <- rep(FALSE, nrow(tbl))
   for (cell in .withheld_index_cells(index)) {
     if (!identical(cell$table, table))
       next
-    if (!(cell$part == "" || cell$part %in% c("n", "ci_lower", "ci_upper")))
+    if (!(cell$part == "" || cell$part %in% marked_parts))
       next
     marker <- marker | .withheld_row_matches(tbl, cell$keys)
   }
@@ -1515,13 +1533,14 @@ ensure_quartile_cols <- function(df) {
 # deployment, so the exact Poisson stands for them and nothing removes it.
 #
 # `withheld_columns` are the withheld markers, one per suffix, marking the rows
-# whose count or one of whose bounds that dataset's withheld index marks. A row
-# reported with a withheld count reads as `n` 0 with a missing lower bound once the
-# join zero-fills it, exactly like a row it lacks; the marker keeps the fill off
-# that row alone, so its real upper bound is not overwritten with the zero-event
-# one. Everywhere else a present `n` 0 row with a missing lower bound — a row one
-# side lacks, or a level its builder backfilled with a zero count — is a genuine
-# zero-event row and the fill above treats it as one.
+# whose count, bounds, receiving count, share, or share bounds that dataset's
+# withheld index marks. A row reported with a withheld count reads as `n` 0
+# with a missing lower bound once the join zero-fills it, exactly like a row it
+# lacks; the marker keeps the fill off that row alone, so its real upper bound
+# is not overwritten with the zero-event one. Everywhere else a present `n` 0
+# row with a missing lower bound — a row one side lacks, or a level its
+# builder backfilled with a zero count — is a genuine zero-event row and the
+# fill above treats it as one.
 fix_zero_event_ci <- function(tbl, suffixes, denominator_tbl,
                               denom_prefix = "total",
                               n_prefix = "n",
@@ -1993,13 +2012,14 @@ rate_definition_columns <- c(
 neoipcr_row_present_column <- "neoipcr_withheld_row_present"
 
 # A column the usage, antibiotic, surgery, and incidence tables carry into the
-# benchmark join, suffixed like their measures, marking the rows whose count or one
-# of whose bounds that dataset's withheld index marks. Unlike the presence marker
-# above, it marks a WITHHELD row, not a reported one: `fix_zero_event_ci()` skips
-# the zero-event fill on the rows it marks alone, so a withheld count keeps its real
-# upper bound while a row the dataset reports with a zero count — a level its
-# builder backfilled — still gets its zero-event bounds. The global pass in
-# `get_benchmark_data()` strips it once every join has run.
+# benchmark join, suffixed like their measures, marking the rows whose count,
+# bounds, receiving count, share, or share bounds that dataset's withheld index
+# marks. Unlike the presence marker above, it marks a WITHHELD row, not a
+# reported one: `fix_zero_event_ci()` and the antibiotic table's zero-share
+# fill skip their fills on the rows it marks alone, so a withheld count keeps
+# its real upper bound while a row the dataset reports with a zero count — a
+# level its builder backfilled — still gets its zero-event bounds. The global
+# pass in `get_benchmark_data()` strips it once every join has run.
 neoipcr_withheld_measure_column <- "neoipcr_withheld_measure_row"
 
 .complete_infectious_agent_table <- function(tbl, slot, suffixes, reference,

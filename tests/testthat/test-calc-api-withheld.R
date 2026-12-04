@@ -1004,6 +1004,37 @@ test_that("a row the reference lacks takes no bounds and a row the department la
   expect_gt(plain[[idr]]$ci_upper_own[k], 0)
 })
 
+test_that("withholding the department's share counts keeps its real upper share", {
+  # The zero-share fill of the antibiotic table reads a row whose share the
+  # department withholds like a row the department lacks: the join's
+  # replace_na() sets the blanked n_receiving to 0 and the withheld share is
+  # missing. The withheld marker must keep the fill off that row, as it does
+  # in fix_zero_event_ci(): the bounds the withholding left stand keep the
+  # plain merge's values, not the zero-event bound of 0 of the side's 3
+  # patients given any antibiotic.
+  ds <- make_calc_test_ds()
+  aud <- "antibiotic_utilization_table"
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  plain <- get_benchmark_data(own = own, ref = ref)
+  pk <- which(as.character(plain[[aud]]$row_id) == "J01CA04")
+  expect_length(pk, 1L)
+  expect_equal(plain[[aud]]$n_any_antibiotic_own[pk], 3L)
+  expect_equal(plain[[aud]]$ci_upper_share_own[pk], 100)
+  withheld <- withhold_cells(own, aud, part = "n_receiving",
+                             keys = c(row_id = "J01CA04"))
+  withheld <- withhold_cells(withheld, aud, part = "pooled_share",
+                             keys = c(row_id = "J01CA04"))
+  withheld <- withhold_cells(withheld, aud, part = "ci_lower_share",
+                             keys = c(row_id = "J01CA04"))
+  merged <- get_benchmark_data(own = withheld, ref = ref)
+  k <- which(as.character(merged[[aud]]$row_id) == "J01CA04")
+  expect_true(is.na(merged[[aud]]$n_receiving_own[k]))
+  expect_true(is.na(merged[[aud]]$pooled_share_own[k]))
+  expect_true(is.na(merged[[aud]]$ci_lower_share_own[k]))
+  expect_equal(merged[[aud]]$ci_upper_share_own[k], 100)
+})
+
 test_that("the builders' added zero-event rows keep their bounds on both sides", {
   # The usage and incidence builders add each level a dataset lacks as a row with
   # `n` 0 and no bounds (R/calc-tables.R:332 to :341 and :759 to :768). Nothing is
