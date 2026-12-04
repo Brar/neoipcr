@@ -2359,6 +2359,7 @@ withheld_is_withheld <- function(index, table, part = "",
   abr_infection_rate_ontology_table = c("abr", "node_id", "group"),
   infectious_agent_resistance_rate_table = c("abr", "node_id", "group"),
   infectious_agent_resistance_rate_ontology_table = c("abr", "node_id", "group"),
+  patients_exposed_table = c("factor", "measure"),
   resistance_test_rate_table = c("cond", "abr")
 )
 
