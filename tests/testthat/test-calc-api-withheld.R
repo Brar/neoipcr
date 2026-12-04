@@ -932,22 +932,37 @@ test_that("withholding a reference incidence count and lower bound keeps its rea
   expect_equal(merged[[idr]]$ci_upper_ref[k], plain[[idr]]$ci_upper_ref[pk])
 })
 
-test_that("a reference row the reference genuinely lacks still gets its zero-event bounds", {
-  # The withheld marker's job is to spare a row whose count is withheld from the
-  # zero-event fill, not a row the reference does not report. Drop a row the
-  # department has from the reference: it is lacking, and keeps the zero-event
-  # interval and zero count the plain merge gives it.
+test_that("a row the reference lacks takes no bounds and a row the department lacks keeps its bounds", {
+  # The withheld marker spares a row whose count is withheld from the
+  # zero-event fill, and nothing else: a row either side genuinely lacks
+  # keeps what the plain merge backfills for it. Case 1 drops a reported
+  # row from the reference, case 2 the same row from the department's
+  # dataset, and each pins the lacking side's zero count and its bounds,
+  # so a wrong exemption on either side fails the test.
   ds <- make_calc_test_ds()
   idr <- "incidence_density_rate_table"
   own <- calculate_department_data(ds, use_cache = FALSE)
   ref <- calculate_reference_data(ds, use_cache = FALSE)
-  ref[[idr]] <- ref[[idr]][as.character(ref[[idr]]$inf) != "si", ]
-  plain <- get_benchmark_data(own = own, ref = ref)
+  # Case 1: a reference's backfilled 0 is a pooled 0, which has no interval
+  # (API design §13.1.4 item 2): both bounds stay empty.
+  ref_lacks <- ref
+  ref_lacks[[idr]] <- ref_lacks[[idr]][as.character(ref_lacks[[idr]]$inf) != "si", ]
+  plain <- get_benchmark_data(own = own, ref = ref_lacks)
   k <- which(plain[[idr]]$inf == "si")
   expect_length(k, 1L)
   expect_equal(plain[[idr]]$n_ref[k], 0L)
-  expect_equal(plain[[idr]]$ci_lower_ref[k], 0)
-  expect_false(is.na(plain[[idr]]$ci_upper_ref[k]))
+  expect_true(is.na(plain[[idr]]$ci_lower_ref[k]))
+  expect_true(is.na(plain[[idr]]$ci_upper_ref[k]))
+  # Case 2: the fill gives a department's backfilled 0 its zero-event
+  # bounds, and the withheld marker must not spare a row the dataset lacks.
+  own_lacks <- own
+  own_lacks[[idr]] <- own_lacks[[idr]][as.character(own_lacks[[idr]]$inf) != "si", ]
+  plain <- get_benchmark_data(own = own_lacks, ref = ref)
+  k <- which(plain[[idr]]$inf == "si")
+  expect_length(k, 1L)
+  expect_equal(plain[[idr]]$n_own[k], 0L)
+  expect_equal(plain[[idr]]$ci_lower_own[k], 0)
+  expect_gt(plain[[idr]]$ci_upper_own[k], 0)
 })
 
 test_that("the builders' added zero-event rows keep their bounds on both sides", {
