@@ -1,8 +1,10 @@
-get_birthweight_figure_data <- function(x) {
+get_birthweight_figure_data <- function(x, reference = FALSE) {
   # Birth weight is an optional attribute (mandatory = false); the
   # distribution figure covers only patients with a recorded value.
-  birth_weight <- x$patients$birth_weight
-  birth_weight <- birth_weight[!is.na(birth_weight)]
+  birth_weight_all <- x$patients$birth_weight
+  birth_weight <- birth_weight_all[!is.na(birth_weight_all)]
+  n_unrecorded <- length(birth_weight_all) - length(birth_weight)
+  ref_records <- if (reference) .figure_record_departments(x, birth_weight_all) else NULL
 
   bw_quartiles <- birth_weight |>
     stats::quantile(names = FALSE) |>
@@ -12,22 +14,78 @@ get_birthweight_figure_data <- function(x) {
     mean() |>
     as.integer()
 
-  bw_scale_min <- as.integer(bw_quartiles[1] / 50L) * 50L - 50L
-  bw_scale_max <- as.integer(bw_quartiles[5] / 50L) * 50L + 100L
-
-  # density.default needs at least two points
-  if (length(birth_weight) > 1) {
-    bw_density <- birth_weight |>
-      stats::density(from = bw_scale_min, to = bw_scale_max)
-
-    density_bw <- bw_density$x
-    density_val <-  bw_density$y / sum(bw_density$y)
+  # A department's axis runs from its exact extremes. A reference axis runs from
+  # the edges of its outermost bins, never its exact extremes, so no figure singles
+  # out an infant closer than its bin: the lowest bin's first gram to the gram past
+  # the highest bin.
+  if (reference) {
+    if (length(birth_weight) == 0L) {
+      bw_scale_min <- NULL
+      bw_scale_max <- NULL
+    } else {
+      bw_bin_centre <- birth_weight |> bw50(as_factor = FALSE)
+      bw_scale_min <- min(bw_bin_centre, na.rm = TRUE) - 25L
+      bw_scale_max <- max(bw_bin_centre, na.rm = TRUE) + 25L
+    }
   } else {
-    density_bw <- double()
-    density_val <-  double()
+    bw_scale_min <- as.integer(bw_quartiles[1] / 50L) * 50L - 50L
+    bw_scale_max <- as.integer(bw_quartiles[5] / 50L) * 50L + 100L
   }
 
-  list(
+  # density.default needs at least two points. A department's curve is computed
+  # from the exact values; a reference curve is computed from the binned values
+  # at their bin centres, with a bandwidth of at least one bin, since a curve from
+  # exact values peaks at a lone infant's exact value. A
+  # reference curve is stored only between its trim points, beyond each end of
+  # which its records pass the §13.10.4 department test; where they do not pass
+  # near either end, no curve is stored.
+  bw_edges <- if (reference && length(birth_weight) > 0L) {
+    centre <- birth_weight |> bw50(as_factor = FALSE)
+    sort(unique(c(centre - 25L, centre + 25L)))
+  }
+  density_bw <- double()
+  density_val <- double()
+  if (length(birth_weight) > 1) {
+    if (reference) {
+      bw_binned <- birth_weight |> bw50(as_factor = FALSE)
+      bw_bandwidth <- if (length(unique(bw_binned)) > 1L) {
+        max(stats::bw.nrd0(bw_binned), 50)
+      } else {
+        50
+      }
+      bw_density <- stats::density(bw_binned, bw = bw_bandwidth,
+                                   from = bw_scale_min, to = bw_scale_max)
+      trim <- .density_trim_points(ref_records, bw_edges)
+      trimmed <- .density_in_trim(bw_density$x, bw_density$y,
+                                  trim$lower, trim$upper)
+      if (length(trimmed$x)) {
+        density_bw <- trimmed$x
+        density_val <- trimmed$y / sum(trimmed$y)
+      }
+    } else {
+      bw_density <- birth_weight |>
+        stats::density(from = bw_scale_min, to = bw_scale_max)
+      density_bw <- bw_density$x
+      density_val <-  bw_density$y / sum(bw_density$y)
+    }
+  }
+
+  # A department's own figure holds its counts per bin; a reference dataset stores
+  # none, so its frequency piece is removed below while a department keeps all
+  # four pieces in their original order.
+  # A department's marks are the exact quartiles. A reference mark keeps its
+  # exact value only where the bin it falls in holds records of at least 3
+  # departments, else it takes that bin's centre.
+  if (reference && length(birth_weight) > 0L) {
+    n_dep <- .department_counts_per_bin(ref_records, \(v) bw50(v, as_factor = FALSE))
+    n_dep <- stats::setNames(n_dep$n_departments, as.character(n_dep$bin))
+    bw_q <- unname(c(bw_quartiles[2], bw_quartiles[3], bw_quartiles[4], bw_mean))
+    bw_q <- unname(.reference_mark_or_bin(bw_q, \(v) bw50(v, as_factor = FALSE), n_dep))
+  } else {
+    bw_q <- unname(c(bw_quartiles[2], bw_quartiles[3], bw_quartiles[4], bw_mean))
+  }
+
+  figure <- list(
     density = tibble::tibble(
       birth_weight = density_bw,
       density = density_val
@@ -39,24 +97,40 @@ get_birthweight_figure_data <- function(x) {
       dplyr::group_by(.data$birth_weight_cat) |>
       dplyr::summarise(n = dplyr::n()),
     location_parameters = tibble::tibble(
-      q1 = bw_quartiles[2],
-      q2 = bw_quartiles[3],
-      q3 = bw_quartiles[4],
-      mean = bw_mean),
+      q1 = bw_q[1],
+      q2 = bw_q[2],
+      q3 = bw_q[3],
+      mean = bw_q[4],
+      n = length(birth_weight),
+      n_unrecorded = n_unrecorded),
     scale = tibble::tibble(
       min = bw_scale_min,
       max = bw_scale_max
     )
   )
+  if (reference) figure[["frequency"]] <- NULL
+  figure
 }
 
-get_gestational_age_figure_data <- function(x) {
+get_gestational_age_figure_data <- function(x, reference = FALSE) {
   # Gestational age is an optional attribute (mandatory = false); the
   # distribution figure covers only patients with a recorded value. A
   # program rule guarantees birth weight or gestational age is present,
-  # but either one alone can be missing.
+  # but either one alone can be missing. The figure reads the gestational
+  # age the way the filter judges it (filter.R): the stored total, and
+  # where it is missing the total a text in the required format gives, so
+  # that a record a gestational-age range keeps also counts in its figure.
   total_gestation_days <- x$patients$total_gestation_days
+  if ("gest_age" %in% names(x$patients)) {
+    total_gestation_days <- dplyr::coalesce(
+      total_gestation_days,
+      .gestation_days_from_text(x$patients$gest_age))
+  }
+  ga_all <- total_gestation_days
+  n_all <- length(total_gestation_days)
   total_gestation_days <- total_gestation_days[!is.na(total_gestation_days)]
+  n_unrecorded <- n_all - length(total_gestation_days)
+  ref_records <- if (reference) .figure_record_departments(x, ga_all) else NULL
 
   ga_quartiles <- total_gestation_days |>
     stats::quantile(names = FALSE) |>
@@ -66,22 +140,76 @@ get_gestational_age_figure_data <- function(x) {
     mean() |>
     as.integer()
 
-  ga_scale_min = as.integer(ga_quartiles[1] / 7L) * 7L - 7L
-  ga_scale_max = as.integer(ga_quartiles[5] / 7L) * 7L + 14L
-
-  # density.default needs at least two points
-  if (length(total_gestation_days) > 1) {
-    ga_density <- total_gestation_days |>
-      stats::density(from = ga_scale_min, to = ga_scale_max)
-
-    density_ga <- ga_density$x
-    density_val <-  ga_density$y / sum(ga_density$y)
+  # A department's axis runs from its exact extremes. A reference axis runs from
+  # the outermost week edges, not its exact extremes, the first day of the lowest
+  # week to the day past the highest.
+  if (reference) {
+    if (length(total_gestation_days) == 0L) {
+      ga_scale_min <- NULL
+      ga_scale_max <- NULL
+    } else {
+      ga_scale_min <- 7L * (min(total_gestation_days, na.rm = TRUE) %/% 7L)
+      ga_scale_max <- 7L * (max(total_gestation_days, na.rm = TRUE) %/% 7L) + 7L
+    }
   } else {
-    density_ga <- double()
-    density_val <-  double()
+    ga_scale_min = as.integer(ga_quartiles[1] / 7L) * 7L - 7L
+    ga_scale_max = as.integer(ga_quartiles[5] / 7L) * 7L + 14L
   }
 
-  list(
+  # density.default needs at least two points. A department's curve is computed
+  # from the exact values; a reference curve is computed from the gestational
+  # ages at their completed week's middle, with a bandwidth of at least one week,
+  # since a curve from exact values peaks at a lone record's exact day. A reference
+  # curve is stored only between its trim points, beyond
+  # each end of which its records pass the §13.10.4 department test; where they do
+  # not pass near either end, no curve is stored.
+  ga_edges <- if (reference && length(total_gestation_days) > 0L) {
+    week_middle <- ga7(total_gestation_days)
+    sort(unique(c(week_middle - 3.5, week_middle + 3.5)))
+  }
+  density_ga <- double()
+  density_val <- double()
+  if (length(total_gestation_days) > 1) {
+    if (reference) {
+      ga_binned <- ga7(total_gestation_days)
+      ga_bandwidth <- if (length(unique(ga_binned)) > 1L) {
+        max(stats::bw.nrd0(ga_binned), 7)
+      } else {
+        7
+      }
+      ga_density <- stats::density(ga_binned, bw = ga_bandwidth,
+                                   from = ga_scale_min, to = ga_scale_max)
+      trim <- .density_trim_points(ref_records, ga_edges)
+      trimmed <- .density_in_trim(ga_density$x, ga_density$y,
+                                  trim$lower, trim$upper)
+      if (length(trimmed$x)) {
+        density_ga <- trimmed$x
+        density_val <- trimmed$y / sum(trimmed$y)
+      }
+    } else {
+      ga_density <- total_gestation_days |>
+        stats::density(from = ga_scale_min, to = ga_scale_max)
+      density_ga <- ga_density$x
+      density_val <-  ga_density$y / sum(ga_density$y)
+    }
+  }
+
+  # A department's own figure holds its counts per bin; a reference dataset stores
+  # none, so its frequency piece is removed below while a department keeps all
+  # four pieces in their original order.
+  # A department's marks are the exact quartiles. A reference mark keeps its
+  # exact value only where the bin it falls in holds records of at least 3
+  # departments, else it takes its completed week's middle.
+  if (reference && length(total_gestation_days) > 0L) {
+    n_dep <- .department_counts_per_bin(ref_records, \(v) ga7(v))
+    n_dep <- stats::setNames(n_dep$n_departments, as.character(n_dep$bin))
+    ga_q <- unname(c(ga_quartiles[2], ga_quartiles[3], ga_quartiles[4], ga_mean))
+    ga_q <- unname(.reference_mark_or_bin(ga_q, \(v) ga7(v), n_dep))
+  } else {
+    ga_q <- unname(c(ga_quartiles[2], ga_quartiles[3], ga_quartiles[4], ga_mean))
+  }
+
+  figure <- list(
     density = tibble::tibble(
       gestational_age = density_ga,
       density = density_val
@@ -93,15 +221,154 @@ get_gestational_age_figure_data <- function(x) {
       dplyr::group_by(.data$gestational_age_cat) |>
       dplyr::summarise(n = dplyr::n()),
     location_parameters = tibble::tibble(
-      q1 = ga_quartiles[2],
-      q2 = ga_quartiles[3],
-      q3 = ga_quartiles[4],
-      mean = ga_mean),
+      q1 = ga_q[1],
+      q2 = ga_q[2],
+      q3 = ga_q[3],
+      mean = ga_q[4],
+      n = length(total_gestation_days),
+      n_unrecorded = n_unrecorded),
     scale = tibble::tibble(
       min = ga_scale_min,
       max = ga_scale_max
     )
   )
+  if (reference) figure[["frequency"]] <- NULL
+  figure
+}
+
+# The reference marks (API-DESIGN §13.11.1): Q₁, the median, Q₃ and
+# the mean keep their exact value where the bin they fall in holds records of at
+# least 3 departments, and otherwise take the bin's value. A department's own
+# marks are the exact quartiles, unchanged. `bin_of` maps a value to the centre of
+# its bin; `n_departments` is the per-bin distinct-patient-department count keyed
+# by the bin value, from `.department_counts_per_bin`.
+.reference_mark_or_bin <- function(marks, bin_of, n_departments) {
+  bins <- bin_of(marks)
+  n_dep <- n_departments[as.character(bins)]
+  n_dep[is.na(n_dep)] <- 0L
+  ifelse(n_dep >= 3L, marks, bins)
+}
+
+# A reference figure's patient records joined to their stay departments: one row
+# per patient record and stay department, so a record whose stays lie in two
+# departments appears once per department. The 3-department checks of the
+# case-mix figures count by the stay's department, so the enrolments pass through
+# `.enrollment_hierarchy_cols()` and their department, not the record's own, is
+# used. `values` is the figure's own value per patient record (aligned to
+# `x$patients`, NAs for the records that lack it), so a gestational age read
+# through its text fallback joins the same way the curve is computed. Records
+# without the value are left out.
+.figure_record_departments <- function(x, values) {
+  present <- !is.na(values)
+  records <- tibble::tibble(
+    patient_key = x$patients$patient_key[present],
+    value = values[present])
+  if (nrow(records) == 0L) {
+    return(tibble::tibble(patient_key = integer(), value = double(),
+                          enrollment_department_key = integer()))
+  }
+  enrollments <- .enrollment_hierarchy_cols(x$enrollments)
+  records |>
+    dplyr::inner_join(
+      enrollments |> dplyr::transmute(.data$patient_key, .data$enrollment_department_key),
+      dplyr::join_by("patient_key"))
+}
+
+# The number of departments contributing patient records to each bin of a
+# reference figure: a record counts for each of its stay departments, so a record
+# whose stays lie in two departments counts for both. One row per bin; the count
+# is the distinct patient records among the bin's record-and-stay pairs.
+.department_counts_per_bin <- function(records, bin_fn) {
+  if (nrow(records) == 0L) {
+    return(tibble::tibble(bin = double(), n_departments = integer()))
+  }
+  records |>
+    dplyr::mutate(bin = bin_fn(.data$value)) |>
+    dplyr::group_by(.data$bin, .data$enrollment_department_key) |>
+    dplyr::summarise(n_patients = dplyr::n_distinct(.data$patient_key), .groups = "drop") |>
+    dplyr::group_by(.data$bin) |>
+    dplyr::summarise(n_departments = dplyr::n(), .groups = "drop")
+}
+
+# The department test of the minimum cell (API-DESIGN.md §13.10.4): whether a
+# region's counts spread over enough departments to publish openly. It takes a
+# vector of the counts per contributing department and leaves the zeros out, since
+# a department at zero contributes nothing and is not a contributor. It passes
+# where at least 3 departments remain, none holds more than half of the total, and
+# the departments beyond the two largest together reach at least 10% of the largest
+# one's count — the p% rule of statistical disclosure control at p = 10
+# (Hundepool A, Domingo-Ferrer J, Franconi L, et al. Statistical Disclosure
+# Control. Wiley; 2012. doi:10.1002/9781118348239). The 10% test is exact integer
+# arithmetic, `10 * rest >= largest`, with no rounding: 11, 10, and 1 fails, since
+# 1 is less than 10% of 11, and is the smallest cell the test withholds; 10, 10,
+# and 1 passes, since 1 is exactly 10% of 10.
+.passes_department_test <- function(counts) {
+  # The range test reads the counts as doubles against the integer bounds, never
+  # coercing them first: `as.integer()` of a value beyond that range is NA, whose
+  # comparison turns the `||` chain to NA and raises a coercion warning. The upper
+  # bound is the largest count the test below can multiply by 10 without integer
+  # overflow, since `10 * rest >= largest` and `2 * largest` are exact integer
+  # arithmetic on a count that reaches at most `.Machine$integer.max %/% 10`.
+  if (anyNA(counts) || !all(counts >= 0L & counts <= .Machine$integer.max %/% 10L) ||
+      any(counts != as.integer(counts))) {
+    rlang::abort(
+      "The department test needs a count of records per department.",
+      class = "neoipcr_department_test_count",
+      .internal = TRUE)
+  }
+  counts <- as.integer(counts[counts > 0L])
+  if (length(counts) < 3L) {
+    return(FALSE)
+  }
+  total <- sum(counts)
+  largest <- sort(counts, decreasing = TRUE)
+  rest_beyond_two <- max(total - largest[1L] - largest[2L], 0L)
+  2L * largest[1L] <= total && 10L * rest_beyond_two >= largest[1L]
+}
+
+# Whether a region's records spread over enough departments to publish openly,
+# counted by the stay's department: each department holds the number of the
+# region's distinct patient records, so a record whose stays lie in two departments
+# adds one to each and a record with several stays in one department is counted
+# once. Those per-department counts go to the department test above.
+.tail_department_test <- function(records_in_region) {
+  if (nrow(records_in_region) == 0L) return(FALSE)
+  counts <- records_in_region |>
+    dplyr::group_by(.data$enrollment_department_key) |>
+    dplyr::summarise(n = dplyr::n_distinct(.data$patient_key), .groups = "drop")
+  .passes_department_test(counts$n)
+}
+
+# The reference curve's stored span: the two points nearest its ends beyond which
+# each tail's records pass the §13.10.4 department test, so the trimmed tails are
+# the widest tails that still fail. The points lie on bin edges, and each bin
+# holds its first value, so a record on an edge counts in the upper tail, not the
+# lower. The lower point is the lowest edge below which the records pass, the upper
+# the highest edge at or above which they pass. Where no such edge exists on either
+# side, or the lower does not lie below the upper, the caller stores no curve.
+.density_trim_points <- function(records, edges) {
+  if (nrow(records) == 0L || length(edges) == 0L) {
+    return(list(lower = NA_real_, upper = NA_real_))
+  }
+  lower <- edges[vapply(edges, function(e)
+    .tail_department_test(records[records$value < e, ]), logical(1))]
+  upper <- edges[vapply(edges, function(e)
+    .tail_department_test(records[records$value >= e, ]), logical(1))]
+  list(
+    lower = if (length(lower)) min(lower) else NA_real_,
+    upper = if (length(upper)) max(upper) else NA_real_)
+}
+
+# A reference curve's stored grid: the density coordinates kept lie between the
+# two trim points, so each trimmed tail passed the §13.10.4 department test.
+# Where no point exists, or the lower does not lie below the upper, the caller
+# stores no curve: an empty pair of coordinates with its columns still named.
+.density_in_trim <- function(grid, value, lower, upper) {
+  if (is.na(lower) || is.na(upper) || lower >= upper) {
+    return(list(x = grid[FALSE], y = value[FALSE]))
+  }
+  keep <- grid >= lower & grid <= upper
+  list(x = grid[keep], y = value[keep])
 }
 
 # The departments' quartiles of a rate or share as `.department_quartiles()`
