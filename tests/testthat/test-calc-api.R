@@ -86,7 +86,17 @@ test_that("the benchmark keeps the unclassified count NA on the rows other than 
   expect_equal(joined$n_agent_unclassified_ref[joined$inf == "bsi"], 4L)
   expect_true(all(is.na(joined$n_agent_unclassified_own[joined$inf != "bsi"])))
   expect_true(all(is.na(joined$n_agent_unclassified_ref[joined$inf != "bsi"])))
-  # The table's rate definitions stand at version 1; any bump must pass here.
+})
+
+test_that("the incidence-density table is stamped at rate definitions version 1", {
+  # The table's rate definitions stand at version 1; a later bump must be
+  # decided here. The fixture names code 999999, which the list lacks, so
+  # the calculation warns of it, as it must.
+  ds <- make_infection_kinds_test_ds()
+  own <- NULL
+  expect_warning(
+    own <- calculate_department_data(ds, use_cache = FALSE),
+    class = "neoipcr_unknown_infectious_agent_code")
   expect_identical(own$metadata$rate_definitions$version[
     own$metadata$rate_definitions$table == "incidence_density_rate_table"], 1L)
 })

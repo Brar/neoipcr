@@ -535,11 +535,14 @@ test_that("the kinds' quartiles show where their counts carry them past the gate
   # recognized-pathogen sepses (two, two, none, one, one), and the composite
   # (four, two, one, one, one) pass the gate; over 100 patient-days each,
   # their rates per 1000 patient-days quartile at 10, 10, 20.
+  interval_cols <- c("q1_ci_lower", "q1_ci_upper", "q2_ci_lower",
+                    "q2_ci_upper", "q3_ci_lower", "q3_ci_upper")
   for (inf in c("bsi", "bsi_recognized", "si")) {
     expect_equal(row(inf)$q1, 10, tolerance = 1e-8)
     expect_equal(row(inf)$q2, 10, tolerance = 1e-8)
     expect_equal(row(inf)$q3, 20, tolerance = 1e-8)
-    expect_false(is.na(row(inf)$q1_ci_lower))
+    for (col in interval_cols)
+      expect_false(is.na(row(inf)[[col]]), info = paste(inf, col))
   }
   # The lone commensal, the lone recorded culture-negative, the pneumonia,
   # and the NEC rows without infections fall below the gate, quartiles and
@@ -549,7 +552,8 @@ test_that("the kinds' quartiles show where their counts carry them past the gate
     expect_true(is.na(row(inf)$q1))
     expect_true(is.na(row(inf)$q2))
     expect_true(is.na(row(inf)$q3))
-    expect_true(is.na(row(inf)$q1_ci_lower))
+    for (col in interval_cols)
+      expect_true(is.na(row(inf)[[col]]), info = paste(inf, col))
   }
 })
 

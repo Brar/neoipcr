@@ -216,6 +216,29 @@ test_that("the incidence densities count the sepsis kinds by the culture and the
   expect_equal(kind_n(3L, "bsi_commensal"), 0L)
 })
 
+test_that("a dataset whose forms lack the culture item reads every sepsis as culture-positive", {
+  # A hand-built frame or a dataset stored before the item existed can lack
+  # the "No positive blood culture" column outright; the current readers
+  # materialize an older capture form's absent item all-`NA`, which the
+  # coalesce reads the same way. Without the column the kinds rest on the
+  # named agents alone: no sepsis is clinical, and beyond the classification
+  # stand the three naming no agent, the one naming only a code the list
+  # lacks, and the one naming a commensal beside such a code — five.
+  ds <- make_infection_kinds_test_ds()
+  ds$sepsisData[["no_pos_culture"]] <- NULL
+  r <- neoipcr:::get_incidence_density_rates(
+    ds, group_cols = "enrollment_department_key", use_cache = FALSE)
+  kind_n <- function(department, inf)
+    r$n[r$enrollment_department_key == department & r$inf == inf]
+  expect_equal(kind_n(1L, "bsi_clinical"), 0L)
+  expect_equal(kind_n(1L, "bsi_recognized"), 8L)
+  expect_equal(kind_n(1L, "bsi_commensal"), 1L)
+  expect_equal(kind_n(1L, "bsi_recognized") + kind_n(1L, "bsi_commensal"),
+               kind_n(1L, "bsi"))
+  expect_equal(r$unclassified[r$enrollment_department_key == 1L &
+                                r$inf == "bsi"], 5L)
+})
+
 test_that("the severe infection patients hold each sepsis and pneumonia once and the NEC patient none", {
   # The report counts the patients with a sepsis or a pneumonia; a patient
   # who only holds NEC counts none. Patient 1 holds a sepsis and an NEC,
