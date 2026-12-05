@@ -26,8 +26,8 @@ section above it for the next changes.
   place in no group beneath a last group row, "No ATC group", with that row's
   `atc5_group` missing. The import now refuses metadata that place one substance in 2
   groups of the `WHO_AWARE` or of the `ATC5` option group set, which each classification
-  excludes (`neoipcr_metadata_double_group_placement`), so every use of such metadata
-  stops before a calculation is reached. A dataset calculated
+  excludes (`neoipcr_metadata_double_group_placement`), so no dataset the import returns
+  carries such a placement. A dataset calculated
   before these stamps lacked the columns, and that alone leaves its 2 tables unjoined
   with a stamped dataset's. The package now needs R (>= 4.5).
 * A calculated dataset carries a `withheld` index recording the cells the report
