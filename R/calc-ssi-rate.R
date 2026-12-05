@@ -17,6 +17,33 @@ ssi_min_procedures <- 16L
     all(x >= 0) && !anyNA(as.integer(x)) && all(x == as.integer(x))
 }
 
+#' The department test of the minimum-cell rule (the §13.10.4 conditions that do
+#' not concern the cell's own size): TRUE when at least 3 departments contribute,
+#' none holds more than half the procedures, and the departments beyond the two
+#' largest together reach at least 10% of the largest one's count — the p% rule at
+#' p = 10 — and FALSE otherwise. `department_counts` is the positive counts, the
+#' zero departments already left out. It runs in double: doubling the largest and
+#' scaling the rest beyond the two largest by ten can pass the integer maximum,
+#' where integer overflow yields NA where a logical is needed; double holds every
+#' such product exactly, so the comparison is exact. The caller's minimum on the
+#' total is its own concern, not part of this test.
+#' @noRd
+.passes_department_test <- function(department_counts) {
+  if (length(department_counts) < 3L) {
+    return(FALSE)
+  }
+  total <- sum(as.numeric(department_counts))
+  largest <- as.numeric(sort(department_counts, decreasing = TRUE))
+  # The largest department may hold exactly half.
+  if (2 * largest[1] > total) {
+    return(FALSE)
+  }
+  # The departments beyond the two largest together reach at least 10% of the
+  # largest: their sum times 10 reaches the largest department's count.
+  rest_beyond_two <- max(total - largest[1] - largest[2], 0)
+  rest_beyond_two * 10 >= largest[1]
+}
+
 #' The four conditions of the minimum cell as one test over a cell's procedures
 #' per contributing department: at least 16 of them, from at least 3 departments,
 #' none contributing more than half, and the departments beyond the two largest
@@ -54,26 +81,17 @@ ssi_cell_class <- function(procedures, before = NULL) {
     # whose SSIs present at surgery are withheld with it.
     return("below")
   }
-  # The tests run in double. Each department count is one the validator bounds to
-  # the integer range, but doubling the largest and scaling the rest beyond the
-  # two largest by ten can pass the integer maximum, and integer overflow yields
-  # NA where a logical is needed and then breaks the `if`. Double holds every
-  # such product exactly well past that range, so the comparison is exact.
+  # The cell's own minimum on its total, beside the department test it shares with
+  # every other rate table; the department test itself lives in
+  # .passes_department_test(), which reads the positive counts below.
   total <- sum(as.numeric(procedures))
-  largest <- as.numeric(sort(procedures, decreasing = TRUE))
-  # The p% rule over the departments beyond the two largest: their sum times 10
-  # reaches the largest department's count. With two contributors there are none
-  # beyond the two largest, and the 3-department condition refuses the cell
-  # anyway.
-  rest_beyond_two <- max(total - largest[1] - largest[2], 0)
-  if (total < ssi_min_procedures ||
-      length(procedures) < 3L ||
-      # The largest department may hold exactly half.
-      2 * largest[1] > total ||
-      rest_beyond_two * 10 < largest[1]) {
-    "below"
-  } else {
+  if (total < ssi_min_procedures) {
+    return("below")
+  }
+  if (.passes_department_test(procedures)) {
     "open"
+  } else {
+    "below"
   }
 }
 

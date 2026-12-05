@@ -818,3 +818,17 @@ test_that("the p% rule reads the departments beyond the two largest together, no
     neoipcr:::ssi_cell_class(c(a = 20, b = 20, c = 1, d = 1, e = 1, f = 1)),
     "open")
 })
+
+test_that("the department test holds its boundaries", {
+  # The shared .passes_department_test() (the §13.10.4 department conditions, the
+  # cell's own minimum apart). Fewer than three departments never pass.
+  expect_false(neoipcr:::.passes_department_test(c(a = 100, b = 100)))
+  # The largest department may hold exactly half, but not more.
+  expect_true(neoipcr:::.passes_department_test(c(a = 10, b = 6, c = 4)))
+  expect_false(neoipcr:::.passes_department_test(c(a = 11, b = 5, c = 4)))
+  # The departments beyond the two largest together reach 10% of the largest at
+  # the boundary: 10, 10, 1 passes (1 is exactly 10% of 10), 11, 10, 1 fails (1 is
+  # under 10% of 11).
+  expect_true(neoipcr:::.passes_department_test(c(a = 10, b = 10, c = 1)))
+  expect_false(neoipcr:::.passes_department_test(c(a = 11, b = 10, c = 1)))
+})
