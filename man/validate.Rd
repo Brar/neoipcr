@@ -66,9 +66,10 @@ from the result as \code{validate()} returned it.
 \description{
 Runs every registered validation rule, or the subset named in \code{rules}, over
 the dataset and returns the records each rule flags. \code{\link[=import_dhis2]{import_dhis2()}} runs
-it by default and removes from the dataset what an error flags — an
-infection of the rules that flag infections, the patient of every other —
-keeping those only a warning flags (see the section on severities below);
+it by default and removes from the dataset what an error flags — rules
+19, 29, 30, 33, 34, 37, 38, and 49 the infection they name, every other
+error the patient — keeping those only a warning flags (see the section
+on severities below);
 call it directly on a dataset imported with \code{include_invalid_patients = TRUE} to see which records would be flagged and why.
 }
 \details{

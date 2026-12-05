@@ -779,10 +779,10 @@ import_dhis2 <- function(
     exempted <- dplyr::bind_rows(exempted_wide, exempted_narrow)
     # A warning reports its record and keeps it; only an error removes a
     # record. Of the errors, rules 19, 29, 30, 33, 34, 37, 38, and 49 remove
-    # the infection they flag, whose agents, forms, and secondary-BSI
-    # organisms the post-filter cascade takes with it, and keep the patient
-    # record, since removing the record would select infants on the
-    # outcome. Every other error still removes its patient.
+    # the infection they flag, whose forms, infectious agents, and
+    # secondary BSI the post-filter cascade takes with it, and keep the
+    # patient record, since removing the record would select infants on
+    # the outcome. Every other error still removes its patient.
     warned <- v$rule_id %in% .warning_rule_ids()
     errors <- v[!warned, ]
     infection_errors <- errors[

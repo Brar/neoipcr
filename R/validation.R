@@ -39,10 +39,10 @@
 .wide_pass_rules <- c(19L, 49L)
 
 # The error rules whose finding removes the infection it names, together
-# with that infection's forms, agents, and secondary-BSI organisms in the
-# post-filter, and keeps the patient record: removing the whole record for
-# one early or repeat infection would select infants on the outcome. Every
-# other error removes its patient.
+# with that infection's forms, infectious agents, and secondary BSI in the
+# post-filter, and keeps the patient record: removing the whole
+# record for one early or repeat infection would select infants on the
+# outcome. Every other error removes its patient.
 .infection_removal_rules <- c(19L, 29L, 30L, 33L, 34L, 37L, 38L, 49L)
 
 # The `patient_columns` keys of the patient attributes the pass reads whatever
@@ -554,10 +554,11 @@ validation_rule_severities <- function()
 #' rules 51 to 54 do, counts that record once. These are the counts
 #' [import_dhis2()] stores as `validationSummary`, which splits the flagged
 #' records by severity ([validation_rule_severities()]): those an error
-#' flagged, which it removed with their patients (`n_removed`), and those a
-#' warning flagged (`n_warned`), which it kept unless an error flagged a
-#' record of the same patient. Here a rule's flagged records are counted
-#' whatever its severity.
+#' flagged and the pass removed (`n_removed`) — rules 19, 29, 30, 33, 34,
+#' 37, 38, and 49 the infection they name, every other error the patient —
+#' and those a warning flagged (`n_warned`), which it kept unless an error
+#' flagged a record of the same patient. Here a rule's flagged records are
+#' counted whatever its severity.
 #'
 #' @param findings A result of [validate()] as it returned it. The exempted
 #'  findings are read from its `findings_exempted` attribute, which describes
@@ -679,9 +680,10 @@ validation_summary <- function(findings)
 #'
 #' Runs every registered validation rule, or the subset named in `rules`, over
 #' the dataset and returns the records each rule flags. [import_dhis2()] runs
-#' it by default and removes from the dataset what an error flags — an
-#' infection of the rules that flag infections, the patient of every other —
-#' keeping those only a warning flags (see the section on severities below);
+#' it by default and removes from the dataset what an error flags — rules
+#' 19, 29, 30, 33, 34, 37, 38, and 49 the infection they name, every other
+#' error the patient — keeping those only a warning flags (see the section
+#' on severities below);
 #' call it directly on a dataset imported with `include_invalid_patients =
 #' TRUE` to see which records would be flagged and why.
 #'
