@@ -516,10 +516,10 @@ test_that("the decision prints every meeting group beside an open overall row", 
   expect_equal(unique(out$status), "printed")
 })
 
-test_that("the decision refuses rows without counts that are counts", {
+test_that("the decision refuses rows without counts that are counts, naming the cell", {
   rows <- rows_of(overall = list(kind = "overall", order = 0,
                                  counts = c(a = NA, b = 10)))
-  expect_error(neoipcr:::decide_ssi_disclosure(rows), "count",
+  expect_error(neoipcr:::decide_ssi_disclosure(rows), "cell `overall`",
                class = "neoipcr_ssi_min_cell_count")
 })
 
@@ -961,6 +961,71 @@ test_that("the decision refuses a cell naming a parent absent from the table", {
   expect_error(neoipcr:::decide_ssi_disclosure(rows),
                "names a parent that is not in the table",
                class = "neoipcr_ssi_min_rows")
+})
+
+test_that("the decision refuses a row with no identifier, naming its position", {
+  # The row frame's contract requires a usable identifier; it is refused by
+  # position, since a missing one has no name to show. Left in, an NA id is read
+  # as the literal name "NA" downstream and the per-cell classification then
+  # aborts on it with a misleading count message.
+  rows <- rbind(
+    rows_of(overall = open_overall),
+    rows_of(g1 = list(kind = "group", parent = "overall", order = 1,
+                      counts = c(a = 24, b = 12, c = 12, d = 8))))
+  rows$row[rows$row == "g1"] <- NA_character_
+  expect_error(neoipcr:::decide_ssi_disclosure(rows),
+               "position 5 has a missing or empty identifier",
+               class = "neoipcr_ssi_min_rows")
+})
+
+test_that("the decision refuses a row with an empty identifier, naming its position", {
+  # An empty identifier is a usable key in R but not a cell identifier; it is
+  # refused the same way an NA one is, rather than silently standing for a cell.
+  rows <- rbind(
+    rows_of(overall = open_overall),
+    rows_of(g1 = list(kind = "group", parent = "overall", order = 1,
+                      counts = c(a = 24, b = 12, c = 12, d = 8))))
+  rows$row[rows$row == "g1"] <- ""
+  expect_error(neoipcr:::decide_ssi_disclosure(rows),
+               "position 5 has a missing or empty identifier",
+               class = "neoipcr_ssi_min_rows")
+})
+
+test_that("the decision names the offending cell for a factor identifier", {
+  # A factor identifier is read as character so the identifier guard neither
+  # errors nor refuses a valid label, and the count refusal still names the cell.
+  rows <- rows_of(overall = list(kind = "overall", order = 0,
+                                 counts = c(a = NA, b = 10)))
+  rows$row <- factor(rows$row)
+  expect_error(neoipcr:::decide_ssi_disclosure(rows), "cell `overall`",
+               class = "neoipcr_ssi_min_cell_count")
+})
+
+test_that("the decision refuses an empty frame's non-numeric counts cleanly", {
+  # A non-numeric count column with no row to name still aborts with the general
+  # count refusal, not a subscript error over a row that is not there.
+  rows <- data.frame(row = character(0), kind = character(0),
+                     parent = character(0), order = integer(0),
+                     department = character(0), procedures = character(0),
+                     stringsAsFactors = FALSE)
+  expect_error(neoipcr:::decide_ssi_disclosure(rows), "count of procedures",
+               class = "neoipcr_ssi_min_cell_count")
+})
+
+test_that("the decision returns one row per identifier", {
+  # A withheld overall row takes the printed rows beneath it through a by-name
+  # assignment into the status vector; the result still carries exactly one row
+  # for each identifier given, none spurious or appended.
+  rows <- rbind(
+    rows_of(overall = list(kind = "overall", order = 0,
+                           counts = c(a = 16, b = 5, c = 5))),
+    rows_of(
+      g1 = list(kind = "group", parent = "overall", order = 1,
+                counts = c(a = 16, b = 5, c = 5)),
+      g2 = list(kind = "group", parent = "overall", order = 2,
+                counts = c(a = 0, b = 0, c = 0))))
+  out <- neoipcr:::decide_ssi_disclosure(rows)
+  expect_identical(out$row, unique(rows$row))
 })
 
 test_that("an open remainder is withheld alongside a withheld stratum of its group", {

@@ -225,10 +225,41 @@ decide_ssi_disclosure <- function(rows) {
   if (!("procedures_before_exclusions" %in% names(rows))) {
     rows$procedures_before_exclusions <- rows$procedures
   }
+  # A cell needs a usable identifier before anything keyed on it is checked. The
+  # row frame's contract already requires one; refusing it here, named by position
+  # since a missing identifier has no name to show, keeps an NA id from being read
+  # as the literal name "NA" in the duplicate check below and from a misleading
+  # count refusal deeper in the per-cell classification, and an empty id from
+  # standing silently for a cell. as.character keeps a factor id from erroring.
+  bad_id <- which(is.na(rows$row) | !nzchar(as.character(rows$row)))
+  if (length(bad_id) > 0L) {
+    rlang::abort(
+      paste0(
+        "The row at position ", bad_id[[1L]],
+        " has a missing or empty identifier; every row needs one."),
+      class = "neoipcr_ssi_min_rows",
+      .internal = TRUE)
+  }
   if (!.ssi_is_count(rows$procedures) ||
       !.ssi_is_count(rows$procedures_before_exclusions)) {
+    bad_count <- which(!vapply(
+      seq_len(nrow(rows)),
+      function(i) .ssi_is_count(rows$procedures[i]) &&
+                    .ssi_is_count(rows$procedures_before_exclusions[i]),
+      logical(1L)))
+    # A non-numeric column on an empty frame fails the whole-vector check with no
+    # row to name; there the general message stands, and the offending cell is
+    # named wherever a row actually carries a bad count.
+    if (length(bad_count) == 0L) {
+      rlang::abort(
+        "Every row count must be a count of procedures.",
+        class = "neoipcr_ssi_min_cell_count",
+        .internal = TRUE)
+    }
     rlang::abort(
-      "Every row count must be a count of procedures.",
+      paste0(
+        "The cell `", rows$row[bad_count[[1L]]],
+        "` has a count that is not a count of procedures."),
       class = "neoipcr_ssi_min_cell_count",
       .internal = TRUE)
   }
