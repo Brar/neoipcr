@@ -8,7 +8,7 @@ test_that("get_benchmark_data gives a department the reference's rows of each in
   # resistant and E. coli not in department 2, each a sepsis of its own. The
   # department: E. coli 3GCR resistant and Candida albicans (2273), which the
   # reference lacks, each a sepsis of its own, over 50 patient-days.
-  ref_ds <- with_antibiotic_entries(make_infection_calc_test_ds(
+  ref_ds <- make_infection_calc_test_ds(
     forms = tibble::tibble(event_type_key = "bsi",
                            department_key = c(1L, 1L, 2L, 2L)),
     findings = tibble::tibble(
@@ -19,8 +19,8 @@ test_that("get_benchmark_data gives a department the reference's rows of each in
       cor = NA_character_,
       mrsa = c(NA, "yes", NA, NA),
       vre = NA_character_),
-    patient_days = c(100L, 100L)))
-  own_ds <- with_antibiotic_entries(make_infection_calc_test_ds(
+    patient_days = c(100L, 100L))
+  own_ds <- make_infection_calc_test_ds(
     forms = tibble::tibble(event_type_key = "bsi",
                            department_key = c(1L, 1L)),
     findings = tibble::tibble(
@@ -31,7 +31,7 @@ test_that("get_benchmark_data gives a department the reference's rows of each in
       cor = NA_character_,
       mrsa = NA_character_,
       vre = NA_character_),
-    patient_days = 50L))
+    patient_days = 50L)
   own <- calculate_department_data(own_ds, use_cache = FALSE)
   ref <- calculate_reference_data(ref_ds, use_cache = FALSE)
   benchmark <- get_benchmark_data(own = own, ref = ref)
@@ -71,7 +71,11 @@ test_that("get_benchmark_data gives a department the reference's rows of each in
   expect_identical(cocci$total_own, 2L)
   expect_identical(cocci$pooled_own, 0)
   expect_identical(cocci$ci_lower_own, 0)
-  expect_equal(cocci$ci_upper_own, neoipcr::neoipc_wilson_ci(0L, 2L)$upper * 100)
+  # The backfilled share row stands at 0 of the department's two
+  # infections, on the Clopper-Pearson upper limit a share's zero takes
+  # over that denominator (§13.1.4 item 4 gives the family).
+  expect_equal(cocci$ci_upper_own,
+               neoipcr:::.clopper_pearson_ci(0L, 2L, scale = 100)$upper)
   expect_identical(cocci$n_bsi_own, 0L)
   expect_identical(cocci$total_bsi_own, 2L)
   expect_identical(cocci$pooled_bsi_own, 0)
@@ -143,7 +147,7 @@ test_that("get_benchmark_data gives a dataset all its patient-days on a density 
   # result, which takes it out of the 3GCR Total, over 50 patient-days. A
   # dataset lacks a row only where none of its departments detected an
   # infectious agent at or beneath it, so all of them enter the row at 0.
-  ref_ds <- with_antibiotic_entries(make_infection_calc_test_ds(
+  ref_ds <- make_infection_calc_test_ds(
     forms = tibble::tibble(event_type_key = "bsi",
                            department_key = c(1L, 1L, 2L, 3L)),
     findings = tibble::tibble(
@@ -154,8 +158,8 @@ test_that("get_benchmark_data gives a dataset all its patient-days on a density 
       cor = NA_character_,
       mrsa = c(NA, "yes", NA),
       vre = NA_character_),
-    patient_days = c(100L, 100L, 40L)))
-  own_ds <- with_antibiotic_entries(make_infection_calc_test_ds(
+    patient_days = c(100L, 100L, 40L))
+  own_ds <- make_infection_calc_test_ds(
     forms = tibble::tibble(event_type_key = "bsi",
                            department_key = c(1L, 1L)),
     findings = tibble::tibble(
@@ -166,7 +170,7 @@ test_that("get_benchmark_data gives a dataset all its patient-days on a density 
       cor = NA_character_,
       mrsa = NA_character_,
       vre = NA_character_),
-    patient_days = 50L))
+    patient_days = 50L)
   own <- calculate_department_data(own_ds, use_cache = FALSE)
   ref <- calculate_reference_data(ref_ds, use_cache = FALSE)
   benchmark <- get_benchmark_data(own = own, ref = ref)
@@ -1789,10 +1793,11 @@ test_that("get_benchmark_data leaves a backfilled reference row's quartiles open
 test_that("get_benchmark_data leaves a backfilled surgery reference row in the open-row state", {
   # The department's dataset holds procedures the reference dataset lacks;
   # the reference's side of those rows is join-repaired: its counts stay at
-  # the join's, it stores no figure, and its quartiles state the unknown as
-  # the quartile functions state it - every side open, no zero-department
-  # note - while `no_interval` and `sparse_data` say the row prints none
-  # and the side's role gives the remaining flags, FALSE for a reference.
+  # the join's, it reads the rate of 0 over its own patients but stores no
+  # interval for it, and its quartiles state the unknown as the quartile
+  # functions state it - every side open, no zero-department note - while
+  # `no_interval` and `sparse_data` say the row prints none and the side's
+  # role gives the remaining flags, FALSE for a reference.
   own_ds <- make_calc_test_ds()
   ref_ds <- make_infection_calc_test_ds(
     tibble::tibble(event_type_key = "bsi"))
@@ -1812,7 +1817,9 @@ test_that("get_benchmark_data leaves a backfilled surgery reference row in the o
   expect_true(isTRUE(row[["sparse_data_ref"]]))
   expect_identical(row[["df_low_ref"]], FALSE)
   expect_identical(row[["few_patients_ref"]], FALSE)
-  expect_true(is.na(row[["pooled_ref"]]))
+  # The denominator the repair shares is known, so the rate of 0 reads as a
+  # known 0; its limits stay open, as a reference's backfilled 0 prints none.
+  expect_equal(row[["pooled_ref"]], 0)
   expect_identical(row[["n_ref"]], 0L)
   expect_true(is.na(row[["effective_value_ref"]]))
   expect_true(is.na(row[["ci_df_ref"]]))
@@ -1821,9 +1828,10 @@ test_that("get_benchmark_data leaves a backfilled surgery reference row in the o
 test_that("get_benchmark_data repairs an unnamed dataset's side by its role", {
   # A dataset passed without an argument name joins under its bare column
   # names; its backfilled zero rows stand by their side's role exactly as a
-  # named side's do: the reference's row without its figure stores no limits
-  # and says so, with the reference's role on the remaining flags, and the
-  # department's zero keeps the filled interval and the department's flags.
+  # named side's do: the reference's 0 rests on the shared denominator and
+  # stores no limits, with the reference's role on the remaining flags, and
+  # the department's zero keeps the filled interval and the department's
+  # flags.
   rich_ds <- make_calc_test_ds()
   poor_ds <- make_infection_calc_test_ds(
     tibble::tibble(event_type_key = "bsi"))
@@ -1842,7 +1850,9 @@ test_that("get_benchmark_data repairs an unnamed dataset's side by its role", {
   for (side in open_sides)
     expect_true(isTRUE(row[[side]]), label = side)
   expect_identical(row[["q1_zero_note"]], FALSE)
-  expect_true(is.na(row[["pooled"]]))
+  # As on a named side: the reference's backfilled 0 rests on a known
+  # denominator and reads as a known 0 with its limits left open.
+  expect_equal(row[["pooled"]], 0)
   expect_identical(row[["n"]], 0L)
   expect_true(isTRUE(row[["no_interval"]]))
   expect_true(isTRUE(row[["sparse_data"]]))
@@ -1901,4 +1911,484 @@ test_that("get_benchmark_data repairs an unnamed dataset's side by its role", {
   expect_true(isTRUE(own_row[["no_interval"]]))
   expect_true(isTRUE(own_row[["sparse_data"]]))
   expect_identical(own_row[["few_patients"]], TRUE)
+})
+
+test_that("the benchmark holds the antibiotic group of no ATC5 code as one row carrying both datasets' days", {
+  # The fixture's metadata gives J01CA04, the substance its antibiotic
+  # entries record, no ATC5 group, so every antibiotic utilization table
+  # built from the fixture holds one group row whose `row_id` is NA.
+  ds <- make_calc_test_ds()
+  other <- ds
+  other$substanceDays$days <- c(4L, 4L, 4L)
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  ref <- calculate_reference_data(other, use_cache = FALSE)
+  own_no_code <- own$antibiotic_utilization_table[
+    is.na(own$antibiotic_utilization_table$row_id), ]
+  ref_no_code <- ref$antibiotic_utilization_table[
+    is.na(ref$antibiotic_utilization_table$row_id), ]
+  expect_equal(nrow(own_no_code), 1L)
+  expect_equal(nrow(ref_no_code), 1L)
+  benchmark <- get_benchmark_data(own = own, ref = ref)
+  joined <- benchmark$antibiotic_utilization_table
+  no_code <- joined[is.na(joined$row_id), ]
+  expect_equal(nrow(no_code), 1L)
+  expect_equal(no_code$n_own, own_no_code$n)
+  expect_equal(no_code$n_ref, ref_no_code$n)
+})
+
+test_that("the benchmark holds a substance the other dataset lacks as a rate of 0 over its own patient-days, on the department side with its row's own interval", {
+  # The department used J01CA04 only; the reference recorded J01CR02. Each
+  # side backfills a row the other holds to a count of 0 over its own
+  # patient-days, not an empty cell: the department's side takes its row's
+  # own family over its own patient-days - a backfilled row counts no days
+  # of its own, so its design effect is 1 - Clopper-Pearson for a substance
+  # and the gamma interval for a group (§13.1.3) - and the reference's side
+  # the rate of 0 with both bounds empty, as a reference's pooled 0 has no
+  # interval (API design §13.1.4 item 2).
+  mk <- function(code) {
+    ds <- make_calc_test_ds()
+    ds$substanceDays$substance_code <- code
+    ds
+  }
+  own <- calculate_department_data(mk("J01CA04"), use_cache = FALSE)
+  ref <- calculate_reference_data(mk("J01CR02"), use_cache = FALSE)
+  ant <- get_benchmark_data(own = own, ref = ref)$antibiotic_utilization_table
+
+  # The reference recorded J01CR02, the department never used it.
+  cr02 <- ant[ant$row_id %in% "J01CR02", ]
+  expect_identical(cr02$n_own, 0L)
+  expect_identical(cr02$pooled_own, 0)
+  expect_identical(cr02$ci_lower_own, 0)
+  # The substance's own family over the side's raw patient-days: a share's
+  # exact Clopper-Pearson upper limit, standing inside the measure's whole
+  # (§13.1.3).
+  expect_equal(cr02$ci_upper_own,
+               neoipcr:::.clopper_pearson_ci(0, own$n_patient_days$total,
+                                             scale = 1000)$upper)
+  # The group the reference's substance belongs to, backfilled onto the
+  # department's side alike, takes the gamma interval over the same raw
+  # days: the same 0 over the same denominator, two families, two bounds
+  # (§13.1.3).
+  cr <- ant[ant$row_type == "atc5" & ant$row_id %in% "J01CR", ]
+  expect_identical(cr$n_own, 0L)
+  expect_identical(cr$pooled_own, 0)
+  expect_equal(cr$ci_upper_own,
+               neoipcr:::.gamma_rate_ci(0, own$n_patient_days$total,
+                                        multiplier = 1000)$upper)
+  expect_false(isTRUE(all.equal(cr02$ci_upper_own, cr$ci_upper_own)))
+  # The backfilled row also reads its share: 0 of the department's
+  # patients given any antibiotic, with Clopper-Pearson's bounds on that
+  # count (§13.1.3).
+  expect_identical(cr02$n_receiving_own, 0L)
+  expect_equal(cr02$pooled_share_own, 0)
+  expect_identical(cr02$ci_lower_share_own, 0)
+  expect_equal(cr02$ci_upper_share_own,
+               stats::qbeta(0.975, 1, cr02$n_any_antibiotic_own) * 100)
+  # The department used J01CA04, the reference never recorded it: the
+  # backfilled 0 on its side is a reference's pooled 0, and a pooled 0 of
+  # a reference has no interval (API design §13.1.4 item 2); its share
+  # reads 0 over the reference's own patients given any antibiotic,
+  # without bounds, as that row's figure leaves no design effect to
+  # estimate.
+  ca04 <- ant[ant$row_id %in% "J01CA04", ]
+  expect_identical(ca04$n_ref, 0L)
+  expect_identical(ca04$pooled_ref, 0)
+  expect_true(is.na(ca04$ci_lower_ref))
+  expect_true(is.na(ca04$ci_upper_ref))
+  expect_equal(ca04$pooled_share_ref, 0)
+  expect_true(is.na(ca04$ci_lower_share_ref))
+  expect_true(is.na(ca04$ci_upper_share_ref))
+})
+
+test_that("the benchmark backfill keeps its interval on the department side and stands without one on the reference side", {
+  # The department used J01CA04 only; the reference recorded J01CR02. On
+  # the row each side lacks, the backfilled 0 reads a rate of 0 over the
+  # side's own patient-days: the department's side keeps the interval its
+  # row's own family gives over those raw days - its design effect is 1,
+  # as the row counts no days of its own - while the reference's side,
+  # whose figure is a pooled 0, keeps both bounds empty (§13.1.4 item 2).
+  mk <- function(code) {
+    ds <- make_calc_test_ds()
+    ds$substanceDays$substance_code <- code
+    ds
+  }
+  own <- calculate_department_data(mk("J01CA04"), use_cache = FALSE)
+  ref <- calculate_reference_data(mk("J01CR02"), use_cache = FALSE)
+  ant <- get_benchmark_data(own = own, ref = ref)$antibiotic_utilization_table
+
+  cr02 <- ant[ant$row_id %in% "J01CR02", ]
+  expect_identical(cr02$pooled_own, 0)
+  expect_identical(cr02$ci_lower_own, 0)
+  expect_equal(cr02$ci_upper_own,
+               neoipcr:::.clopper_pearson_ci(0, own$n_patient_days$total,
+                                             scale = 1000)$upper)
+
+  ca04 <- ant[ant$row_id %in% "J01CA04", ]
+  expect_identical(ca04$pooled_ref, 0)
+  expect_true(is.na(ca04$ci_lower_ref))
+  expect_true(is.na(ca04$ci_upper_ref))
+})
+
+test_that("the benchmark's backfilled rows read a share of 0 over the side's patients given any antibiotic, the department side with its bounds", {
+  # The department gave its six infants the Access substance J01CA04 and
+  # never J01CR02; the reference recorded J01CR02. The J01CR02 row on the
+  # department's side reads 0 of the six infants given any antibiotic: 0
+  # per cent with Clopper-Pearson's bounds on 0 of 6 (§13.1.3), not the
+  # empty share it left before. The J01CA04 row on the reference's side
+  # reads the share of 0 over its own infants given any antibiotic and
+  # stands without bounds there, as a reference's pooled 0 has none
+  # (§13.1.4 item 2).
+  mk <- function(code) {
+    make_patient_entry_test_ds(
+      n_dep = 1L, patients_per_department = 6L, stay_days = 10L,
+      entries = tibble::tibble(patient_key = 1:6, substance_code = code,
+                               days = 3L))
+  }
+  own <- calculate_department_data(mk("J01CA04"), use_cache = FALSE)
+  ref <- calculate_reference_data(mk("J01CR02"), use_cache = FALSE)
+  ant <- get_benchmark_data(own = own, ref = ref)$antibiotic_utilization_table
+
+  cr02 <- ant[ant$row_id %in% "J01CR02", ]
+  expect_identical(cr02$n_receiving_own, 0L)
+  expect_equal(unique(ant$n_any_antibiotic_own), 6L)
+  expect_equal(cr02$pooled_share_own, 0)
+  expect_identical(cr02$ci_lower_share_own, 0)
+  expect_equal(cr02$ci_upper_share_own, stats::qbeta(0.975, 1, 6) * 100)
+  # The group row of the reference's substance, backfilled onto the
+  # department's side the same way, reads its share of 0 alike.
+  cr <- ant[ant$row_type == "atc5" & ant$row_id %in% "J01CR", ]
+  expect_equal(cr$pooled_share_own, 0)
+  expect_equal(cr$ci_upper_share_own, stats::qbeta(0.975, 1, 6) * 100)
+  ca04 <- ant[ant$row_id %in% "J01CA04", ]
+  expect_identical(ca04$n_receiving_ref, 0L)
+  expect_equal(unique(ant$n_any_antibiotic_ref), 6L)
+  expect_equal(ca04$pooled_share_ref, 0)
+  expect_true(is.na(ca04$ci_lower_share_ref))
+  expect_true(is.na(ca04$ci_upper_share_ref))
+})
+
+test_that("the benchmark's department-side backfilled 0 of a substance reads the exact Clopper-Pearson of its own patient-days, the group the exact gamma", {
+  # The department holds five infants of 100 patient-days each, 500
+  # patient-days, and recorded only the Access substance J01CA04; the
+  # reference recorded J01CR02. The department's own table builds no row
+  # for a substance it never used, so the column's only 0 is the
+  # backfilled one: it counts no days of its own, its design effect is 1,
+  # and it prints its row's own family over the 500 raw patient-days -
+  # the substance the Clopper-Pearson limit of its share, the group the
+  # gamma limit of its rate (§13.1.3).
+  mk <- function(code) {
+    make_patient_entry_test_ds(
+      n_dep = 1L, patients_per_department = 5L, stay_days = 100L,
+      entries = tibble::tibble(patient_key = 1:5, substance_code = code,
+                               days = 10L))
+  }
+  own <- calculate_department_data(mk("J01CA04"), use_cache = FALSE)
+  ref <- calculate_reference_data(mk("J01CR02"), use_cache = FALSE)
+  ant <- get_benchmark_data(own = own, ref = ref)$antibiotic_utilization_table
+  cr02 <- ant[ant$row_id %in% "J01CR02", ]
+  expect_identical(cr02$n_own, 0L)
+  expect_equal(cr02$ci_upper_own,
+               neoipcr:::.clopper_pearson_ci(0, own$n_patient_days$total,
+                                             scale = 1000)$upper)
+  cr <- ant[ant$row_type == "atc5" & ant$row_id %in% "J01CR", ]
+  expect_equal(cr$ci_upper_own,
+               neoipcr:::.gamma_rate_ci(0, own$n_patient_days$total,
+                                        multiplier = 1000)$upper)
+  # The department's own table holds no row for the unused substance: the
+  # backfilled row is the column's only zero, so no second bound exists
+  # for it to disagree with.
+  expect_false("J01CR02" %in%
+                 own$antibiotic_utilization_table$row_id)
+  # The reference side keeps its state: a rate of 0 without an interval,
+  # as a reference's pooled 0 has none (§13.1.4 item 2).
+  ca04 <- ant[ant$row_id %in% "J01CA04", ]
+  expect_identical(ca04$pooled_ref, 0)
+  expect_true(is.na(ca04$ci_lower_ref))
+  expect_true(is.na(ca04$ci_upper_ref))
+})
+
+test_that("the benchmark's backfill reaches an unnamed first dataset's rate and share alike", {
+  # get_benchmark_data(own, ref = ref) leaves the first dataset unnamed,
+  # its columns without a suffix. The repair works by the side's role, not
+  # by its suffix: on that side too the backfill reads its own patients
+  # given any antibiotic, the rows only the other side holds read a share
+  # of 0 over that count with the department's Clopper-Pearson bounds on
+  # 0 of it, and the rate columns take the department's backfilled rate -
+  # a pooled 0 with the row's own family over the side's raw patient-days,
+  # as on a named side (§13.7 and §13.1.3). A side whose table holds no
+  # row at all reads 0 in n_any_antibiotic there, never its own count
+  # arriving in some other row.
+  mk <- function(code) {
+    make_patient_entry_test_ds(
+      n_dep = 1L, patients_per_department = 6L, stay_days = 10L,
+      entries = tibble::tibble(patient_key = 1:6, substance_code = code,
+                               days = 3L))
+  }
+  own <- calculate_department_data(mk("J01CA04"), use_cache = FALSE)
+  ref <- calculate_reference_data(mk("J01CR02"), use_cache = FALSE)
+  ant <- get_benchmark_data(own, ref = ref)$antibiotic_utilization_table
+  cr02 <- ant[ant$row_id %in% "J01CR02", ]
+  expect_equal(unique(ant$n_any_antibiotic), 6L)
+  expect_identical(cr02$n_receiving, 0L)
+  expect_equal(cr02$pooled_share, 0)
+  expect_identical(cr02$ci_lower_share, 0)
+  expect_equal(cr02$ci_upper_share, stats::qbeta(0.975, 1, 6) * 100)
+  # The unnamed side's rate columns on that backfilled row: the same
+  # department-side repair a named side gets - the known 0 and the
+  # substance's Clopper-Pearson bounds over the side's own patient-days.
+  expect_equal(cr02$pooled, 0)
+  expect_equal(cr02$ci_lower, 0)
+  expect_equal(cr02$ci_upper,
+               neoipcr:::.clopper_pearson_ci(0, own$n_patient_days$total,
+                                             scale = 1000)$upper)
+  # The unnamed side's own substance row keeps the rate its table built.
+  ca04 <- ant[ant$row_id %in% "J01CA04", ]
+  expect_false(is.na(ca04$pooled))
+  # And an empty department dataset passed unnamed, first: its table
+  # holds no row, so its side reads 0 in every row of the joined table.
+  empty_ds <- make_patient_entry_test_ds(
+    n_dep = 1L, patients_per_department = 5L, stay_days = 10L)
+  empty <- calculate_department_data(empty_ds, use_cache = FALSE)
+  expect_equal(nrow(empty$antibiotic_utilization_table), 0L)
+  ant0 <- get_benchmark_data(empty, ref = ref)$antibiotic_utilization_table
+  expect_gt(nrow(ant0), 0L)
+  expect_true(all(ant0$n_any_antibiotic == 0L))
+  expect_true(all(is.na(ant0$pooled_share)))
+  expect_true(all(is.na(ant0$ci_lower_share)))
+})
+
+test_that("the benchmark keeps rates and bounds empty over a side's 0 patient-days, the backfilled row and the department's own row alike", {
+  # The department's stays end at 0 patient-days; the reference recorded
+  # J01CR02 over its own patient-days. The department holds no denominator
+  # to carry a rate, so its backfilled reference row stays empty: a pooled
+  # 0 and its interval would claim an exposure the department does not have.
+  own_ds <- make_calc_test_ds()
+  own_ds$substanceDays$substance_code <- "J01CA04"
+  own_ds$surveillanceEndData$patient_days <- 0L
+  ref_ds <- make_calc_test_ds()
+  ref_ds$substanceDays$substance_code <- "J01CR02"
+  own <- calculate_department_data(own_ds, use_cache = FALSE)
+  ref <- calculate_reference_data(ref_ds, use_cache = FALSE)
+  ant <- get_benchmark_data(own = own, ref = ref)$antibiotic_utilization_table
+
+  cr02 <- ant[ant$row_id %in% "J01CR02", ]
+  expect_identical(cr02$n_own, 0L)
+  expect_true(is.na(cr02$pooled_own))
+  expect_true(is.na(cr02$ci_lower_own))
+  expect_true(is.na(cr02$ci_upper_own))
+
+  # The department's own substance reads the same 0 patient-days: the 9
+  # days its substance entries recorded still stand in the count, while
+  # the rate over no patient-days stays empty beside the interval that
+  # denominator already leaves empty.
+  ca04 <- ant[ant$row_id %in% "J01CA04", ]
+  expect_identical(ca04$n_own, 9L)
+  expect_identical(ca04$pooled_own, NA_real_)
+  expect_identical(ca04$ci_lower_own, NA_real_)
+  expect_identical(ca04$ci_upper_own, NA_real_)
+})
+
+test_that("the benchmark fills the backfilled rates of a third dataset's rows, not only the first two's", {
+  # Three datasets, each on a substance the others lack. The fill reaches
+  # the third dataset's columns too: a backfilled row reads a rate of 0 over
+  # the side's own patient-days, with the row's own interval on the
+  # department's side and without an interval on either reference side,
+  # as a reference's pooled 0 has none (API design §13.1.4 item 2).
+  mk <- function(code) {
+    ds <- make_calc_test_ds()
+    ds$substanceDays$substance_code <- code
+    ds
+  }
+  own <- calculate_department_data(mk("J01CA04"), use_cache = FALSE)
+  ref <- calculate_reference_data(mk("J01CR02"), use_cache = FALSE)
+  old <- calculate_reference_data(mk("J01CF01"), use_cache = FALSE)
+  ant <- get_benchmark_data(own = own, ref = ref, old = old)$antibiotic_utilization_table
+
+  cf01 <- ant[ant$row_id %in% "J01CF01", ]
+  expect_identical(cf01$n_old, 9L)
+  expect_identical(cf01$pooled_own, 0)
+  expect_identical(cf01$ci_lower_own, 0)
+  expect_gt(cf01$ci_upper_own, 0)
+  expect_identical(cf01$pooled_ref, 0)
+  expect_true(is.na(cf01$ci_lower_ref))
+  expect_true(is.na(cf01$ci_upper_ref))
+
+  # The third dataset's own side, reached by the fill from the other two's
+  # rows: a rate of 0 over its patient-days, without an interval, as its
+  # dataset is a reference.
+  ca04 <- ant[ant$row_id %in% "J01CA04", ]
+  expect_identical(ca04$n_old, 0L)
+  expect_identical(ca04$pooled_old, 0)
+  expect_true(is.na(ca04$ci_lower_old))
+  expect_true(is.na(ca04$ci_upper_old))
+})
+
+test_that("the benchmark's backfilled 0 of a dataset serialized without the Kish number reads the same bounds as one whose metadata carries it", {
+  # The backfilled row counts no days of its own, so its design effect
+  # is 1 and its bounds are its row's own family over the side's raw
+  # patient-days; the fill never reads the Kish effective number. A
+  # department dataset serialized before its metadata carried that slot
+  # therefore repairs to the very same row: the same Clopper-Pearson
+  # upper limit for the substance and the same gamma limit for its
+  # group, and its share reads 0 of the department's patients given any
+  # antibiotic with the department side's bounds (API design §13.1.3).
+  # The department used J01CA04 only; the reference recorded J01CR02.
+  mk <- function(code) {
+    make_patient_entry_test_ds(
+      n_dep = 1L, patients_per_department = 5L, stay_days = 100L,
+      entries = tibble::tibble(patient_key = 1:5, substance_code = code,
+                               days = 10L))
+  }
+  own <- calculate_department_data(mk("J01CA04"), use_cache = FALSE)
+  expect_equal(own$metadata$kish_effective_patients, 5)
+  ref <- calculate_reference_data(mk("J01CR02"), use_cache = FALSE)
+  with_slot <- get_benchmark_data(own = own, ref = ref)
+  own$metadata$kish_effective_patients <- NULL
+  expect_false('kish_effective_patients' %in% names(own$metadata))
+  ant <- get_benchmark_data(own = own, ref = ref)$antibiotic_utilization_table
+  cr02 <- ant[ant$row_id %in% "J01CR02", ]
+  expect_identical(cr02$n_own, 0L)
+  expect_identical(cr02$pooled_own, 0)
+  days <- own$n_patient_days$total
+  expect_equal(cr02$ci_upper_own,
+               neoipcr:::.clopper_pearson_ci(0, days, scale = 1000)$upper)
+  # The same repair the dataset with the slot gets, figure for figure:
+  # nothing in it reads that slot.
+  cr02_with <- with_slot$antibiotic_utilization_table
+  cr02_with <- cr02_with[cr02_with$row_id %in% "J01CR02", ]
+  expect_equal(cr02$ci_upper_own, cr02_with$ci_upper_own)
+  expect_equal(cr02$pooled_own, cr02_with$pooled_own)
+  cr <- ant[ant$row_type == "atc5" & ant$row_id %in% "J01CR", ]
+  expect_equal(cr$ci_upper_own,
+               neoipcr:::.gamma_rate_ci(0, days, multiplier = 1000)$upper)
+  expect_identical(cr02$n_receiving_own, 0L)
+  expect_identical(cr02$ci_lower_share_own, 0)
+  expect_equal(cr02$ci_upper_share_own, stats::qbeta(0.975, 1, 5) * 100)
+  # The reference side keeps its state: a rate of 0 without an interval,
+  # as a reference's pooled 0 has none (§13.1.4 item 2).
+  ca04 <- ant[ant$row_id %in% "J01CA04", ]
+  expect_identical(ca04$pooled_ref, 0)
+  expect_true(is.na(ca04$ci_lower_ref))
+  expect_true(is.na(ca04$ci_upper_ref))
+})
+
+test_that("the benchmark keeps the surgery rate empty for a side without patients", {
+  # The department holds no patient, so no rate of procedures per 100
+  # patients reads off its side: its own rows keep their counts with an
+  # empty rate, and the row backfilled onto it at 0 procedures stays
+  # empty too, since the backfill gives a rate of 0 only over patients
+  # above 0. The reference's own 3 patients still carry its backfilled
+  # row's rate of 0, without an interval: a reference's pooled 0 has none
+  # (API design §13.1.4 item 2).
+  own_ds <- make_calc_test_ds()
+  own_ds$patients <- own_ds$patients[0L, ]
+  # The department's procedure stands in a category the reference does
+  # not record, and the reference's category is one the department
+  # lacks: the join backfills the department's category onto the
+  # reference's side and the reference's category onto the department's.
+  own_ds$surgeryData$main_procedure_code <- "KBF.QQ.AB"
+  own <- calculate_department_data(own_ds, use_cache = FALSE)
+  ref <- calculate_reference_data(make_calc_test_ds(), use_cache = FALSE)
+  surgery <- get_benchmark_data(own = own, ref = ref)$surgery_rate_table
+
+  # The department's own rows: counts stand, rates over no patients are
+  # empty.
+  own_rows <- surgery[surgery$pro_cat %in% c("overall", "abdominal_surgery"), ]
+  expect_equal(nrow(own_rows), 2L)
+  expect_equal(own_rows$n_own, c(1L, 1L))
+  expect_identical(own_rows$pooled_own, rep(NA_real_, 2L))
+  # The row backfilled onto the department's side: a count of 0, no rate.
+  hernia <- surgery[surgery$pro_cat %in% "inguinal_umbilical_hernia_repair", ]
+  expect_identical(hernia$n_own, 0L)
+  expect_identical(hernia$pooled_own, NA_real_)
+  expect_identical(hernia$ci_lower_own, NA_real_)
+  # The same row backfilled onto the reference's side stands at the rate of
+  # 0 over the reference's own patients, without an interval.
+  abdominal <- surgery[surgery$pro_cat %in% "abdominal_surgery", ]
+  expect_identical(abdominal$n_ref, 0L)
+  expect_identical(abdominal$pooled_ref, 0)
+  expect_true(is.na(abdominal$ci_lower_ref))
+  expect_true(is.na(abdominal$ci_upper_ref))
+})
+
+
+test_that("the benchmark leaves the Access share row empty on the side whose dataset predates it, and fills a category row's rate without an interval", {
+  # The department recorded the Access substance J01CA04, the reference the
+  # substance J01CF04, for which its AWaRe metadata names no category. The
+  # reference's table here stands as a dataset serialized before the Access
+  # share row existed: it holds no row for the not-classified category and
+  # none for the Access share. Both rows are backfilled onto its side at a
+  # count of 0 over its own patient-days. The not-classified row is a rate per
+  # 100 patient-days and fills to that rate of 0, without an interval: the
+  # side is a reference's, and a reference's pooled 0 has no interval
+  # (§13.1.4 item 2); the Access share counts substance-days over
+  # substance-days, so no Poisson rate over patient-days belongs in it and its
+  # backfilled state stays empty.
+  own_ds <- make_calc_test_ds()
+  ref_ds <- make_calc_test_ds()
+  ref_ds$substanceDays$substance_code <- "J01CF04"
+  own <- calculate_reference_data(own_ds, use_cache = FALSE)
+  ref <- calculate_reference_data(ref_ds, use_cache = FALSE)
+  stored <- ref$usage_density_rate_table
+  ref$usage_density_rate_table <- stored[
+    !stored$factor %in% c("access_share", "nc"), ]
+
+  joined <- get_benchmark_data(own = own, ref = ref)$usage_density_rate_table
+
+  share <- joined[joined$factor %in% "access_share", ]
+  expect_equal(nrow(share), 1L)
+  expect_identical(share$n_own, 9L)
+  expect_identical(share$pooled_own, 100)
+  expect_true(is.na(share$ci_lower_own))
+  expect_identical(share$n_ref, 0L)
+  expect_true(is.na(share$pooled_ref))
+  expect_true(is.na(share$ci_lower_ref))
+  expect_true(is.na(share$ci_upper_ref))
+
+  nc <- joined[joined$factor %in% "nc", ]
+  expect_equal(nrow(nc), 1L)
+  expect_identical(nc$n_ref, 0L)
+  expect_identical(nc$pooled_ref, 0)
+  expect_true(is.na(nc$ci_lower_ref))
+  expect_true(is.na(nc$ci_upper_ref))
+})
+
+test_that("the benchmark's n_any_antibiotic reads each side's own count on the backfilled rows too", {
+  # The department used J01CA04 only; the reference recorded J01CR02. Each
+  # side's count of patients given any antibiotic is the same in every row
+  # of the joined table, the rows backfilled from the other dataset's table
+  # included: the column counts the dataset, not the row (API design
+  # §13.7).
+  mk <- function(code) {
+    ds <- make_calc_test_ds()
+    ds$substanceDays$substance_code <- code
+    ds
+  }
+  own <- calculate_department_data(mk("J01CA04"), use_cache = FALSE)
+  ref <- calculate_reference_data(mk("J01CR02"), use_cache = FALSE)
+  ant <- get_benchmark_data(own = own, ref = ref)$antibiotic_utilization_table
+
+  expect_gt(unique(own$antibiotic_utilization_table$n_any_antibiotic), 0L)
+  expect_equal(unique(ant$n_any_antibiotic_own),
+               unique(own$antibiotic_utilization_table$n_any_antibiotic))
+  expect_equal(unique(ant$n_any_antibiotic_ref),
+               unique(ref$antibiotic_utilization_table$n_any_antibiotic))
+})
+
+test_that("the benchmark's n_any_antibiotic reads 0 for a side whose antibiotic utilization table holds no row", {
+  # The department recorded no antibiotic at all, so its utilization table
+  # stands empty; the reference's rows join onto it. A side whose table
+  # holds no row had no patient given any antibiotic, and its column reads
+  # 0 in every row, the reference's own count beside it unchanged.
+  own_ds <- make_calc_test_ds()
+  own_ds$substanceDays <- own_ds$substanceDays[0L, ]
+  own <- calculate_department_data(own_ds, use_cache = FALSE)
+  ref <- calculate_reference_data(make_calc_test_ds(), use_cache = FALSE)
+  expect_equal(nrow(own$antibiotic_utilization_table), 0L)
+  ant <- get_benchmark_data(own = own, ref = ref)$antibiotic_utilization_table
+
+  expect_gt(nrow(ant), 0L)
+  expect_true(all(ant$n_any_antibiotic_own == 0L))
+  expect_equal(unique(ant$n_any_antibiotic_ref),
+               unique(ref$antibiotic_utilization_table$n_any_antibiotic))
 })

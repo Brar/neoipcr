@@ -503,6 +503,43 @@ test_that("a withheld antibiotic row keeps its display label, row type, and AWaR
   expect_error(neoipcr:::check_neoipcr_rep_ds(own), NA)
 })
 
+test_that("withholding every antibiotic row of a side leaves its backfilled counts empty", {
+  # The backfill of a side's lacking rows takes the count of patients given
+  # any antibiotic that the side's held rows show, or 0 where its table holds
+  # no row at all. A side whose every row is withheld shows no count: the
+  # withholding blanks it before the join, and the mask that follows blanks
+  # only the withheld rows. The backfilled rows must then read an empty count,
+  # as their shares already do, not the 0 of a dataset that gave no patient an
+  # antibiotic (API design §13.7). Drop the department's substance row and
+  # withhold the row it keeps: the row only the reference holds is the probe.
+  ds <- make_calc_test_ds()
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  aur <- own$antibiotic_utilization_table
+  own$antibiotic_utilization_table <-
+    aur[as.character(aur$row_id) != "J01CA04", ]
+  aur <- own$antibiotic_utilization_table
+  for (i in seq_len(nrow(aur)))
+    own <- withhold_cells(
+      own, "antibiotic_utilization_table",
+      keys = c(row_id = as.character(aur$row_id[i]),
+               atc5_group = as.character(aur$atc5_group[i])))
+  ant <- get_benchmark_data(own = own, ref = ref)$antibiotic_utilization_table
+
+  k <- which(as.character(ant$row_id) == "J01CA04")
+  expect_length(k, 1L)
+  expect_true(is.na(ant$n_any_antibiotic_own[k]))
+  # The share and its bounds on that row are empty in the plain read too;
+  # the withheld count must not leave a 0 denominator beside them.
+  expect_true(is.na(ant$pooled_share_own[k]))
+  expect_true(is.na(ant$ci_lower_share_own[k]))
+  expect_true(is.na(ant$ci_upper_share_own[k]))
+  # The reference side is unaffected: its rows are not withheld, and it
+  # reports its own count in the backfilled row.
+  expect_equal(ant$n_any_antibiotic_ref[k],
+               unique(ref$antibiotic_utilization_table$n_any_antibiotic))
+})
+
 test_that("the withheld check refuses a whole figure whose measures survive, apart from the blanking", {
   # The invariant the check guards, asserted independently of the blanking rule:
   # a whole-figure mark placed without blanking leaves the quartiles and the min
@@ -932,20 +969,28 @@ test_that("withholding a reference incidence count and lower bound keeps its rea
   expect_equal(merged[[idr]]$ci_upper_ref[k], plain[[idr]]$ci_upper_ref[pk])
 })
 
-test_that("a reference row the reference genuinely lacks goes through the zero-event fill and arrives flagged without an interval", {
-  # The withheld marker's job is to spare a row whose count is withheld from the
-  # zero-event fill, not a row the reference does not report. Drop a row the
-  # department has from the reference: the join backfills its count with 0 - a
-  # row the marker wrongly spared would keep `NA` there - and §13.1.4 item 2
-  # gives a reference's pooled 0 no interval: the fill leaves its limits
-  # missing and flags the row, while a department's 0 keeps its interval
-  # (§13.1.3).
+test_that("a row the reference lacks takes no bounds and a row the department lacks keeps its bounds", {
+  # The withheld marker spares a row whose count or a bound is
+  # withheld from the zero-event fill, and nothing else: a row either
+  # side genuinely lacks keeps what the plain merge backfills for it -
+  # the marker's job is to spare a withheld row, not a row the other
+  # side does not report. §13.1.4 item 2 gives a reference's pooled 0
+  # no interval, leaving its limits missing and the row flagged, while
+  # a department's 0 keeps its interval (§13.1.3).
+  # Case 1 drops a reported row from the reference, case 2 the same
+  # row from the department's dataset, and each pins the lacking
+  # side's zero count and its bounds, so case 1 fails if the reference
+  # side ever gets the fill and case 2 if the marker wrongly exempts
+  # a row the dataset lacks.
   ds <- make_calc_test_ds()
   idr <- "incidence_density_rate_table"
   own <- calculate_department_data(ds, use_cache = FALSE)
   ref <- calculate_reference_data(ds, use_cache = FALSE)
-  ref[[idr]] <- ref[[idr]][as.character(ref[[idr]]$inf) != "si", ]
-  plain <- get_benchmark_data(own = own, ref = ref)
+  # Case 1: a reference's backfilled 0 is a pooled 0, which has no interval
+  # (API design §13.1.4 item 2): both bounds stay empty.
+  ref_lacks <- ref
+  ref_lacks[[idr]] <- ref_lacks[[idr]][as.character(ref_lacks[[idr]]$inf) != "si", ]
+  plain <- get_benchmark_data(own = own, ref = ref_lacks)
   k <- which(plain[[idr]]$inf == "si")
   expect_length(k, 1L)
   expect_equal(plain[[idr]]$n_ref[k], 0L)
@@ -953,6 +998,48 @@ test_that("a reference row the reference genuinely lacks goes through the zero-e
   expect_true(is.na(plain[[idr]]$ci_upper_ref[k]))
   expect_true(plain[[idr]]$no_interval_ref[k])
   expect_true(plain[[idr]]$sparse_data_ref[k])
+
+  # Case 2: the fill gives a department's backfilled 0 its zero-event
+  # bounds, and the withheld marker must not spare a row the dataset lacks.
+  own_lacks <- own
+  own_lacks[[idr]] <- own_lacks[[idr]][as.character(own_lacks[[idr]]$inf) != "si", ]
+  plain <- get_benchmark_data(own = own_lacks, ref = ref)
+  k <- which(plain[[idr]]$inf == "si")
+  expect_length(k, 1L)
+  expect_equal(plain[[idr]]$n_own[k], 0L)
+  expect_equal(plain[[idr]]$ci_lower_own[k], 0)
+  expect_gt(plain[[idr]]$ci_upper_own[k], 0)
+})
+
+test_that("withholding the department's share counts keeps its real upper share", {
+  # The zero-share fill of the antibiotic table reads a row whose share the
+  # department withholds like a row the department lacks: the join's
+  # replace_na() sets the blanked n_receiving to 0 and the withheld share is
+  # missing. The withheld marker must keep the fill off that row, as it does
+  # in fix_zero_event_ci(): the bounds the withholding left stand keep the
+  # plain merge's values, not the zero-event bound of 0 of the side's 3
+  # patients given any antibiotic.
+  ds <- make_calc_test_ds()
+  aud <- "antibiotic_utilization_table"
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  plain <- get_benchmark_data(own = own, ref = ref)
+  pk <- which(as.character(plain[[aud]]$row_id) == "J01CA04")
+  expect_length(pk, 1L)
+  expect_equal(plain[[aud]]$n_any_antibiotic_own[pk], 3L)
+  expect_equal(plain[[aud]]$ci_upper_share_own[pk], 100)
+  withheld <- withhold_cells(own, aud, part = "n_receiving",
+                             keys = c(row_id = "J01CA04"))
+  withheld <- withhold_cells(withheld, aud, part = "pooled_share",
+                             keys = c(row_id = "J01CA04"))
+  withheld <- withhold_cells(withheld, aud, part = "ci_lower_share",
+                             keys = c(row_id = "J01CA04"))
+  merged <- get_benchmark_data(own = withheld, ref = ref)
+  k <- which(as.character(merged[[aud]]$row_id) == "J01CA04")
+  expect_true(is.na(merged[[aud]]$n_receiving_own[k]))
+  expect_true(is.na(merged[[aud]]$pooled_share_own[k]))
+  expect_true(is.na(merged[[aud]]$ci_lower_share_own[k]))
+  expect_equal(merged[[aud]]$ci_upper_share_own[k], 100)
 })
 
 test_that("the builders' added zero-event rows keep their bounds on the department's side and arrive flagged on the reference's", {

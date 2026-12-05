@@ -30,18 +30,20 @@ a department's own full share keeps its limits),
 and \code{df_low},
 with \code{few_patients} and \code{n_contributing_patients} only meaningful in a
 department's own table; with \code{include_quartiles} the quartiles of the
-rate over the departments with some infection of the type followed up
-(\code{q1}, \code{q2}, and \code{q3}) and their order-statistic
-intervals \code{q1_ci_lower} to \code{q3_ci_upper} (an open side \code{NA} with its
-flag among \code{q1_ci_lower_open} to \code{q3_ci_upper_open} TRUE), the
-\code{q1_zero_note}, and the department counts \code{zero_departments} and
-\code{entering_departments}; \code{followup_n}, the infections followed up;
-\code{total_n}, all infections of the type; \code{followup_pooled}, the share
-followed up, in percent; and with \code{include_quartiles} the quartiles of
-the departments' follow-up shares (\code{followup_q1}, \code{followup_q2},
-\code{followup_q3}) over the departments with at least 5 infections of the
-type - one that followed none up enters at share 0 -, \code{NA} with fewer
-than 5 such departments.
+rate (\code{q1}, \code{q2}, and \code{q3}) over the departments with at least 5 of the
+type's infections followed up - one whose follow-up of the type is
+below that minimum leaves, and one that followed enough up but saw no
+secondary BSI enters at share 0 - and their order-statistic intervals
+\code{q1_ci_lower} to \code{q3_ci_upper} (an open side \code{NA} with its flag among
+\code{q1_ci_lower_open} to \code{q3_ci_upper_open} TRUE), the \code{q1_zero_note},
+and \code{quartile_departments}, which counts the departments that enter
+them whether or not they are shown; \code{followup_n}, the infections
+followed up; \code{total_n}, all infections of the type; \code{followup_pooled},
+the share followed up, in percent; and with \code{include_quartiles} the
+quartiles of the departments' follow-up shares (\code{followup_q1},
+\code{followup_q2}, \code{followup_q3}) over the departments with at least 5
+infections of the type - one that followed none up enters at share 0 -,
+\code{NA} with fewer than 5 such departments.
 }
 \description{
 Each row is the share of the NECs, pneumonias, or SSIs followed up for a

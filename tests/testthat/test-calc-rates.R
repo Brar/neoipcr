@@ -123,7 +123,7 @@ test_that("each secondary-BSI rate carries the share of the type's infections fo
   # A type without infections has nothing to follow up.
   nec <- pooled[pooled$event_type_key == "nec", ]
   expect_equal(nec$total_n, 0L)
-  expect_true(is.nan(nec$followup_rate))
+  expect_identical(nec$followup_rate, NA_real_)
 
   by_dept <- neoipcr:::get_secondary_bsi_rates(
     ds, group_cols = "enrollment_department_key", use_cache = FALSE) |>
@@ -134,7 +134,7 @@ test_that("each secondary-BSI rate carries the share of the type's infections fo
   expect_equal(by_dept$followup_n, c(1L, 1L, 0L))
   expect_equal(by_dept$followup_rate, c(50, 100, 0))
   expect_equal(by_dept$n, c(1L, 0L, 0L))
-  expect_equal(by_dept$rate, c(100, 0, NaN))
+  expect_identical(by_dept$rate, c(100, 0, NA_real_))
 })
 
 test_that("an infection recorded outside its stay counts for the stay's department", {
@@ -227,6 +227,22 @@ test_that("a dataset without infections counts zero for every stay's department"
     ds, group_cols = "event_department_key", use_cache = FALSE)
   expect_equal(recording$event_department_key, c(1L, 2L))
   expect_equal(recording$n, c(0L, 0L))
+})
+
+test_that("a device-associated rate over 0 device-days stands empty", {
+  # The stay's sepsis counts as CVC-associated while no stay recorded a
+  # CVC day: that row's rate over no device exposure stands empty, where
+  # the other devices' rates read their 0 infections over the days their
+  # stays hold.
+  ds <- make_risk_time_test_ds(patient_days = c(10L, 15L))
+  ds$surveillanceEndData$cvc_days <- 0L
+  rates <- neoipcr:::get_dev_ass_incidence_density_rates(
+    ds, use_cache = FALSE)
+  cvc <- rates[rates$dev == "cvc", ]
+  expect_equal(cvc$n, 1L)
+  expect_equal(cvc$days, 0L)
+  expect_identical(cvc$rate, NA_real_)
+  expect_equal(rates$rate[rates$dev == "pvc"], 0)
 })
 
 test_that("grouping by the recording side counts and frames on what was recorded", {
