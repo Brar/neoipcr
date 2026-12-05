@@ -179,16 +179,17 @@ test_that("the incidence densities count the sepsis kinds by the culture and the
   kind_n <- function(department, inf)
     r$n[r$enrollment_department_key == department & r$inf == inf]
 
-  # Of the eight sepsis five name a recognized pathogen — E. coli, S. aureus
-  # beside a commensal, none named at all, a code the list lacks, and "Not
-  # listed" beside "Unidentifiable", which the list carries unflagged — one
-  # names only a common commensal, and two carry no positive culture: the
-  # recorded culture-negative and the form left without the culture item.
-  # The kinds add up to the parent.
-  expect_equal(kind_n(1L, "bsi"), 8L)
-  expect_equal(kind_n(1L, "bsi_recognized"), 5L)
+  # Of the nine sepsis seven name a recognized pathogen — E. coli, S. aureus
+  # beside a commensal, none named at all twice, a code the list lacks, a
+  # commensal beside a code the list lacks, and "Not listed" beside
+  # "Unidentifiable", which the list carries unflagged — one names only a
+  # common commensal, and one carries no positive culture: the form with the
+  # culture item checked, which is also how a culture without any blood
+  # culture reads. The kinds add up to the parent.
+  expect_equal(kind_n(1L, "bsi"), 9L)
+  expect_equal(kind_n(1L, "bsi_recognized"), 7L)
   expect_equal(kind_n(1L, "bsi_commensal"), 1L)
-  expect_equal(kind_n(1L, "bsi_clinical"), 2L)
+  expect_equal(kind_n(1L, "bsi_clinical"), 1L)
   expect_equal(kind_n(1L, "bsi_recognized") + kind_n(1L, "bsi_commensal") +
                  kind_n(1L, "bsi_clinical"), kind_n(1L, "bsi"))
   # Bowel necrosis, intestinal pneumatosis at surgery, and a
@@ -202,12 +203,13 @@ test_that("the incidence densities count the sepsis kinds by the culture and the
   # The parent types and the composite stand as before.
   expect_equal(kind_n(1L, "hap"), 1L)
   expect_equal(kind_n(1L, "si"), kind_n(1L, "bsi") + kind_n(1L, "hap"))
-  # The two positive cultures the list cannot classify — the one naming no
-  # agent and the one naming a code it lacks — count on the bsi row; "Not
-  # listed" and "Unidentifiable" the list carries and classifies.
+  # The four positive cultures the list cannot classify — the two naming no
+  # agent, the one naming a code it lacks, and the one naming a commensal
+  # beside a code it lacks — count on the bsi row; "Not listed" and
+  # "Unidentifiable" the list carries and classifies.
   expect_equal(r$unclassified[r$enrollment_department_key == 1L &
-                                r$inf == "bsi"], 2L)
-  expect_equal(sum(r$unclassified), 2L)
+                                r$inf == "bsi"], 4L)
+  expect_equal(sum(r$unclassified), 4L)
   # Every kind holds a row for every department, at 0 where the department
   # holds none of the kind.
   expect_equal(nrow(r), 4L * 9L)

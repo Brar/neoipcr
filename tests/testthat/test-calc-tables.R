@@ -86,6 +86,7 @@ test_that("the infectious-agent table builders refuse pseudonymized events, and 
   ds <- calc_ds
   ds$metadata$dataset_options$include_event <- "pseudo"
   needs_full_events <- c(
+    "get_incidence_density_rate_table",
     "get_infectious_agent_detection_rate_per_inf_type_table",
     "get_infectious_agent_detection_rate_per_agent_table",
     "get_infectious_agent_detection_rate_per_agent_table over the full ontology",
@@ -499,10 +500,10 @@ test_that("the incidence-density table carries the sepsis and NEC kinds and the 
                  "bsi_clinical", "hap", "nec", "nec_surgical",
                  "nec_medical"))
   n_of <- function(inf) result$n[result$inf == inf]
-  expect_equal(n_of("bsi"), 8L)
-  expect_equal(n_of("bsi_recognized"), 5L)
+  expect_equal(n_of("bsi"), 9L)
+  expect_equal(n_of("bsi_recognized"), 7L)
   expect_equal(n_of("bsi_commensal"), 1L)
-  expect_equal(n_of("bsi_clinical"), 2L)
+  expect_equal(n_of("bsi_clinical"), 1L)
   expect_equal(n_of("nec"), 5L)
   expect_equal(n_of("nec_surgical"), 3L)
   expect_equal(n_of("nec_medical"), 2L)
@@ -512,7 +513,7 @@ test_that("the incidence-density table carries the sepsis and NEC kinds and the 
                1 / 400 * 1000, tolerance = 0.01)
   # The unclassified count rides only on the bsi row: one row of the nine
   # carries it, the other eight hold NA.
-  expect_equal(result$n_agent_unclassified[result$inf == "bsi"], 2L)
+  expect_equal(result$n_agent_unclassified[result$inf == "bsi"], 4L)
   expect_equal(sum(is.na(result$n_agent_unclassified)), 8L)
   # The kinds enter the quartiles on the same footing as their parents: the
   # table counts each row's quartiles over the departments holding enough
@@ -521,6 +522,35 @@ test_that("the incidence-density table carries the sepsis and NEC kinds and the 
   q <- get_incidence_density_rate_table(make_infection_kinds_test_ds(),
     include_quartiles = TRUE, use_cache = FALSE)
   expect_equal(q$quartile_departments, rep(4L, 9L))
+})
+
+test_that("the kinds' quartiles show where their counts carry them past the gate", {
+  # Five departments of 100 patient-days each, eight sepsis among them and a
+  # pneumonia in the first: every department enters every row's quartiles.
+  q <- get_incidence_density_rate_table(
+    make_infection_kinds_quartiles_test_ds(), use_cache = FALSE)
+  row <- function(inf) q[q$inf == inf, ]
+  expect_equal(q$quartile_departments, rep(5L, 9L))
+  # The sepsis (three, two, one, one, one infections per department), the
+  # recognized-pathogen sepses (two, two, none, one, one), and the composite
+  # (four, two, one, one, one) pass the gate; over 100 patient-days each,
+  # their rates per 1000 patient-days quartile at 10, 10, 20.
+  for (inf in c("bsi", "bsi_recognized", "si")) {
+    expect_equal(row(inf)$q1, 10, tolerance = 1e-8)
+    expect_equal(row(inf)$q2, 10, tolerance = 1e-8)
+    expect_equal(row(inf)$q3, 20, tolerance = 1e-8)
+    expect_false(is.na(row(inf)$q1_ci_lower))
+  }
+  # The lone commensal, the lone recorded culture-negative, the pneumonia,
+  # and the NEC rows without infections fall below the gate, quartiles and
+  # intervals `NA` though their departments enter.
+  for (inf in c("bsi_commensal", "bsi_clinical", "hap", "nec",
+                "nec_surgical", "nec_medical")) {
+    expect_true(is.na(row(inf)$q1))
+    expect_true(is.na(row(inf)$q2))
+    expect_true(is.na(row(inf)$q3))
+    expect_true(is.na(row(inf)$q1_ci_lower))
+  }
 })
 
 # --- Patients exposed and their days of exposure ---

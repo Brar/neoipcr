@@ -829,19 +829,25 @@ get_secondary_bsi_rates <- function(x, group_cols = NULL, use_cache = TRUE) {
 
 # Each sepsis of `x` by `event_key` with its `kind` for the incidence-density
 # table:
-# `kind` is `bsi_clinical` where the form's single culture item "No positive
-# blood culture" is answered or left unanswered, so only `no_pos_culture`
-# FALSE holds a positive culture; of the culture-positive sepses, `kind` is
-# `bsi_recognized` where an own slot (`secondary_bsi` FALSE) names an agent
-# the infectious-agent list carries unflagged, `bsi_commensal` where an own
-# slot names one the list flags as a common commensal and none it carries
-# unflagged, and otherwise again `bsi_recognized` — the culture positive
-# without an agent named, or with codes only the list lacks — which is when
-# `unclassified` is TRUE: the recognized-pathogen count then holds sepses the
+# The form's single culture item "No positive blood culture" is a `TRUE_ONLY`
+# data element the import stores as `TRUE` or `NA`: `kind` is `bsi_clinical`
+# where it is checked — the recorded culture-negative, which is also how a
+# blood culture without result reads, the form not telling the two apart. Of
+# the culture-positive sepses, `kind` is `bsi_recognized` where an own slot
+# (`secondary_bsi` FALSE) names an agent the infectious-agent list carries
+# unflagged, again `bsi_recognized` where one holds a code the list lacks —
+# an agent it cannot classify is a recognized pathogen —,
+# `bsi_commensal` where an own slot names one the list flags as a common
+# commensal and none it carries unflagged or lacks, and otherwise again
+# `bsi_recognized`, the culture positive without an agent named at all.
+# `unclassified` is TRUE whenever the culture is positive and the sepsis
+# names no agent the list carries unflagged, yet either holds a code the list
+# lacks or names none: the recognized-pathogen count then holds sepses the
 # list's flags say nothing about. "Not listed" and "Unidentifiable" the list
 # carries unflagged, so they name a recognized pathogen and classify. An
 # event without a sepsis form row reads as a form with the item blank, and a
-# dataset whose forms carry no such item classifies every sepsis clinical.
+# dataset whose forms carry no such item classifies every sepsis as having a
+# positive culture.
 .bsi_infection_kinds <- function(x) {
   named_own <- classify_infectious_agent_findings(x$infectiousAgentFindings) |>
     dplyr::filter(.data$secondary_bsi %in% FALSE) |>
@@ -852,6 +858,7 @@ get_secondary_bsi_rates <- function(x, group_cols = NULL, use_cache = TRUE) {
     dplyr::summarise(
       names_known_unflagged = any(.data$known & !.data$common_commensal),
       names_known_flagged = any(.data$known & .data$common_commensal),
+      names_unlisted = any(!.data$known),
       .groups = "drop")
   no_pos <- if ("no_pos_culture" %in% names(x$sepsisData))
     dplyr::select(x$sepsisData, "event_key", "no_pos_culture") else
@@ -864,14 +871,16 @@ get_secondary_bsi_rates <- function(x, group_cols = NULL, use_cache = TRUE) {
     dplyr::mutate(
       names_known_unflagged = dplyr::coalesce(.data$names_known_unflagged, FALSE),
       names_known_flagged = dplyr::coalesce(.data$names_known_flagged, FALSE),
-      culture_positive = .data$no_pos_culture %in% FALSE,
+      names_unlisted = dplyr::coalesce(.data$names_unlisted, FALSE),
+      culture_positive = !dplyr::coalesce(.data$no_pos_culture, FALSE),
       kind = dplyr::case_when(
         !.data$culture_positive ~ "bsi_clinical",
         .data$names_known_unflagged ~ "bsi_recognized",
+        .data$names_unlisted ~ "bsi_recognized",
         .data$names_known_flagged ~ "bsi_commensal",
         .default = "bsi_recognized"),
       unclassified = .data$culture_positive & !.data$names_known_unflagged &
-        !.data$names_known_flagged) |>
+        (.data$names_unlisted | !.data$names_known_flagged)) |>
     dplyr::select("event_key", "kind", "unclassified")
 }
 
@@ -888,10 +897,11 @@ get_secondary_bsi_rates <- function(x, group_cols = NULL, use_cache = TRUE) {
   held <- intersect(surgical_items, names(x$necData))
   surgical <- if (length(held) > 0L)
     x$necData |>
-      dplyr::transmute(
+      dplyr::mutate(
         event_key = .data$event_key,
         surgical = dplyr::if_any(
-          tidyselect::all_of(held), \(v) v %in% TRUE)) else
+          tidyselect::all_of(held), \(v) v %in% TRUE),
+        .keep = "none") else
     tibble::tibble(event_key = integer(), surgical = logical())
   x$events |>
     dplyr::filter(.data$event_type_key == "nec") |>

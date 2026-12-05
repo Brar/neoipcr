@@ -10,7 +10,9 @@ get_incidence_density_rate_table(x, use_cache = TRUE, include_quartiles = TRUE)
 \arguments{
 \item{x}{The data set which can be either a neoipcr_ds or a neoipcr_rep_ds
 object. In case of a neoipcr_rep_ds it has to be a neoipcr_ref_ds if
-include_quartiles is TRUE.}
+include_quartiles is TRUE. A \code{neoipcr_ds} must be imported with
+\code{include_event = "full"}: the sepsis kinds read each finding's
+\code{pathogen_key}, which the pseudonymized tier leaves out.}
 
 \item{use_cache}{Use the cache. Ignored if x is a neoipcr_rep_ds object}
 
@@ -25,7 +27,7 @@ divided into recognized pathogen, common commensal, and clinical
 sepsis row, and the NEC divided into its surgical and medical forms
 (\code{nec_surgical}, \code{nec_medical}), which add up to the NEC row. \code{n}, the
 infections; \code{n_agent_unclassified}, on the sepsis row only, the positive
-cultures whose named infectious agent the infectious-agent list cannot
+cultures whose infectious agent the infectious-agent list cannot
 classify, \code{NA} on the other rows; \code{pooled}, the rate per 1000
 patient-days, and its Poisson interval (\code{ci_lower}, \code{ci_upper}). With
 \code{include_quartiles}, the departments' quartiles (\code{q1}, \code{q2}, \code{q3}) and

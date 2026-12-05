@@ -1381,7 +1381,9 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
 #'
 #' @param x The data set which can be either a neoipcr_ds or a neoipcr_rep_ds
 #'  object. In case of a neoipcr_rep_ds it has to be a neoipcr_ref_ds if
-#'  include_quartiles is TRUE.
+#'  include_quartiles is TRUE. A `neoipcr_ds` must be imported with
+#'  `include_event = "full"`: the sepsis kinds read each finding's
+#'  `pathogen_key`, which the pseudonymized tier leaves out.
 #' @param use_cache Use the cache. Ignored if x is a neoipcr_rep_ds object
 #' @param include_quartiles Include quartile columns (q1, q2, q3) in the output.
 #'  Set to FALSE for department-level reports to simplify output.
@@ -1393,7 +1395,7 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
 #'  sepsis row, and the NEC divided into its surgical and medical forms
 #'  (`nec_surgical`, `nec_medical`), which add up to the NEC row. `n`, the
 #'  infections; `n_agent_unclassified`, on the sepsis row only, the positive
-#'  cultures whose named infectious agent the infectious-agent list cannot
+#'  cultures whose infectious agent the infectious-agent list cannot
 #'  classify, `NA` on the other rows; `pooled`, the rate per 1000
 #'  patient-days, and its Poisson interval (`ci_lower`, `ci_upper`). With
 #'  `include_quartiles`, the departments' quartiles (`q1`, `q2`, `q3`) and
@@ -1410,7 +1412,7 @@ get_incidence_density_rate_table <- function(
     x, use_cache = TRUE, include_quartiles = TRUE) {
   cache_key <- "incidence_density_rate_table"
   if(!is.null(r <- x |> check_ds_and_try_get_table(
-    cache_key, use_cache, include_quartiles)))
+    cache_key, use_cache, include_quartiles, include_event = "full")))
     return(r)
 
   # The pooled rates and the departments' quartiles over patient-days: every

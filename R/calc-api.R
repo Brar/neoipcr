@@ -976,7 +976,12 @@ get_benchmark_data <- function(...) {
           output$incidence_density_rate_table |>
           dplyr::full_join(tbl, dplyr::join_by("inf")) |>
           dplyr::mutate(
-            dplyr::across(dplyr::starts_with("n_"), ~tidyr::replace_na(.x, 0)),
+            # `n_agent_unclassified` stands out: its `NA` on the rows other
+            # than the sepsis is documented, so the zero fill skips it.
+            dplyr::across(
+              c(dplyr::starts_with("n_"),
+                -dplyr::starts_with("n_agent_unclassified")),
+              ~tidyr::replace_na(.x, 0)),
             dplyr::across(
               c(dplyr::starts_with("pooled_"), dplyr::starts_with("q"),
                 dplyr::starts_with("ci_lower_"), dplyr::starts_with("ci_upper_")),
@@ -1706,7 +1711,7 @@ rate_definition_versions <- c(
   patients_exposed_table = 1L,
   antibiotic_utilization_table = 1L,
   surgery_rate_table = 1L,
-  incidence_density_rate_table = 2L,
+  incidence_density_rate_table = 1L,
   dev_ass_incidence_density_rate_table = 1L,
   n_infections = 1L,
   infectious_agent_detection_rate_per_agent_table = 1L,

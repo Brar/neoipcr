@@ -208,7 +208,7 @@ The four main classes span two shapes: dataset lists (`neoipcr_ds`, `neoipcr_rep
 - Computed via `calculate_department_data()`. Requires `include_patient`, `include_enrollment`, and `include_department` each at `"pseudo"` or `"full"`, and `include_event` at `"full"`: the infectious-agent figures read the findings' `pathogen_key` and `secondary_bsi`, which the `"pseudo"` tier leaves out because a rare infectious agent can single out a patient. Another dataset is refused with an error of class `neoipcr_unmet_import_options`.
 - `secondary_bsi_rate_table` also carries, beside each rate, the infections followed up for a secondary BSI (`followup_n`), all infections of the type (`total_n`), and the share followed up (`followup_pooled`).
 - `patients_exposed_table` gives one row per exposure factor (`factor`) and measure (`measure`): the `patients_exposed` share of the patients with at least one day of the factor over all patients, in percent, and the `mean_days` days of the factor over those exposed patients. The mean days carry no interval — `ci_lower` and `ci_upper` are `NA`, and so are the intervals of their quartiles: a Poisson interval on the exposed patients as exposures would treat every day of one stay as an independent event.
-- `incidence_density_rate_table` carries the sepsis kinds `bsi_recognized`, `bsi_commensal`, and `bsi_clinical` and the NEC kinds `nec_surgical` and `nec_medical`, the kinds of each type adding up to that type's row (§13.3). Its `n_agent_unclassified` column, filled on the `bsi` row alone and `NA` on the others, counts the positive cultures whose named infectious agent the list cannot classify.
+- `incidence_density_rate_table` carries the sepsis kinds `bsi_recognized`, `bsi_commensal`, and `bsi_clinical` and the NEC kinds `nec_surgical` and `nec_medical`, the kinds of each type adding up to that type's row (§13.3). Its `n_agent_unclassified` column, filled on the `bsi` row alone and `NA` on the others, counts the positive cultures whose infectious agent the list cannot classify (§13.3).
 - `infectious_agent_detection_rate_per_inf_type_table` has the rows `bsi`, `hap`, and `ssi` (`inf`), none for NEC and none for all types together (§13.8.4). Each gives two shares: the share positive among the tested (`n` over `tested`, `pooled`, `ci_lower`, `ci_upper`) and the share tested (the tested over `total`, every infection of the type; `tested_pooled`, `tested_ci_lower`, `tested_ci_upper`). The share tested is `NA` for `bsi`, whose form does not record whether a blood culture was taken and whose `tested` and `total` both count every episode.
 - Summary counts inherit the user's `dataset_options` (display-purpose metadata).
 - Result tables carry pooled-rate + CI only — no department-level distribution statistics.
@@ -1646,8 +1646,9 @@ pathogen and a common commensal counts with the recognized pathogen; the common 
 NeoIPC infectious-agent list marks as such, an infectious agent taking the flag from the nearest one on its path to
 the root, its own included (§13.1.7). "Not listed" (`Id` 0) and "Unidentifiable" (`Id` 3561) count as recognized
 pathogens, as the list has them, and so does a positive culture whose infectious agent the list cannot classify, its
-slots holding only codes the list lacks or naming none, whose number the `bsi` row gives in `n_agent_unclassified`
-and the recognized pathogen's footnote states, leaving it out where the count is absent. Clinical sepsis includes
+slots holding no code the list carries unflagged while holding a code it lacks or naming none, whose number the `bsi`
+row gives in `n_agent_unclassified` and the recognized pathogen's footnote states, leaving it out where the count is
+absent. Clinical sepsis includes
 sepsis without a blood culture, which the form cannot tell from a negative one. Surgical NEC is an NEC whose form
 records `NEOIPC_NEC_BOWEL_NECROSIS`, `NEOIPC_NEC_PNEUMATOSIS_INTESTINALIS_SURG`, or
 `NEOIPC_NEC_PNEUMOPERITONEUM`, the pneumoperitoneum standing in for the intestinal perforation that the form does

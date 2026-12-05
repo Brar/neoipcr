@@ -19,15 +19,14 @@ section above it for the next changes.
   sepsis by its blood culture and by the infectious agent its own slots name:
   a common commensal is one the released NeoIPC infectious-agent list flags
   as such, "Not listed" and "Unidentifiable" count as recognized pathogens as
-  the list has them, and a positive culture naming no agent or only codes the
-  list lacks counts as a recognized pathogen — how many such cultures the
-  sepsis row holds the new `n_agent_unclassified` column says, `NA` on every
-  other row. The rows `nec_surgical` and `nec_medical` divide the NEC by the
+  the list has them, and a positive culture whose infectious agent the list
+  cannot classify counts as a recognized pathogen — how many such cultures
+  the sepsis row holds the new `n_agent_unclassified` column says, `NA` on
+  every other row. The rows `nec_surgical` and `nec_medical` divide the NEC by the
   bowel necrosis, intestinal pneumatosis at surgery, or pneumoperitoneum its
   form notes. The kinds of each type add up to that type's row and take their
-  rates and quartiles over the same patient-days as their parent; the
-  table's rate-definitions version rises to 2, so an older dataset's table
-  of version 1 joins no newer one's. Both calculated datasets carry
+  rates and quartiles over the same patient-days as their parent. Both
+  calculated datasets carry
   `n_patients_with_severe_infection`, the patients with at least one episode
   of sepsis/BSI or pneumonia counted once each whatever their episodes and
   stays, which `get_benchmark_data()` joins suffixed like the department
