@@ -413,19 +413,53 @@ decide_ssi_disclosure <- function(rows) {
     }
   }
 
-  # The overall row and its depths are one block: the depths hold the overall
-  # row's procedures as their own denominator, so the minimum cannot split them
-  # from it. An open overall row prints every depth; a withheld one takes the
-  # printed depths with it, which keeps the printed depths adding up to it; an
+  # A depth holds the overall row's procedures as its own denominator (§13.10.2),
+  # so its counts equal the overall row's — department by department, and in the
+  # counts before the exclusions too. It is exempt from the partition check above,
+  # since the depths ride the overall row rather than partition it; this is the
+  # check that holds that equality, refused here by name as a partition whose
+  # children do not add up is. A real table has no depth empty beside a full one.
+  for (depth in cell_rows[cell_kind == "depth"]) {
+    after <- .ssi_counts_union_mismatch(cell_counts[[overall]], cell_counts[[depth]])
+    if (!is.null(after)) {
+      rlang::abort(
+        paste0(
+          "The depth `", depth, "` has ", after$right,
+          " procedures for department `", after$department,
+          "`, but the overall row has ", after$left, "."),
+        class = "neoipcr_ssi_min_partition",
+        .internal = TRUE)
+    }
+    before <- .ssi_counts_union_mismatch(
+      cell_before_counts[[overall]], cell_before_counts[[depth]])
+    if (!is.null(before)) {
+      rlang::abort(
+        paste0(
+          "The depth `", depth, "` has ", before$right,
+          " procedures before the exclusions for department `",
+          before$department, "`, but the overall row has ", before$left, "."),
+        class = "neoipcr_ssi_min_partition",
+        .internal = TRUE)
+    }
+  }
+
+  # The overall row is this table's total; the depths hold its procedures as their
+  # own denominator, so they cannot split from it. An open overall row prints and
+  # the table proceeds. A withheld overall row withholds every row beneath it that
+  # would otherwise print — its groups, strata, remainders and depths alike —
+  # because a printed one would give the withheld overall row's SSIs back less the
+  # rest, which §13.10.4 forbids: where the overall cell is suppressed, the
+  # reference withholds every figure that counts the SSIs apart. A cell with no
+  # procedure is empty, not suppressed (§13.10.4: an empty cell counts as no
+  # suppressed cell), so it stays empty and shows 0 procedures and no rate. An
   # empty overall row pools and cascades nothing and returns every cell empty,
   # since the partition check above guarantees no cell carries a procedure the
-  # overall row does not. Where the overall cell is withheld, the edition's other
-  # SSI figures are withheld with it — that withholding belongs to the dataset,
-  # not to this table.
+  # overall row does not.
   if (!identical(status[[overall]], "printed")) {
     if (identical(status[[overall]], "withheld")) {
-      depth_rows <- cell_rows[cell_kind == "depth"]
-      status[depth_rows[status[depth_rows] == "printed"]] <- "withheld"
+      print_below <- cell_rows[cell_rows != overall &
+                                 status[cell_rows] == "printed"]
+      status[print_below] <- "withheld"
     }
     return(ssi_result(cell_rows, cell_kind, cell_parent, cell_order, status,
                       is_pool, cell_class))
@@ -522,17 +556,17 @@ decide_ssi_disclosure <- function(rows) {
   # printed cell beneath it whose counts are the withheld one's. A child states
   # its parent only while the printed children of that parent still add up to the
   # parent's own counts, so the descent withholds the fewest while they still do
-  # and leaves the rest printed once they no longer do. Cells are taken
-  # smallest-first among those with which the withheld cells meet the minimum
-  # together, else the fewest, and the withheld procedures are summed over the
-  # deepest held cells only, so a cell and its withheld children are not counted
-  # twice. The withheld cells must then meet the minimum together; when the last
-  # cell that could state them is gone, the cascade stops. No withheld set under
-  # an open overall row can itself reach the minimum: the partition of the cells
-  # into the overall row is verified on entry, so the withheld procedures are a
-  # part of an open row's own and its open cell bounds their union. The depths
-  # never join: they ride the overall block. An overall row that meets the minimum
-  # always prints.
+  # and leaves the rest printed once they no longer do. Each total is then tested
+  # on its own: the withheld cells under one total meet the minimum among their own
+  # topmost roots, and a sibling is withheld — smallest-first among those with which
+  # that family's withheld cells meet the minimum together, else the fewest — so one
+  # total's open union cannot shield another total's exposed cell. The withheld
+  # procedures of a family are summed over its topmost roots only (those with no
+  # withheld ancestor within reach), so a cell and its withheld children are not
+  # counted twice. When a family's withheld cells already meet the minimum together,
+  # it is protected and asks for nothing further; when the last cell that could
+  # state them is gone, the family stops. The depths never join: they ride the
+  # overall block. An overall row that meets the minimum always prints.
   family_of <- function(cell) {
     kind <- cell_kind[[cell]]
     if (identical(kind, "stratum") || identical(kind, "remainder")) {
@@ -548,12 +582,6 @@ decide_ssi_disclosure <- function(rows) {
     if (length(withheld_rows) == 0L) {
       break
     }
-    roots <- ssi_withheld_roots(withheld_rows, cell_parent)
-    root_union <- ssi_union_of_counts(
-      lapply(roots, function(r) cell_counts[[r]]))
-    root_before <- sum(cell_before[roots])
-    meets_together <- identical(
-      ssi_cell_class(root_union, before = root_before), "open")
 
     # A printed child states its withheld parent only while the printed children
     # of that parent still add up to the parent's own counts. Withhold the fewest
@@ -591,31 +619,59 @@ decide_ssi_disclosure <- function(rows) {
       status[taken] <- "withheld"
       next
     }
-    if (meets_together) {
-      break
-    }
-    # No printed child states a withheld cell: withhold the sibling whose family
-    # total closes on it, smallest-first among those that let the withheld cells
-    # meet the minimum together, else the fewest.
-    families <- unique(stats::na.omit(vapply(withheld_rows, family_of,
-                                             character(1L))))
-    candidates <- character(0)
+    # No printed child states a withheld cell. Each total is then tested on its
+    # own: the withheld cells under one total meet the minimum among their own
+    # topmost roots, not over the withheld cells of an unrelated total, so a
+    # group's withheld strata neither judge another group's exposure nor shield it.
+    # For every total not yet protected, take the sibling that lets that family's
+    # withheld cells meet the minimum together — the smallest such, or the fewest
+    # where none would — and withhold the smallest of those chosen cells over all
+    # the unprotected totals. A depth is never a sibling: it rides the overall
+    # block, never a family's total, and the depths must always add up to it.
+    fam_of <- vapply(withheld_rows, family_of, character(1L))
+    families <- unique(fam_of[!is.na(fam_of)])
+    take <- NA_character_
+    take_size <- Inf
     for (family in families) {
+      # Only a printed total can be stated by one of its printed children, so
+      # only a printed family asks for a sibling. A withheld cell under an
+      # already-withheld group folds into that group's own root — the descent
+      # above, not a sibling withhold, handles what its printed children still
+      # state — and withholding a sibling of a total nobody prints recovers
+      # nothing and can strip an open cell the parent's suppression already hid.
+      if (!identical(status[[family]], "printed")) {
+        next
+      }
+      fam_cells <- withheld_rows[which(fam_of == family)]
+      fam_roots <- ssi_withheld_roots(fam_cells, cell_parent)
+      fam_union <- ssi_union_of_counts(
+        lapply(fam_roots, function(r) cell_counts[[r]]))
+      fam_before <- sum(cell_before[fam_roots])
+      if (identical(ssi_cell_class(fam_union, before = fam_before), "open")) {
+        next
+      }
       kids <- children[[family]]
       if (is.null(kids)) {
         next
       }
-      printed_kids <- kids[status[kids] == "printed" &
-                             cell_class[kids] != "empty"]
-      candidates <- c(candidates, printed_kids)
+      candidates <- kids[status[kids] == "printed" &
+                           cell_class[kids] != "empty" &
+                           cell_kind[kids] != "depth"]
+      if (length(candidates) == 0L) {
+        next
+      }
+      pick <- ssi_pick_to_meet(
+        fam_union, candidates, cell_order[candidates],
+        lapply(candidates, function(r) cell_counts[[r]]))
+      pick_size <- sum(cell_counts[[pick]])
+      if (pick_size < take_size) {
+        take <- pick
+        take_size <- pick_size
+      }
     }
-    candidates <- unique(candidates)
-    if (length(candidates) == 0L) {
+    if (is.na(take)) {
       break
     }
-    take <- ssi_pick_to_meet(
-      root_union, candidates, cell_order[candidates],
-      lapply(candidates, function(r) cell_counts[[r]]))
     status[[take]] <- "withheld"
   }
 

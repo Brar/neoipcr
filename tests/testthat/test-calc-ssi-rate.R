@@ -53,9 +53,12 @@ test_that("ssi_cell_class calls a cell without a procedure empty", {
 })
 
 test_that("ssi_cell_class refuses counts that are not counts", {
-  expect_error(neoipcr:::ssi_cell_class(c(8, NA, 3)), "count")
-  expect_error(neoipcr:::ssi_cell_class(c(8, -1, 3)), "count")
-  expect_error(neoipcr:::ssi_cell_class(c(8.5, 4, 4)), "count")
+  expect_error(neoipcr:::ssi_cell_class(c(8, NA, 3)), "count",
+               class = "neoipcr_ssi_min_cell_count")
+  expect_error(neoipcr:::ssi_cell_class(c(8, -1, 3)), "count",
+               class = "neoipcr_ssi_min_cell_count")
+  expect_error(neoipcr:::ssi_cell_class(c(8.5, 4, 4)), "count",
+               class = "neoipcr_ssi_min_cell_count")
 })
 
 # --- the decision over one table -------------------------------------------------
@@ -123,15 +126,12 @@ test_that("the decision withholds an overall row below the minimum, and the dept
                            counts = c(a = 8, b = 5, c = 2))),
     rows_of(
       d_superficial = list(kind = "depth", parent = "overall", order = 1,
-                           counts = c(a = 8, b = 5, c = 2)),
-      d_empty = list(kind = "depth", parent = "overall", order = 2,
-                     counts = c(a = 0, b = 0))))
+                           counts = c(a = 8, b = 5, c = 2))))
   out <- neoipcr:::decide_ssi_disclosure(rows)
   expect_equal(out$status[out$row == "overall"], "withheld")
-  # The depths hold the overall row's procedures, so they cannot split from it:
-  # a depth with SSIs rides the overall row, an empty one still shows 0.
+  # Each depth holds the overall row's procedures as its own denominator, so it
+  # cannot split from the overall row and rides a withheld one into withholding.
   expect_equal(out$status[out$row == "d_superficial"], "withheld")
-  expect_equal(out$status[out$row == "d_empty"], "empty")
 })
 
 test_that("the decision prints the depths beside an open overall row", {
@@ -141,6 +141,72 @@ test_that("the decision prints the depths beside an open overall row", {
                       counts = c(a = 24, b = 12, c = 12, d = 8))))
   out <- neoipcr:::decide_ssi_disclosure(rows)
   expect_equal(out$status[out$row == "d1"], "printed")
+})
+
+test_that("a withheld overall row withholds an open group beside it, not only its depths", {
+  # The overall row fails the department test on its own dominant department
+  # while an open group sits beneath it. A printed group would give the withheld
+  # overall row's SSIs back less the rest, so the whole table below the overall
+  # row is withheld, an open group among it.
+  rows <- rbind(
+    rows_of(overall = list(kind = "overall", order = 0,
+                           counts = c(a = 16, b = 5, c = 5))),
+    rows_of(
+      g1 = list(kind = "group", parent = "overall", order = 1,
+                counts = c(a = 6, b = 5, c = 5)),
+      g2 = list(kind = "group", parent = "overall", order = 2,
+                counts = c(a = 10, b = 0, c = 0))))
+  out <- neoipcr:::decide_ssi_disclosure(rows)
+  expect_equal(out$status[out$row == "overall"], "withheld")
+  expect_equal(out$status[out$row == "g1"], "withheld")
+  expect_equal(out$status[out$row == "g2"], "withheld")
+})
+
+test_that("a withheld overall row leaves a cell with no procedure empty, not withheld", {
+  # A cell with no procedure is empty, not suppressed (§13.10.4: an empty cell
+  # counts as no suppressed cell, shows 0 procedures and no rate). Withholding the
+  # rows beneath a withheld overall row takes down only those that would otherwise
+  # print, so an empty group keeps its empty status rather than a withheld one.
+  rows <- rbind(
+    rows_of(overall = list(kind = "overall", order = 0,
+                           counts = c(a = 16, b = 5, c = 5))),
+    rows_of(
+      g1 = list(kind = "group", parent = "overall", order = 1,
+                counts = c(a = 16, b = 5, c = 5)),
+      g2 = list(kind = "group", parent = "overall", order = 2,
+                counts = c(a = 0, b = 0, c = 0))))
+  out <- neoipcr:::decide_ssi_disclosure(rows)
+  expect_equal(out$status[out$row == "overall"], "withheld")
+  expect_equal(out$status[out$row == "g1"], "withheld")
+  expect_equal(out$status[out$row == "g2"], "empty")
+})
+
+test_that("the cascade tests each total on its own, so a printed group cannot shield an exposed one", {
+  # g1 is below the minimum; the pool would hold every group and so forms none,
+  # leaving g2 printed. g2's own stratum and remainder are below and withheld,
+  # and together they meet the minimum — but they meet it as g2's total, not as a
+  # shield for g1, whose exposure runs along the overall row to g2's printed cell.
+  # A union taken over the withheld cells of unrelated totals lets one total's
+  # withheld cells hide another total's exposure, so each total is tested against
+  # its own topmost withheld cells. g1's exposure then runs along the overall row
+  # to g2's printed cell, and the cascade withholds g2, the printed group that
+  # would give g1 back.
+  rows <- rbind(
+    rows_of(overall = list(kind = "overall", order = 0,
+                           counts = c(a = 13, b = 9, c = 8))),
+    rows_of(
+      g1 = list(kind = "group", parent = "overall", order = 1,
+                counts = c(a = 4, b = 3, c = 2)),
+      g2 = list(kind = "group", parent = "overall", order = 2,
+                counts = c(a = 9, b = 6, c = 6)),
+      s1 = list(kind = "stratum", parent = "g2", order = 1,
+                counts = c(a = 3, b = 2, c = 2)),
+      rem = list(kind = "remainder", parent = "g2", order = 9,
+                 counts = c(a = 6, b = 4, c = 4))))
+  out <- neoipcr:::decide_ssi_disclosure(rows)
+  expect_equal(out$status[out$row == "overall"], "printed")
+  expect_equal(out$status[out$row == "g1"], "withheld")
+  expect_equal(out$status[out$row == "g2"], "withheld")
 })
 
 test_that("a lone group below the minimum withholds the whole block", {
@@ -453,7 +519,8 @@ test_that("the decision prints every meeting group beside an open overall row", 
 test_that("the decision refuses rows without counts that are counts", {
   rows <- rows_of(overall = list(kind = "overall", order = 0,
                                  counts = c(a = NA, b = 10)))
-  expect_error(neoipcr:::decide_ssi_disclosure(rows), "count")
+  expect_error(neoipcr:::decide_ssi_disclosure(rows), "count",
+               class = "neoipcr_ssi_min_cell_count")
 })
 
 test_that("the decision refuses a row frame without an overall row", {
@@ -461,13 +528,15 @@ test_that("the decision refuses a row frame without an overall row", {
     g1 = list(kind = "group", parent = "overall", order = 1,
               counts = c(a = 8, b = 5, c = 3)))
   rows$parent <- NA
-  expect_error(neoipcr:::decide_ssi_disclosure(rows), "overall")
+  expect_error(neoipcr:::decide_ssi_disclosure(rows), "overall",
+               class = "neoipcr_ssi_min_overall")
 })
 
 test_that("the decision refuses a row frame without the required columns", {
   rows <- data.frame(row = "overall", kind = "overall",
                      stringsAsFactors = FALSE)
-  expect_error(neoipcr:::decide_ssi_disclosure(rows), "columns")
+  expect_error(neoipcr:::decide_ssi_disclosure(rows), "columns",
+               class = "neoipcr_ssi_min_rows")
 })
 
 test_that("a cell whose procedures all left is withheld and the cascade closes the overall row over it", {
@@ -572,13 +641,35 @@ test_that("ssi_union_of_counts handles fully disjoint department sets", {
   expect_equal(as.integer(result[c("a", "b", "c", "d")]), c(5L, 3L, 7L, 4L))
 })
 
-test_that("a below-minimum depth still prints beside an open overall", {
+test_that("the decision refuses a depth whose procedures differ from the overall row's", {
+  # Each depth uses the overall row's procedures as its own denominator (§13.10.2),
+  # so a depth whose counts differ from the overall row's is not the table's
+  # split by depth but a miscount, refused by name like a partition that does not
+  # add up. A real table has no depth empty or smaller beside a full overall row.
   rows <- rbind(
     rows_of(overall = open_overall),
     rows_of(d1 = list(kind = "depth", parent = "overall", order = 1,
                       counts = c(a = 5, b = 3, c = 2))))
-  out <- neoipcr:::decide_ssi_disclosure(rows)
-  expect_equal(out$status[out$row == "d1"], "printed")
+  expect_error(
+    neoipcr:::decide_ssi_disclosure(rows),
+    "depth `d1` has 5 procedures for department `a`, but the overall row has 24",
+    class = "neoipcr_ssi_min_partition")
+})
+
+test_that("the decision refuses a depth whose counts before the exclusions differ from the overall row's", {
+  # The depth's counts equal the overall row's after the exclusions, but its
+  # before-exclusion counts differ in one department, so only the before-side
+  # equality check refuses it. §13.10.2 holds a depth to the overall row's
+  # procedures on both sides, not the remaining ones alone.
+  rows <- rbind(
+    rows_of(overall = open_overall),
+    rows_of(d1 = list(kind = "depth", parent = "overall", order = 1,
+                      counts = c(a = 24, b = 12, c = 12, d = 8),
+                      before = c(a = 30, b = 12, c = 12, d = 8))))
+  expect_error(
+    neoipcr:::decide_ssi_disclosure(rows),
+    "depth `d1` has 30 procedures before the exclusions for department `a`, but the overall row has 24",
+    class = "neoipcr_ssi_min_partition")
 })
 
 test_that("a remainder under a pooled group gets pooled status", {
@@ -831,4 +922,67 @@ test_that("the department test holds its boundaries", {
   # under 10% of 11).
   expect_true(neoipcr:::.passes_department_test(c(a = 10, b = 10, c = 1)))
   expect_false(neoipcr:::.passes_department_test(c(a = 11, b = 10, c = 1)))
+})
+
+test_that("the decision refuses a cell with more procedures after the exclusions than before", {
+  # The exclusions only remove procedures, so a cell cannot hold more after them
+  # than before. The two groups partition the overall row on both sides; the
+  # inversion in g1 is the sole wrongness, and the refusal names the cell.
+  rows <- rbind(
+    rows_of(overall = open_overall),
+    rows_of(
+      g1 = list(kind = "group", parent = "overall", order = 1,
+                counts = c(a = 14, b = 7, c = 7, d = 5),
+                before = c(a = 12, b = 6, c = 6, d = 4)),
+      g2 = list(kind = "group", parent = "overall", order = 2,
+                counts = c(a = 10, b = 5, c = 5, d = 3),
+                before = c(a = 12, b = 6, c = 6, d = 4))))
+  expect_error(
+    neoipcr:::decide_ssi_disclosure(rows),
+    "cell `g1` has more procedures after the exclusions",
+    class = "neoipcr_ssi_min_rows")
+})
+
+test_that("the decision refuses a non-overall cell with no parent, naming it", {
+  # Only the overall row may stand without a parent; a dangling ancestor walk would
+  # otherwise read a cell that is not there.
+  rows <- rbind(
+    rows_of(overall = open_overall),
+    rows_of(g1 = list(kind = "group", order = 1, counts = c(a = 5, b = 3, c = 3))))
+  expect_error(neoipcr:::decide_ssi_disclosure(rows), "no parent",
+               class = "neoipcr_ssi_min_rows")
+})
+
+test_that("the decision refuses a cell naming a parent absent from the table", {
+  rows <- rbind(
+    rows_of(overall = open_overall),
+    rows_of(g1 = list(kind = "group", parent = "ghost", order = 1,
+                      counts = c(a = 5, b = 3, c = 3))))
+  expect_error(neoipcr:::decide_ssi_disclosure(rows),
+               "names a parent that is not in the table",
+               class = "neoipcr_ssi_min_rows")
+})
+
+test_that("an open remainder is withheld alongside a withheld stratum of its group", {
+  # The remainder of a group counts among the withheld cells as soon as any
+  # stratum of that group is withheld, even when the remainder alone would print.
+  # Its footnote (the procedures it stands for) then stays hidden, since a stratum
+  # of the group is withheld.
+  rows <- rbind(
+    rows_of(overall = list(kind = "overall", order = 0,
+                           counts = c(a = 20, b = 14, c = 14))),
+    rows_of(
+      g1 = list(kind = "group", parent = "overall", order = 1,
+                counts = c(a = 10, b = 7, c = 7)),
+      s1 = list(kind = "stratum", parent = "g1", order = 1,
+                counts = c(a = 3, b = 2, c = 2)),
+      rem = list(kind = "remainder", parent = "g1", order = 9,
+                 counts = c(a = 7, b = 5, c = 5)),
+      g2 = list(kind = "group", parent = "overall", order = 2,
+                counts = c(a = 10, b = 7, c = 7))))
+  out <- neoipcr:::decide_ssi_disclosure(rows)
+  expect_equal(out$status[out$row == "g1"], "printed")
+  expect_equal(out$status[out$row == "s1"], "withheld")
+  expect_equal(out$status[out$row == "rem"], "withheld")
+  expect_false(out$shows_footnote[out$row == "rem"])
 })
