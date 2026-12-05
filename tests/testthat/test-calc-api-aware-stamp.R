@@ -139,6 +139,18 @@ test_that("get_benchmark_data joins neither antibiotic table of a dataset calcul
       dataset = c("ref", "ref")))
 })
 
+test_that(".rate_definitions stamps the substance digests missing for want of substance metadata", {
+  # A raw dataset kept before the import read the antimicrobial substances
+  # option set calculates with both substance digests NA, as calculated
+  # under assignments no other dataset's are compared to — the same standing
+  # a dataset lacks of the columns has in the benchmark.
+  stamps <- neoipcr:::.rate_definitions()
+  antimicrobials <- stamps$aware_category_digest[stamps$table %in%
+    c("usage_density_rate_table", "antibiotic_utilization_table")]
+  expect_identical(antimicrobials, c(NA_character_, NA_character_))
+  expect_true(all(is.na(stamps$atc5_group_digest)))
+})
+
 test_that("metadata that place one substance in two groups of either option group set are refused", {
   # The double placement stands in the metadata the test reads, so the
   # refusal fires while the fixture reads it.
@@ -155,4 +167,17 @@ test_that("metadata that place one substance in two groups of either option grou
   expect_match(conditionMessage(error), "J01CR02")
   expect_match(conditionMessage(error), "J01DH")
   expect_match(conditionMessage(error), "J01CR")
+})
+
+test_that("metadata that place several substances in two groups are refused once, naming all of them", {
+  # The two doubles touch different substances and different sets, so the
+  # two variants commute and the refusal names every one.
+  error <- tryCatch(
+    make_calc_test_ds(c("antimicrobials_double_aware",
+                        "antimicrobials_double_atc5")),
+    error = function(e) e)
+  expect_s3_class(error, "neoipcr_metadata_double_group_placement")
+  expect_match(conditionMessage(error), "Some substances", fixed = TRUE)
+  expect_match(conditionMessage(error), "J01CA04")
+  expect_match(conditionMessage(error), "J01CR02")
 })

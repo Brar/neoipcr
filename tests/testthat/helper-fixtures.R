@@ -196,7 +196,7 @@ read_test_metadata <- function(
   # --- antimicrobials (options + optionGroupSets) ---
   if (!("antimicrobials" %in% exclude)) {
     am <- read_fixture("antimicrobials.json")
-    for (variant in intersect(include, .antimicrobial_variants))
+    for (variant in .antimicrobial_variants[.antimicrobial_variants %in% include])
       am <- .variant_antimicrobials(am, variant)
     metadata$options <- c(metadata$options, am$options)
     metadata$optionGroupSets <- c(metadata$optionGroupSets, am$optionGroupSets)

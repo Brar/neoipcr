@@ -24,9 +24,10 @@ section above it for the next changes.
   `get_benchmark_data()` lists a table whose digests differ in `not_comparable` like
   every other mismatching stamp. The antibiotic use shows the substances its metadata
   place in no group beneath a last group row, "No ATC group", with that row's
-  `atc5_group` missing. Metadata that place one substance in 2 groups of the `WHO_AWARE`
-  or of the `ATC5` option group set are now refused (`neoipcr_metadata_double_group_placement`),
-  as each classification gives a substance at most one group. A dataset calculated
+  `atc5_group` missing. The import now refuses metadata that place one substance in 2
+  groups of the `WHO_AWARE` or of the `ATC5` option group set, which each classification
+  excludes (`neoipcr_metadata_double_group_placement`), so every use of such metadata
+  stops before a calculation is reached. A dataset calculated
   before these stamps lacked the columns, and that alone leaves its 2 tables unjoined
   with a stamped dataset's. The package now needs R (>= 4.5).
 * A calculated dataset carries a `withheld` index recording the cells the report
