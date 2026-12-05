@@ -1142,7 +1142,7 @@ test_that("the surgery table's zero-event share fill respects the withheld marke
   srt <- "surgery_rate_table"
   own <- calculate_department_data(ds, use_cache = FALSE)
   ref <- calculate_reference_data(ds, use_cache = FALSE)
-  head_lacking <- own[[srt]]$pro_cat[1]
+  head_lacking <- own[[srt]]$pro_cat[2]
   own[[srt]] <- own[[srt]][own[[srt]]$pro_cat != head_lacking, ]
   plain <- get_benchmark_data(own = own, ref = ref)
   khl <- which(plain[[srt]]$pro_cat == head_lacking)
@@ -1165,7 +1165,7 @@ test_that("the surgery table's zero-event share fill respects the withheld marke
                plain[[srt]]$ci_upper_share_ref[wo])
 })
 
-test_that("a withheld share keeps the surgery zero-fill off a department's own genuine zero row", {
+test_that("a withheld share of a genuine zero row stays blank through the benchmark", {
   # A genuine zero row whose share the department withheld reads to the
   # benchmark's fill exactly like a row to complete: the count stands at 0
   # and the share is missing. What a report may print is the end state: the

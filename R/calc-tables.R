@@ -1489,9 +1489,12 @@ get_antibiotic_utilization_table <- function(
 #' nine rows stand, the overall row first; a group the dataset holds no
 #' surgical procedure of stands at no patient operated on and no
 #' operations figure over none. The dataset edition's share counts every
-#' patient once, at a design effect of 1, and its operations ratio falls
-#' back to one effective operation per patient operated on; no lower limit
-#' of the ratio prints below one operation.
+#' patient once, at a design effect of 1. Its operations ratio rests on
+#' the design effect of its own operations clustering in the patients
+#' operated on at eight degrees of freedom or more, takes the larger of
+#' that effect and the fallback of one effective operation per patient
+#' operated on below eight, and the fallback alone where no effect can be
+#' estimated; no lower limit of the ratio prints below one operation.
 #'
 #' @param x A `neoipcr_ds` dataset.
 #' @param use_cache Use the per-dataset cache to short-circuit recomputation.
@@ -1595,9 +1598,10 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
       patients_by_dept |>
         dplyr::rename(department_key = "enrollment_department_key"),
       by = "department_key", na_matches = "na") |>
-    dplyr::transmute(
+    dplyr::mutate(
       pro_cat = .data$pro_cat, department_key = .data$department_key,
-      events = .data$n_patients_operated, denominator = .data$n_patients)
+      events = .data$n_patients_operated, denominator = .data$n_patients,
+      .keep = "none")
   share_entering <- share_grid |>
     dplyr::filter(.data$denominator > 0, .data$denominator >= minimum)
   r <- r |>
@@ -1623,9 +1627,10 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
       n_patients_operated = dplyr::coalesce(
         .data$n_patients_operated, 0L),
       n_operations = dplyr::coalesce(.data$n_operations, 0L)) |>
-    dplyr::transmute(
+    dplyr::mutate(
       pro_cat = .data$pro_cat, department_key = .data$department_key,
-      events = .data$n_operations, denominator = .data$n_patients_operated)
+      events = .data$n_operations,
+      denominator = .data$n_patients_operated, .keep = "none")
   operations_entering <- operations_grid |>
     dplyr::filter(.data$denominator > 0, .data$denominator >= minimum)
   r <- r |>

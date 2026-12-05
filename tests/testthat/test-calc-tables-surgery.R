@@ -228,64 +228,75 @@ test_that("a department enters the share's quartiles at five infants and the
 })
 
 test_that("the quartile points and their interval rank one set of
-           departments: zeros of a group row enter, a department without
-           patients in it enters neither", {
-  # Seven departments operate: three do inguinal hernia repairs with three
-  # of their six infants each, four do one neurosurgery on one infant, the
-  # last of these on three infants only. The hernia row's quartiles take
-  # every operating department with at least five infants, the three whose
-  # hernia share is 0 among them; the three infants of the last department
-  # stand below the minimum. The neurosurgery row counts the same six
-  # entering departments and shows nothing. When that last department's patients
-  # leave the dataset, its hernia share is no longer defined at all, and
-  # nothing of either row's points or intervals changes: the points and
-  # their order-statistic interval rank the same departments.
+           departments: zeros of a group row enter, and a department left
+           without patients in it leaves", {
+  # Seven departments, six infants each: three do inguinal hernia repairs
+  # with three of their infants each, four do one neurosurgery on one
+  # infant. The hernia row's quartiles take all seven: the four zeros of the
+  # neurosurgery-only departments are the lowest ranks, and the last of them
+  # is the seventh entering department, whose six infants still pass the
+  # gate. The neurosurgery row counts the same seven departments and shows
+  # nothing: its pooled share of four over forty-two stands below the
+  # gate's figure. When that last department's patients leave the dataset,
+  # the surgery counts keep its procedure but the risk population leaves it
+  # no denominator, it drops out of both rows, and the points and their
+  # order-statistic interval stand over the remaining six departments - the
+  # median of the zeros' ranks moves, so this is not the seven's reading.
   ds <- make_surgery_ds(
-    dept_pats = c(6L, 6L, 6L, 6L, 6L, 6L, 3L),
+    dept_pats = rep(6L, 7L),
     dept_operated = c(3L, 3L, 3L, 1L, 1L, 1L, 1L),
     dept_ops = c(3L, 3L, 3L, 1L, 1L, 1L, 1L),
     op_codes = c(rep("PAM.MK.AA", 9L), rep("MAA.FA.AA", 4L)))
   ref <- get_ref_surgery_rate_table(ds, use_cache = FALSE)
   hernia <- ref[ref$pro_cat == "inguinal_umbilical_hernia_repair", ]
   neuro <- ref[ref$pro_cat == "neurosurgery", ]
-  expect_equal(hernia$quartile_departments_share, 6L)
-  # The three zero shares are the lowest ranks: they stand in the points.
-  rates <- c(0, 0, 0, 50, 50, 50)
-  q <- stats::quantile(rates, probs = neoipcr:::quartile_probs, names = FALSE)
-  expect_equal(hernia$q1_share, 0)
-  expect_equal(hernia$q2_share, q[2])
-  expect_equal(hernia$q3_share, q[3])
-  ci <- neoipcr:::.order_statistic_quartile_ci(
-    c(0L, 0L, 0L, 3L, 3L, 3L), rep(6L, 6L), multiplier = 100)
-  expect_equal(hernia$q1_share_ci_lower, ci$q1_ci_lower)
-  expect_equal(hernia$q2_share_ci_lower, ci$q2_ci_lower)
-  expect_equal(hernia$q2_share_ci_upper, ci$q2_ci_upper)
-  expect_equal(hernia$q3_share_ci_upper, ci$q3_ci_upper)
+  expect_equal(hernia$quartile_departments_share, 7L)
+  # The four zero shares are the lowest ranks: they stand in the points.
+  q7 <- stats::quantile(c(0, 0, 0, 0, 50, 50, 50),
+                        probs = neoipcr:::quartile_probs, names = FALSE)
+  expect_equal(hernia$q1_share, q7[1])
+  expect_equal(hernia$q2_share, q7[2])
+  expect_equal(hernia$q3_share, q7[3])
+  ci7 <- neoipcr:::.order_statistic_quartile_ci(
+    c(0L, 0L, 0L, 0L, 3L, 3L, 3L), rep(6L, 7L), multiplier = 100)
+  expect_equal(hernia$q1_share_ci_lower, ci7$q1_ci_lower)
+  expect_equal(hernia$q2_share_ci_lower, ci7$q2_ci_lower)
+  expect_equal(hernia$q2_share_ci_upper, ci7$q2_ci_upper)
+  expect_equal(hernia$q3_share_ci_upper, ci7$q3_ci_upper)
   # The neurosurgery row takes the three hernia-only departments at their 0
-  # too, six in all; its pooled share stands below the gate's figure.
-  expect_equal(neuro$quartile_departments_share, 6L)
+  # too, seven in all; its pooled share stands below the gate's figure.
+  expect_equal(neuro$quartile_departments_share, 7L)
   expect_identical(neuro$q1_share, NA_real_)
 
-  # The department that operates on three infants now operates without
-  # patients: the surgery counts keep its procedures, the risk population
+  # The department that operated on one of six infants now operates without
+  # patients: the surgery counts keep its procedure, the risk population
   # no longer counts its infants, and its share is undefined.
   ds$patients <- ds$patients[ds$patients$patient_key <= 36L, ]
   ref2 <- get_ref_surgery_rate_table(ds, use_cache = FALSE)
   hernia2 <- ref2[ref2$pro_cat == "inguinal_umbilical_hernia_repair", ]
   neuro2 <- ref2[ref2$pro_cat == "neurosurgery", ]
   expect_equal(hernia2$quartile_departments_share, 6L)
-  expect_equal(hernia2$q1_share, hernia$q1_share)
-  expect_equal(hernia2$q2_share, hernia$q2_share)
-  expect_equal(hernia2$q3_share, hernia$q3_share)
-  expect_equal(hernia2$q2_share_ci_lower, hernia$q2_share_ci_lower)
-  expect_equal(hernia2$q2_share_ci_upper, hernia$q2_share_ci_upper)
+  q6 <- stats::quantile(c(0, 0, 0, 50, 50, 50),
+                        probs = neoipcr:::quartile_probs, names = FALSE)
+  expect_equal(hernia2$q1_share, q6[1])
+  expect_equal(hernia2$q2_share, q6[2])
+  expect_equal(hernia2$q3_share, q6[3])
+  ci6 <- neoipcr:::.order_statistic_quartile_ci(
+    c(0L, 0L, 0L, 3L, 3L, 3L), rep(6L, 6L), multiplier = 100)
+  expect_equal(hernia2$q1_share_ci_lower, ci6$q1_ci_lower)
+  expect_equal(hernia2$q2_share_ci_lower, ci6$q2_ci_lower)
+  expect_equal(hernia2$q2_share_ci_upper, ci6$q2_ci_upper)
+  expect_equal(hernia2$q3_share_ci_upper, ci6$q3_ci_upper)
+  # The seventh department's 0 moved the median rank: the six' reading is
+  # not the seven's, so the drop out above is not vacuous.
+  expect_gt(hernia2$q2_share, hernia$q2_share)
   expect_equal(neuro2$quartile_departments_share, 6L)
   expect_identical(neuro2$q1_share, NA_real_)
 })
 
 test_that("the quartile gate is the engine's strict test on the entering
            departments", {
-  # The rounded gate drops what the shared rule shows: six departments of
+  # The rounded gate drops what the shared rule shows: five departments of
   # five patients each hold one operated infant, the sixth of nine holds
   # two, the pooled share of seven over thirty-four stands at 20.6, and
   # the entering departments' median of five infants passes the strict
@@ -506,8 +517,7 @@ test_that("the surgical counts come from the surgery table's overall row", {
   expect_equal(ref$n_surgical_patients$q3,
                as.integer(stats::quantile(operated_by_dept, 0.75)))
   # And the table its slots stand on.
-  tab_full <- get_surgery_rate_table(ds, use_cache = FALSE)
-  expect_equal(tab_full$n_patients[tab_full$pro_cat == "overall"], 18L)
+  expect_equal(tab$n_patients[tab$pro_cat == "overall"], 18L)
 })
 
 test_that("the surgery tables survive empty data", {

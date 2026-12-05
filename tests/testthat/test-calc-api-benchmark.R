@@ -2199,35 +2199,62 @@ test_that("the benchmark leaves the Access share row empty on the side whose dat
 test_that("the benchmark runs over a surgery table serialized before the share
            columns and keeps those columns absent", {
   # The reference's table here stands as a dataset serialized before the
-  # surgery table held its share columns: its rows join and their counts
-  # stand, but the joined table gains no share column for that side, not
-  # even over the row whose backfilled zero count would otherwise take a
-  # filled share. The department side, whose table holds the full column
-  # set, fills as usual on the backfilled row of its own: the share of 0
-  # over its own patients with Clopper-Pearson's upper limit of the 0. So
-  # the skip is the serialized format's, not the fill's, and both sides'
-  # backfilled rows stand on record.
+  # surgery table held its share columns: the table of the procedures per
+  # 100 patients over all patients, its counts, its rate and the rate's
+  # exact Poisson interval, the quartile columns, and the reference class -
+  # and none of the patients-operated-on columns. Only the overall row and
+  # the groups with procedures stand, as the serialized table gave. Its
+  # rows join and their counts stand, but the joined table gains no share
+  # column for that side, not even over the rows backfilled onto it, whose
+  # counts read 0 and whose rate the backfill leaves empty. The department
+  # side, whose table holds the full column set, fills as usual on the
+  # backfilled row of its own: the share of 0 over its own patients with
+  # Clopper-Pearson's upper limit of the 0.
   ds <- make_calc_test_ds()
   own <- calculate_department_data(ds, use_cache = FALSE)
   ref <- calculate_reference_data(ds, use_cache = FALSE)
-  ref_lacking <- ref$surgery_rate_table$pro_cat[2]
-  own_lacking <- own$surgery_rate_table$pro_cat[3]
-  stored <- ref$surgery_rate_table |>
-    dplyr::select(-"pooled_share", -"ci_lower_share", -"ci_upper_share")
-  ref$surgery_rate_table <- stored[stored$pro_cat != ref_lacking, ]
+  # A row the serialized format still holds (it counts procedures, and the
+  # old shape rows every group whose procedures it counts) and one it
+  # leaves out (no procedure of its group, which the old shape never rowed).
+  own_lacking <- (ref$surgery_rate_table |>
+                    dplyr::filter(.data$pro_cat != "overall",
+                                  .data$n_operations > 0L))$pro_cat[1]
+  era_lacking <- (own$surgery_rate_table |>
+                    dplyr::filter(.data$pro_cat != "overall",
+                                  .data$n_operations == 0L))$pro_cat[1]
+  old <- ref$surgery_rate_table |>
+    dplyr::filter(.data$pro_cat == "overall" | .data$n_operations > 0L)
+  era <- old |>
+    dplyr::reframe(
+      pro_cat = .data$pro_cat, n = .data$n_operations,
+      pooled = .data$n_operations / .data$n_patients * 100) |>
+    dplyr::bind_cols(neoipcr:::poisson_ci_cols(
+      old$n_operations, old$n_patients, multiplier = 100)) |>
+    dplyr::mutate(
+      q1 = NA_real_, q2 = NA_real_, q3 = NA_real_,
+      q1_ci_lower = NA_real_, q1_ci_upper = NA_real_,
+      q2_ci_lower = NA_real_, q2_ci_upper = NA_real_,
+      q3_ci_lower = NA_real_, q3_ci_upper = NA_real_)
+  class(era) <- c("neoipcr_tbl_sr_ref", class(era))
+  ref$surgery_rate_table <- era
   own$surgery_rate_table <- own$surgery_rate_table[
     own$surgery_rate_table$pro_cat != own_lacking, ]
   joined <- get_benchmark_data(own = own, ref = ref)$surgery_rate_table
 
   expect_false(any(c("pooled_share_ref", "ci_lower_share_ref",
                      "ci_upper_share_ref") %in% names(joined)))
-  expect_true(all(c("n_patients_operated_ref", "n_operations_ref") %in%
+  # What the serialized side brings joins under its own old names, the
+  # overall row's count unchanged.
+  expect_true(all(c("n_ref", "pooled_ref", "ci_lower_ref", "ci_upper_ref") %in%
                     names(joined)))
-  # The row the serialized side lacks: its counts backfill to 0 and stay
-  # there, and no share of that side's stands.
-  row <- joined[joined$pro_cat == ref_lacking, ]
-  expect_equal(row$n_patients_operated_ref, 0L)
-  expect_equal(row$n_operations_ref, 0L)
+  expect_equal(joined$n_ref[joined$pro_cat == "overall"], old$n_operations[1L])
+  # The row the serialized format never held: its count backfills to 0 and
+  # stays there, the backfilled rate and interval stand empty, and no share
+  # of that side's fires.
+  row <- joined[joined$pro_cat == era_lacking, ]
+  expect_equal(row$n_ref, 0L)
+  expect_true(is.na(row$pooled_ref))
+  expect_true(is.na(row$ci_lower_ref))
   # The row the department lacks: its own counts backfill to 0, and the
   # fill fires on them over the side's own patients.
   filled <- joined[joined$pro_cat == own_lacking, ]
@@ -2237,6 +2264,33 @@ test_that("the benchmark runs over a surgery table serialized before the share
   expect_equal(filled$ci_lower_share_own, 0)
   expect_equal(filled$ci_upper_share_own,
                neoipcr:::.clopper_pearson_ci(0L, 3L, scale = 100)$upper)
+})
+
+test_that("the benchmark's surgery fill reaches an unnamed first dataset's rows", {
+  # get_benchmark_data(own, ref = ref) leaves the first dataset unnamed, its
+  # columns without a suffix. The surgery fill reads that side too: the row
+  # the unnamed side's table lacks backfills its counts of the patients
+  # operated on to 0 and takes the share of 0 over that side's own patients
+  # with the department's Clopper-Pearson bounds, under the unsuffixed
+  # names (API design §13.9.3); the operations measure takes no fill.
+  own <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
+  ref <- calculate_reference_data(make_calc_test_ds(), use_cache = FALSE)
+  lacking <- ref$surgery_rate_table$pro_cat[2]
+  own$surgery_rate_table <- own$surgery_rate_table[
+    own$surgery_rate_table$pro_cat != lacking, ]
+  joined <- get_benchmark_data(own, ref = ref)$surgery_rate_table
+
+  expect_true(all(c("pooled_share", "ci_lower_share", "ci_upper_share",
+                    "n_patients_operated", "n_patients") %in%
+                    names(joined)))
+  row <- joined[joined$pro_cat == lacking, ]
+  expect_identical(row$n_patients_operated, 0L)
+  expect_equal(row$n_patients, 3)
+  expect_equal(row$pooled_share, 0)
+  expect_identical(row$ci_lower_share, 0)
+  expect_equal(row$ci_upper_share,
+               neoipcr:::.clopper_pearson_ci(0L, 3L, scale = 100)$upper)
+  expect_true(is.na(row$pooled_operations))
 })
 
 test_that("the benchmark's n_any_antibiotic reads each side's own count on the backfilled rows too", {

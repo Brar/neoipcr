@@ -983,15 +983,15 @@ get_benchmark_data <- function(...) {
           hi_col <- paste0("ci_upper_share", sfx)
           d_col <- paste0("total", sfx)
           tbl <- output$surgery_rate_table
-          # NEOIPC-PERMANENT(dataset-format): a side whose surgery table was
-          # serialized before that table held a share carries none of these
-          # columns, and the fill leaves them absent rather than writing
-          # into them: a missing column indexed here is `NULL`, and an
-          # assignment into it below would fabricate the suffixed column of
-          # 0s and `NA`s for the side never reported. A file on disk
-          # outlives the code that wrote it; the benchmark tests of a
-           # surgery table serialized without the share columns cover this
-           # skip.
+          # NEOIPC-PERMANENT(dataset-format): the guard below skips a side
+          # by name when its surgery table lacks any of these four columns.
+          # A side serialized before that table held a share carries none of
+          # them and keeps its share columns absent (the benchmark test of a
+          # surgery table serialized before the share columns asserts that
+          # absence); a side carrying only some of them must likewise not be
+          # handed the rest, since an assignment below would write a missing
+          # column into its table as 0s and `NA`s it never reported.
+          # A file on disk outlives the code that wrote it.
           if (!all(c(n_col, share_col, lo_col, hi_col) %in% names(tbl)) ||
               !(d_col %in% names(denominators$n_patients)))
             next

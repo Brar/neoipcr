@@ -888,9 +888,6 @@ test_that("get_ref_surgery_rate_table returns tibble with quartile columns", {
   expect_true(is.na(overall$q1_operations))
 })
 
-# The percent scale of the share's quartiles is pinned in
-# test-calc-tables-surgery.R.
-
 # --- Figure data numerical checks ---
 
 test_that("get_birthweight_figure_data location parameters match fixture", {
