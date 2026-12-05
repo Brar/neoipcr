@@ -1395,6 +1395,52 @@ make_infection_calc_test_ds <- function(forms, findings = NULL,
     infectiousAgentFindings = iaf)
 }
 
+# Golden fixture of the kinds of the infections with time-dependent risks:
+# eight sepsis, one pneumonia, and five NEC in department 1 of 100
+# patient-days, a second patient's pneumonia in department 2, and departments
+# 3 and 4 without infections. The sepsis kinds, by form: E. coli (1807),
+# recognized; Staphylococcus capitis subsp. capitis (6), a member of the
+# coagulase-negative staphylococci group the released list flags as a common
+# commensal; S. aureus (934) beside that commensal, which counts with the
+# recognized pathogen; a positive culture naming no agent at all and one
+# naming 999999, a code the list lacks — both recognized and beyond the
+# list's classification; "Not listed" (0) and "Unidentifiable" (3561), which
+# the list carries as recognized pathogens; one recorded culture-negative and
+# one left without the culture item, both clinical. The NEC: bowel necrosis,
+# intestinal pneumatosis at surgery, and a pneumoperitoneum, surgical;
+# pneumatosis on imaging alone and a form without findings, medical.
+make_infection_kinds_test_ds <- function() {
+  make_infection_calc_test_ds(
+    forms = tibble::tibble(
+      event_type_key = c("bsi", "bsi", "bsi", "bsi", "bsi", "bsi", "bsi",
+                         "bsi", "hap", "nec", "nec", "nec", "nec", "nec",
+                         "hap"),
+      department_key = c(1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L,
+                         1L, 1L, 1L, 1L, 1L, 2L),
+      no_pos_culture = c(FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, NA,
+                         FALSE, NA, NA, NA, NA, NA, NA, NA),
+      bowel_necrosis = c(FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE,
+                         FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE,
+                         FALSE),
+      pneumatosis_intestinalis_surg = c(
+        FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE,
+        FALSE, TRUE, FALSE, FALSE, FALSE, FALSE),
+      pneumoperitoneum = c(FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE,
+                           FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE,
+                           FALSE),
+      pneumatosis_intestinalis_img = c(
+        FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE,
+        FALSE, FALSE, FALSE, TRUE, FALSE, FALSE),
+      abdominal_distension = c(FALSE, FALSE, FALSE, FALSE, FALSE, FALSE,
+                               FALSE, FALSE, FALSE, FALSE, FALSE, FALSE,
+                               TRUE, FALSE, FALSE)),
+    findings = tibble::tibble(
+      form = c(1L, 2L, 3L, 3L, 5L, 8L, 8L),
+      pathogen_key = c(1807L, 6L, 6L, 934L, 999999L, 0L, 3561L)),
+    patient_days = rep(100L, 4L),
+    n_departments = 4L)
+}
+
 # Golden fixture of the infectious-agent tables: 17 infections of department 1,
 # their infectious agents spread over the reporting groups, two eukaryotic
 # kingdoms (Fungi and Protozoa), and three virus families (Orthoherpesviridae,

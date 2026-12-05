@@ -172,6 +172,59 @@ test_that("an infection recorded outside its stay counts for the stay's departme
   expect_equal(risk_time$enrollment_department_key, 1L)
 })
 
+test_that("the incidence densities count the sepsis kinds by the culture and the NEC kinds by the surgical finding", {
+  r <- neoipcr:::get_incidence_density_rates(
+    make_infection_kinds_test_ds(),
+    group_cols = "enrollment_department_key", use_cache = FALSE)
+  kind_n <- function(department, inf)
+    r$n[r$enrollment_department_key == department & r$inf == inf]
+
+  # Of the eight sepsis five name a recognized pathogen — E. coli, S. aureus
+  # beside a commensal, none named at all, a code the list lacks, and "Not
+  # listed" beside "Unidentifiable", which the list carries unflagged — one
+  # names only a common commensal, and two carry no positive culture: the
+  # recorded culture-negative and the form left without the culture item.
+  # The kinds add up to the parent.
+  expect_equal(kind_n(1L, "bsi"), 8L)
+  expect_equal(kind_n(1L, "bsi_recognized"), 5L)
+  expect_equal(kind_n(1L, "bsi_commensal"), 1L)
+  expect_equal(kind_n(1L, "bsi_clinical"), 2L)
+  expect_equal(kind_n(1L, "bsi_recognized") + kind_n(1L, "bsi_commensal") +
+                 kind_n(1L, "bsi_clinical"), kind_n(1L, "bsi"))
+  # Bowel necrosis, intestinal pneumatosis at surgery, and a
+  # pneumoperitoneum are surgical; pneumatosis on imaging alone and the
+  # form without findings are medical.
+  expect_equal(kind_n(1L, "nec"), 5L)
+  expect_equal(kind_n(1L, "nec_surgical"), 3L)
+  expect_equal(kind_n(1L, "nec_medical"), 2L)
+  expect_equal(kind_n(1L, "nec_surgical") + kind_n(1L, "nec_medical"),
+               kind_n(1L, "nec"))
+  # The parent types and the composite stand as before.
+  expect_equal(kind_n(1L, "hap"), 1L)
+  expect_equal(kind_n(1L, "si"), kind_n(1L, "bsi") + kind_n(1L, "hap"))
+  # The two positive cultures the list cannot classify — the one naming no
+  # agent and the one naming a code it lacks — count on the bsi row; "Not
+  # listed" and "Unidentifiable" the list carries and classifies.
+  expect_equal(r$unclassified[r$enrollment_department_key == 1L &
+                                r$inf == "bsi"], 2L)
+  expect_equal(sum(r$unclassified), 2L)
+  # Every kind holds a row for every department, at 0 where the department
+  # holds none of the kind.
+  expect_equal(nrow(r), 4L * 9L)
+  expect_equal(kind_n(3L, "bsi_commensal"), 0L)
+})
+
+test_that("the severe infection patients hold each sepsis and pneumonia once and the NEC patient none", {
+  # The report counts the patients with a sepsis or a pneumonia; a patient
+  # who only holds NEC counts none. Patient 1 holds a sepsis and an NEC,
+  # patient 2 a pneumonia, patient 3 two sepses, patient 4 only NEC.
+  x <- list(events = tibble::tibble(
+    patient_key = c(1L, 1L, 2L, 3L, 3L, 4L),
+    event_type_key = c("bsi", "nec", "hap", "bsi", "bsi", "nec")))
+  expect_equal(
+    neoipcr:::.get_severe_infection_patient_count(x, use_cache = FALSE), 3L)
+})
+
 test_that("a department with stays but no infection counts at zero by the stay's department", {
   # Both sepsis episodes are department 2's. Department 1 holds a stay,
   # its admission and surveillance-end forms, and no infection — the
