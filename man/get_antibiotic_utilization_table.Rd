@@ -53,10 +53,20 @@ any antibiotic) with its Clopper-Pearson interval (\code{ci_lower_share},
 \code{ci_upper_share}): at a design effect of 1 in a department's own table,
 on the counts divided by the CR2 design effect of the patients
 clustering in the departments in a reference's, empty there wherever
-that effect is not estimable. With \code{include_quartiles}, the share's
+that effect is not estimable. Beside the interval the share carries the
+engine's measures under the same suffix - \code{effective_value_share}, the
+patients given any antibiotic over the design effect the interval takes
+(the effective denominator its sparse flag tests, that count itself at the
+own edition's effect of 1), \code{ci_df_share}, and the flags
+\code{no_interval_share}, \code{sparse_data_share}, \code{df_low_share},
+\code{few_patients_share}, and \code{n_contributing_patients_share}, the
+few-patients flag and the count of contributing patients meaningful only
+in a department's own table. With \code{include_quartiles}, the share's
 quartiles (\code{q1_share} to \code{q3_share}), their order-statistic interval
-(\code{q1_share_ci_lower} to \code{q3_share_ci_upper}) and their entering count
-(\code{share_quartile_departments}): a department enters a row's share
+(\code{q1_ci_lower_share} to \code{q3_ci_upper_share}, an open side \code{NA} with its
+flag among \code{q1_ci_lower_open_share} to \code{q3_ci_upper_open_share} TRUE),
+and their entering count
+(\code{quartile_departments_share}): a department enters a row's share
 quartiles with at least 5 of its patients given any antibiotic, and
 the row shows the quartiles where at least 5 departments enter, the
 row's pooled share is above 0, and the entering departments' median

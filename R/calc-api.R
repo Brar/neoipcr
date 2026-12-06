@@ -342,9 +342,10 @@ calculate_department_data <- function(x, use_cache = TRUE) {
   ds_opts <- serializable_dataset_options(
     x$metadata$dataset_options, keep_department_filter = TRUE)
   # Kish's effective number of the department's patients over their
-  # patient-days, which a backfilled 0 of the antibiotic table's rows
-  # takes as the dataset's own 0 does (§13.1.3, API design §13.1.4
-  # item 3); the benchmark reads it from the metadata. No patient-day
+  # patient-days (API design §13.1.4 item 3), stored in the metadata so a
+  # department's own rate row that falls to the Kish fallback can use it
+  # (item 4); the benchmark's backfilled antibiotic zero does not read it,
+  # resting on the side's raw patient-days instead (§13.1.3). No patient-day
   # leaves no number to estimate.
   kish_effective_patients <- if (rt$patient_days > 0)
     .kish_effective_number(get_risk_time(
@@ -830,7 +831,22 @@ get_benchmark_data <- function(...) {
           if (!any(zero))
             next
           tbl[[share_col]][zero] <- 0
+          # The repaired row's share columns take what the share builder gives a
+          # zero over the side's patients given any antibiotic, so the row's
+          # figure, its degrees of freedom, and its flags read as a genuine zero
+          # share on that side does (§13.1.2, §13.1.4 items 2 and 4).
+          ev_col <- paste0("effective_value_share", sfx)
+          if (ev_col %in% names(tbl))
+            tbl[[ev_col]][zero] <- tbl[[any_col]][zero]
+          df_share_col <- paste0("ci_df_share", sfx)
+          if (df_share_col %in% names(tbl))
+            tbl[[df_share_col]][zero] <- NA_real_
           sparse_col <- paste0("sparse_data_share", sfx)
+          df_low_share_col <- paste0("df_low_share", sfx)
+          if (df_low_share_col %in% names(tbl))
+            tbl[[df_low_share_col]][zero] <- FALSE
+          few_share_col <- paste0("few_patients_share", sfx)
+          n_contrib_share_col <- paste0("n_contributing_patients_share", sfx)
           if (!is_reference[[i]]) {
             tbl[[lo_col]][zero] <- 0
             tbl[[hi_col]][zero] <- vapply(
@@ -839,17 +855,75 @@ get_benchmark_data <- function(...) {
               numeric(1))
             if (flag_col %in% names(tbl))
               tbl[[flag_col]][zero] <- FALSE
-            ev_col <- paste0("effective_value_share", sfx)
-            if (ev_col %in% names(tbl))
-              tbl[[ev_col]][zero] <- 0
+            # The repaired row reads as the genuine zero share on its own side:
+            # its effective value and contributing count are the patients given
+            # any antibiotic that already bound the upper limit above, a share
+            # counts each patient once at an effect of 1, so its sparse flag
+            # rides that effective denominator below 16 and the few-patients
+            # flag stands aside for it (§13.1.2).
             if (sparse_col %in% names(tbl))
-              tbl[[sparse_col]][zero] <- TRUE
+              tbl[[sparse_col]][zero] <- tbl[[any_col]][zero] < 16
+            if (few_share_col %in% names(tbl))
+              tbl[[few_share_col]][zero] <- FALSE
+            if (n_contrib_share_col %in% names(tbl))
+              tbl[[n_contrib_share_col]][zero] <- tbl[[any_col]][zero]
           } else {
             if (flag_col %in% names(tbl))
               tbl[[flag_col]][zero] <- TRUE
+            # A reference's backfilled share has no design effect to estimate, so
+            # it stands without an interval and is flagged sparse; its effective
+            # value is the reference's patients given any antibiotic (§13.1.2).
             if (sparse_col %in% names(tbl))
               tbl[[sparse_col]][zero] <- TRUE
+            if (few_share_col %in% names(tbl))
+              tbl[[few_share_col]][zero] <- FALSE
+            if (n_contrib_share_col %in% names(tbl))
+              tbl[[n_contrib_share_col]][zero] <- NA_integer_
           }
+          output$antibiotic_utilization_table <- tbl
+        }
+
+        # A row the join backfills onto a side that gave no patient any
+        # antibiotic takes the no-denominator row the share builder gives it
+        # (§13.1.4): with the patients given any antibiotic at 0, nothing
+        # divides the count, so the row's share figure and its bounds stay
+        # empty above and the row flags itself - no interval, sparse, no low
+        # degrees of freedom - while a department's side takes the
+        # few-patients flag and a contributing count of 0 and a reference's
+        # stores no count. A row whose share the side withholds reads an
+        # empty count, never a 0, so the marker keeps it out of this row.
+        for (i in seq_along(suffixes)) {
+          sfx <- suffixes[[i]]
+          n_col <- paste0("n_receiving", sfx)
+          any_col <- paste0("n_any_antibiotic", sfx)
+          share_col <- paste0("pooled_share", sfx)
+          flag_col <- paste0("no_interval_share", sfx)
+          sparse_col <- paste0("sparse_data_share", sfx)
+          df_low_col <- paste0("df_low_share", sfx)
+          few_col <- paste0("few_patients_share", sfx)
+          contrib_col <- paste0("n_contributing_patients_share", sfx)
+          tbl <- output$antibiotic_utilization_table
+          if (!all(c(n_col, any_col, share_col) %in% names(tbl)))
+            next
+          no_denom <- !is.na(tbl[[n_col]]) & tbl[[n_col]] == 0L &
+            !is.na(tbl[[any_col]]) & tbl[[any_col]] == 0L &
+            is.na(tbl[[share_col]])
+          marker <- paste0(neoipcr_withheld_measure_column, sfx)
+          if (marker %in% names(tbl))
+            no_denom <- no_denom & !(!is.na(tbl[[marker]]) & tbl[[marker]])
+          if (!any(no_denom))
+            next
+          if (flag_col %in% names(tbl))
+            tbl[[flag_col]][no_denom] <- TRUE
+          if (sparse_col %in% names(tbl))
+            tbl[[sparse_col]][no_denom] <- TRUE
+          if (df_low_col %in% names(tbl))
+            tbl[[df_low_col]][no_denom] <- FALSE
+          if (few_col %in% names(tbl))
+            tbl[[few_col]][no_denom] <- !is_reference[[i]]
+          if (contrib_col %in% names(tbl))
+            tbl[[contrib_col]][no_denom] <-
+              if (is_reference[[i]]) NA_integer_ else 0L
           output$antibiotic_utilization_table <- tbl
         }
 
@@ -1514,16 +1588,18 @@ ensure_quartile_cols <- function(df) {
 }
 
 # Store the open-row state on a row a benchmark join repaired: its quartile
-# bounds stand unknown, which the six open-side flags say with no
-# zero-department note and no degrees-of-freedom flag, and its few-patients
-# flag follows the side's role as the engine's row without departments gives
-# it: FALSE for a reference, TRUE for a department.
+# bounds stand unknown, which the open-side flags say for its rate and, where
+# the table carries them, for its share quartiles, with no zero-department note
+# and no degrees-of-freedom flag, and its few-patients flag follows the side's
+# role as the engine's row without departments gives it: FALSE for a reference,
+# TRUE for a department.
 mark_repaired_row_flags <- function(tbl, sfx, rows, few) {
-  for (side in paste0(c("q1_ci_lower_open", "q1_ci_upper_open",
-                        "q2_ci_lower_open", "q2_ci_upper_open",
-                        "q3_ci_lower_open", "q3_ci_upper_open"), sfx))
-    if (side %in% names(tbl))
-      tbl[[side]][rows] <- TRUE
+  for (open_base in c("q1_ci_lower_open", "q1_ci_upper_open",
+                      "q2_ci_lower_open", "q2_ci_upper_open",
+                      "q3_ci_lower_open", "q3_ci_upper_open"))
+    for (col in paste0(open_base, c("", "_share"), sfx))
+      if (col %in% names(tbl))
+        tbl[[col]][rows] <- TRUE
   note_col <- paste0("q1_zero_note", sfx)
   if (note_col %in% names(tbl))
     tbl[[note_col]][rows] <- FALSE
@@ -1545,9 +1621,9 @@ mark_repaired_row_flags <- function(tbl, sfx, rows, few) {
 # and the side's role. The `family`, per row as a scalar or a vector standing
 # to the table's rows: the exact Clopper-Pearson bounds for a share of the
 # denominator, the exact gamma bounds for a rate over it, and the exact
-# Poisson ones for the count tables that use it. A department's 0 in a row
-# that counts no days of its own takes a design effect of 1, so these bounds
-# over the raw denominator are the engine's own (§13.1.3); a reference's
+# Poisson ones for the count tables that use it. A department's 0 takes its
+# family's exact bounds over the raw denominator, the engine's own for a
+# backfilled row (§13.1.3); a reference's
 # pooled 0 has no interval, since it leaves no design effect to estimate
 # (§13.1.4 item 2), and keeps its limits `NA` while it flags itself
 # `no_interval` and `sparse_data`. `cap` is the measure's whole, which a
@@ -1562,7 +1638,10 @@ mark_repaired_row_flags <- function(tbl, sfx, rows, few) {
 # and the row flags itself `no_interval` instead, on either side. A row whose
 # table already decided it prints no interval keeps that: the flag says the
 # row has no interval on purpose, and a recomputed bound here would
-# contradict it. Every repaired row states its quartiles with
+# contradict it. A repaired row that stands over a known denominator stores
+# its effective value on either side too: a 0 over any design effect, with no
+# degrees of freedom, the column set a pooled 0 has (§13.1.4 item 2). Every
+# repaired row states its quartiles with
 # mark_repaired_row_flags().
 #
 # `withheld_columns` are the withheld markers, one per suffix, marking the rows
@@ -1635,12 +1714,21 @@ fix_zero_event_ci <- function(tbl, suffixes, denominator_tbl,
       if (reference[[i]]) {
         # The reference's pooled 0 leaves no design effect to estimate
         # from: its limits stay `NA` and the row says it prints no
-        # interval (§13.1.4, item 2).
+        # interval (§13.1.4, item 2). It still carries the engine's column
+        # set for a pooled 0: an effective value of 0 (0 is 0 over any
+        # design effect) and no degrees of freedom, as a department's
+        # repaired row of the same zero does.
         if (flag_col %in% names(tbl))
           tbl[[flag_col]][zero] <- TRUE
         sparse_col <- paste0("sparse_data", sfx)
         if (sparse_col %in% names(tbl))
           tbl[[sparse_col]][zero] <- TRUE
+        ev_col <- paste0("effective_value", sfx)
+        if (ev_col %in% names(tbl))
+          tbl[[ev_col]][zero] <- 0
+        df_col <- paste0("ci_df", sfx)
+        if (df_col %in% names(tbl))
+          tbl[[df_col]][zero] <- NA_real_
         tbl <- mark_repaired_row_flags(tbl, sfx, zero, few = FALSE)
         next
       }
@@ -2216,9 +2304,9 @@ neoipcr_withheld_measure_column <- "neoipcr_withheld_measure_row"
 # events over `denominator` on the scale `scale`, with the interval of 0
 # events in the row's own `family`, and no rate without a denominator: the
 # exact Clopper-Pearson bounds for a share and the exact gamma ones for a
-# rate, which are the bounds the wired table prints with its own 0 in the
-# row - a 0 in a row that counts no days of its own takes a design effect of
-# 1 (§13.1.3). Where `reference` marks the side of a reference, the zero row
+# rate, which are the bounds the wired table prints with its own 0 in the row
+# over the raw denominator (§13.1.3). Where `reference` marks the side of a
+# reference, the zero row
 # instead stores no limits at all and flags itself with `no_interval` and
 # `sparse_data`, as §13.1.4 item 2 gives a reference's pooled 0;
 # `effective_value` of a 0 is 0 over any design effect, and the row holds the

@@ -1817,11 +1817,12 @@ test_that("get_benchmark_data leaves a backfilled surgery reference row in the o
   expect_true(isTRUE(row[["sparse_data_ref"]]))
   expect_identical(row[["df_low_ref"]], FALSE)
   expect_identical(row[["few_patients_ref"]], FALSE)
-  # The denominator the repair shares is known, so the rate of 0 reads as a
-  # known 0; its limits stay open, as a reference's backfilled 0 prints none.
+  # The denominator the repair shares is known, so the rate and its effective
+  # value read as known 0s; the limits stay open, as a reference's backfilled
+  # 0 prints none.
   expect_equal(row[["pooled_ref"]], 0)
   expect_identical(row[["n_ref"]], 0L)
-  expect_true(is.na(row[["effective_value_ref"]]))
+  expect_equal(row[["effective_value_ref"]], 0)
   expect_true(is.na(row[["ci_df_ref"]]))
 })
 
@@ -1851,9 +1852,11 @@ test_that("get_benchmark_data repairs an unnamed dataset's side by its role", {
     expect_true(isTRUE(row[[side]]), label = side)
   expect_identical(row[["q1_zero_note"]], FALSE)
   # As on a named side: the reference's backfilled 0 rests on a known
-  # denominator and reads as a known 0 with its limits left open.
+  # denominator and reads as a known 0 with its effective value, its limits
+  # left open.
   expect_equal(row[["pooled"]], 0)
   expect_identical(row[["n"]], 0L)
+  expect_equal(row[["effective_value"]], 0)
   expect_true(isTRUE(row[["no_interval"]]))
   expect_true(isTRUE(row[["sparse_data"]]))
   expect_identical(row[["few_patients"]], FALSE)
@@ -1984,6 +1987,21 @@ test_that("the benchmark holds a substance the other dataset lacks as a rate of 
   expect_identical(cr02$ci_lower_share_own, 0)
   expect_equal(cr02$ci_upper_share_own,
                stats::qbeta(0.975, 1, cr02$n_any_antibiotic_own) * 100)
+  # The repaired share row reads as the genuine zero share on its own side: an
+  # effective value of the department's patients given any antibiotic (the
+  # effective denominator a share of patients is flagged on, §13.1.2), no
+  # degrees of freedom, the interval it prints flagged sparse only where that
+  # denominator falls below 16 and not low on degrees of freedom, the
+  # few-patients flag the once-counted share leaves clear, and a contributing
+  # count of the same patients given any antibiotic.
+  expect_equal(cr02$effective_value_share_own, cr02$n_any_antibiotic_own)
+  expect_true(is.na(cr02$ci_df_share_own))
+  expect_false(cr02$no_interval_share_own)
+  expect_equal(cr02$sparse_data_share_own, cr02$n_any_antibiotic_own < 16)
+  expect_false(cr02$df_low_share_own)
+  expect_false(cr02$few_patients_share_own)
+  expect_identical(cr02$n_contributing_patients_share_own,
+                   cr02$n_any_antibiotic_own)
   # The department used J01CA04, the reference never recorded it: the
   # backfilled 0 on its side is a reference's pooled 0, and a pooled 0 of
   # a reference has no interval (API design §13.1.4 item 2); its share
@@ -1998,6 +2016,32 @@ test_that("the benchmark holds a substance the other dataset lacks as a rate of 
   expect_equal(ca04$pooled_share_ref, 0)
   expect_true(is.na(ca04$ci_lower_share_ref))
   expect_true(is.na(ca04$ci_upper_share_ref))
+  # The repaired reference share row carries the same measures for a pooled 0:
+  # an effective value of the reference's patients given any antibiotic (the
+  # effective denominator a share of patients is flagged on, §13.1.2), no
+  # degrees of freedom, no interval, flagged sparse and not low on degrees of
+  # freedom, and - a reference's share rests on its departments, not a patient
+  # count - no few-patients flag and no contributing count.
+  expect_equal(ca04$effective_value_share_ref, ca04$n_any_antibiotic_ref)
+  expect_true(is.na(ca04$ci_df_share_ref))
+  expect_true(ca04$no_interval_share_ref)
+  expect_true(ca04$sparse_data_share_ref)
+  expect_false(ca04$df_low_share_ref)
+  expect_false(ca04$few_patients_share_ref)
+  expect_true(is.na(ca04$n_contributing_patients_share_ref))
+  # The repaired reference row shows no share quartiles, so each open-side
+  # flag reads TRUE with its bound empty - the open-row state the engine
+  # stores for a quartile block without values, and what the rate's open
+  # flags on the same repaired row already say (§13.1.4 item 1).
+  qside <- rep(c("lower", "upper"), 3L)
+  share_bounds_ref <- paste0("q", rep(1:3, each = 2L), "_ci_", qside,
+                             "_share_ref")
+  share_open_ref <- paste0("q", rep(1:3, each = 2L), "_ci_", qside,
+                           "_open_share_ref")
+  for (col in share_bounds_ref)
+    expect_true(is.na(ca04[[col]]), label = col)
+  for (col in share_open_ref)
+    expect_true(isTRUE(ca04[[col]]), label = col)
 })
 
 test_that("the benchmark backfill keeps its interval on the department side and stands without one on the reference side", {
@@ -2153,8 +2197,22 @@ test_that("the benchmark's backfill reaches an unnamed first dataset's rate and 
   ant0 <- get_benchmark_data(empty, ref = ref)$antibiotic_utilization_table
   expect_gt(nrow(ant0), 0L)
   expect_true(all(ant0$n_any_antibiotic == 0L))
+  expect_true(all(c("no_interval_share", "sparse_data_share", "df_low_share",
+                    "few_patients_share", "n_contributing_patients_share")
+                  %in% names(ant0)))
   expect_true(all(is.na(ant0$pooled_share)))
   expect_true(all(is.na(ant0$ci_lower_share)))
+  # The join-lacking rows take the share builder's no-denominator row: with
+  # no patient given any antibiotic, nothing divides the count, so the figure
+  # and its bounds stay empty above, and the row flags itself as it does at
+  # the builder - no interval, sparse, no low degrees of freedom, and a
+  # department's side taking the few-patients flag and a contributing count of
+  # 0 (§13.1.4).
+  expect_true(all(ant0$no_interval_share))
+  expect_true(all(ant0$sparse_data_share))
+  expect_true(all(ant0$few_patients_share))
+  expect_true(all(!ant0$df_low_share))
+  expect_identical(unique(ant0$n_contributing_patients_share), 0L)
 })
 
 test_that("the benchmark keeps rates and bounds empty over a side's 0 patient-days, the backfilled row and the department's own row alike", {

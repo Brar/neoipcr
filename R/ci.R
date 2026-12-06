@@ -1126,6 +1126,10 @@ bootstrap_quantile_ci <- function(events, exposure,
 #'   fallback, required for a day-count row without a reference.
 #' @param family `"binomial"` for a share of days, `"poisson"` for a
 #'   measure that counts days per denominator, as §13.1.4 gives them.
+#' @param basis `"count"` or `"denominator"`, required. The quantity §13.1.2
+#'   gives the row's sparse flag to test: its effective count of days or
+#'   events for a count, density, or share of days, and its effective
+#'   denominator for an "any other share".
 #'
 #' @returns A one-row tibble: `pooled`, `ci_lower`, `ci_upper`,
 #'   `effective_value`, `ci_df`, `no_interval`, `sparse_data`, `df_low`,
@@ -1138,9 +1142,11 @@ bootstrap_quantile_ci <- function(events, exposure,
                                role = c("own", "reference"),
                                counts_days = FALSE,
                                kish = NULL,
-                               family = c("poisson", "binomial")) {
+                               family = c("poisson", "binomial"),
+                               basis) {
   role <- rlang::arg_match(role)
   family <- rlang::arg_match(family)
+  basis <- rlang::arg_match(basis, c("count", "denominator"))
   check_number_decimal(multiplier, min = .Machine$double.eps)
   if (length(y) != length(w)) {
     rlang::abort(gettextf("%s and %s must have the same length.", "`y`", "`w`"))
@@ -1238,10 +1244,13 @@ bootstrap_quantile_ci <- function(events, exposure,
     lower <- ci$lower
     upper <- ci$upper
   }
-  # The flag quantity of §13.1.2 for every wired row, day-count rows
-  # included: the count the row makes, divided by the effect its interval
-  # takes - so a 0 stays a 0 and is flagged.
-  effective <- Y / effect
+  # The flag quantity of §13.1.2, on the basis each row's Flag column names.
+  # A count, density, or share of days flags on its effective count: the count
+  # the row makes divided by the effect its interval takes, so a 0 stays a 0
+  # and is flagged. An "any other share" flags on its effective denominator,
+  # which is what measures a proportion's precision; a 0 share keeps its
+  # denominator's effect, so the flag rides the denominator and not the 0.
+  effective <- if (basis == "count") Y / effect else S / effect
   flags <- .figure_flags(
     effective_value = effective,
     df = df_flag,

@@ -521,7 +521,7 @@ test_that("an empty block answers no rows of the columns the caller binds", {
     counts = tibble::tibble(agent_key = integer(), department_key = integer(),
                             n = integer(), total = integer()),
     keys = tibble::tibble(agent_key = integer()),
-    by = "agent_key", scale = 100)
+    by = "agent_key", scale = 100, basis = "count")
   expect_identical(nrow(out), 0L)
   expect_true(all(c("n", "total", "pooled", "ci_lower", "ci_upper",
                     "no_interval", "n_contributing_patients") %in% names(out)))

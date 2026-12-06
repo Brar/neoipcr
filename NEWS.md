@@ -71,14 +71,17 @@ section above it for the next changes.
   its figures no interval at a pooled 0, a share of 100 per cent, a figure to which fewer than two
   departments contribute patient-days, or a figure whose design effect is not estimable, while a
   department's own figure keeps its interval there. In a benchmark, a substance one dataset recorded and the
-  other did not is now a rate of 0 over the second dataset's own patient-days, not an empty cell, where that
-  dataset is passed with a name: a department's backfilled 0 takes its row's own method on the department's
-  Kish effective number of its patients, Clopper-Pearson for a substance and the gamma interval for a group,
-  and a reference's stands without one; where that number is absent, the exact Poisson interval over the raw
-  patient-days stands; where that dataset has no patient-days of its own, the rate and its bounds stay empty;
-  a dataset passed without a name keeps its backfilled rate and bounds empty, while its counts and its share
-  fill. The backfill is shared, so the rate of 0 also reaches the usage-density, surgery, and
-  incidence-density tables of a dataset passed with a name. The usage-density and incidence-density rows come
+  other did not is now a rate of 0 over the second dataset's own patient-days, not an empty cell: a
+  department's backfilled 0 fills its rate and its bounds whether or not the dataset has a name, on its row's
+  own family over the department's raw patient-days — Clopper-Pearson for a substance and the gamma interval
+  for a group, no design effect applied (§13.1.3); where the department has no patient-days of its own, the
+  rate and its bounds stay empty; and a reference's backfilled 0 stores no bounds and flags itself, as its
+  pooled 0 leaves no design effect to estimate. The backfilled row's share carries the engine's measures for a zero over that side's
+  patients given any antibiotic — its effective value, its degrees of freedom, and its flags, the contributing
+  count and few-patients flag among them — as the genuine zero share on that side reports them, a department's
+  count being its patients given any antibiotic. The backfill is shared, so the rate of 0 also reaches a
+  dataset's usage-density, surgery, and incidence-density tables alike. The usage-density and
+  incidence-density rows come
   in fixed sets, so it fires there rarely; the surgery table's rows are the categories recorded, so it fires
   where the datasets record different categories. In a benchmark, the antibiotic table's `n_any_antibiotic`
   column counts the dataset, not the row: it reads each side's own count in every row of its side, in every
@@ -263,8 +266,14 @@ section above it for the next changes.
   at a design effect of 1 in a department's own table, the reference's dividing the counts by the CR2
   design effect of the patients clustering in the departments and standing empty where that effect is
   not estimable), and the departments' quartiles of that share (`q1_share` to `q3_share`), which a
-  department enters with at least 5 of its patients given any antibiotic. A patient receives a substance
-  where an entry records it, whether or not the entry records that substance's days.
+  department enters with at least 5 of its patients given any antibiotic. The share's figure carries the
+  interval engine's measures beside its bounds, under the same suffix — `effective_value_share`, the patients
+  given any antibiotic divided by the effect the interval takes (the effective denominator its sparse flag
+  tests), `ci_df_share`, and the flags `no_interval_share`,
+  `sparse_data_share`, `df_low_share`, `few_patients_share`, and `n_contributing_patients_share` — and its
+  quartiles carry order-statistic intervals (`q1_ci_lower_share` to `q3_ci_upper_share`) with their open sides
+  (`q1_ci_lower_open_share` to `q3_ci_upper_open_share`) and their entering count (`quartile_departments_share`).
+  A patient receives a substance where an entry records it, whether or not the entry records that substance's days.
 * The usage-density table gains the Access share row: the Access substance-days over all substance-days, Not
   classified included, as a per cent with its Clopper-Pearson interval on the effective days, that
   interval of a department's own figure on Kish's effective number of its patients where no design

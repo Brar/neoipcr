@@ -1168,10 +1168,12 @@ infectious_agent_residual_suffix <- "~n.o.s."
 # population. `kish` is the effective number of the patients, which the
 # department's own figure falls back to where its clusters leave no design
 # effect to estimate (§13.1.4 item 3); a reference's figure never uses it.
+# `basis` is the quantity the row's sparse flag tests, its effective count or
+# its effective denominator (§13.1.2), passed to [.wired_rate_figure()].
 .infectious_agent_rate_columns <- function(
     counts, keys, by, scale, interval = c("wilson", "poisson"),
     denominator = c("count", "days"), include_quartiles = FALSE,
-    types = NULL, outside = NULL, kish = NULL) {
+    types = NULL, outside = NULL, kish = NULL, basis) {
   interval <- rlang::arg_match(interval)
   denominator <- rlang::arg_match(denominator)
   role <- if (include_quartiles) "reference" else "own"
@@ -1188,7 +1190,7 @@ infectious_agent_residual_suffix <- "~n.o.s."
         keys,
         tibble::tibble(n = integer(0), total = integer(0)),
         .wired_rate_figure(0, 0, multiplier = scale, role = role,
-                           family = family)[0, ]))
+                           family = family, basis = basis)[0, ]))
     per_cluster <- d |>
       dplyr::summarise(
         n = sum(.data$n),
@@ -1224,7 +1226,8 @@ infectious_agent_residual_suffix <- "~n.o.s."
           # (§13.1.4 item 4).
           .wired_rate_figure(
             as.numeric(rows$n), as.numeric(rows$total),
-            multiplier = scale, role = role, family = family, kish = kish))
+            multiplier = scale, role = role, family = family, kish = kish,
+            basis = basis))
       }) |>
       dplyr::bind_rows() |>
       # group_map gives back its groups in its own order; the table's rows

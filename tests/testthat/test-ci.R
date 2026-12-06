@@ -1248,8 +1248,8 @@ test_that("a denominator shared by 46,342 clusters keeps the multiplicity in dou
 })
 
 test_that("a wired figure over no positive denominator counts contributors by role and flags its few patients when own", {
-  own <- neoipcr:::.wired_rate_figure(0, 0, role = "own")
-  ref <- neoipcr:::.wired_rate_figure(0, 0, role = "reference")
+  own <- neoipcr:::.wired_rate_figure(0, 0, role = "own", basis = "count")
+  ref <- neoipcr:::.wired_rate_figure(0, 0, role = "reference", basis = "count")
 
   expect_true(own$no_interval)
   expect_true(own$sparse_data)
@@ -1296,7 +1296,7 @@ test_that("a share row takes the binomial design effect and its Clopper-Pearson 
 
   row <- neoipcr:::.wired_rate_figure(
     y, w, multiplier = 100, role = "reference", counts_days = TRUE,
-    family = "binomial")
+    family = "binomial", basis = "count")
   ci <- neoipcr:::.clopper_pearson_ci(sum(y) / de_b$effect,
                                       sum(w) / de_b$effect, scale = 100)
   expect_equal(row$ci_lower, ci$lower)
@@ -1309,7 +1309,8 @@ test_that("a day-count row keeps the Poisson design effect and the gamma interva
   y <- c(5, 0, 12, 3, 8, 20)
   w <- c(1000, 800, 1200, 600, 900, 1500)
   row <- neoipcr:::.wired_rate_figure(y, w, multiplier = 1000,
-                                      role = "reference", counts_days = TRUE)
+                                      role = "reference", counts_days = TRUE,
+                                      basis = "count")
   de <- neoipcr:::.design_effect(y, w, "poisson")
   ci <- neoipcr:::.gamma_rate_ci(sum(y) / de$effect, sum(w) / de$effect,
                                  multiplier = 1000)
@@ -1326,10 +1327,10 @@ test_that("a share above its whole stores no limits, own and pooled alike", {
   w <- rep(12, 10)
   own <- neoipcr:::.wired_rate_figure(y, w, multiplier = 100, role = "own",
                                       counts_days = TRUE, kish = 10,
-                                      family = "binomial")
+                                      family = "binomial", basis = "count")
   ref <- neoipcr:::.wired_rate_figure(y, w, multiplier = 100,
                                       role = "reference", counts_days = TRUE,
-                                      family = "binomial")
+                                      family = "binomial", basis = "count")
   for (row in list(own, ref)) {
     expect_equal(row$pooled, 112.5)
     expect_true(row$no_interval)
@@ -1347,7 +1348,7 @@ test_that("a row that counts days is flagged on its effective count of days, the
   w <- rep(25, 20)
   own <- neoipcr:::.wired_rate_figure(
     y, w, multiplier = 100, role = "own", counts_days = TRUE,
-    kish = neoipcr:::.kish_effective_number(w))
+    kish = neoipcr:::.kish_effective_number(w), basis = "count")
   expect_equal(own$effective_value, 0)
   expect_true(own$sparse_data)
   expect_false(own$few_patients)
@@ -1357,7 +1358,8 @@ test_that("a row that counts days is flagged on its effective count of days, the
   y2 <- rep(20, 20)
   own2 <- neoipcr:::.wired_rate_figure(
     y2, w, multiplier = 100, role = "own", counts_days = TRUE,
-    kish = neoipcr:::.kish_effective_number(w), family = "binomial")
+    kish = neoipcr:::.kish_effective_number(w), family = "binomial",
+    basis = "count")
   de2 <- neoipcr:::.design_effect(y2, w, "binomial")
   expect_equal(own2$effective_value, sum(y2) / de2$effect)
   expect_lt(own2$effective_value, sum(y2))
@@ -1369,7 +1371,8 @@ test_that("a missing day count leaves the row no figure and a flag, and an absen
   # does not say.
   row <- neoipcr:::.wired_rate_figure(c(10, NA, 12, 8), c(100, 90, 80, 70),
                                       multiplier = 100, role = "own",
-                                      counts_days = TRUE, kish = 4)
+                                      counts_days = TRUE, kish = 4,
+                                      basis = "count")
   expect_true(is.na(row$pooled))
   expect_true(row$no_interval)
   expect_true(row$sparse_data)
@@ -1381,11 +1384,13 @@ test_that("a missing day count leaves the row no figure and a flag, and an absen
   # count, so its own role row is the figure the known clusters give.
   known <- neoipcr:::.wired_rate_figure(c(10, 12, 8), c(100, 80, 70),
                                         multiplier = 100, role = "own",
-                                        counts_days = TRUE, kish = 3)
+                                        counts_days = TRUE, kish = 3,
+                                        basis = "count")
   na_denom <- neoipcr:::.wired_rate_figure(c(10, 99, 12, 8),
                                            c(100, NA, 80, 70),
                                            multiplier = 100, role = "own",
-                                           counts_days = TRUE, kish = 3)
+                                           counts_days = TRUE, kish = 3,
+                                           basis = "count")
   expect_equal(na_denom$pooled, known$pooled)
   expect_equal(na_denom$ci_upper, known$ci_upper)
   expect_equal(na_denom$n_contributing_patients, 3L)
@@ -1398,15 +1403,16 @@ test_that("a figure whose sums overflow or whose variance leaves no effect store
   # figure at all. Both store no limits and are flagged; the own role keeps
   # its fallback instead of dividing by an infinite sum or aborting on it.
   tiny <- neoipcr:::.wired_rate_figure(c(1, 2), c(1e-308, 2e-308),
-                                       multiplier = 100, role = "reference",
-                                       counts_days = TRUE)
+                                        multiplier = 100, role = "reference",
+                                        counts_days = TRUE, basis = "count")
   expect_true(tiny$no_interval)
   expect_true(all(is.na(c(tiny$ci_lower, tiny$ci_upper))))
   expect_true(tiny$sparse_data)
 
   huge_own <- neoipcr:::.wired_rate_figure(c(1, 2), c(1.5e308, 1.5e308),
-                                           multiplier = 100, role = "own",
-                                           counts_days = TRUE, kish = 2)
+                                            multiplier = 100, role = "own",
+                                            counts_days = TRUE, kish = 2,
+                                            basis = "count")
   expect_true(is.na(huge_own$pooled))
   expect_true(huge_own$no_interval)
   expect_true(all(is.na(c(huge_own$ci_lower, huge_own$ci_upper))))
@@ -1416,10 +1422,30 @@ test_that("a figure whose sums overflow or whose variance leaves no effect store
 test_that("the wired engine refuses a multiplier that scales nothing", {
   # A row scaled by 0 or below is a bug in its builder, not a figure: the
   # engine refuses at its entry, as its sibling engines do.
-  expect_error(neoipcr:::.wired_rate_figure(1, 1, multiplier = 0),
+  expect_error(neoipcr:::.wired_rate_figure(1, 1, multiplier = 0,
+                                            basis = "count"),
                "`multiplier`")
-  expect_error(neoipcr:::.wired_rate_figure(1, 1, multiplier = -100),
+  expect_error(neoipcr:::.wired_rate_figure(1, 1, multiplier = -100,
+                                            basis = "count"),
                "`multiplier`")
-  expect_error(neoipcr:::.wired_rate_figure(1, 1, multiplier = "1000"),
+  expect_error(neoipcr:::.wired_rate_figure(1, 1, multiplier = "1000",
+                                            basis = "count"),
                "`multiplier`")
+})
+
+test_that("the wired engine refuses a figure whose basis it cannot read", {
+  # The basis carries no default so that every call states its own row's,
+  # and §13.1.2 flags a count on its effective count and any other share on
+  # its effective denominator; an absent or misspelled basis is refused at the
+  # engine's entry rather than guessed, as its sibling engines refuse a bad
+  # multiplier.
+  expect_error(neoipcr:::.wired_rate_figure(1, 1, multiplier = 100,
+                                            role = "reference",
+                                            family = "binomial"),
+               "basis")
+  expect_error(neoipcr:::.wired_rate_figure(1, 1, multiplier = 100,
+                                            role = "reference",
+                                            family = "binomial",
+                                            basis = "numerator"),
+               "basis")
 })

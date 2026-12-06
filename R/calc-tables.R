@@ -119,13 +119,17 @@ department_quartile_cols <- c(
   "quartile_departments")
 
 # The departments' quartiles of the patients' shares in the antibiotic
-# utilization table: the quartiles, their order-statistic intervals, and
-# the number of departments that enter them.
+# utilization table: the quartiles, their order-statistic intervals with their
+# open sides, and the number of departments that enter them.
 share_quartile_cols <- c(
   "q1_share", "q2_share", "q3_share",
-  "q1_share_ci_lower", "q1_share_ci_upper",
-  "q2_share_ci_lower", "q2_share_ci_upper",
-  "q3_share_ci_lower", "q3_share_ci_upper", "share_quartile_departments")
+  "q1_ci_lower_share", "q1_ci_upper_share",
+  "q2_ci_lower_share", "q2_ci_upper_share",
+  "q3_ci_lower_share", "q3_ci_upper_share",
+  "q1_ci_lower_open_share", "q1_ci_upper_open_share",
+  "q2_ci_lower_open_share", "q2_ci_upper_open_share",
+  "q3_ci_lower_open_share", "q3_ci_upper_open_share",
+  "quartile_departments_share")
 
 # The columns a table without quartiles leaves out: the departments'
 # quartiles, the secondary-BSI table's quartiles of the departments'
@@ -376,7 +380,8 @@ get_usage_density_rate_table <- function(
                            multiplier = 100, role = wired_role,
                             counts_days = TRUE, kish = kish,
                             family = if (f %in% day_count_facs) "poisson" else
-                              "binomial"))))
+                              "binomial",
+                            basis = "count"))))
      else .wired_figure_columns("factor")
   r <- r |>
     dplyr::full_join(wired, dplyr::join_by("factor"))
@@ -406,7 +411,7 @@ get_usage_density_rate_table <- function(
           counts_days = TRUE,
           kish = if (reference || !any(access_total > 0)) NULL else
             .kish_effective_number(access_total[access_total > 0]),
-          family = "binomial")))
+          family = "binomial", basis = "denominator")))
   }
 
   if (include_quartiles) {
@@ -438,6 +443,7 @@ get_usage_density_rate_table <- function(
           counts,
           keys = r["factor"],
           by = "factor",
+          basis = "count",
           scale = 100,
           interval = "poisson",
           denominator = "days",
@@ -483,7 +489,8 @@ get_usage_density_rate_table <- function(
                              multiplier = 100, role = wired_role,
                              counts_days = TRUE, kish = kish,
                               family = if (f %in% day_count_facs) "poisson" else
-                                "binomial")))))
+                                "binomial",
+                              basis = "count")))))
     if (include_quartiles)
       r <- r |>
         dplyr::mutate(
@@ -536,10 +543,10 @@ get_usage_density_rate_table <- function(
 # 5 patients given any antibiotic `quartile_minimum_denominator` gives a
 # count denominator, at a share of 0 where none of its patients received
 # the row's substance or group; the row shows its quartiles where at
-# least 5 departments enter, and `share_quartile_departments` counts the
+# least 5 departments enter, and `quartile_departments_share` counts the
 # entering departments whether or not the row shows them. The quartiles'
 # interval is the order-statistic one on the entering departments' shares
-# (§13.1.4 item 1), `q1_share_ci_lower` to `q3_share_ci_upper`, with the
+# (§13.1.4 item 1), `q1_ci_lower_share` to `q3_ci_upper_share`, with the
 # open sides the rate quartiles beside them show. The patient of an entry
 # and the department of its stay come from
 # get_substance_receiving_patients(), which counts an entry as it is
@@ -632,7 +639,8 @@ get_usage_density_rate_table <- function(
     # stands anywhere, so the rows carry no effects to divide by and the
     # bounds pmap reads them all as empty.
     tibble::tibble(row_id = character(), row_type = character(),
-                   share_ok = logical(), share_effect = numeric())
+                   share_ok = logical(), share_effect = numeric(),
+                   share_df = numeric())
   else
     entered |>
     dplyr::summarise(
@@ -642,41 +650,90 @@ get_usage_density_rate_table <- function(
       .by = c("row_id", "row_type")) |>
     dplyr::mutate(
       share_ok = purrr::map_lgl(.data$share, ~ identical(.x$status, "ok")),
-      share_effect = purrr::map_dbl(.data$share, ~ .x$effect)) |>
-    dplyr::select("row_id", "row_type", "share_ok", "share_effect")
+      share_effect = purrr::map_dbl(.data$share, ~ .x$effect),
+      share_df = purrr::map_dbl(.data$share, ~ .x$df)) |>
+    dplyr::select("row_id", "row_type", "share_ok", "share_effect", "share_df")
+  # The share figure carries the engine's measures under the `_share` suffix
+  # like every other figure (§13.1.2). A substance's share is a proportion of
+  # the patients given any antibiotic - an "any other share" of §13.1.2 - so it
+  # is flagged on its effective denominator, the patients given any antibiotic
+  # divided by the design effect the interval takes, and that denominator is the
+  # figure's effective value ("every figure carries the effective number its
+  # flag tests"). The reference reads it on the CR2 design effect of the
+  # departments; a department's own share counts each patient once, a design
+  # effect of 1, so its effective denominator is the patients given any
+  # antibiotic and it carries no degrees of freedom, and the few-patients flag
+  # stands aside for that denominator (§13.1.2, §13.1.4 item 4). A share with no
+  # design effect to estimate stands without an interval, flagged, on an effect
+  # of 1.
   bounds <- purrr::pmap(
     pooled |>
       dplyr::left_join(effects, by = c("row_id", "row_type"),
                        na_matches = "na") |>
       dplyr::select("n_receiving", "n_any_antibiotic", "share_ok",
-                    "share_effect"),
-    function(n_receiving, n_any_antibiotic, share_ok, share_effect) {
+                    "share_effect", "share_df"),
+    function(n_receiving, n_any_antibiotic, share_ok, share_effect, share_df) {
       if (n_any_antibiotic == 0L)
-        return(tibble::tibble(ci_lower_share = NA_real_,
-                              ci_upper_share = NA_real_))
+        # No patient given any antibiotic: nothing divides the count, so the
+        # row carries no figure, flagged, and no contributing patients.
+        return(tibble::tibble(
+          ci_lower_share = NA_real_, ci_upper_share = NA_real_,
+          effective_value_share = NA_real_, ci_df_share = NA_real_,
+          no_interval_share = TRUE, sparse_data_share = TRUE,
+          df_low_share = FALSE, few_patients_share = !reference,
+          n_contributing_patients_share =
+            if (reference) NA_integer_ else 0L))
       if (!reference) {
-        ci <- .clopper_pearson_ci(n_receiving, n_any_antibiotic,
-                                  scale = 100)
-      } else if (!isTRUE(share_ok)) {
-        return(tibble::tibble(ci_lower_share = NA_real_,
-                              ci_upper_share = NA_real_))
-      } else {
-        ci <- .clopper_pearson_ci(n_receiving / share_effect,
-                                  n_any_antibiotic / share_effect,
-                                  scale = 100)
+        ci <- .clopper_pearson_ci(n_receiving, n_any_antibiotic, scale = 100)
+        flags <- .figure_flags(effective_value = n_any_antibiotic,
+                               df = NA_real_, n_patients = n_any_antibiotic,
+                               counts_patients_once = TRUE,
+                               no_interval = FALSE)
+        return(tibble::tibble(
+          ci_lower_share = ci$lower, ci_upper_share = ci$upper,
+          effective_value_share = n_any_antibiotic, ci_df_share = NA_real_,
+          no_interval_share = FALSE, sparse_data_share = flags$sparse_data,
+          df_low_share = flags$df_low, few_patients_share = flags$few_patients,
+          n_contributing_patients_share = n_any_antibiotic))
       }
-      tibble::tibble(ci_lower_share = ci$lower, ci_upper_share = ci$upper)
+      if (!isTRUE(share_ok)) {
+        flags <- .figure_flags(effective_value = n_any_antibiotic,
+                               df = NA_real_, n_patients = NULL,
+                               no_interval = TRUE)
+        return(tibble::tibble(
+          ci_lower_share = NA_real_, ci_upper_share = NA_real_,
+          effective_value_share = n_any_antibiotic, ci_df_share = NA_real_,
+          no_interval_share = TRUE, sparse_data_share = flags$sparse_data,
+          df_low_share = flags$df_low, few_patients_share = flags$few_patients,
+          n_contributing_patients_share = NA_integer_))
+      }
+      ci <- .clopper_pearson_ci(n_receiving / share_effect,
+                                n_any_antibiotic / share_effect, scale = 100)
+      flags <- .figure_flags(effective_value = n_any_antibiotic / share_effect,
+                             df = share_df, n_patients = NULL,
+                             no_interval = FALSE)
+      tibble::tibble(
+        ci_lower_share = ci$lower, ci_upper_share = ci$upper,
+        effective_value_share = n_any_antibiotic / share_effect,
+        ci_df_share = share_df, no_interval_share = FALSE,
+        sparse_data_share = flags$sparse_data, df_low_share = flags$df_low,
+        few_patients_share = flags$few_patients,
+        n_contributing_patients_share = NA_integer_)
     }) |>
     purrr::list_rbind(
-      ptype = tibble::tibble(ci_lower_share = numeric(),
-                          ci_upper_share = numeric()))
+      ptype = tibble::tibble(
+        ci_lower_share = numeric(), ci_upper_share = numeric(),
+        effective_value_share = numeric(), ci_df_share = numeric(),
+        no_interval_share = logical(), sparse_data_share = logical(),
+        df_low_share = logical(), few_patients_share = logical(),
+        n_contributing_patients_share = integer()))
 
   entering <- counts |>
     dplyr::filter(!is.na(.data$n_any_antibiotic),
                   .data$n_any_antibiotic >=
                     quartile_minimum_denominator[["count"]]) |>
     dplyr::summarise(
-      share_quartile_departments = dplyr::n(),
+      quartile_departments_share = dplyr::n(),
       median_denominator = stats::median(.data$n_any_antibiotic),
       events = list(.data$n_receiving),
       exposure = list(.data$n_any_antibiotic),
@@ -686,22 +743,25 @@ get_usage_density_rate_table <- function(
     dplyr::left_join(entering, by = c("row_id", "row_type"),
                      na_matches = "na") |>
     dplyr::mutate(
-      share_quartile_departments = dplyr::coalesce(
-        .data$share_quartile_departments, 0L),
+      quartile_departments_share = dplyr::coalesce(
+        .data$quartile_departments_share, 0L),
       # §13.1.1's display test, the same `.department_quartiles()` gives
       # the rate family: shown where at least 5 departments enter, the
       # row's pooled share is above 0, and the entering departments'
       # median denominator exceeds the denominator in which the pooled
       # share gives 1 patient - the share's scale of 100 over it.
-      shown = .data$share_quartile_departments >= 5L &
+      shown = .data$quartile_departments_share >= 5L &
         !is.na(.data$pooled_share) & .data$pooled_share > 0 &
         .data$median_denominator > 100 / .data$pooled_share)
 
   hidden <- tibble::tibble(
     q1_share = NA_real_, q2_share = NA_real_, q3_share = NA_real_,
-    q1_share_ci_lower = NA_real_, q1_share_ci_upper = NA_real_,
-    q2_share_ci_lower = NA_real_, q2_share_ci_upper = NA_real_,
-    q3_share_ci_lower = NA_real_, q3_share_ci_upper = NA_real_)
+    q1_ci_lower_share = NA_real_, q1_ci_upper_share = NA_real_,
+    q2_ci_lower_share = NA_real_, q2_ci_upper_share = NA_real_,
+    q3_ci_lower_share = NA_real_, q3_ci_upper_share = NA_real_,
+    q1_ci_lower_open_share = TRUE, q1_ci_upper_open_share = TRUE,
+    q2_ci_lower_open_share = TRUE, q2_ci_upper_open_share = TRUE,
+    q3_ci_lower_open_share = TRUE, q3_ci_upper_open_share = TRUE)
   quartiles <- purrr::pmap(
     grid[c("shown", "events", "exposure")],
     function(shown, events, exposure) {
@@ -712,12 +772,18 @@ get_usage_density_rate_table <- function(
       ci <- .order_statistic_quartile_ci(events, exposure, multiplier = 100)
       tibble::tibble(
         q1_share = q[1], q2_share = q[2], q3_share = q[3],
-        q1_share_ci_lower = ci$q1_ci_lower,
-        q1_share_ci_upper = ci$q1_ci_upper,
-        q2_share_ci_lower = ci$q2_ci_lower,
-        q2_share_ci_upper = ci$q2_ci_upper,
-        q3_share_ci_lower = ci$q3_ci_lower,
-        q3_share_ci_upper = ci$q3_ci_upper)
+        q1_ci_lower_share = ci$q1_ci_lower,
+        q1_ci_upper_share = ci$q1_ci_upper,
+        q2_ci_lower_share = ci$q2_ci_lower,
+        q2_ci_upper_share = ci$q2_ci_upper,
+        q3_ci_lower_share = ci$q3_ci_lower,
+        q3_ci_upper_share = ci$q3_ci_upper,
+        q1_ci_lower_open_share = ci$q1_ci_lower_open,
+        q1_ci_upper_open_share = ci$q1_ci_upper_open,
+        q2_ci_lower_open_share = ci$q2_ci_lower_open,
+        q2_ci_upper_open_share = ci$q2_ci_upper_open,
+        q3_ci_lower_open_share = ci$q3_ci_lower_open,
+        q3_ci_upper_open_share = ci$q3_ci_upper_open)
     }) |>
     purrr::list_rbind()
 
@@ -728,7 +794,7 @@ get_usage_density_rate_table <- function(
     pooled[c("n_receiving", "n_any_antibiotic", "pooled_share")],
     bounds,
     if (nrow(grid) == 0L) hidden[0, ] else quartiles,
-    grid["share_quartile_departments"])
+    grid["quartile_departments_share"])
 }
 
 #' Get the antibiotic utilization table with ATC5/substance-level rates
@@ -776,10 +842,20 @@ get_usage_density_rate_table <- function(
 #'  `ci_upper_share`): at a design effect of 1 in a department's own table,
 #'  on the counts divided by the CR2 design effect of the patients
 #'  clustering in the departments in a reference's, empty there wherever
-#'  that effect is not estimable. With `include_quartiles`, the share's
+#'  that effect is not estimable. Beside the interval the share carries the
+#'  engine's measures under the same suffix - `effective_value_share`, the
+#'  patients given any antibiotic over the design effect the interval takes
+#'  (the effective denominator its sparse flag tests, that count itself at the
+#'  own edition's effect of 1), `ci_df_share`, and the flags
+#'  `no_interval_share`, `sparse_data_share`, `df_low_share`,
+#'  `few_patients_share`, and `n_contributing_patients_share`, the
+#'  few-patients flag and the count of contributing patients meaningful only
+#'  in a department's own table. With `include_quartiles`, the share's
 #'  quartiles (`q1_share` to `q3_share`), their order-statistic interval
-#'  (`q1_share_ci_lower` to `q3_share_ci_upper`) and their entering count
-#'  (`share_quartile_departments`): a department enters a row's share
+#'  (`q1_ci_lower_share` to `q3_ci_upper_share`, an open side `NA` with its
+#'  flag among `q1_ci_lower_open_share` to `q3_ci_upper_open_share` TRUE),
+#'  and their entering count
+#'  (`quartile_departments_share`): a department enters a row's share
 #'  quartiles with at least 5 of its patients given any antibiotic, and
 #'  the row shows the quartiles where at least 5 departments enter, the
 #'  row's pooled share is above 0, and the entering departments' median
@@ -905,7 +981,8 @@ get_antibiotic_utilization_table <- function(
         .wired_rate_figure(grid$y[grid$row_id %in% id], cluster_days,
                            multiplier = 1000, role = wired_role,
                            counts_days = TRUE, kish = kish,
-                           family = if (id %in% atc5_rows) "poisson" else "binomial"))))
+                           family = if (id %in% atc5_rows) "poisson" else "binomial",
+                           basis = "count"))))
     else .wired_figure_columns("row_id")
 
   r <- totals |>
@@ -916,6 +993,9 @@ get_antibiotic_utilization_table <- function(
   # rate quartiles beside them do.
   share_columns <- c("n_receiving", "n_any_antibiotic", "pooled_share",
     "ci_lower_share", "ci_upper_share",
+    "effective_value_share", "ci_df_share", "no_interval_share",
+    "sparse_data_share", "df_low_share", "few_patients_share",
+    "n_contributing_patients_share",
     if (include_quartiles) share_quartile_cols)
 
   r <- dplyr::bind_cols(
@@ -975,6 +1055,7 @@ get_antibiotic_utilization_table <- function(
           counts,
           keys = r["row_id"],
           by = "row_id",
+          basis = "count",
           scale = 1000,
           interval = "poisson",
           denominator = "days",
@@ -1097,7 +1178,8 @@ get_surgery_rate_table <- function(x, use_cache = TRUE) {
     dplyr::bind_cols(
       dplyr::bind_rows(lapply(as.character(r$pro_cat), \(k)
         .wired_rate_figure(y_of(k), cluster_weight, multiplier = 100,
-                           role = "own", family = "poisson")))) |>
+                           role = "own", family = "poisson",
+                           basis = "count")))) |>
     add_class("neoipcr_tbl_sr") |>
     cache(x, cache_key)
   r
@@ -1187,7 +1269,7 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
           dplyr::filter(.data$pro_cat == k, .data$n_patients > 0)
         .wired_rate_figure(as.numeric(d$n), d$n_patients,
                            multiplier = 100, role = "reference",
-                           family = "poisson")
+                           family = "poisson", basis = "count")
       })))
 
   # Open-sided quartile storage for every row the gate below drops, for the
@@ -1349,6 +1431,7 @@ get_incidence_density_rate_table <- function(
     counts,
     keys = tibble::tibble(inf = incidence_density_types),
     by = "inf",
+    basis = "count",
     scale = 1000,
     interval = "poisson",
     denominator = "days",
@@ -1439,7 +1522,7 @@ get_dev_ass_incidence_density_rate_table <- function(
         cluster_days <- rates_by_cluster$days[j][kept]
         .wired_rate_figure(
           as.numeric(rates_by_cluster$n[j][kept]), cluster_days,
-          multiplier = 1000, role = wired_role)
+          multiplier = 1000, role = wired_role, basis = "count")
       })))
     else .wired_figure_columns("dev")
 
@@ -1482,6 +1565,7 @@ get_dev_ass_incidence_density_rate_table <- function(
           counts,
           keys = r["dev"],
           by = "dev",
+          basis = "count",
           scale = 1000,
           interval = "poisson",
           denominator = "days",
@@ -1505,7 +1589,8 @@ get_dev_ass_incidence_density_rate_table <- function(
     # A device the dataset tracks nowhere still prints its row: no cluster
     # carries a day of it, so the engine's figure-less row stands for it.
     zero_figure <- .wired_rate_figure(
-      numeric(0), numeric(0), multiplier = 1000, role = wired_role)
+      numeric(0), numeric(0), multiplier = 1000, role = wired_role,
+      basis = "count")
     r <- r |>
       dplyr::bind_rows(
         dplyr::bind_cols(
@@ -1748,6 +1833,7 @@ get_infectious_agent_detection_rate_per_inf_type_table <- function(
           .keep = "none"),
       keys = tibble::tibble(event_type_key = share_types),
       by = "event_type_key",
+      basis = "denominator",
       scale = 100,
       interval = "wilson",
       denominator = "count",
@@ -1891,6 +1977,7 @@ get_infectious_agent_detection_rate_per_agent_table <- function(
     dplyr::mutate(d$total, .row = "total"),
     keys = tibble::tibble(.row = "total"),
     by = ".row",
+    basis = "count",
     scale = 100,
     interval = "poisson",
     denominator = "count",
@@ -1900,6 +1987,7 @@ get_infectious_agent_detection_rate_per_agent_table <- function(
     d$rows,
     keys = d$layout["node_id"],
     by = "node_id",
+    basis = "denominator",
     scale = 100,
     interval = "wilson",
     denominator = "count",
@@ -2082,6 +2170,7 @@ get_abr_infection_rate_table <- function(
         total_key),
       keys = total_key,
       by = ".row",
+      basis = "count",
       scale = 1000,
       interval = "poisson",
       denominator = "days",
@@ -2101,6 +2190,7 @@ get_abr_infection_rate_table <- function(
         keys),
       keys = keys,
       by = "node_id",
+      basis = "count",
       scale = 1000,
       interval = "poisson",
       denominator = "days",
@@ -2262,6 +2352,7 @@ get_infectious_agent_resistance_rate_table <- function(
         total = counts$tested),
       keys = keys,
       by = "node_id",
+      basis = "denominator",
       scale = 100,
       interval = "wilson",
       denominator = "count",
@@ -2274,6 +2365,7 @@ get_infectious_agent_resistance_rate_table <- function(
         total = counts$applicable),
       keys = keys,
       by = "node_id",
+      basis = "denominator",
       scale = 100,
       interval = "wilson",
       denominator = "count",
@@ -2383,6 +2475,7 @@ get_resistance_test_rate_table <- function(
                     else "patient_key"),
     keys = resistance_test_rows,
     by = c("abr", "cond"),
+    basis = "denominator",
     scale = 100,
     interval = "wilson",
     denominator = "count",
@@ -2480,7 +2573,8 @@ get_secondary_bsi_rate_table <- function(
         .wired_rate_figure(
           as.numeric(rates_by_cluster$n[j]),
           as.numeric(rates_by_cluster$followup_n[j]),
-          multiplier = 100, role = wired_role, family = "binomial")
+          multiplier = 100, role = wired_role, family = "binomial",
+          basis = "denominator")
       }))) |>
     add_class("neoipcr_tbl_sec_bsi")
 
@@ -2511,6 +2605,7 @@ get_secondary_bsi_rate_table <- function(
           counts,
           keys = r["event_type_key"],
           by = "event_type_key",
+          basis = "denominator",
           scale = 100,
           interval = "wilson",
           denominator = "count",
@@ -2551,7 +2646,7 @@ get_secondary_bsi_rate_table <- function(
     # row stands for it.
     zero_figure <- .wired_rate_figure(
       numeric(0), numeric(0), multiplier = 100, role = wired_role,
-      family = "binomial")
+      family = "binomial", basis = "denominator")
     missing_rows <- dplyr::bind_cols(
       tibble::tibble(event_type_key = missing, n = 0L),
       dplyr::slice(zero_figure, rep(1L, length(missing))))

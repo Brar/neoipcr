@@ -1229,13 +1229,13 @@ test_that("the share of pneumonias tested counts a test recorded positive or neg
   # The five pneumonias stand on the one patient of the fixture's one
   # department, so each figure corrects over the fallback of one cluster.
   ci <- neoipcr:::.wired_rate_figure(2, 5, multiplier = 100, role = "own",
-                           family = "binomial")
+                           family = "binomial", basis = "denominator")
   expect_equal(c(hap$tested_ci_lower, hap$tested_ci_upper),
                c(ci$ci_lower, ci$ci_upper))
   expect_equal(hap$n, 1L)
   expect_equal(hap$pooled, 50)
   ci <- neoipcr:::.wired_rate_figure(1, 2, multiplier = 100, role = "own",
-                           family = "binomial")
+                           family = "binomial", basis = "denominator")
   expect_equal(c(hap$ci_lower, hap$ci_upper), c(ci$ci_lower, ci$ci_upper))
   # No row gives all types together.
   expect_false("all" %in% r$inf)
@@ -1554,13 +1554,14 @@ test_that("the reference per-type table gives each share the departments' quarti
   # positive share runs over six departments, department 6's four pneumonias
   # counting in the pool though they leave the quartiles.
   pos <- neoipcr:::.wired_rate_figure(positive, tested, multiplier = 100,
-                            role = "reference", family = "binomial")
+                            role = "reference", family = "binomial",
+                            basis = "denominator")
   expect_equal(c(hap$ci_lower, hap$ci_upper),
                c(pos$ci_lower, pos$ci_upper))
   expect_equal(hap$effective_value, pos$effective_value)
   tst <- neoipcr:::.wired_rate_figure(tested, rep(c(20L, 20L, 20L, 20L, 20L, 4L)),
                             multiplier = 100, role = "reference",
-                            family = "binomial")
+                            family = "binomial", basis = "denominator")
   expect_equal(c(hap$tested_ci_lower, hap$tested_ci_upper),
                c(tst$ci_lower, tst$ci_upper))
   # Sepsis/BSI has no tested share, and no row gives all types together.
@@ -1746,7 +1747,7 @@ test_that("the Total counts every infectious agent once per infection, those out
     # The fixture's fourteen confirmed infections stand on one patient, so
     # the department's own figure corrects over the fallback of one cluster.
     ci <- neoipcr:::.wired_rate_figure(18, 14, multiplier = 100, role = "own",
-                             family = "poisson")
+                             family = "poisson", basis = "count")
     expect_equal(c(total$ci_lower, total$ci_upper),
                  c(ci$ci_lower, ci$ci_upper))
     # The one cluster's own figure is the plain gamma interval, so the wired
@@ -1766,7 +1767,7 @@ test_that("the Total counts every infectious agent once per infection, those out
       c(8L, 3L, 1L, 2L))
     expect_equal(total$pooled_hap, 4 / 3 * 100)
     ci <- neoipcr:::.wired_rate_figure(4, 3, multiplier = 100, role = "own",
-                             family = "poisson")
+                             family = "poisson", basis = "count")
     expect_equal(c(total$ci_lower_hap, total$ci_upper_hap),
                  c(ci$ci_lower, ci$ci_upper))
     expect_equal(total$n_contributing_patients_hap, 1L)
@@ -1819,7 +1820,7 @@ test_that("over the reporting groups, the summary block and the group tree count
                       3L, 1L))
   expect_equal(r$pooled[-1], r$n[-1] / 12 * 100)
   ci <- neoipcr:::.wired_rate_figure(7, 12, multiplier = 100, role = "own",
-                           family = "binomial")
+                            family = "binomial", basis = "denominator")
   expect_equal(c(r$ci_lower[6], r$ci_upper[6]),
                c(ci$ci_lower, ci$ci_upper))
   # The type columns of the bacteria: sepsis 1, 2, 3, and 14, pneumonias 5
@@ -1834,7 +1835,7 @@ test_that("over the reporting groups, the summary block and the group tree count
     c(7L, 3L, 1L, 1L))
   expect_equal(bacteria$pooled_bsi, 4 / 7 * 100)
   ci <- neoipcr:::.wired_rate_figure(0, 1, multiplier = 100, role = "own",
-                           family = "binomial")
+                            family = "binomial", basis = "denominator")
   expect_equal(c(bacteria$pooled_ssi, bacteria$ci_lower_ssi,
                  bacteria$ci_upper_ssi),
                c(0, ci$ci_lower, ci$ci_upper))
@@ -2092,7 +2093,7 @@ test_that("the per-type table counts the golden infections positive within each 
   # The golden infections stand on one patient, so the sepsis figure corrects
   # over the fallback of one cluster.
   ci <- neoipcr:::.wired_rate_figure(8, 10, multiplier = 100, role = "own",
-                           family = "binomial")
+                            family = "binomial", basis = "denominator")
   expect_equal(c(r$ci_lower[1], r$ci_upper[1]), c(ci$ci_lower, ci$ci_upper))
 })
 
@@ -2263,7 +2264,7 @@ test_that("the density of infections with resistant infectious agents counts eac
   # each interval covers the 200 patient-days as they stand.
   dens <- function(n)
     neoipcr:::.wired_rate_figure(n, 200, multiplier = 1000, role = "own",
-                                 family = "poisson")
+                                 family = "poisson", basis = "count")
   ci <- dens(7)
   expect_equal(c(r$ci_lower[1], r$ci_upper[1]),
                c(ci$ci_lower, ci$ci_upper))
@@ -2458,11 +2459,11 @@ test_that("the resistance rates per infectious agent count each infection once p
   # The fixture's infections stand on the one patient of its one department,
   # so the own figures correct over the fallback of one cluster.
   ci <- neoipcr:::.wired_rate_figure(2, 3, multiplier = 100, role = "own",
-                           family = "binomial")
+                            family = "binomial", basis = "denominator")
   car <- r[r$abr == "car" & r$group == "Bacteria", ]
   expect_equal(c(car$ci_lower, car$ci_upper), c(ci$ci_lower, ci$ci_upper))
   ci <- neoipcr:::.wired_rate_figure(3, 5, multiplier = 100, role = "own",
-                           family = "binomial")
+                            family = "binomial", basis = "denominator")
   expect_equal(c(car$tested_ci_lower, car$tested_ci_upper),
                c(ci$ci_lower, ci$ci_upper))
   expect_false(any(r$group == "Total"))
@@ -2522,7 +2523,7 @@ test_that("the completeness of antimicrobial susceptibility testing counts each 
   expect_equal(r$total, c(6L, 7L, 4L, 7L, 2L, 3L, 5L))
   expect_equal(r$pooled, r$n / r$total * 100)
   ci <- neoipcr:::.wired_rate_figure(4, 7, multiplier = 100, role = "own",
-                           family = "binomial")
+                            family = "binomial", basis = "denominator")
   expect_equal(c(r$ci_lower[2], r$ci_upper[2]), c(ci$ci_lower, ci$ci_upper))
   # The conditional rows hold only the detections recorded resistant to 3GCR,
   # and for colistin also to carbapenems: Acinetobacter baumannii, to which
@@ -2598,7 +2599,8 @@ test_that("a department leaves a density row's quartiles and pooled figures by i
   # Klebsiella, quartiles and pooled density alike, which departments 2 and 3,
   # without K. pneumoniae, enter at 0.
   ci <- neoipcr:::.wired_rate_figure(c(0, 0), c(100, 100), multiplier = 1000,
-                           role = "reference", family = "poisson")
+                            role = "reference", family = "poisson",
+                            basis = "count")
   for (group in c("Klebsiella", "Klebsiella pneumoniae")) {
     k <- row(group)
     expect_equal(figures(k), c(0L, 200L, 2L), info = group)
@@ -3697,7 +3699,8 @@ test_that("the surgery table's own figures come from the wired engine, patient c
   own <- get_surgery_rate_table(calc_ds, use_cache = FALSE)
   expect_true(all(wired_engine_cols %in% names(own)))
   expected <- neoipcr:::.wired_rate_figure(c(0, 1, 0), c(1, 1, 1), multiplier = 100,
-                                 role = "own", family = "poisson")
+                                  role = "own", family = "poisson",
+                                  basis = "count")
   overall <- own[own$pro_cat == "overall", ]
   expect_equal(overall$pooled, expected$pooled)
   expect_equal(c(overall$ci_lower, overall$ci_upper),
@@ -3718,7 +3721,8 @@ test_that("the surgery reference table pools over its departments and flags its 
   # every side open, not with bare `NA` limits.
   ref <- get_ref_surgery_rate_table(calc_ds, use_cache = FALSE)
   expected <- neoipcr:::.wired_rate_figure(c(1, 0), c(2, 1), multiplier = 100,
-                                 role = "reference", family = "poisson")
+                                  role = "reference", family = "poisson",
+                                  basis = "count")
   overall <- ref[ref$pro_cat == "overall", ]
   expect_equal(overall$pooled, expected$pooled)
   expect_equal(c(overall$ci_lower, overall$ci_upper),
@@ -3758,13 +3762,15 @@ test_that("a procedure category's reference figure divides by every department t
   # as the hernia stands on the two-patient department and the abdominal
   # procedure on the single-patient one.
   expected <- neoipcr:::.wired_rate_figure(c(1, 0), c(2, 1), multiplier = 100,
-                                 role = "reference", family = "poisson")
+                                  role = "reference", family = "poisson",
+                                  basis = "count")
   row <- ref[ref$pro_cat == "inguinal_umbilical_hernia_repair", ]
   expect_equal(row$pooled, expected$pooled)
   expect_equal(c(row$ci_lower, row$ci_upper),
                c(expected$ci_lower, expected$ci_upper))
   expected <- neoipcr:::.wired_rate_figure(c(0, 1), c(2, 1), multiplier = 100,
-                                 role = "reference", family = "poisson")
+                                  role = "reference", family = "poisson",
+                                  basis = "count")
   row <- ref[ref$pro_cat == "abdominal_surgery", ]
   expect_equal(row$pooled, expected$pooled)
   expect_equal(c(row$ci_lower, row$ci_upper),
@@ -3807,7 +3813,7 @@ test_that("the device-associated table's own figures come from the wired engine"
     calc_ds, use_cache = FALSE, include_quartiles = FALSE)
   expect_true(all(wired_engine_cols %in% names(own)))
   cvc <- neoipcr:::.wired_rate_figure(c(1, 0, 0), c(3, 3, 3), multiplier = 1000,
-                            role = "own", family = "poisson")
+                            role = "own", family = "poisson", basis = "count")
   row <- own[own$dev == "cvc", ]
   expect_equal(row$pooled, cvc$pooled)
   expect_equal(c(row$ci_lower, row$ci_upper),
@@ -3848,7 +3854,7 @@ test_that("an infection of a cluster with no device-days enters neither the prin
   expect_equal(ref_row$n, 1L)
   expected <- neoipcr:::.wired_rate_figure(c(1, 0), c(3, 3), multiplier = 1000,
                                           role = "reference",
-                                          family = "poisson")
+                                          family = "poisson", basis = "count")
   expect_equal(ref_row$pooled, expected$pooled)
 })
 
@@ -3929,7 +3935,8 @@ test_that("the device-associated reference figures come from the wired engine, d
   ref <- get_dev_ass_incidence_density_rate_table(
     calc_ds, use_cache = FALSE, include_quartiles = TRUE)
   expected <- neoipcr:::.wired_rate_figure(c(1, 0), c(6, 3), multiplier = 1000,
-                                 role = "reference", family = "poisson")
+                                  role = "reference", family = "poisson",
+                                  basis = "count")
   row <- ref[ref$dev == "cvc", ]
   expect_equal(row$effective_value, expected$effective_value)
   expect_equal(row$ci_df, expected$ci_df)
@@ -3998,8 +4005,8 @@ test_that("a department's own infectious-agent figures cluster by patient, not b
   expect_equal(row$n, 4L)
   expect_equal(row$total, 5L)
   expected <- neoipcr:::.wired_rate_figure(c(2, 1, 1, 0), c(2, 1, 1, 1),
-                                 multiplier = 100, role = "own",
-                                 family = "binomial")
+                                  multiplier = 100, role = "own",
+                                  family = "binomial", basis = "denominator")
   expect_equal(row$effective_value, expected$effective_value)
   expect_equal(c(row$ci_lower, row$ci_upper),
                c(expected$ci_lower, expected$ci_upper))
@@ -4018,7 +4025,7 @@ test_that("the secondary-BSI shares come from the wired engine, and a type witho
   expect_equal(r$n[r$event_type_key == "nec"], 1L)
   expect_equal(r$followup_n[r$event_type_key == "nec"], 2L)
   nec <- neoipcr:::.wired_rate_figure(c(1), c(2), multiplier = 100, role = "own",
-                             family = "binomial")
+                             family = "binomial", basis = "denominator")
   nec_row <- r[r$event_type_key == "nec", ]
   expect_equal(c(nec_row$ci_lower, nec_row$ci_upper),
                c(nec$ci_lower, nec$ci_upper))
@@ -4047,8 +4054,9 @@ test_that("the per-infection-type table's shares come from the wired engine, bot
   bsi <- r[r$inf == "bsi", ]
   expect_equal(bsi$pooled, 80)
   # The single patient leaves no design effect to estimate, so the fallback
-  # of 1 stands and the effective count is the plain one (§13.1.4 item 4).
-  expect_equal(bsi$effective_value, 8)
+  # of 1 stands, and the share flags on its effective denominator - the ten
+  # tested episodes divided by that effect of 1 (§13.1.2).
+  expect_equal(bsi$effective_value, 10)
   expect_true(bsi$few_patients)
   expect_equal(bsi$ci_lower, neoipcr:::.clopper_pearson_ci(8, 10, scale = 100)$lower)
   hap <- r[r$inf == "hap", ]
@@ -4083,7 +4091,8 @@ test_that("the per-agent table's pooled figures and quartiles come from the engi
   expect_equal(gpc$pooled, 19 / 29 * 100)
   expected <- neoipcr:::.wired_rate_figure(c(1, 2, 3, 4, 5, 4), c(5, 5, 5, 5, 5, 4),
                                  multiplier = 100,
-                                 role = "reference", family = "binomial")
+                                 role = "reference", family = "binomial",
+                                 basis = "denominator")
   expect_equal(c(gpc$ci_lower, gpc$ci_upper),
                c(expected$ci_lower, expected$ci_upper))
   expect_equal(gpc$effective_value, expected$effective_value)
@@ -4746,7 +4755,7 @@ test_that("the utilization table gives the departments' quartiles of the share w
   row <- t[t$row_id %in% "J01CF04", ]
   expect_equal(row$n_receiving, 29L)
   expect_equal(row$n_any_antibiotic, 30L)
-  expect_equal(row$share_quartile_departments, 6L)
+  expect_equal(row$quartile_departments_share, 6L)
   # The departments' shares of J01CF04 run 100, 100, 100, 100, 100, 80:
   # every quartile stands at 100.
   expect_equal(row$q1_share, 100)
@@ -4757,12 +4766,22 @@ test_that("the utilization table gives the departments' quartiles of the share w
   # and its upper rank is the fifth share, 100; both of Q2's sides rest
   # on one department alone and open; Q3's lower rank is the third share,
   # 100, and its upper side has no rank.
-  expect_true(is.na(row$q1_share_ci_lower))
-  expect_equal(row$q1_share_ci_upper, 100)
-  expect_true(is.na(row$q2_share_ci_lower))
-  expect_true(is.na(row$q2_share_ci_upper))
-  expect_equal(row$q3_share_ci_lower, 100)
-  expect_true(is.na(row$q3_share_ci_upper))
+  expect_true(is.na(row$q1_ci_lower_share))
+  expect_equal(row$q1_ci_upper_share, 100)
+  expect_true(is.na(row$q2_ci_lower_share))
+  expect_true(is.na(row$q2_ci_upper_share))
+  expect_equal(row$q3_ci_lower_share, 100)
+  expect_true(is.na(row$q3_ci_upper_share))
+  # Each bound above reads `NA` exactly where the side is open, and the open
+  # sides are stored beside the share interval too (§13.1.4 item 1), like the
+  # rate quartiles: Q1's lower rests on no rank, both of Q2's sides rest on
+  # the extreme department alone, and Q3's upper has no rank.
+  expect_true(row$q1_ci_lower_open_share)
+  expect_false(row$q1_ci_upper_open_share)
+  expect_true(row$q2_ci_lower_open_share)
+  expect_true(row$q2_ci_upper_open_share)
+  expect_false(row$q3_ci_lower_open_share)
+  expect_true(row$q3_ci_upper_open_share)
 
   # The group of J01CR02 counts the one department holding it: its shares
   # run 0 in five departments and 20 in the sixth. Its share quartiles stay
@@ -4772,10 +4791,18 @@ test_that("the utilization table gives the departments' quartiles of the share w
   # it - above the entering departments' median denominator of 5, so the
   # row shows its pooled share and its interval only (API design §13.1.1).
   group <- t[t$row_type == "atc5" & t$row_id %in% "J01CR", ]
-  expect_equal(group$share_quartile_departments, 6L)
+  expect_equal(group$quartile_departments_share, 6L)
   expect_true(is.na(group$q1_share))
   expect_true(is.na(group$q2_share))
   expect_true(is.na(group$q3_share))
+  # A row that shows no quartiles carries the open flag on every side: with
+  # no rank anywhere, every side is open and every bound empty, as the rate
+  # quartiles' hidden rows stand (§13.1.4 item 1).
+  hidden_open <- paste0("q", rep(1:3, each = 2L), "_ci_",
+                        rep(c("lower", "upper"), 3L), "_open_share")
+  expect_true(all(hidden_open %in% names(t)))
+  for (col in hidden_open)
+    expect_true(isTRUE(group[[col]]), label = col)
   expect_equal(group$pooled_share, 100 / 30)
   # The interval divides the counts by the CR2 design effect of the
   # patients clustering in the departments with a patient given any
@@ -4811,7 +4838,7 @@ test_that("the utilization table hides the share quartiles below five department
   expect_equal(row$n_receiving, 11L)
   expect_equal(row$n_any_antibiotic, 11L)
   expect_equal(row$pooled_share, 100)
-  expect_equal(row$share_quartile_departments, 1L)
+  expect_equal(row$quartile_departments_share, 1L)
   expect_true(is.na(row$q1_share))
   expect_true(is.na(row$q2_share))
   expect_true(is.na(row$q3_share))
@@ -4863,6 +4890,102 @@ test_that("the reference share divides the departments' clustering by the CR2 de
   expect_equal(group$pooled_share, 100)
   expect_true(is.na(group$ci_lower_share))
   expect_true(is.na(group$ci_upper_share))
+})
+
+test_that("the share figure carries the engine's effective value, degrees of freedom, and flags under the share suffix", {
+  # Every figure the table returns carries its effective number, the degrees
+  # of freedom of its design effect, and its flags beside it (API design
+  # §13.1.2); the share figure is no exception, so it carries the same engine
+  # measures under the `_share` suffix, read the way the engine reads a share:
+  # the reference's on the CR2 design effect of the departments, its own on
+  # the patients counted once, a design effect of 1. Six departments of five
+  # infants, every infant given J01CF04 but infant 30 (given J01CR02), so the
+  # J01CF04 share is 29 of the 30 patients given any antibiotic.
+  entries <- tibble::tibble(
+    patient_key = c(1:5, 6:10, 11:15, 16:20, 21:25, 26:30),
+    substance_code = c(rep("J01CF04", 29), "J01CR02"))
+  ds <- make_patient_entry_test_ds(
+    n_dep = 6L, patients_per_department = 5L, stay_days = 10L,
+    entries = entries)
+  ref <- get_antibiotic_utilization_table(ds, use_cache = FALSE)
+  own <- get_antibiotic_utilization_table(ds, use_cache = FALSE,
+                                          include_quartiles = FALSE)
+  measure_share_cols <- c(
+    "effective_value_share", "ci_df_share", "no_interval_share",
+    "sparse_data_share", "df_low_share", "few_patients_share",
+    "n_contributing_patients_share")
+  # The columns stand beside the share's interval in both editions.
+  expect_true(all(measure_share_cols %in% names(ref)))
+  expect_true(all(measure_share_cols %in% names(own)))
+
+  # The reference J01CF04 row: the CR2 design effect of the departments'
+  # shares (c(5, 5, 5, 5, 5, 4) over 5 each) is the figure's, so its effective
+  # denominator - the 30 patients given any antibiotic over that effect - is
+  # the figure's effective value, the degrees of freedom the pooled interval's;
+  # that effective value stands just above the sparse threshold of 16, so the
+  # figure is not flagged sparse, but low on degrees of freedom, and not on few
+  # patients (a reference carries no patient count, API design §13.1.2).
+  row <- ref[ref$row_id %in% "J01CF04", ]
+  effect <- neoipcr:::.design_effect(c(5, 5, 5, 5, 5, 4), rep(5, 6),
+                                     family = "binomial")
+  expect_equal(effect$status, "ok")
+  expect_equal(row$effective_value_share, 30 / effect$effect)
+  expect_equal(row$ci_df_share, effect$df)
+  expect_false(row$no_interval_share)
+  # The effective denominator stands just above the threshold of 16, so the
+  # reference row is not flagged sparse - the premise the line below reads.
+  expect_gt(row$effective_value_share, 16)
+  expect_false(row$sparse_data_share)
+  expect_equal(row$df_low_share, effect$df < 8)
+  expect_false(row$few_patients_share)
+  expect_true(is.na(row$n_contributing_patients_share))
+
+  # The department edition reads the raw counts at a design effect of 1: the
+  # effective value is the patients given any antibiotic themselves, there are
+  # no degrees of freedom to carry, and the few-patients flag stands aside for
+  # that effective denominator (§13.1.2, §13.1.4 item 4).
+  orow <- own[own$row_id %in% "J01CF04", ]
+  expect_equal(orow$effective_value_share, 30)
+  expect_true(is.na(orow$ci_df_share))
+  expect_false(orow$no_interval_share)
+  expect_false(orow$sparse_data_share)
+  expect_false(orow$df_low_share)
+  expect_false(orow$few_patients_share)
+  expect_equal(orow$n_contributing_patients_share, 30L)
+
+  # The flag rides the effective denominator, not the receiving count: the
+  # J01CR group's one receiving patient of the 30 is not sparse on a
+  # department's side, where the 30 patients given any antibiotic stand at an
+  # effect of 1; the reference divides those 30 by its design effect and reads
+  # the same flag on it.
+  sref <- ref[ref$row_type == "atc5" & ref$row_id %in% "J01CR", ]
+  seffect <- neoipcr:::.design_effect(c(0, 0, 0, 0, 0, 1), rep(5, 6),
+                                       family = "binomial")
+  expect_equal(seffect$status, "ok")
+  expect_equal(sref$effective_value_share, 30 / seffect$effect)
+  expect_equal(sref$sparse_data_share, 30 / seffect$effect < 16)
+  sown <- own[own$row_type == "atc5" & own$row_id %in% "J01CR", ]
+  expect_equal(sown$effective_value_share, 30)
+  expect_false(sown$sparse_data_share)
+  expect_equal(sown$n_contributing_patients_share, 30L)
+
+  # A reference's share with no design effect to estimate stands flagged
+  # without an interval: one department.
+  one <- get_antibiotic_utilization_table(
+    make_patient_entry_test_ds(
+      n_dep = 1L, patients_per_department = 10L, stay_days = 10L,
+      entries = tibble::tibble(patient_key = 1:10,
+                               substance_code = "J01CF04", days = 3L)),
+    use_cache = FALSE)
+  norow <- one[one$row_id %in% "J01CF04", ]
+  expect_true(norow$no_interval_share)
+  expect_true(norow$sparse_data_share)
+  expect_true(is.na(norow$ci_df_share))
+  expect_true(is.na(norow$ci_lower_share))
+  # With no design effect to estimate the figure stands on an effect of 1, its
+  # effective value the ten patients given any antibiotic - an effect of 1, all
+  # ten of the department's infants.
+  expect_equal(norow$effective_value_share, 10)
 })
 
 test_that("the department edition's share interval reads the raw counts at a design effect of 1", {
@@ -5004,12 +5127,12 @@ test_that("the utilization table hides the share quartiles where the pooled shar
   expect_equal(row$n_receiving, 1L)
   expect_equal(row$n_any_antibiotic, 25L)
   expect_equal(row$pooled_share, 4)
-  expect_equal(row$share_quartile_departments, 5L)
+  expect_equal(row$quartile_departments_share, 5L)
   expect_true(is.na(row$q1_share))
   expect_true(is.na(row$q2_share))
   expect_true(is.na(row$q3_share))
-  expect_true(is.na(row$q1_share_ci_lower))
-  expect_true(is.na(row$q3_share_ci_upper))
+  expect_true(is.na(row$q1_ci_lower_share))
+  expect_true(is.na(row$q3_ci_upper_share))
   # The rate quartiles beside them stand hidden on the same test.
   expect_true(is.na(row$q1))
   expect_true(is.na(row$quartile_departments) || row$quartile_departments == 5L)
@@ -5057,9 +5180,13 @@ test_that("the utilization table without quartiles leaves out the share quartile
   t <- get_antibiotic_utilization_table(calc_ds, use_cache = FALSE,
     include_quartiles = FALSE)
   share_quartile_cols <- c(
-    "q1_share", "q2_share", "q3_share", "q1_share_ci_lower",
-    "q1_share_ci_upper", "q2_share_ci_lower", "q2_share_ci_upper",
-    "q3_share_ci_lower", "q3_share_ci_upper", "share_quartile_departments")
+    "q1_share", "q2_share", "q3_share", "q1_ci_lower_share",
+    "q1_ci_upper_share", "q2_ci_lower_share", "q2_ci_upper_share",
+    "q3_ci_lower_share", "q3_ci_upper_share",
+    "q1_ci_lower_open_share", "q1_ci_upper_open_share",
+    "q2_ci_lower_open_share", "q2_ci_upper_open_share",
+    "q3_ci_lower_open_share", "q3_ci_upper_open_share",
+    "quartile_departments_share")
   expect_false(any(share_quartile_cols %in% names(t)))
   expect_true(all(c("n_receiving", "n_any_antibiotic", "pooled_share",
                     "ci_lower_share", "ci_upper_share") %in% names(t)))

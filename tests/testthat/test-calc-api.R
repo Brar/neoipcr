@@ -113,16 +113,26 @@ test_that("calculate_department_data usage_density_rate_table has expected struc
 
 
 test_that("the department's usage density table holds the not-classified factor at 0 with its interval", {
-  # The fixture's substances all carry an AWaRe category: the factor holds
-  # 0 days over the fixture's 47 patient-days, and the row stands there with
-  # the exact Poisson interval of that zero.
+  # The fixture's substances all carry an AWaRe category: the factor holds 0
+  # days over the fixture's patient-days, and the row stands there with an
+  # exact interval. The department edition takes the Kish fallback for the
+  # zero, so the exact gamma rate interval of the zero rests on the
+  # department's Kish effective number of its patients' patient-days rather
+  # than the raw patient-days (API design §13.1.4), printing flagged sparse,
+  # with no degrees of freedom, and on few patients.
   ds <- make_calc_test_ds()
   udr <- calculate_department_data(ds, use_cache = FALSE)$usage_density_rate_table
   row <- udr[udr$factor == "nc", ]
+  patient_days <- c(15, 16, 16)
   expect_equal(nrow(row), 1L)
   expect_equal(row$days, 0L)
   expect_equal(row$ci_lower, 0)
-  expect_equal(row$ci_upper, qgamma(0.975, 1) / 47 * 100)
+  expect_equal(row$ci_upper,
+               stats::qgamma(0.975, 1) /
+                 neoipcr:::.kish_effective_number(patient_days) * 100)
+  expect_true(row$sparse_data)
+  expect_true(is.na(row$ci_df))
+  expect_true(row$few_patients)
 })
 
 test_that("the department's usage density table and the reference's show the same factor for a risk time carrying a further days column", {
@@ -140,7 +150,7 @@ test_that("the department's usage density table and the reference's show the sam
   expect_equal(dept$days[dept$factor == "surfactant"], 5L)
 })
 
-test_that("the department's usage density table gives the Access share with its interval on Kish's effective number", {
+test_that("the department's usage density table gives the Access share with its interval on the larger of its own design effect and the Kish fallback", {
   # The department edition's copy of the reference row (API design
   # §13.6.1), over the fixture the reference's own share test uses: one
   # department of five infants, every stay 40 patient-days - two infants
@@ -149,12 +159,18 @@ test_that("the department's usage density table gives the Access share with its 
   # no category (40 not-classified days), and one given 40 days of the
   # Watch substance J01XA02: 20 of 100 substance-days, 20 per cent, with
   # the not-classified days in the share's denominator and never in its
-  # numerator. The one department leaves no design effect to estimate, so
-  # the interval is Clopper-Pearson on Kish's effective number of the
-  # department's patients over their substance-days (API design §13.1.4
-  # items 3 and 4): (10+10+20+20+40)^2 over
-  # 10^2+10^2+20^2+20^2+40^2, on which the share's 20 days stand as 20
-  # times that number over 100.
+  # numerator. The five infants cluster the share over their substance-days,
+  # so this is the department's own figure, not a pooled one over departments
+  # (API design §13.1.4 items 3 and 4): it takes a design effect estimated
+  # over the infants, widened for its own degrees of freedom. Those degrees
+  # fall below 8, which would send it to the Kish fallback - the 100
+  # substance-days divided by the effective number of its infants, that
+  # number being 100^2 over the sums of squares of their substance-days; but
+  # the figure stands on 2 or more infants and its own effect passes that
+  # fallback, so it takes the larger - its own - effect, and no interval falls
+  # below the figure's own estimate. The Clopper-Pearson bounds then rest on
+  # the counts this effect leaves, a fifth of a day's worth of independent
+  # information, so the interval runs from the floor to near the whole.
   ds <- make_patient_entry_test_ds(
     n_dep = 1L, patients_per_department = 5L, stay_days = 40L,
     entries = tibble::tibble(
@@ -174,12 +190,32 @@ test_that("the department's usage density table gives the Access share with its 
   expect_equal(row$days, 20L)
   expect_equal(row$rate, 20)
   expect_equal(udr$days[udr$factor == "nc"], 40L)
-  kish <- (10 + 10 + 20 + 20 + 40)^2 / (10^2 + 10^2 + 20^2 + 20^2 + 40^2)
-  effective <- 20 * kish / 100
+  access_days <- c(10, 10, 0, 0, 0)
+  substance_days <- c(10, 10, 20, 20, 40)
+  own <- neoipcr:::.design_effect(access_days, substance_days, family = "binomial")
+  fallback <- sum(substance_days) / neoipcr:::.kish_effective_number(substance_days)
+  effect <- if (neoipcr:::.df_below8(own$df)) max(own$effect, fallback) else own$effect
+  effective <- 20 / effect
+  denominator <- sum(substance_days) / effect
+  # The share's flag tests its effective denominator, not its effective count
+  # (§13.1.2): the substance-days it divides, divided by the same effect.
+  effective_denom <- denominator
+  # The taken effect is the figure's own, not the fallback: the own effect
+  # exceeds the fallback here, so the effective denominator falls below what
+  # the fallback would leave - a line the rule mirror above cannot itself show.
+  expect_lt(row$effective_value, 100 / fallback)
+  expect_equal(row$effective_value, effective_denom)
   expect_equal(row$ci_lower,
-               stats::qbeta(0.025, effective, kish - effective + 1) * 100)
+               stats::qbeta(0.025, effective, denominator - effective + 1) * 100)
   expect_equal(row$ci_upper,
-               stats::qbeta(0.975, effective + 1, kish - effective) * 100)
+               stats::qbeta(0.975, effective + 1, denominator - effective) * 100)
+  # The figure rests on its own design effect, whose degrees of freedom fall
+  # below 8, its effective denominator below the sparse threshold of 16, and
+  # the department's 5 infants are fewer than 9.
+  expect_equal(row$ci_df, own$df)
+  expect_true(row$df_low)
+  expect_true(row$sparse_data)
+  expect_true(row$few_patients)
 })
 
 test_that("the department's Access share shows 0 and 100 per cent with their Kish bounds and no substance-days without a rate", {
@@ -772,16 +808,17 @@ test_that("the benchmark keeps no contributing-patient count for the reference s
   expect_gte(seen, 8L)
 })
 
-test_that("a benchmark's backfilled zero row takes the repair's gamma interval, capped at the measure's whole", {
+test_that("a benchmark's backfilled zero substance row takes the repair's Clopper-Pearson interval on the substance's share of the patient-days", {
   # One department of two patient-days using no sparfloxacin: the
   # reference's substance row joins down to a 0 over those two days, and the
-  # repair backfills it with the exact gamma interval. The gamma rate family
-  # and `stats::poisson.test()` agree at a 0: both exact intervals run on the
-  # same chi-squared(2) quantile, and both put this zero's upper at 184.4 per
-  # 100 (qgamma(.975, shape = 1) / 2 * 100), so the cap at 100 decides what
-  # the row prints. A wired share row computes its own 0 elsewhere, on its
-  # family: the builders' tests in test-calc-tables.R pin that, and the
-  # repair divides over the raw days without the design effect of §13.1.3.
+  # repair backfills it with the interval the builder would have printed for
+  # that row. A substance's figure is a share of the patient-days per 1000,
+  # so the repair takes the exact Clopper-Pearson bounds on 0 over the 2
+  # patient-days at the per-1000 scale, whose upper stands below the 1000
+  # whole by construction (§13.1.3). A wired share row computes its own 0
+  # elsewhere, on its family: the builders' tests in test-calc-tables.R pin
+  # that, and the repair divides over the raw days without the design effect
+  # of §13.1.3.
   own_ds <- make_clustered_calc_test_ds(tibble::tibble(
     patient_key = 1L, department_key = 1L, patient_days = 2L, ab_days = 0L))
   own <- calculate_department_data(own_ds, use_cache = FALSE)
@@ -793,19 +830,22 @@ test_that("a benchmark's backfilled zero row takes the repair's gamma interval, 
 
   expect_equal(spar$n_own, 0L)
   expect_equal(spar$ci_lower_own, 0)
-  expect_equal(spar$ci_upper_own, 100)
+  expect_equal(spar$ci_upper_own,
+               neoipcr:::.clopper_pearson_ci(0, 2, scale = 1000)$upper)
   # The row is backfilled, so its count of contributing patients stays
   # unknown: the join zero-fills the counts it can, never this one.
   expect_true(is.na(spar$n_contributing_patients_own))
 })
 
-test_that("a benchmark's backfilled zero ATC5 header passes the substance rows' cap, its zero substances staying capped", {
+test_that("a benchmark's backfilled zero ATC5 header takes the free gamma rate interval its substances do not, their zero substances staying inside the whole", {
   # The department used neither of two co-administered carbapenems, so the
   # reference's J01DH header row joins down to a 0 over its two patient-days.
   # The header aggregates substance-days, which count a shared day per
-  # substance and so answer to no 100-patient-days' whole: its backfilled
-  # upper stands at the gamma rate interval's own 184.4. The substance rows
-  # behind it each stand under the whole and keep the cap at 100.
+  # substance and so answer to no whole: it keeps the day-count family, the
+  # gamma rate interval free to pass the 1000 whole. Its backfilled upper
+  # stands above that whole. The substance rows behind it each answer to the
+  # patient-days' whole as a share per 1000 and take the Clopper-Pearson
+  # interval, whose upper stands inside the 1000 whole.
   ref_ds <- make_clustered_calc_test_ds(tibble::tribble(
     ~patient_key, ~department_key, ~patient_days, ~ab_days,
     1L, 1L, 2L, 2L,
@@ -833,9 +873,10 @@ test_that("a benchmark's backfilled zero ATC5 header passes the substance rows' 
 
   expect_equal(header$n_own, 0L)
   expect_equal(header$ci_lower_own, 0)
-  expect_gt(header$ci_upper_own, 100)
+  expect_gt(header$ci_upper_own, 1000)
   expect_equal(carb$n_own, 0L)
-  expect_equal(carb$ci_upper_own, 100)
+  expect_equal(carb$ci_upper_own,
+               neoipcr:::.clopper_pearson_ci(0, 2, scale = 1000)$upper)
   # Both rows are backfilled from the reference side, so neither knows a
   # count of contributing patients: the join zero-fills its counts around
   # this column, never it.
@@ -880,9 +921,10 @@ test_that("a backfilled row the reference lacks prints no interval, its flags sa
 
 test_that("a department's backfilled zero keeps its interval, its flag saying so", {
   # On the same fixture, the row the department lacks: its 0 over its own
-  # days keeps an interval (§13.1.3), which the backfill gives it, capped at
-  # the substance's whole - and the flag says the row does print one, as the
-  # builder would have left it.
+  # days keeps an interval (§13.1.3), which the backfill gives it as the
+  # substance's share of the patient-days per 1000, inside the 1000 whole -
+  # and the flag says the row does print one, as the builder would have left
+  # it.
   ref_ds <- make_clustered_calc_test_ds(tibble::tribble(
     ~patient_key, ~department_key, ~patient_days, ~ab_days,
     1L, 1L, 2L, 2L,
@@ -907,7 +949,8 @@ test_that("a department's backfilled zero keeps its interval, its flag saying so
   expect_equal(amox$n_own, 0L)
   expect_equal(amox$ci_lower_own, 0)
   expect_gt(amox$ci_upper_own, 0)
-  expect_equal(amox$ci_upper_own, 100)
+  expect_equal(amox$ci_upper_own,
+               neoipcr:::.clopper_pearson_ci(0, 2, scale = 1000)$upper)
   expect_false(amox$no_interval_own)
   # An interval prints with its flags: an effective count of 0, no degrees
   # of freedom, flagged sparse and on few patients, as the builder leaves a
