@@ -41,7 +41,14 @@
 #' the reporting groups or over the full ontology, which a table whose rows
 #' are infectious agents reads in its version, with the `layout` of its rows;
 #' and `applicability_digest`, to which infectious agents each resistance
-#' category applies, which the tables of the resistance categories read.
+#' category applies, which the tables of the resistance categories read. Two
+#' digests of what the table reads from the dataset's own substance metadata
+#' stand beside them: `aware_category_digest`, the AWaRe category the
+#' metadata gives every substance of the antimicrobial substances option set,
+#' a substance without a category included as such, which the exposure rates
+#' and the antibiotic use read; and `atc5_group_digest`, the ATC group the
+#' metadata gives each such substance, a substance without a group included
+#' as such, which the antibiotic use reads.
 #' [get_benchmark_data()] joins a table of two datasets only where its stamps
 #' match, so that a release of the list that changes only what a table does
 #' not read leaves it comparable. `metadata$infectious_agent_tables` names
@@ -162,7 +169,8 @@ calculate_reference_data <- function(x, use_cache = TRUE) {
       metadata = list(
         calculated = lubridate::now("UTC"),
         neoipcr_version = .neoipcr_version(),
-        rate_definitions = .rate_definitions(),
+        rate_definitions = .rate_definitions(
+          substances = x$metadata$antimicrobialSubstances),
         infectious_agent_tables = .infectious_agent_tables(),
         dataset_options = ds_opts,
         data_up_to = x$metadata$system$date,
@@ -221,6 +229,8 @@ calculate_reference_data <- function(x, use_cache = TRUE) {
         q2 = sur_proc_q[2],
         q3 = sur_proc_q[3]),
       n_infections = n_infections,
+      n_patients_with_severe_infection =
+        .get_severe_infection_patient_count(x, use_cache),
       validationSummary = x$validationSummary,
       # NEOIPC-PERMANENT(dataset-format): `NULL` for a raw dataset written
       # before the slot existed; see `assert_reconciliation_summary()`.
@@ -230,6 +240,8 @@ calculate_reference_data <- function(x, use_cache = TRUE) {
       withheld = withheld_index(),
       usage_density_rate_table =
         get_usage_density_rate_table(x, use_cache),
+      patients_exposed_table =
+        get_patients_exposed_table(x, use_cache),
       antibiotic_utilization_table =
         get_antibiotic_utilization_table(x, use_cache),
       surgery_rate_table =
@@ -360,7 +372,8 @@ calculate_department_data <- function(x, use_cache = TRUE) {
       metadata = list(
         calculated = lubridate::now("UTC"),
         neoipcr_version = .neoipcr_version(),
-        rate_definitions = .rate_definitions(),
+        rate_definitions = .rate_definitions(
+          substances = x$metadata$antimicrobialSubstances),
         infectious_agent_tables = .infectious_agent_tables(),
         dataset_options = ds_opts,
         data_up_to = x$metadata$system$date,
@@ -381,6 +394,8 @@ calculate_department_data <- function(x, use_cache = TRUE) {
       n_enrollments = list(total = rp$n_enrollments),
       n_patient_days = list(total = rt$patient_days),
       n_infections = n_infections,
+      n_patients_with_severe_infection =
+        .get_severe_infection_patient_count(x, use_cache),
       n_surgical_departments = sr$n_departments,
       n_surgical_procedures = list(total = sr$n_procedures),
       n_surgical_patients = list(total = sr$n_patients),
@@ -392,6 +407,8 @@ calculate_department_data <- function(x, use_cache = TRUE) {
       # newly calculated dataset.
       withheld = withheld_index(),
       usage_density_rate_table = usage_density_rate_table,
+      patients_exposed_table =
+        get_patients_exposed_table(x, use_cache, include_quartiles = FALSE),
       antibiotic_utilization_table =
         get_antibiotic_utilization_table(x, use_cache, include_quartiles = FALSE),
       surgery_rate_table =
@@ -445,10 +462,12 @@ calculate_department_data <- function(x, use_cache = TRUE) {
 #'  `neoipcr_no_benchmark_datasets`.
 #' @details
 #' A table is joined only across datasets whose stamps of it match: the
-#' version of its rate definitions and the digests of what it reads from the
-#' infectious-agent list (see [calculate_reference_data()]). A later dataset
-#' whose stamps of a table differ from those of the first dataset that holds
-#' the table is not joined into it: the table keeps the rows of the datasets
+#' version of its rate definitions, the digests of what it reads from the
+#' infectious-agent list, and, for the exposure rates and the antibiotic use,
+#' the digests of the AWaRe category and the ATC group each dataset's own
+#' metadata gives its substances (see [calculate_reference_data()]). A later
+#' dataset whose stamps of a table differ from those of the first dataset that
+#' holds the table is not joined into it: the table keeps the rows of the datasets
 #' joined, the table and the dataset are recorded in `not_comparable`, and
 #' one warning of class `neoipcr_tables_not_comparable` is raised, whose
 #' field `not_comparable` holds the same record; a figure takes none of that
@@ -637,7 +656,8 @@ get_benchmark_data <- function(...) {
     # The counts: one row, a column per count and dataset.
     for (slot in c("n_departments", "n_surgical_departments", "n_patients",
                    "n_enrollments", "n_patient_days", "n_surgical_patients",
-                   "n_surgical_procedures")) {
+                   "n_surgical_procedures",
+                   "n_patients_with_severe_infection")) {
       if (is.na(joins[[slot]]))
         next
       tbl <- ds[[slot]]
@@ -726,6 +746,21 @@ get_benchmark_data <- function(...) {
           withheld_columns = paste0(neoipcr_withheld_measure_column, suffixes))
         udr[!share_row, ] <- filled
         output$usage_density_rate_table <- udr
+      }
+    }
+    if (!is.na(joins[["patients_exposed_table"]])) {
+      tbl <- ds$patients_exposed_table |>
+        dplyr::rename_with(~ paste0(.x, suffix),
+                           !tidyselect::any_of(c("factor", "measure")))
+
+      if (is.null(output$patients_exposed_table)) {
+        output$patients_exposed_table <- tbl
+      } else if (!joins[["patients_exposed_table"]]) {
+        leave_empty("patients_exposed_table", tbl, c("factor", "measure"))
+      } else {
+        output$patients_exposed_table <- output$patients_exposed_table |>
+          dplyr::full_join(tbl, dplyr::join_by("factor", "measure")) |>
+          dplyr::arrange(.data$factor, .data$measure)
       }
     }
     if (!is.na(joins[["antibiotic_utilization_table"]])) {
@@ -1008,9 +1043,12 @@ get_benchmark_data <- function(...) {
             # A row that joined from one side keeps the other side's absent
             # contributing-patient count absent: a reference's pooled figure
             # stores none, and a backfilled zero's contributors are unknown.
+            # `n_agent_unclassified` stands out too: its `NA` on the rows other
+            # than the sepsis is documented, so the zero fill skips it.
             dplyr::across(
               c(tidyselect::matches("^n$|^n_"),
-                -tidyselect::matches("^n_contributing_patients$|^n_contributing_patients_")),
+                -tidyselect::matches("^n_contributing_patients$|^n_contributing_patients_"),
+                -tidyselect::matches("^n_agent_unclassified$|^n_agent_unclassified_")),
               ~tidyr::replace_na(.x, 0)),
             dplyr::across(
               c(tidyselect::matches("^pooled$|^pooled_"), dplyr::starts_with("q"),
@@ -1852,9 +1890,11 @@ rate_definition_versions <- c(
   n_patient_days = 1L,
   n_surgical_patients = 1L,
   n_surgical_procedures = 1L,
+  n_patients_with_severe_infection = 1L,
   birth_weight_figure = 1L,
   gestational_age_figure = 1L,
   usage_density_rate_table = 1L,
+  patients_exposed_table = 1L,
   antibiotic_utilization_table = 1L,
   surgery_rate_table = 1L,
   incidence_density_rate_table = 1L,
@@ -1871,13 +1911,15 @@ rate_definition_versions <- c(
   resistance_test_rate_table = 1L)
 
 # The columns of `metadata$rate_definitions`: the table's slot, the version of
-# its rate definitions, and the stamps of what it reads from the bundled
+# its rate definitions, the stamps of what it reads from the bundled
 # infectious-agent list, each digest named after the digest of the
-# provenance (`internal_infectious_agent_ontology`) it carries.
+# provenance (`internal_infectious_agent_ontology`) it carries, and the
+# digests of what the two antibiotic tables read from the dataset's own
+# metadata.
 rate_definition_columns <- c(
   "table", "version", "common_commensal_digest", "concept_mapping_digest",
   "groups_tree_digest", "ontology_tree_digest", "layout",
-  "applicability_digest")
+  "applicability_digest", "aware_category_digest", "atc5_group_digest")
 
 # The version the procedure placement and the surgical counts carry into the
 # keys of the caches they fill. A cached result computed under another
@@ -1933,18 +1975,50 @@ rate_definition_columns <- c(
   reads
 }
 
+# The digests by which the exposure rates and the antibiotic use compare the
+# substance assignments of two datasets' metadata: of the AWaRe category the
+# metadata gives every substance of the antimicrobial substances option set,
+# and of the ATC group it gives them. A substance without a category, or
+# without a group, stands in its own text, so metadata that classifies what
+# the other leaves unclassified differs as much as metadata that moves a
+# substance from one category to another. Each digest is taken over the
+# canonical text `infectious_agent_digest_text()` writes, as the digests of
+# the bundled infectious-agent list are.
+.antimicrobial_digests <- function(substances) {
+  # Metadata whose option set stands in no group of one set leaves that
+  # group column out of the wide table entirely; the substances then carry
+  # no group just as a column of nothing but missing values would say.
+  assignment <- function(column) {
+    group <- if (column %in% names(substances))
+      as.character(substances[[column]])
+      else rep(NA_character_, nrow(substances))
+    tibble::tibble(code = as.character(substances$code), group = group)
+  }
+  digest <- function(column)
+    unname(tools::sha256sum(bytes = charToRaw(infectious_agent_digest_text(
+      list(assignment = assignment(column))))))
+  list(aware = digest("WHO_AWARE"), atc5 = digest("ATC5"))
+}
+
 # The stamps of the tables of a calculated dataset, its
 # `metadata$rate_definitions`: one row per table, with the columns
 # `rate_definition_columns` name, each digest taken from `provenance`, the
 # provenance of the bundled infectious-agent list, and each stamp of the list
-# `NA` for a table that does not read what it covers.
-.rate_definitions <- function(provenance = internal_infectious_agent_ontology) {
+# `NA` for a table that does not read what it covers. The two digests of the
+# substance metadata are taken from `substances`, that dataset's
+# `metadata$antimicrobialSubstances`, and `NA` — as for a simulated release
+# that brings no substance metadata — for want of assignments to digest.
+.rate_definitions <- function(provenance = internal_infectious_agent_ontology,
+                              substances = NULL) {
   tables <- names(rate_definition_versions)
   reads <- .infectious_agent_list_reads()
   read <- function(stamp)
     tables %in% names(reads)[vapply(reads, \(r) stamp %in% r, logical(1))]
   digest <- function(stamp)
     dplyr::if_else(read(stamp), provenance[[stamp]], NA_character_)
+  antimicrobials <- if (is.null(substances))
+    list(aware = NA_character_, atc5 = NA_character_)
+    else .antimicrobial_digests(substances)
   tibble::tibble(
     table = tables,
     version = unname(rate_definition_versions),
@@ -1954,7 +2028,14 @@ rate_definition_columns <- c(
     ontology_tree_digest = digest("ontology_tree_digest"),
     layout = dplyr::if_else(
       read("layout"), infectious_agent_table_layout, NA_integer_),
-    applicability_digest = digest("applicability_digest"))
+    applicability_digest = digest("applicability_digest"),
+    aware_category_digest = dplyr::if_else(
+      tables %in% c("usage_density_rate_table",
+                    "antibiotic_utilization_table"),
+      antimicrobials$aware, NA_character_),
+    atc5_group_digest = dplyr::if_else(
+      tables == "antibiotic_utilization_table",
+      antimicrobials$atc5, NA_character_))
 }
 
 # The release of the bundled infectious-agent list a calculated dataset was
@@ -2797,6 +2878,7 @@ withheld_is_withheld <- function(index, table, part = "",
   abr_infection_rate_ontology_table = c("abr", "node_id", "group"),
   infectious_agent_resistance_rate_table = c("abr", "node_id", "group"),
   infectious_agent_resistance_rate_ontology_table = c("abr", "node_id", "group"),
+  patients_exposed_table = c("factor", "measure"),
   resistance_test_rate_table = c("cond", "abr")
 )
 

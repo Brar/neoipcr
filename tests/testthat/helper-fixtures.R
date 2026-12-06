@@ -11,7 +11,69 @@
 # Valid values for the `include` parameter of read_test_metadata(): fixtures
 # merged only on request, so the baseline metadata graph stays what the
 # existing tests assume.
-.valid_inclusions <- c("org_unit_attributes", "duplicate_tracked_entity_type")
+.valid_inclusions <- c(
+  "org_unit_attributes", "duplicate_tracked_entity_type",
+  "antimicrobials_watch_j01ca04", "antimicrobials_without_j01ca04",
+  "antimicrobials_atc_j01ca04", "antimicrobials_double_aware",
+  "antimicrobials_double_atc5", "antimicrobials_without_j01ma17")
+
+# The antimicrobials variants of the `include` argument, each a membership
+# edit to the antimicrobials fixture that the AWaRe and ATC5 stamps compare.
+.antimicrobial_variants <- c(
+  "antimicrobials_watch_j01ca04", "antimicrobials_without_j01ca04",
+  "antimicrobials_atc_j01ca04", "antimicrobials_double_aware",
+  "antimicrobials_double_atc5", "antimicrobials_without_j01ma17")
+
+# The antimicrobials fixture `am` (a parsed options and optionGroupSets
+# block) with the edit the variant `variant` stands for. The two double
+# placements stand for the metadata the stamp's refusal refuses: DHIS2 does
+# not prevent them.
+.variant_antimicrobials <- function(am, variant) {
+  set <- function(code)
+    which(vapply(am$optionGroupSets, \(s) s$code == code, logical(1)))
+  group <- function(set_code, group_code) {
+    groups <- am$optionGroupSets[[set(set_code)]]$optionGroups
+    which(vapply(groups, \(g) g$code == group_code, logical(1)))
+  }
+  drop_member <- function(set_code, group_code, option_code) {
+    g <- group(set_code, group_code)
+    options <- am$optionGroupSets[[set(set_code)]]$optionGroups[[g]]$options
+    am$optionGroupSets[[set(set_code)]]$optionGroups[[g]]$options <<-
+      options[!vapply(options, \(o) identical(o$code, option_code), logical(1))]
+  }
+  add_member <- function(set_code, group_code, option_code) {
+    g <- group(set_code, group_code)
+    options <- am$optionGroupSets[[set(set_code)]]$optionGroups[[g]]$options
+    am$optionGroupSets[[set(set_code)]]$optionGroups[[g]]$options <<-
+      c(options, list(list(code = option_code)))
+  }
+  drop_option <- function(option_code) {
+    am$options <<- am$options[
+      !vapply(am$options, \(o) identical(o$code, option_code), logical(1))]
+  }
+  switch(variant,
+    antimicrobials_watch_j01ca04 = {
+      drop_member("WHO_AWARE", "WHO_AWARE_ACCESS", "J01CA04")
+      add_member("WHO_AWARE", "WHO_AWARE_WATCH", "J01CA04")
+    },
+    antimicrobials_without_j01ca04 =
+      drop_member("WHO_AWARE", "WHO_AWARE_ACCESS", "J01CA04"),
+    antimicrobials_atc_j01ca04 = {
+      atc5 <- set("ATC5")
+      am$optionGroupSets[[atc5]]$optionGroups[[
+        length(am$optionGroupSets[[atc5]]$optionGroups) + 1L ]] <- list(
+          code = "J01CA", displayName = "Aminopenicillins",
+          displayShortName = "Aminopenicillins",
+          options = list(list(code = "J01CA04")))
+    },
+    antimicrobials_double_aware =
+      add_member("WHO_AWARE", "WHO_AWARE_WATCH", "J01CA04"),
+    antimicrobials_double_atc5 =
+      add_member("ATC5", "J01DH", "J01CR02"),
+    # J01MA17 is the option the baseline lists in no group of either set.
+    antimicrobials_without_j01ma17 = drop_option("J01MA17"))
+  am
+}
 
 # The metadata read_test_metadata() has read, by its arguments, in this worker
 # (each test worker sources the helpers itself). Reading it costs more than the
@@ -134,6 +196,8 @@ read_test_metadata <- function(
   # --- antimicrobials (options + optionGroupSets) ---
   if (!("antimicrobials" %in% exclude)) {
     am <- read_fixture("antimicrobials.json")
+    for (variant in .antimicrobial_variants[.antimicrobial_variants %in% include])
+      am <- .variant_antimicrobials(am, variant)
     metadata$options <- c(metadata$options, am$options)
     metadata$optionGroupSets <- c(metadata$optionGroupSets, am$optionGroupSets)
   }
@@ -347,10 +411,19 @@ make_test_events <- function(
 
   keys <- seq_len(n)
   base_time <- as.POSIXct("2024-01-01 00:00:00", tz = "UTC")
+  # A rank per patient among that patient's infection forms, in key
+  # order: the import orders equal `createdAt` by the DHIS2 event id in
+  # code-point order, which for `EVT_<n>` ids differs from key order from
+  # the tenth form on. A fixture with another rank passes the column.
+  infected <- which(event_type_keys[keys] %in% c("bsi", "nec", "hap", "ssi"))
+  infection_rank <- rep(NA_integer_, n)
+  infection_rank[infected] <- as.integer(
+    ave(seq_along(infected), patient_keys[keys][infected], FUN = seq_along))
   full <- list(
     event_key            = keys,
     event                = paste0("EVT_", keys),
     occurredAt           = as.Date("2024-01-01") + keys - 1L,
+    infection_rank       = infection_rank,
     status               = factor(rep("COMPLETED", n),
                                   levels = c("ACTIVE", "COMPLETED", "VISITED",
                                              "SCHEDULE", "OVERDUE", "SKIPPED")),
@@ -1173,8 +1246,9 @@ make_populated_test_ds <- function(
 # Calc pipeline fixture: realistic neoipcr_ds for calculate_department_data()
 # ---------------------------------------------------------------------------
 
-make_calc_test_ds <- function() {
+make_calc_test_ds <- function(include = character()) {
   md <- read_test_metadata(
+    include = include,
     dataset_options = dhis2_dataset_options(
       include_department = "full",
       include_country    = "full"))
@@ -1393,6 +1467,69 @@ make_infection_calc_test_ds <- function(forms, findings = NULL,
     pneumoniaData           = form_data("hap", make_test_pneumonia_data),
     ssiData                 = form_data("ssi", make_test_ssi_data),
     infectiousAgentFindings = iaf)
+}
+
+# Golden fixture of the kinds of the infections with time-dependent risks:
+# nine sepsis, one pneumonia, and five NEC in department 1 of 100
+# patient-days, a second patient's pneumonia in department 2, and departments
+# 3 and 4 without infections. The culture item "No positive blood culture" is
+# a `TRUE_ONLY` data element the import stores as `TRUE` or `NA`: a checked
+# item marks the recorded culture-negative, a blank one a positive culture.
+# The sepsis kinds, by form: E. coli (1807), recognized; Staphylococcus
+# capitis subsp. capitis (6), a member of the coagulase-negative
+# staphylococci group the released list flags as a common commensal; S. aureus
+# (934) beside that commensal, which counts with the recognized pathogen; two
+# positive cultures naming no agent at all and one naming 999999, a code the
+# list lacks — all recognized and beyond the list's classification; "Not
+# listed" (0) and "Unidentifiable" (3561), which the list carries as
+# recognized pathogens; the checked form, clinical; and a commensal (6) beside
+# a code the list lacks, recognized beyond the classification as the unknown
+# code decides it. The NEC: bowel necrosis, intestinal pneumatosis at surgery,
+# and a pneumoperitoneum, surgical; pneumatosis on imaging alone and a form
+# without findings, medical.
+make_infection_kinds_test_ds <- function() {
+  make_infection_calc_test_ds(
+    forms = tibble::tibble(
+      event_type_key = c("bsi", "bsi", "bsi", "bsi", "bsi", "bsi", "bsi",
+                         "bsi", "bsi", "hap", "nec", "nec", "nec", "nec",
+                         "nec", "hap"),
+      department_key = c(rep(1L, 9L), 1L, rep(1L, 5L), 2L),
+      no_pos_culture = c(NA, NA, NA, NA, NA, TRUE, NA, NA, NA,
+                         NA, NA, NA, NA, NA, NA, NA),
+      bowel_necrosis = c(rep(FALSE, 10L), TRUE, rep(FALSE, 5L)),
+      pneumatosis_intestinalis_surg = c(rep(FALSE, 11L), TRUE,
+                                        rep(FALSE, 4L)),
+      pneumoperitoneum = c(rep(FALSE, 12L), TRUE, rep(FALSE, 3L)),
+      pneumatosis_intestinalis_img = c(rep(FALSE, 13L), TRUE,
+                                        rep(FALSE, 2L)),
+      abdominal_distension = c(rep(FALSE, 13L), TRUE,
+                               rep(FALSE, 2L))),
+    findings = tibble::tibble(
+      form = c(1L, 2L, 3L, 3L, 5L, 8L, 8L, 9L, 9L),
+      pathogen_key = c(1807L, 6L, 6L, 934L, 999999L, 0L, 3561L, 6L, 999999L)),
+    patient_days = rep(100L, 4L),
+    n_departments = 4L)
+}
+
+# Golden fixture of the kinds' quartiles: eight sepsis over five departments
+# of 100 patient-days each — two recognized and one recorded culture-negative
+# in department 1, two beyond the list's classification in department 2, a
+# commensal in department 3, S. aureus (934) in department 4, and a commensal
+# beside a recognized pathogen in department 5 — and a pneumonia in
+# department 1. The sepsis, the recognized-pathogen sepses, and the composite
+# carry counts past the quartile gate; the commensal, the clinical sepsis, the
+# pneumonia and the NEC rows stay below it.
+make_infection_kinds_quartiles_test_ds <- function() {
+  make_infection_calc_test_ds(
+    forms = tibble::tibble(
+      event_type_key = c(rep("bsi", 8L), "hap"),
+      department_key = c(1L, 1L, 1L, 2L, 2L, 3L, 4L, 5L, 1L),
+      no_pos_culture = c(NA, NA, TRUE, NA, NA, NA, NA, NA, NA)),
+    findings = tibble::tibble(
+      form = c(1L, 2L, 2L, 4L, 6L, 7L, 8L, 8L),
+      pathogen_key = c(1807L, 0L, 3561L, 999999L, 6L, 934L, 6L, 934L)),
+    patient_days = rep(100L, 5L),
+    n_departments = 5L)
 }
 
 # Golden fixture of the infectious-agent tables: 17 infections of department 1,
@@ -1666,6 +1803,209 @@ make_resistance_quartile_test_ds <- function() {
       mrsa = NA_character_,
       vre = NA_character_),
     patient_days = c(rep(100L, 5), 40L, 100L, 100L))
+}
+
+# Exposure-days fixture: sixteen patients in three departments of six, six
+# and four patients, on seventeen completed stays — patient 1 of department 1
+# is readmitted, and its second stay carries no antibiotic entry. The days of
+# the eight exposure factors, summed over the stays:
+#   * CVC: seven patients, 31 days (patient 1's two stays carry 3 and 2 of
+#     them, so the readmission's days must sum in although its stay stands
+#     without an antibiotic entry);
+#   * PVC: two patients, 5 days; INV: one patient, 4 days;
+#     NIV: two patients, 7 days; any antibiotic: three patients, 12 days;
+#   * human milk: eight patients, 55 days — five of them, 40 days, in
+#     department 1, the one department of at least five exposed patients for
+#     one factor;
+#   * probiotics: no patient, no day; kangaroo care: two patients, 17 days.
+# Patients 11, 14 and 16 complete a stay with no exposure day.
+make_exposure_patients_test_ds <- function() {
+  md <- read_test_metadata(
+    dataset_options = dhis2_dataset_options(
+      include_department = "full",
+      include_country    = "full"))
+  md$departments      <- make_test_metadata_departments(3)
+  md$hospitals        <- make_test_metadata_hospitals(3)
+  md$countries        <- make_test_metadata_countries(3)
+  md$worldBankClasses <- make_test_metadata_wb_classes(3)
+  md$eventTypes       <- make_test_metadata_event_types()
+  md$dataset_options  <- dhis2_dataset_options(
+    include_department = "full",
+    include_country    = "full",
+    include_patient    = "full",
+    include_enrollment = "full",
+    include_event      = "full")
+
+  stay_patient    <- c(1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16)
+  stay_department <- c(rep(1L, 7), rep(2L, 6), rep(3L, 4))
+
+  patients <- make_test_patients(16,
+    department_key = c(rep(1L, 6), rep(2L, 6), rep(3L, 4)))
+
+  enrollments <- make_test_enrollments(
+    n              = 17,
+    patient_keys   = stay_patient,
+    department_key = stay_department)
+
+  events <- make_test_events(
+    n               = 34,
+    enrollment_keys = rep(seq_len(17), each = 2),
+    patient_keys    = rep(stay_patient, each = 2),
+    event_type_keys = rep(c("adm", "end"), 17),
+    department_key  = rep(stay_department, each = 2))
+
+  make_test_ds(
+    metadata            = md,
+    patients            = patients,
+    enrollments         = enrollments,
+    events              = events,
+    surveillanceEndData = make_test_surveillance_end_data(
+      event_keys = seq.int(2, 34, by = 2),
+      patient_days =
+        c(8L, 5L, 12L, 22L, 14L, 9L, 6L, 11L, 4L, 8L, 5L, 6L, 7L, 4L, 5L, 5L, 4L),
+      cvc_days =
+        c(3L, 2L, 4L, 10L, 7L, 0L, 0L, 3L, 1L, 0L, 0L, 0L, 0L, 1L, 0L, 0L, 0L),
+      pvc_days = c(0L, 0L, 0L, 0L, 0L, 3L, 0L, 0L, 0L, 0L, 2L, 0L, 0L, 0L, 0L, 0L, 0L),
+      vs_days = rep(0L, 17),
+      inv_days = c(0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 4L, 0L, 0L, 0L, 0L, 0L, 0L, 0L),
+      niv_days = c(0L, 1L, 6L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L),
+      ab_days = c(0L, 0L, 4L, 0L, 0L, 0L, 0L, 5L, 0L, 0L, 0L, 0L, 3L, 0L, 0L, 0L, 0L),
+      human_milk_days =
+        c(0L, 0L, 4L, 20L, 6L, 8L, 2L, 10L, 0L, 0L, 0L, 0L, 3L, 0L, 0L, 2L, 0L),
+      kangaroo_care_days =
+        c(0L, 0L, 0L, 0L, 12L, 0L, 0L, 0L, 0L, 5L, 0L, 0L, 0L, 0L, 0L, 0L, 0L),
+      probiotic_days = rep(0L, 17)),
+    # Stay 2, patient 1's readmission, holds no antibiotic entry: its event
+    # key is the one left out of the substance days.
+    substanceDays = make_test_substance_days(
+      event_keys = seq.int(2, 34, by = 2)[-2]))
+}
+
+# Exposure-days fixture for the departments' quartiles: thirty patients on
+# thirty completed stays, six in each of five departments, so five departments
+# reach the quartiles' denominator of five patients. CVC: one, two, three,
+# four and five exposed patients with six, eight, twelve, twenty and ten days
+# — fifteen patients, fifty-six days. Human milk: five, six, five, six and
+# five exposed patients with one, two, three, four and five days each —
+# twenty-seven patients, eighty-one days, mean days one to five by
+# department.
+make_exposure_quartiles_test_ds <- function() {
+  md <- read_test_metadata(
+    dataset_options = dhis2_dataset_options(
+      include_department = "full",
+      include_country    = "full"))
+  md$departments      <- make_test_metadata_departments(5)
+  md$hospitals        <- make_test_metadata_hospitals(5)
+  md$countries        <- make_test_metadata_countries(5)
+  md$worldBankClasses <- make_test_metadata_wb_classes(5)
+  md$eventTypes       <- make_test_metadata_event_types()
+  md$dataset_options  <- dhis2_dataset_options(
+    include_department = "full",
+    include_country    = "full",
+    include_patient    = "full",
+    include_enrollment = "full",
+    include_event      = "full")
+
+  patients <- make_test_patients(30,
+    department_key = rep(seq_len(5), each = 6))
+
+  enrollments <- make_test_enrollments(
+    n              = 30,
+    patient_keys   = seq_len(30),
+    department_key = rep(seq_len(5), each = 6))
+
+  events <- make_test_events(
+    n               = 60,
+    enrollment_keys = rep(seq_len(30), each = 2),
+    patient_keys    = rep(seq_len(30), each = 2),
+    event_type_keys = rep(c("adm", "end"), 30),
+    department_key  = rep(rep(seq_len(5), each = 6), each = 2))
+
+  make_test_ds(
+    metadata            = md,
+    patients            = patients,
+    enrollments         = enrollments,
+    events              = events,
+    surveillanceEndData = make_test_surveillance_end_data(
+      event_keys = seq.int(2, 60, by = 2),
+      patient_days = rep(10L, 30),
+      cvc_days = c(6L, rep(0L, 5), 4L, 4L, rep(0L, 4),
+                   4L, 4L, 4L, rep(0L, 3),
+                   5L, 5L, 5L, 5L, rep(0L, 2),
+                   2L, 2L, 2L, 2L, 2L, 0L),
+      pvc_days = rep(0L, 30),
+      vs_days = rep(0L, 30),
+      inv_days = rep(0L, 30),
+      niv_days = rep(0L, 30),
+      ab_days = rep(0L, 30),
+      human_milk_days = c(rep(1L, 5), 0L,
+                          rep(2L, 6),
+                          rep(3L, 5), 0L,
+                          rep(4L, 6),
+                          rep(5L, 5), 0L),
+      kangaroo_care_days = rep(0L, 30),
+      probiotic_days = rep(0L, 30)))
+}
+
+# Exposure-days fixture with the patients table pseudonymized: two patients
+# on three completed stays — patient 1 with one stay in each of two
+# departments and patient 2 a single stay in the first. The patients table of
+# the pseudo tier carries no department, so the only department left is the
+# enrolment's, and patient 1 stands in two rows of the per-department
+# figures: the pooled figures must count that patient once. CVC: patient 1
+# exposed 5 days over its two stays, patient 2 4.
+make_exposure_pseudo_patient_test_ds <- function() {
+  md <- read_test_metadata(
+    dataset_options = dhis2_dataset_options(
+      include_department = "full",
+      include_country    = "full"))
+  md$departments      <- make_test_metadata_departments(2)
+  md$hospitals        <- make_test_metadata_hospitals(2)
+  md$countries        <- make_test_metadata_countries(2)
+  md$worldBankClasses <- make_test_metadata_wb_classes(2)
+  md$eventTypes       <- make_test_metadata_event_types()
+  md$dataset_options  <- dhis2_dataset_options(
+    include_department = "full",
+    include_country    = "full",
+    include_patient    = "pseudo",
+    include_enrollment = "full",
+    include_event      = "full")
+
+  patients <- make_test_patients(2,
+    include_patient = "pseudo",
+    include_department = "full")
+
+  enrollments <- make_test_enrollments(
+    n                = 3,
+    patient_keys     = c(1L, 1L, 2L),
+    department_key   = c(1L, 2L, 1L),
+    include_patient  = "pseudo")
+
+  events <- make_test_events(
+    n               = 6,
+    enrollment_keys = rep(seq_len(3), each = 2),
+    patient_keys    = rep(c(1L, 1L, 2L), each = 2),
+    event_type_keys = rep(c("adm", "end"), 3),
+    department_key  = c(1L, 1L, 2L, 2L, 1L, 1L),
+    include_patient  = "pseudo")
+
+  make_test_ds(
+    metadata            = md,
+    patients            = patients,
+    enrollments         = enrollments,
+    events              = events,
+    surveillanceEndData = make_test_surveillance_end_data(
+      event_keys = c(2L, 4L, 6L),
+      patient_days = c(5L, 6L, 7L),
+      cvc_days = c(3L, 2L, 4L),
+      pvc_days = rep(0L, 3),
+      vs_days = rep(0L, 3),
+      inv_days = rep(0L, 3),
+      niv_days = rep(0L, 3),
+      ab_days = rep(0L, 3),
+      human_milk_days = rep(0L, 3),
+      kangaroo_care_days = rep(0L, 3),
+      probiotic_days = rep(0L, 3)))
 }
 
 

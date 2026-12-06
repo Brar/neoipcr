@@ -10,7 +10,9 @@ get_incidence_density_rate_table(x, use_cache = TRUE, include_quartiles = TRUE)
 \arguments{
 \item{x}{The data set which can be either a neoipcr_ds or a neoipcr_rep_ds
 object. In case of a neoipcr_rep_ds it has to be a neoipcr_ref_ds if
-include_quartiles is TRUE.}
+include_quartiles is TRUE. A \code{neoipcr_ds} must be imported with
+\code{include_event = "full"}: the sepsis kinds read each finding's
+\code{pathogen_key}, which the pseudonymized tier leaves out.}
 
 \item{use_cache}{Use the cache. Ignored if x is a neoipcr_rep_ds object}
 
@@ -21,26 +23,31 @@ own table, pooled over its stays and clustered by patient, without those
 columns. FALSE is what a department-level report asks for.}
 }
 \value{
-A table with a row for each infection type (\code{inf}: \code{si}, \code{bsi},
-\code{hap}, \code{nec}): \code{n}, the infections counted, and the wired figure for the
-chosen clustering - \code{pooled}, the density per 1000 patient-days; its
-exact gamma interval \code{ci_lower} and \code{ci_upper}, \code{NA} with \code{no_interval}
-TRUE where the figure carries none; \code{effective_value}, the infections
-divided by the row's design effect, the quantity the flags test;
-\code{ci_df}; and the flags \code{sparse_data} and \code{df_low}, with \code{few_patients}
-and \code{n_contributing_patients} only meaningful in a department's own
-table - \code{FALSE} and \code{NA} in a reference's. With \code{include_quartiles},
-the departments' quartiles of the rate per 1000 patient-days (\code{q1},
-\code{q2}, \code{q3}) and their order-statistic intervals (\code{q1_ci_lower} to
-\code{q3_ci_upper}, an open side \code{NA} with its flag among \code{q1_ci_lower_open}
-to \code{q3_ci_upper_open} TRUE), the \code{q1_zero_note}, and
-\code{quartile_departments}, which counts the departments that enter the
-row's quartiles whether or not they are shown: a department enters
-every type's quartiles with at least 50 of its patient-days, at 0 where
-it holds none of the type's infections; the quartiles are shown where
-at least five departments enter, the type's infections number above 0,
-and the entering departments' median patient-days exceed the
-patient-days in which the pooled rate gives one infection.
+A table with a row for each infection type and kind (\code{inf}:
+\code{si}, \code{bsi}, the sepsis kinds \code{bsi_recognized}, \code{bsi_commensal}, and
+\code{bsi_clinical} that add up to it, \code{hap}, \code{nec}, and the NEC kinds
+\code{nec_surgical} and \code{nec_medical} that add up to it): \code{n}, the infections
+counted; \code{n_agent_unclassified}, on the \code{bsi} row alone, the positive
+cultures whose infectious agent the infectious-agent list cannot classify,
+\code{NA} on the other rows; and the wired figure for the chosen clustering -
+\code{pooled}, the density per 1000 patient-days; its exact interval \code{ci_lower}
+and \code{ci_upper}, \code{NA} with \code{no_interval} TRUE where the figure carries none;
+\code{effective_value}, the infections divided by the row's design effect, the
+quantity the flags test; \code{ci_df}; and the flags \code{sparse_data} and \code{df_low},
+with \code{few_patients} and \code{n_contributing_patients} only meaningful in a
+department's own table - \code{FALSE} and \code{NA} in a reference's. A kind's figure
+is wired over the same patient-days as its parent type's. With
+\code{include_quartiles}, the departments' quartiles of the rate per 1000
+patient-days (\code{q1}, \code{q2}, \code{q3}) and their order-statistic intervals
+(\code{q1_ci_lower} to \code{q3_ci_upper}, an open side \code{NA} with its flag among
+\code{q1_ci_lower_open} to \code{q3_ci_upper_open} TRUE), the \code{q1_zero_note}, and
+\code{quartile_departments}, which counts the departments that enter the row's
+quartiles whether or not they are shown: a department enters every type's
+quartiles with at least 50 of its patient-days, at 0 where it holds none of
+the type's infections; the quartiles are shown where at least five
+departments enter, the type's infections number above 0, and the entering
+departments' median patient-days exceed the patient-days in which the
+pooled rate gives one infection.
 }
 \description{
 Get the table with incidence density rates of the infections with time
