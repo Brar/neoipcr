@@ -14,6 +14,11 @@ section above it for the next changes.
 
 # neoipcr (development version)
 
+* `get_secondary_bsi_rates()`, the counts behind the secondary-BSI table, is now
+  exported: it returns one row for each present combination of a chosen
+  `group_cols` (such as the stay's department) and infection type, giving the
+  infections of the type, those whose secondary-BSI follow-up was answered Yes
+  or No, those with a secondary BSI, and the two rates.
 * The incidence-density table now carries the sepsis/BSI and the NEC by kind.
   The rows `bsi_recognized`, `bsi_commensal`, and `bsi_clinical` divide the
   sepsis by its blood culture and by the infectious agent its own slots name:

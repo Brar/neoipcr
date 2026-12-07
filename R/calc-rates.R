@@ -762,6 +762,35 @@ get_resistance_test_counts <- function(x, use_cache = TRUE) {
     cache(x, cache_key)
 }
 
+#' Get the secondary-BSI and follow-up counts of the recorded infections
+#'
+#' Each row holds one group's NECs, pneumonias (HAP), or SSIs, which is what
+#' `group_cols` splits them by: with none, one row per infection type over the
+#' whole data set, even a type without infections (its counts are then `0` and
+#' its rates `NA`); with a column such as `enrollment_department_key`, one row
+#' for each infection type a value has, absent combinations left out rather
+#' than padded to zero. An infection counts as followed up when its
+#' secondary-BSI item is answered Yes or No, and as having a secondary BSI when
+#' it is answered Yes and a secondary-BSI slot names an infectious agent, so
+#' every infection the second count holds is in the first and the rate is a
+#' share of its denominator. `get_secondary_bsi_rate_table()` builds its table
+#' from these counts.
+#'
+#' @param x The data set which can be either a neoipcr_ds or a neoipcr_rep_ds
+#'  object.
+#' @param group_cols Columns to group the counts by, beside the infection type.
+#'  Pass `enrollment_department_key` for a row for each type a department has;
+#'  `NULL` pools over the data set, one row per type.
+#' @param use_cache Use the cache. Ignored if x is a neoipcr_rep_ds object
+#'
+#' @returns A tibble, one row for each combination of `group_cols` and infection
+#'  type (`event_type_key`) the infections fill, with those columns and:
+#'  `total_n`, the infections of the type; `followup_n`, those whose follow-up
+#'  was answered Yes or No; `n`, those answered Yes with a secondary-BSI slot
+#'  naming an infectious agent; `rate`, `n` as a percent of `followup_n`, `NA`
+#'  with none followed up; and `followup_rate`, `followup_n` as a percent of
+#'  `total_n`, `NA` with none of the type.
+#' @export
 get_secondary_bsi_rates <- function(x, group_cols = NULL, use_cache = TRUE) {
   if(is.null(group_cols))
     cache_key <- "secondary_bsi_rates"

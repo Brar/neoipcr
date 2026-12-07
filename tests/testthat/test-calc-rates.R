@@ -47,7 +47,7 @@ test_that("a secondary-BSI slot without an infectious agent makes no secondary B
       `3gcr`        = factor(c("no", "yes", "yes", "yes"),
                              levels = c("no", "yes", "not_tested"))))
 
-  r <- neoipcr:::get_secondary_bsi_rates(ds, use_cache = FALSE)
+  r <- get_secondary_bsi_rates(ds, use_cache = FALSE)
 
   expect_equal(r$n[r$event_type_key == "nec"], 1L)
   expect_equal(r$rate[r$event_type_key == "nec"], 50)
@@ -68,7 +68,7 @@ test_that("a secondary BSI counts only on a follow-up answered Yes, whatever an 
       secondary_bsi = TRUE,
       pathogen_key  = c(1L, 1L, 1L, 1L)))
 
-  r <- neoipcr:::get_secondary_bsi_rates(ds, use_cache = FALSE)
+  r <- get_secondary_bsi_rates(ds, use_cache = FALSE)
   nec <- r[r$event_type_key == "nec", ]
 
   # The infections followed up are forms 1 and 2, and only form 1 had one.
@@ -93,7 +93,7 @@ test_that("a secondary BSI counts only an infectious agent in a secondary-BSI sl
       secondary_bsi = c(FALSE, FALSE, TRUE, TRUE, TRUE),
       pathogen_key  = c(1L, 1L, 0L, 3561L, 99999999L)))
 
-  r <- neoipcr:::get_secondary_bsi_rates(ds, use_cache = FALSE)
+  r <- get_secondary_bsi_rates(ds, use_cache = FALSE)
 
   expect_equal(r$n[r$event_type_key == "hap"], 0L)
   expect_equal(r$n[r$event_type_key == "ssi"], 0L)
@@ -113,7 +113,7 @@ test_that("each secondary-BSI rate carries the share of the type's infections fo
     findings = tibble::tibble(
       form = 1L, secondary_bsi = TRUE, pathogen_key = 1L))
 
-  pooled <- neoipcr:::get_secondary_bsi_rates(ds, use_cache = FALSE)
+  pooled <- get_secondary_bsi_rates(ds, use_cache = FALSE)
   hap <- pooled[pooled$event_type_key == "hap", ]
   expect_equal(hap$total_n, 5L)
   expect_equal(hap$followup_n, 2L)
@@ -125,7 +125,7 @@ test_that("each secondary-BSI rate carries the share of the type's infections fo
   expect_equal(nec$total_n, 0L)
   expect_identical(nec$followup_rate, NA_real_)
 
-  by_dept <- neoipcr:::get_secondary_bsi_rates(
+  by_dept <- get_secondary_bsi_rates(
     ds, group_cols = "enrollment_department_key", use_cache = FALSE) |>
     dplyr::filter(.data$event_type_key == "hap") |>
     dplyr::arrange(.data$enrollment_department_key)
