@@ -14,6 +14,19 @@ section above it for the next changes.
 
 # neoipcr (development version)
 
+* A reference dataset now carries, beside its tables, the contributors of
+  every pooled table (API design §13.1.6) in a `table_contributors` slot:
+  the departments `n_departments` and the patients `n_patients` that
+  contribute to its pooled figures — a positive denominator in at least one
+  of the table's rows, each patient record once for the table. The two
+  tables of the density of infections with resistant infectious agents
+  carry an entry per row (`abr`, `row`) beside the whole-table one,
+  subtracting the departments whose applicable detections of the row hold no
+  recorded result (§13.8.5). The slot
+  counts and names no department; a `withhold_cells()` coordinate blanks an
+  entry's whole pair or, with part `n_patients`, the number of patients
+  alone, so a report can state its departments while withholding its
+  patients. No benchmark joins it.
 * The incidence-density table now carries the sepsis/BSI and the NEC by kind.
   The rows `bsi_recognized`, `bsi_commensal`, and `bsi_clinical` divide the
   sepsis by its blood culture and by the infectious agent its own slots name:

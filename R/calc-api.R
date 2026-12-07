@@ -54,7 +54,9 @@
 #' not read leaves it comparable. `metadata$infectious_agent_tables` names
 #' the release of the list (`version`, `commit`) and the `layout` of the
 #' tables whose rows are infectious agents, and `metadata$neoipcr_version`
-#' the version of neoipcr that calculated the result.
+#' the version of neoipcr that calculated the result. The stamps do not
+#' reach the `table_contributors` counts (API design §13.1.6), which join
+#' no benchmark.
 #'
 #' @param x The neoipcr_ds object containing the data
 #' @param use_cache Use the cache
@@ -273,7 +275,8 @@ calculate_reference_data <- function(x, use_cache = TRUE) {
       infectious_agent_detection_rate_per_inf_type_table =
         get_infectious_agent_detection_rate_per_inf_type_table(x, use_cache),
       resistance_test_rate_table =
-        get_resistance_test_rate_table(x, use_cache)
+        get_resistance_test_rate_table(x, use_cache),
+      table_contributors = .table_contributors(x, use_cache)
     ),
     class = c("neoipcr_ref_ds", "neoipcr_rep_ds", "list"))
 }
@@ -2729,7 +2732,10 @@ withheld_is_withheld <- function(index, table, part = "",
   infectious_agent_resistance_rate_table = c("abr", "node_id", "group"),
   infectious_agent_resistance_rate_ontology_table = c("abr", "node_id", "group"),
   patients_exposed_table = c("factor", "measure"),
-  resistance_test_rate_table = c("cond", "abr")
+  resistance_test_rate_table = c("cond", "abr"),
+  # The contributors' own entries: a §13.11.2 report marks a table's row to
+  # withhold its number of patients and keep its number of departments.
+  table_contributors = c("table", "abr", "row")
 )
 
 # The logical vector of the rows of `tbl` the key coordinate `keys` names: a

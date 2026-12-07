@@ -1505,6 +1505,19 @@ come close to all its patients where nearly every infant has the device, as with
 of them were the statement to count every patient of the pooled departments, the overall report's patients less the
 printed parts' then giving back the rest's (§13.11.2).
 
+`calculate_reference_data()` carries these counts in its `table_contributors` slot: one entry per pooled table, named
+by that table's slot in `table`, with the contributing departments in `n_departments` and the contributing patients in
+`n_patients`, each patient record once across the table's rows; `abr` and `row` are `NA` there. The two density tables
+of §13.8.5 carry an entry per row as well, with `abr` the resistance category and `row` the row's `node_id` or
+`"Total"`, subtracting that row's leave-out; the entry named by `table` alone keeps the plain rule. The number of
+departments entering a row's quartiles stands nowhere here: the tables carry it in `quartile_departments`. The slot
+names no department, and its rows are keyed by `table`, `abr`, and `row`; a report that states the departments but not
+the patients (§13.11.2) marks the row with a coordinate whose part is `n_patients`, which blanks that number alone; a
+coordinate naming `table` alone reaches every entry of that table, and one naming `abr` and `row` with it narrows to
+the single entry.
+The slot takes no row of `metadata$rate_definitions` (§13.1.7): its counts describe the tables beside it and join no
+benchmark.
+
 #### §13.1.7. Version of the Rate Definitions
 
 Every dataset that `calculate_reference_data()` and `calculate_department_data()` return carries, for every table, the

@@ -816,6 +816,203 @@ get_secondary_bsi_rates <- function(x, group_cols = NULL, use_cache = TRUE) {
     cache(x, cache_key)
 }
 
+# ---- Contributors of the pooled tables --------------------------------------
+
+# The contributors of every pooled table of a reference dataset (API design
+# §13.1.6): the departments and patients its pooled figures sum over. A
+# department contributes with a positive denominator in at least one row of
+# the table, and a patient likewise, each patient record once across the
+# rows. Every count reads the frames the table builders pool over —
+# `get_risk_time()` (patient-days, or the five device-days for the
+# device-associated table), `get_risk_population()`,
+# `get_substance_receiving_patients()`,
+# `get_infectious_agent_detection_rates()`,
+# `get_infectious_agent_detection_rates_per_inf_type()`,
+# `get_secondary_bsi_rates()`, `get_resistance_test_counts()`, and
+# `get_infectious_agent_resistance_rates()` — never a second denominator. The
+# departments that enter the quartiles are not here: the tables carry them in
+# their own `quartile_departments` columns. The two density tables of §13.8.5
+# get an entry per row as well: a row's figure leaves out departments with a
+# positive denominator but no recorded result for the row's infectious agents,
+# and the per-row entries subtract that leave-out; the table's own entry
+# keeps the plain rule. The slot names no department.
+.table_contributors <- function(x, use_cache = TRUE) {
+  cache_key <- "table_contributors"
+  if (use_cache && !is.null(r <- get_cached(x, cache_key)))
+    return(r)
+
+  entry <- function(table, n_departments, n_patients,
+                    abr = NA_character_, row = NA_character_)
+    tibble::tibble(
+      table = table,
+      abr = abr,
+      row = row,
+      n_departments = as.integer(n_departments),
+      n_patients = as.integer(n_patients))
+
+  # The patient-and-department frame of the risk time: it gives the
+  # departments and patients of every table pooled over days, the patients
+  # of a §13.8.5 row's kept departments, and the day-denominator's leave-out
+  # over one and the same `get_risk_time()` grouping the density builders
+  # use.
+  time <- get_risk_time(
+    x, group_cols = c("patient_key", "enrollment_department_key"),
+    use_cache = use_cache)
+  days <- time[time$patient_days > 0L, , drop = FALSE]
+  days_departments <- unique(days$enrollment_department_key)
+  patients_in <- function(departments)
+    length(unique(days$patient_key[
+      days$enrollment_department_key %in% departments]))
+
+  # The device-associated table pools over device-days, not patient-days:
+  # its rows divide the days of the five devices, so only a department or
+  # patient with device-days of some device stands in one.
+  device <- time[rowSums(time[c("cvc_days", "pvc_days", "vs_days",
+                                "inv_days", "niv_days")]) > 0L,
+                 , drop = FALSE]
+  device_departments <- unique(device$enrollment_department_key)
+  n_device_patients <- length(unique(device$patient_key))
+
+  # The antibiotic-utilization table's share rows divide the patients with
+  # a substance entry, however long their stays, so a receiving patient
+  # contributes even without a single counted day.
+  receiving <- get_substance_receiving_patients(
+    x, level = "substance", group_cols = "enrollment_department_key",
+    use_cache = use_cache)
+  n_util_departments <- length(union(
+    days_departments, unique(receiving$enrollment_department_key)))
+  n_util_patients <- length(unique(c(days$patient_key, receiving$patient_key)))
+
+  # The tables whose pooled denominators are patients.
+  pop_by_dept <- get_risk_population(
+    x, group_cols = "enrollment_department_key", use_cache = use_cache)
+  n_pop_departments <- sum(pop_by_dept$n_patients > 0L)
+  n_pop_patients <- get_risk_population(x, use_cache = use_cache)$n_patients
+
+  # The infectious-agent detections once, with the patient of each reached
+  # through its event.
+  detections <- get_infectious_agent_detections(x, use_cache = use_cache)
+  det_patient <- x$events$patient_key[
+    match(detections$event_key, x$events$event_key)]
+  category_columns <- function(prefix)
+    paste0(prefix, infectious_agent_resistance_categories)
+  mask_any <- function(columns)
+    if (nrow(detections)) Reduce(`|`, detections[columns]) else logical(0)
+  n_confirmed_patients <- length(unique(det_patient))
+  n_applicable_patients <- length(unique(
+    det_patient[mask_any(category_columns("applies_"))]))
+  # The in-tree detections whose rate the resistance tables divide: the
+  # resistance figure divides the tested ones, its Tested share the ones the
+  # list applies the category to, so either makes a patient a contributor.
+  in_tree_det <- detections[detections$in_tree, , drop = FALSE]
+  in_tree_patient <- det_patient[detections$in_tree]
+  resistance_mask <- if (nrow(in_tree_det))
+    Reduce(`|`, in_tree_det[c(category_columns("applies_"),
+                              category_columns("tested_"))]) else logical(0)
+  n_resistance_patients <- length(unique(in_tree_patient[resistance_mask]))
+  # Both twins of the resistance tables share this denominator: they differ
+  # only in the node layout, not in the detections their figures divide.
+  n_resistance_departments <- length(unique(
+    in_tree_det$department_key[resistance_mask]))
+
+  # The count denominators.
+  confirmed <- get_infectious_agent_detection_rates(
+    x, rows = "groups", use_cache = use_cache)$total
+  n_confirmed_departments <- length(unique(confirmed$department_key))
+  inf_type_counts <- get_infectious_agent_detection_rates_per_inf_type(
+    x, use_cache = use_cache)
+  n_inf_type_departments <- length(unique(inf_type_counts$department_key))
+  n_inf_type_patients <- length(unique(
+    x$events$patient_key[
+      x$events$event_type_key %in% testing_infection_types]))
+  test_counts <- get_resistance_test_counts(x, use_cache = use_cache)
+  n_test_departments <- length(unique(
+    test_counts$department_key[test_counts$total > 0L]))
+  resistance <- list(
+    groups = get_infectious_agent_resistance_rates(
+      x, rows = "groups", use_cache = use_cache),
+    ontology = get_infectious_agent_resistance_rates(
+      x, rows = "ontology", use_cache = use_cache))
+  sec_by_dept <- get_secondary_bsi_rates(
+    x, group_cols = "enrollment_department_key", use_cache = use_cache)
+  n_sec_departments <- length(unique(
+    sec_by_dept$enrollment_department_key[sec_by_dept$total_n > 0L]))
+  sec_by_patient <- get_secondary_bsi_rates(
+    x, group_cols = "patient_key", use_cache = use_cache)
+  n_sec_patients <- length(unique(
+    sec_by_patient$patient_key[sec_by_patient$total_n > 0L]))
+
+  # The per-row entries of one density table of §13.8.5: a Total per
+  # resistance category, whose leave-out the completeness counts record, and
+  # one per node, whose leave-out the resistance rates' `untested` marks.
+  density_entries <- function(rows, table) {
+    tbl <- get_abr_infection_rate_table(
+      x, use_cache = use_cache, include_quartiles = FALSE, rows = rows)
+    untested <- resistance[[rows]]$rows
+    untested <- untested[untested$untested, , drop = FALSE]
+    leave_out <- test_counts[
+      test_counts$cond == "routine" & test_counts$total > 0L &
+        test_counts$n == 0L, ]
+    # The table's own entry keeps the plain rule: every department with
+    # patient-days stands in some row's denominator.
+    entries <- list(entry(table, length(days_departments),
+                          patients_in(days_departments)))
+    totals <- tbl[is.na(tbl$node_id), ]
+    for (i in seq_len(nrow(totals))) {
+      category <- as.character(totals$abr[i])
+      keep <- setdiff(
+        days_departments,
+        unique(leave_out$department_key[leave_out$abr == category]))
+      entries[[length(entries) + 1L]] <-
+        entry(table, length(keep), patients_in(keep),
+              abr = category, row = "Total")
+    }
+    nodes <- tbl[!is.na(tbl$node_id), ]
+    for (i in seq_len(nrow(nodes))) {
+      category <- as.character(nodes$abr[i])
+      node <- as.character(nodes$node_id[i])
+      keep <- setdiff(
+        days_departments,
+        unique(untested$department_key[
+          untested$abr == category & untested$node_id == node]))
+      entries[[length(entries) + 1L]] <-
+        entry(table, length(keep), patients_in(keep),
+              abr = category, row = node)
+    }
+    entries
+  }
+
+  dplyr::bind_rows(c(
+    list(
+      entry("usage_density_rate_table", length(days_departments),
+            patients_in(days_departments)),
+      entry("patients_exposed_table", n_pop_departments, n_pop_patients),
+      entry("antibiotic_utilization_table", n_util_departments,
+            n_util_patients),
+      entry("surgery_rate_table", n_pop_departments, n_pop_patients),
+      entry("incidence_density_rate_table", length(days_departments),
+            patients_in(days_departments)),
+      entry("dev_ass_incidence_density_rate_table",
+            length(device_departments), n_device_patients),
+      entry("infectious_agent_detection_rate_per_agent_table",
+            n_confirmed_departments, n_confirmed_patients),
+      entry("infectious_agent_detection_rate_per_agent_ontology_table",
+            n_confirmed_departments, n_confirmed_patients)),
+    density_entries("groups", "abr_infection_rate_table"),
+    density_entries("ontology", "abr_infection_rate_ontology_table"),
+    list(
+      entry("infectious_agent_resistance_rate_table",
+            n_resistance_departments, n_resistance_patients),
+      entry("infectious_agent_resistance_rate_ontology_table",
+            n_resistance_departments, n_resistance_patients),
+      entry("secondary_bsi_rate_table", n_sec_departments, n_sec_patients),
+      entry("infectious_agent_detection_rate_per_inf_type_table",
+            n_inf_type_departments, n_inf_type_patients),
+      entry("resistance_test_rate_table", n_test_departments,
+            n_applicable_patients)))) |>
+    cache(x, cache_key)
+}
+
 # ---- Internal helpers -----------------------------------------------------
 
 # The findings that name an infectious agent. "Not listed" (`Id` 0),

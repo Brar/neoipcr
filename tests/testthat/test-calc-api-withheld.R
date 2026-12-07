@@ -830,12 +830,14 @@ test_that("every withholdable table slot names its key columns and they stand in
   # withholdable neither by row (its keys are unknown) nor whole (its non-numeric
   # key columns would not be blanked). A `*_table` result slot added without an
   # entry trips this. The guard enumerates the real result tables — each
-  # `*_table` and `n_infections`, the slots a coordinate can key by row — not the
-  # summaries or the index, which no coordinate names.
+  # `*_table`, `n_infections`, and the contributors' entries, the slots a
+  # coordinate can key by row — not the summaries or the index, which no
+  # coordinate names.
   own <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
   ref <- calculate_reference_data(make_calc_test_ds(), use_cache = FALSE)
   kc <- neoipcr:::.withheld_key_columns
-  withholdable <- function(slot) grepl("_table$", slot) || identical(slot, "n_infections")
+  withholdable <- function(slot)
+    grepl("_table$", slot) || slot %in% c("n_infections", "table_contributors")
   for (ds in list(own, ref))
     for (slot in names(ds)) {
       if (!is.data.frame(ds[[slot]]) || !withholdable(slot))

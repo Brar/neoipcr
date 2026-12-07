@@ -71,6 +71,8 @@ match, so that a release of the list that changes only what a table does
 not read leaves it comparable. \code{metadata$infectious_agent_tables} names
 the release of the list (\code{version}, \code{commit}) and the \code{layout} of the
 tables whose rows are infectious agents, and \code{metadata$neoipcr_version}
-the version of neoipcr that calculated the result.
+the version of neoipcr that calculated the result. The stamps do not
+reach the \code{table_contributors} counts (API design §13.1.6), which join
+no benchmark.
 }
 

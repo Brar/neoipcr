@@ -2102,6 +2102,65 @@ make_test_exceptions <- function(rule_id,
     event_key      = as.integer(event_key))
 
 
+# Cross-department enrolment fixture, split by denominator family: patient 1
+# stands on two completed stays, the first in department 1 with five device-
+# days, the second in department 2 without a single device-day; patient 2's
+# stay in department 2 completes on zero days and carries a substance entry
+# of no days. The day tables thus count two departments and one patient,
+# the device table one of each, the utilization table both patients over two
+# departments, and the population tables two departments and two records.
+make_two_department_patient_ds <- function() {
+  md <- read_test_metadata(
+    dataset_options = dhis2_dataset_options(
+      include_department = "full",
+      include_country    = "full"))
+  md$departments      <- make_test_metadata_departments(2)
+  md$hospitals        <- make_test_metadata_hospitals(2)
+  md$countries        <- make_test_metadata_countries(2)
+  md$worldBankClasses <- make_test_metadata_wb_classes(2)
+  md$eventTypes       <- make_test_metadata_event_types()
+  md$dataset_options  <- dhis2_dataset_options(
+    include_department = "full",
+    include_country    = "full",
+    include_patient    = "full",
+    include_enrollment = "full",
+    include_event      = "full")
+
+  patients <- make_test_patients(2, department_key = c(1L, 2L))
+
+  enrollments <- make_test_enrollments(3,
+    patient_keys   = c(1L, 1L, 2L),
+    department_key = c(1L, 2L, 2L),
+    enrolledAt     = as.Date(c("2024-01-01", "2024-02-01", "2024-03-01")))
+
+  events <- make_test_events(
+    n               = 6,
+    enrollment_keys = c(1L, 1L, 2L, 2L, 3L, 3L),
+    patient_keys    = c(1L, 1L, 1L, 1L, 2L, 2L),
+    event_type_keys = c("adm", "end", "adm", "end", "adm", "end"),
+    occurredAt      = as.Date(c(
+      "2024-01-01", "2024-01-15", "2024-02-01", "2024-02-13",
+      "2024-03-01", "2024-03-01")),
+    department_key  = c(1L, 1L, 2L, 2L, 2L, 2L))
+
+  make_test_ds(
+    metadata            = md,
+    patients            = patients,
+    enrollments         = enrollments,
+    events              = events,
+    admissionData       = make_test_admission_data(c(1L, 3L, 5L)),
+    surveillanceEndData = make_test_surveillance_end_data(
+      c(2L, 4L, 6L),
+      patient_days = c(14L, 12L, 0L),
+      cvc_days     = c(5L, 0L, 0L),
+      pvc_days     = c(0L, 0L, 0L),
+      vs_days      = c(0L, 0L, 0L),
+      inv_days     = c(0L, 0L, 0L),
+      niv_days     = c(0L, 0L, 0L)),
+    substanceDays       = make_test_substance_days(c(2L, 4L, 6L),
+      days = c(5L, 0L, 0L)))
+}
+
 # Empty calc pipeline fixture: neoipcr_ds with 0 patients/enrollments/events
 # but full metadata — for testing table builders on empty data.
 # ---------------------------------------------------------------------------
