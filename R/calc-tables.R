@@ -538,14 +538,21 @@ patients_exposed_factor_levels <- stringr::str_remove(
 #'
 #' @inheritParams get_usage_density_rate_table
 #' @returns A table with `factor`, `measure`, the row's count `n`, its
-#'  pooled figure `pooled` with its interval `ci_lower` and `ci_upper` — a
-#'  share's is the exact Clopper-Pearson interval, empty where the dataset has
-#'  no patients — and, in a reference table, the departments' quartiles `q1`
-#'  to `q3` with their intervals and the number of departments that enter them
-#'  `quartile_departments`. A department enters a share's quartiles with at
-#'  least 5 patients and the mean days' with at least 5 exposed patients.
-#'  The mean days' rows carry no pooled interval; their quartiles carry the
-#'  order-statistic intervals §13.1.4 gives.
+#'  pooled figure `pooled` with its interval `ci_lower` and `ci_upper` and the
+#'  engine's columns of §13.1.4 beside them. In a reference table a share's
+#'  interval is the exact Clopper-Pearson interval on the effective
+#'  denominator, the patients' clustering across the departments (§13.1.2)
+#'  dividing the counts before it is taken, and it prints no interval where the
+#'  dataset has no patients, no patient is exposed, the share reaches its whole,
+#'  the pool holds fewer than two departments, or its design effect is not
+#'  estimable; a department's own share stands at the raw counts, its patients
+#'  their own clusters at a design effect of 1. A reference table also carries
+#'  the departments' quartiles `q1` to `q3` with their intervals and the number
+#'  of departments that enter them `quartile_departments`. A department enters a
+#'  share's quartiles with at least 5 patients and the mean days' with at least
+#'  5 exposed patients. The mean days' rows carry no pooled interval, their flag
+#'  resting on the effective number of exposed patients (§13.1.2); their
+#'  quartiles carry the order-statistic intervals §13.1.4 gives.
 #' @export
 get_patients_exposed_table <- function(
     x, use_cache = TRUE, include_quartiles = TRUE) {
@@ -587,47 +594,163 @@ get_patients_exposed_table <- function(
       n_exposed = dplyr::coalesce(.data$n_exposed, 0L),
       days = dplyr::coalesce(.data$days, 0L))
 
-  # The share's interval is Clopper-Pearson's, as the API design's table for
-  # this reference (§13.6.2) gives it; a dataset of no patients leaves the
-  # bounds empty, as it leaves the pooled share.
-  share_ci <- vapply(
-    rows$n_exposed,
-    \(n_exposed) {
-      if (n_patients == 0)
-        return(c(lower = NA_real_, upper = NA_real_))
-      ci <- .clopper_pearson_ci(n_exposed, n_patients, scale = 100)
-      c(lower = ci$lower, upper = ci$upper)
-    },
-    numeric(2))
+  reference <- include_quartiles
 
-  shares <- rows |>
-    dplyr::mutate(
-      .keep = "none",
-      factor = .data$factor,
-      measure = "patients_exposed",
-      n = .data$n_exposed,
-      pooled = if (n_patients > 0)
-        .data$n_exposed / n_patients * 100
+  # Each department's exposed patients and patients per factor, and the exposed
+  # patients' days: the clustering the share's interval divides by, and the
+  # quantity the mean's design effect rests on (§13.1.2, §13.6.2). The pooled
+  # figures above count a transferred patient once; these department figures
+  # keep it in each of its departments, as the clustering sees it.
+  dept_patients <- get_risk_population(
+    x, group_cols = "enrollment_department_key", use_cache = use_cache)
+  dept_long <- patient_days |>
+    tidyr::pivot_longer(
+      cols = tidyselect::all_of(exposure_factor_day_columns),
+      names_to = "factor",
+      names_transform = list(
+        factor = \(v) stringr::str_remove(v, "_days$")),
+      values_to = "days")
+  dept_exposure <- dept_long |>
+    dplyr::summarise(
+      n_exposed = sum(.data$days > 0),
+      .by = c("enrollment_department_key", "factor"))
+  # Every department the share counts in its denominator enters every factor's
+  # clustering, at no exposed patient where none of its patients holds the
+  # factor: a department whose patients hold the denominator but hold none a
+  # completed surveillance-end form, or none the factor, enters the design
+  # effect at no exposed patient over its patients, as the quartiles' grid does.
+  # sort() drops an NA department key, so a patient enrolled without a department
+  # counts in the pooled denominator the share divides yet not in its clustering,
+  # as the quartiles' grid, which sorts these same keys, likewise leaves it out.
+  dept_factor <- tidyr::expand_grid(
+      enrollment_department_key =
+        sort(unique(dept_patients$enrollment_department_key)),
+      factor = patients_exposed_factor_levels) |>
+    dplyr::left_join(dept_exposure,
+                     by = c("enrollment_department_key", "factor")) |>
+    dplyr::mutate(n_exposed = dplyr::coalesce(.data$n_exposed, 0L)) |>
+    dplyr::left_join(dept_patients, by = "enrollment_department_key")
+
+  figure_ptype <- tibble::tibble(
+    factor = character(), measure = character(), n = integer(),
+    pooled = numeric(), ci_lower = numeric(), ci_upper = numeric(),
+    effective_value = numeric(), ci_df = numeric(), no_interval = logical(),
+    sparse_data = logical(), df_low = logical(), few_patients = logical(),
+    n_contributing_patients = integer())
+
+  figures <- purrr::map(rows$factor, function(f) {
+    n_exposed <- rows$n_exposed[rows$factor == f]
+    days <- rows$days[rows$factor == f]
+
+    # The share: a Clopper-Pearson share of patients (§13.6.2) on the
+    # effective denominator, the clustering of the patients across the
+    # departments (§13.1.4 item 2); a department's own share counts each
+    # patient once, the patients their own clusters, so it stands at the raw
+    # counts at a design effect of 1 (item 4). A pooled share that reaches its
+    # whole, or a pool of fewer than two departments, or one whose design
+    # effect is not estimable, prints no interval (item 2).
+    entered <- dept_factor |>
+      dplyr::filter(.data$factor == f, .data$n_patients > 0)
+    if (reference) {
+      effect <- if (nrow(entered) >= 1L)
+        .design_effect(entered$n_exposed, entered$n_patients,
+                       family = "binomial")
       else
-        NA_real_,
-      ci_lower = share_ci["lower", ],
-      ci_upper = share_ci["upper", ])
+        .degenerate_effect("few_clusters")
+      ok <- identical(effect$status, "ok")
+      divide <- if (ok) effect$effect else 1
+      # A pool with no patients stores no effective figure rather than a 0, and
+      # prints no share; a pool with patients stands at its patient count divided
+      # by the design effect, its raw count where that effect is not estimable.
+      ref_effective <- if (n_patients > 0L) n_patients / divide else NA_real_
+      no_interval <- n_patients == 0L || n_exposed == 0L ||
+        n_exposed == n_patients || !ok
+      ci <- if (no_interval)
+        c(NA_real_, NA_real_)
+      else
+        { b <- .clopper_pearson_ci(n_exposed / divide, n_patients / divide,
+                                   scale = 100); c(b$lower, b$upper) }
+      share_flags <- .figure_flags(effective_value = ref_effective,
+                                   df = effect$df, n_patients = NULL,
+                                   no_interval = no_interval)
+      share <- tibble::tibble(
+        measure = "patients_exposed", n = n_exposed,
+        pooled = if (n_patients > 0L) n_exposed / n_patients * 100 else NA_real_,
+        ci_lower = unname(ci[1]), ci_upper = unname(ci[2]),
+        effective_value = ref_effective, ci_df = effect$df,
+        no_interval = no_interval, sparse_data = share_flags$sparse_data,
+        df_low = share_flags$df_low, few_patients = FALSE,
+        n_contributing_patients = NA_integer_)
+    } else if (n_patients == 0L) {
+      share <- tibble::tibble(
+        measure = "patients_exposed", n = n_exposed, pooled = NA_real_,
+        ci_lower = NA_real_, ci_upper = NA_real_, effective_value = NA_real_,
+        ci_df = NA_real_, no_interval = TRUE, sparse_data = TRUE,
+        df_low = FALSE, few_patients = TRUE,
+        n_contributing_patients = 0L)
+    } else {
+      ci <- .clopper_pearson_ci(n_exposed, n_patients, scale = 100)
+      share_flags <- .figure_flags(effective_value = n_patients,
+                                   df = NA_real_, n_patients = n_patients,
+                                   counts_patients_once = TRUE)
+      share <- tibble::tibble(
+        measure = "patients_exposed", n = n_exposed,
+        pooled = n_exposed / n_patients * 100,
+        ci_lower = ci$lower, ci_upper = ci$upper, effective_value = n_patients,
+        ci_df = NA_real_, no_interval = FALSE,
+        sparse_data = share_flags$sparse_data, df_low = share_flags$df_low,
+        few_patients = share_flags$few_patients,
+        n_contributing_patients = n_patients)
+    }
 
-  mean_days <- rows |>
-    dplyr::mutate(
-      .keep = "none",
-      factor = .data$factor,
-      measure = "mean_days",
-      n = .data$days,
-      pooled = dplyr::if_else(
-        .data$n_exposed > 0, .data$days / .data$n_exposed, NA_real_),
-      ci_lower = NA_real_,
-      ci_upper = NA_real_)
+    # The mean days: the ratio of a factor's days over its exposed patients,
+    # printed without an interval; its flag rests on the effective number of
+    # the exposed patients (§13.1.2), the reference dividing them by the design
+    # effect of those patients clustered in the departments and a department's
+    # own figure taking its count of exposed patients with no design effect.
+    pooled_mean <- if (n_exposed > 0L) days / n_exposed else NA_real_
+    if (reference) {
+      clusters <- {
+        ex <- dept_long |> dplyr::filter(.data$factor == f, .data$days > 0)
+        if (nrow(ex) > 0L)
+          split(as.numeric(ex$days), ex$enrollment_department_key)
+        else
+          list()
+      }
+      mean_effect <- .design_effect_mean(clusters)
+      mean_divide <- if (identical(mean_effect$status, "ok"))
+        mean_effect$effect else NA_real_
+      mean_effective <- n_exposed / mean_divide
+      mean_flags <- .figure_flags(effective_value = mean_effective,
+                                  df = mean_effect$df)
+      mean_days <- tibble::tibble(
+        measure = "mean_days", n = days, pooled = pooled_mean,
+        ci_lower = NA_real_, ci_upper = NA_real_,
+        effective_value = mean_effective, ci_df = mean_effect$df,
+        no_interval = TRUE, sparse_data = mean_flags$sparse_data,
+        df_low = mean_flags$df_low, few_patients = mean_flags$few_patients,
+        n_contributing_patients = NA_integer_)
+    } else {
+      mean_flags <- .figure_flags(effective_value = n_exposed,
+                                  df = NA_real_, n_patients = n_exposed)
+      mean_days <- tibble::tibble(
+        measure = "mean_days", n = days, pooled = pooled_mean,
+        ci_lower = NA_real_, ci_upper = NA_real_,
+        effective_value = n_exposed, ci_df = NA_real_, no_interval = TRUE,
+        sparse_data = mean_flags$sparse_data, df_low = mean_flags$df_low,
+        few_patients = mean_flags$few_patients,
+        n_contributing_patients = n_exposed)
+    }
 
-  r <- dplyr::bind_rows(shares, mean_days) |>
+    dplyr::bind_rows(
+      dplyr::mutate(share, factor = f),
+      dplyr::mutate(mean_days, factor = f))
+  }) |>
+    purrr::list_rbind(ptype = figure_ptype)
+
+  r <- figures |>
     dplyr::mutate(
-      factor = factor(.data$factor,
-        levels = patients_exposed_factor_levels),
+      factor = factor(.data$factor, levels = patients_exposed_factor_levels),
       measure = factor(.data$measure,
         levels = c("patients_exposed", "mean_days"))) |>
     dplyr::arrange(.data$factor, .data$measure) |>

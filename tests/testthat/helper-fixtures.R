@@ -1881,6 +1881,65 @@ make_exposure_patients_test_ds <- function() {
       event_keys = seq.int(2, 34, by = 2)[-2]))
 }
 
+# Exposure fixture with a department whose patients hold none a completed
+# surveillance-end form: four patients enrolled in the first department hold
+# their end forms, three in the second hold none. Every patient stands in the
+# share's denominator, so the second department enters its design effect at no
+# exposed patient over its three patients, as the quartiles' grid already
+# treats it, rather than dropping out of the clustering. CVC: two of the four
+# first-department patients over 5 days.
+make_exposure_incomplete_form_test_ds <- function() {
+  md <- read_test_metadata(
+    dataset_options = dhis2_dataset_options(
+      include_department = "full",
+      include_country    = "full"))
+  md$departments      <- make_test_metadata_departments(2)
+  md$hospitals        <- make_test_metadata_hospitals(2)
+  md$countries        <- make_test_metadata_countries(2)
+  md$worldBankClasses <- make_test_metadata_wb_classes(2)
+  md$eventTypes       <- make_test_metadata_event_types()
+  md$dataset_options  <- dhis2_dataset_options(
+    include_department = "full",
+    include_country    = "full",
+    include_patient    = "full",
+    include_enrollment = "full",
+    include_event      = "full")
+
+  patients <- make_test_patients(7,
+    department_key = c(rep(1L, 4), rep(2L, 3)))
+
+  enrollments <- make_test_enrollments(
+    n              = 7,
+    patient_keys   = seq_len(7),
+    department_key = c(rep(1L, 4), rep(2L, 3)))
+
+  events <- make_test_events(
+    n               = 14,
+    enrollment_keys = rep(seq_len(7), each = 2),
+    patient_keys    = rep(seq_len(7), each = 2),
+    event_type_keys = rep(c("adm", "end"), 7),
+    department_key  = rep(c(rep(1L, 4), rep(2L, 3)), each = 2))
+
+  make_test_ds(
+    metadata            = md,
+    patients            = patients,
+    enrollments         = enrollments,
+    events              = events,
+    surveillanceEndData = make_test_surveillance_end_data(
+      event_keys = c(2L, 4L, 6L, 8L),
+      patient_days = c(5L, 6L, 7L, 8L),
+      cvc_days = c(2L, 3L, 0L, 0L),
+      pvc_days = rep(0L, 4),
+      vs_days = rep(0L, 4),
+      inv_days = rep(0L, 4),
+      niv_days = rep(0L, 4),
+      ab_days = rep(0L, 4),
+      human_milk_days = rep(0L, 4),
+      kangaroo_care_days = rep(0L, 4),
+      probiotic_days = rep(0L, 4)),
+    substanceDays = make_test_substance_days(event_keys = c(2L, 4L, 6L, 8L)))
+}
+
 # Exposure-days fixture for the departments' quartiles: thirty patients on
 # thirty completed stays, six in each of five departments, so five departments
 # reach the quartiles' denominator of five patients. CVC: one, two, three,
@@ -2008,6 +2067,174 @@ make_exposure_pseudo_patient_test_ds <- function() {
       probiotic_days = rep(0L, 3)))
 }
 
+# Mean-days fixtures for the exposed table's design effect (§13.1.2). Each
+# exposes every patient to CVC and holds the other factors at none, so a CVC
+# mean-days row's effective number of exposed patients is all that stands
+# between the departments' clustering and the threshold of sixteen.
+#   * equal: twenty patients on one stay each, ten in each of two departments,
+#     every one on CVC for four days. The exposed patients share a value, so the
+#     design effect is 1 on no degrees of freedom, and the effective number is
+#     the twenty exposed patients, above the threshold.
+make_exposure_mean_equal_test_ds <- function() {
+  md <- read_test_metadata(
+    dataset_options = dhis2_dataset_options(
+      include_department = "full",
+      include_country    = "full"))
+  md$departments      <- make_test_metadata_departments(2)
+  md$hospitals        <- make_test_metadata_hospitals(2)
+  md$countries        <- make_test_metadata_countries(2)
+  md$worldBankClasses <- make_test_metadata_wb_classes(2)
+  md$eventTypes       <- make_test_metadata_event_types()
+  md$dataset_options  <- dhis2_dataset_options(
+    include_department = "full",
+    include_country    = "full",
+    include_patient    = "full",
+    include_enrollment = "full",
+    include_event      = "full")
+
+  patients <- make_test_patients(20,
+    department_key = rep(c(1L, 2L), each = 10))
+
+  enrollments <- make_test_enrollments(
+    n              = 20,
+    patient_keys   = seq_len(20),
+    department_key = rep(c(1L, 2L), each = 10))
+
+  events <- make_test_events(
+    n               = 40,
+    enrollment_keys = rep(seq_len(20), each = 2),
+    patient_keys    = rep(seq_len(20), each = 2),
+    event_type_keys = rep(c("adm", "end"), 20),
+    department_key  = rep(rep(c(1L, 2L), each = 10), each = 2))
+
+  make_test_ds(
+    metadata            = md,
+    patients            = patients,
+    enrollments         = enrollments,
+    events              = events,
+    surveillanceEndData = make_test_surveillance_end_data(
+      event_keys = seq.int(2, 40, by = 2),
+      patient_days = rep(10L, 20),
+      cvc_days = rep(4L, 20),
+      pvc_days = rep(0L, 20),
+      vs_days = rep(0L, 20),
+      inv_days = rep(0L, 20),
+      niv_days = rep(0L, 20),
+      ab_days = rep(0L, 20),
+      human_milk_days = rep(0L, 20),
+      kangaroo_care_days = rep(0L, 20),
+      probiotic_days = rep(0L, 20)))
+}
+
+#   * differ: sixteen patients on one stay each, eight in each of two
+#     departments, every one on CVC — the first department for one day, the
+#     second for fifteen. Sixteen exposed patients reach the threshold, but the
+#     departments' means are far apart, so the design effect divides the count
+#     below it.
+make_exposure_mean_differ_test_ds <- function() {
+  md <- read_test_metadata(
+    dataset_options = dhis2_dataset_options(
+      include_department = "full",
+      include_country    = "full"))
+  md$departments      <- make_test_metadata_departments(2)
+  md$hospitals        <- make_test_metadata_hospitals(2)
+  md$countries        <- make_test_metadata_countries(2)
+  md$worldBankClasses <- make_test_metadata_wb_classes(2)
+  md$eventTypes       <- make_test_metadata_event_types()
+  md$dataset_options  <- dhis2_dataset_options(
+    include_department = "full",
+    include_country    = "full",
+    include_patient    = "full",
+    include_enrollment = "full",
+    include_event      = "full")
+
+  patients <- make_test_patients(16,
+    department_key = rep(c(1L, 2L), each = 8))
+
+  enrollments <- make_test_enrollments(
+    n              = 16,
+    patient_keys   = seq_len(16),
+    department_key = rep(c(1L, 2L), each = 8))
+
+  events <- make_test_events(
+    n               = 32,
+    enrollment_keys = rep(seq_len(16), each = 2),
+    patient_keys    = rep(seq_len(16), each = 2),
+    event_type_keys = rep(c("adm", "end"), 16),
+    department_key  = rep(rep(c(1L, 2L), each = 8), each = 2))
+
+  make_test_ds(
+    metadata            = md,
+    patients            = patients,
+    enrollments         = enrollments,
+    events              = events,
+    surveillanceEndData = make_test_surveillance_end_data(
+      event_keys = seq.int(2, 32, by = 2),
+      patient_days = rep(20L, 16),
+      cvc_days = c(rep(1L, 8), rep(15L, 8)),
+      pvc_days = rep(0L, 16),
+      vs_days = rep(0L, 16),
+      inv_days = rep(0L, 16),
+      niv_days = rep(0L, 16),
+      ab_days = rep(0L, 16),
+      human_milk_days = rep(0L, 16),
+      kangaroo_care_days = rep(0L, 16),
+      probiotic_days = rep(0L, 16)))
+}
+
+#   * single: seven patients on one stay each in a single department, every one
+#     on CVC for two to eight days. One department leaves the pooled figure no
+#     design effect to estimate, while its own edition rests on its seven
+#     exposed patients — below the threshold and below nine.
+make_exposure_mean_single_test_ds <- function() {
+  md <- read_test_metadata(
+    dataset_options = dhis2_dataset_options(
+      include_department = "full",
+      include_country    = "full"))
+  md$departments      <- make_test_metadata_departments(1)
+  md$hospitals        <- make_test_metadata_hospitals(1)
+  md$countries        <- make_test_metadata_countries(1)
+  md$worldBankClasses <- make_test_metadata_wb_classes(1)
+  md$eventTypes       <- make_test_metadata_event_types()
+  md$dataset_options  <- dhis2_dataset_options(
+    include_department = "full",
+    include_country    = "full",
+    include_patient    = "full",
+    include_enrollment = "full",
+    include_event      = "full")
+
+  patients <- make_test_patients(7, department_key = rep(1L, 7))
+
+  enrollments <- make_test_enrollments(
+    n              = 7,
+    patient_keys   = seq_len(7),
+    department_key = rep(1L, 7))
+
+  events <- make_test_events(
+    n               = 14,
+    enrollment_keys = rep(seq_len(7), each = 2),
+    patient_keys    = rep(seq_len(7), each = 2),
+    event_type_keys = rep(c("adm", "end"), 7),
+    department_key  = rep(rep(1L, 7), each = 2))
+
+  make_test_ds(
+    metadata            = md,
+    patients            = patients,
+    enrollments         = enrollments,
+    events              = events,
+    surveillanceEndData = make_test_surveillance_end_data(
+      event_keys = seq.int(2, 14, by = 2),
+      patient_days = rep(20L, 7),
+      cvc_days = c(2L, 3L, 4L, 5L, 6L, 7L, 8L),
+      pvc_days = rep(0L, 7),
+      vs_days = rep(0L, 7),
+      inv_days = rep(0L, 7),
+      niv_days = rep(0L, 7),
+      ab_days = rep(0L, 7),
+      human_milk_days = rep(0L, 7),
+      kangaroo_care_days = rep(0L, 7),
+      probiotic_days = rep(0L, 7)))
+}
 
 # Calc pipeline fixture of several patients per department and several stays
 # per patient, for the clustering of days and episodes within patients and

@@ -1792,7 +1792,9 @@ patient's days, which the methods texts say.
 | Measure | Counted | Over | Scale | Interval | Flag | Quartiles |
 | --- | --- | --- | --- | --- | --- | --- |
 | Patients exposed | patients with at least 1 day of the factor | all patients | % | Clopper-Pearson | effective denominator < 16 | ≥ 5 patients |
-| Mean days per exposed patient | the days of the factor over all the exposed patients' stays in the period | patients with at least 1 day of it | days per patient, at least 1 | gamma | effective number of exposed patients < 16 (§13.1.2) | ≥ 5 exposed patients |
+| Mean days per exposed patient | the days of the factor over all the exposed patients' stays in the period | patients with at least 1 day of it | days per patient, at least 1 | none | effective number of exposed patients < 16 (§13.1.2) | ≥ 5 exposed patients |
+
+The mean days per exposed patient prints without an interval: an interval over the exposed patients as exposures would treat every day of one stay as an independent event, and §13.1.2 reserves the mean days' design effect to the sparse flag on their effective number of exposed patients. Its quartiles take the order-statistic intervals §13.1.4 gives.
 
 ### §13.7. Antibiotic Use by Anatomical Therapeutic Chemical Group and Substance
 

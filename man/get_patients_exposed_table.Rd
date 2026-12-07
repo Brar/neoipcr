@@ -21,14 +21,21 @@ columns. FALSE is what a department-level report asks for.}
 }
 \value{
 A table with \code{factor}, \code{measure}, the row's count \code{n}, its
-pooled figure \code{pooled} with its interval \code{ci_lower} and \code{ci_upper} — a
-share's is the exact Clopper-Pearson interval, empty where the dataset has
-no patients — and, in a reference table, the departments' quartiles \code{q1}
-to \code{q3} with their intervals and the number of departments that enter them
-\code{quartile_departments}. A department enters a share's quartiles with at
-least 5 patients and the mean days' with at least 5 exposed patients.
-The mean days' rows carry no pooled interval; their quartiles carry the
-order-statistic intervals §13.1.4 gives.
+pooled figure \code{pooled} with its interval \code{ci_lower} and \code{ci_upper} and the
+engine's columns of §13.1.4 beside them. In a reference table a share's
+interval is the exact Clopper-Pearson interval on the effective
+denominator, the patients' clustering across the departments (§13.1.2)
+dividing the counts before it is taken, and it prints no interval where the
+dataset has no patients, no patient is exposed, the share reaches its whole,
+the pool holds fewer than two departments, or its design effect is not
+estimable; a department's own share stands at the raw counts, its patients
+their own clusters at a design effect of 1. A reference table also carries
+the departments' quartiles \code{q1} to \code{q3} with their intervals and the number
+of departments that enter them \code{quartile_departments}. A department enters a
+share's quartiles with at least 5 patients and the mean days' with at least
+5 exposed patients. The mean days' rows carry no pooled interval, their flag
+resting on the effective number of exposed patients (§13.1.2); their
+quartiles carry the order-statistic intervals §13.1.4 gives.
 }
 \description{
 One row per exposure factor — central venous catheter (CVC), peripheral

@@ -627,11 +627,25 @@ test_that("patients_exposed_table gives the exposed patients and their mean days
   # were they counted apart, the row would hold eight.
   expect_equal(cvc$n, 7L)
   expect_equal(cvc$pooled, 7 / 16 * 100, tolerance = 0.01)
-  # The share's interval is Clopper-Pearson's, as the API design's table for
-  # this reference (§13.6.2) gives it: the exact beta quantiles on 7 of 16,
-  # qbeta(0.025, 7, 10) and qbeta(0.975, 8, 9), in percent.
-  expect_equal(cvc$ci_lower, 19.75341, tolerance = 1e-6)
-  expect_equal(cvc$ci_upper, 70.12231, tolerance = 1e-6)
+  # The patients exposed to a CVC stand in the three departments 4, 2 and 1
+  # times over the denominators 6, 6 and 4 (patient 1's two exposed stays in the
+  # first department hold one row); their clustering across the departments
+  # (§13.1.4 item 2) gives the design effect the effective denominator rests on,
+  # and the interval is the Clopper-Pearson share of the de-duplicated 7 of 16
+  # divided by it.
+  de_cvc <- neoipcr:::.design_effect(c(4L, 2L, 1L), c(6L, 6L, 4L),
+                                     family = "binomial")
+  cvc_ci <- neoipcr:::.clopper_pearson_ci(7 / de_cvc$effect, 16 / de_cvc$effect,
+                                          scale = 100)
+  expect_equal(cvc$ci_lower, cvc_ci$lower, tolerance = 1e-9)
+  expect_equal(cvc$ci_upper, cvc_ci$upper, tolerance = 1e-9)
+  expect_equal(cvc$effective_value, 16 / de_cvc$effect, tolerance = 1e-9)
+  expect_equal(cvc$ci_df, de_cvc$df, tolerance = 1e-9)
+  # Few degrees of freedom in the design effect flag this reference row's interval.
+  expect_true(cvc$df_low)
+  expect_false(cvc$no_interval)
+  expect_false(cvc$few_patients)
+  expect_true(is.na(cvc$n_contributing_patients))
 
   cvc_days <- result[result$factor == "cvc" & result$measure == "mean_days", ]
   expect_equal(cvc_days$n, 31L)
@@ -645,8 +659,17 @@ test_that("patients_exposed_table gives the exposed patients and their mean days
   hm <- result[result$factor == "human_milk" & result$measure == "patients_exposed", ]
   hm_days <- result[result$factor == "human_milk" & result$measure == "mean_days", ]
   expect_equal(hm$n, 8L)
-  expect_equal(hm$ci_lower, 24.65101, tolerance = 1e-6)
-  expect_equal(hm$ci_upper, 75.34899, tolerance = 1e-6)
+  # Human milk exposes the patients 5, 2 and 1 in the same three departments
+  # (no patient here holds two exposed stays), giving its own design effect and
+  # the share of 8 of 16 divided by it.
+  de_hm <- neoipcr:::.design_effect(c(5L, 2L, 1L), c(6L, 6L, 4L),
+                                    family = "binomial")
+  hm_ci <- neoipcr:::.clopper_pearson_ci(8 / de_hm$effect, 16 / de_hm$effect,
+                                         scale = 100)
+  expect_equal(hm$ci_lower, hm_ci$lower, tolerance = 1e-9)
+  expect_equal(hm$ci_upper, hm_ci$upper, tolerance = 1e-9)
+  expect_equal(hm$effective_value, 16 / de_hm$effect, tolerance = 1e-9)
+  expect_false(hm$no_interval)
   expect_equal(hm_days$n, 55L)
   expect_equal(hm_days$pooled, 55 / 8, tolerance = 0.01)
 })
@@ -657,10 +680,11 @@ test_that("patients_exposed_table keeps a factor without exposed patients, at ze
                     result$measure == "patients_exposed", ]
   expect_equal(share$n, 0L)
   expect_equal(share$pooled, 0)
-  # A share of none stands at its lower bound of zero, with the exact upper
-  # on 0 of 16: qbeta(0.975, 1, 16), in percent.
-  expect_equal(share$ci_lower, 0)
-  expect_equal(share$ci_upper, 20.590721, tolerance = 1e-6)
+  # A pooled share of none prints no interval: it rests on no events to
+  # estimate from, so §13.1.3 gives it no bounds and §13.1.2 flags it.
+  expect_true(is.na(share$ci_lower))
+  expect_true(is.na(share$ci_upper))
+  expect_true(share$no_interval)
   mean_days <- result[result$factor == "probiotic" &
                         result$measure == "mean_days", ]
   expect_equal(mean_days$n, 0L)
@@ -802,6 +826,71 @@ test_that("the departments' quartiles follow the stays when patient records stan
   expect_equal(cvc_share$quartile_departments, 5L)
   expect_equal(c(cvc_share$q1, cvc_share$q2, cvc_share$q3),
                100 * c(2, 3, 4) / 6, tolerance = 0.01)
+})
+
+test_that("exposed mean days over equal exposure stand at the design effect's count", {
+  result <- get_patients_exposed_table(
+    make_exposure_mean_equal_test_ds(), use_cache = FALSE)
+  mean_days <- result[result$factor == "cvc" &
+                        result$measure == "mean_days", ]
+  # Every exposed patient shares four days, so the design effect is 1 on no
+  # degrees of freedom: the effective number is the twenty exposed patients,
+  # and the figure prints without an interval but is not sparse.
+  expect_equal(mean_days$pooled, 4)
+  expect_equal(mean_days$ci_lower, NA_real_)
+  expect_equal(mean_days$ci_upper, NA_real_)
+  expect_true(mean_days$no_interval)
+  expect_equal(mean_days$effective_value, 20)
+  expect_equal(mean_days$ci_df, NA_real_)
+  expect_false(mean_days$sparse_data)
+})
+
+test_that("exposed mean days across differing department means flag on the effective number", {
+  result <- get_patients_exposed_table(
+    make_exposure_mean_differ_test_ds(), use_cache = FALSE)
+  share <- result[result$factor == "cvc" &
+                    result$measure == "patients_exposed", ]
+  mean_days <- result[result$factor == "cvc" &
+                        result$measure == "mean_days", ]
+  design <- neoipcr:::.design_effect_mean(list(rep(1, 8), rep(15, 8)))
+  # The sixteen exposed patients reach the threshold of sixteen, but the
+  # departments' far-apart means divide them below it: the flag rides the
+  # effective number, not the raw count.
+  expect_equal(share$n, 16L)
+  expect_true(mean_days$no_interval)
+  expect_equal(mean_days$ci_lower, NA_real_)
+  expect_equal(mean_days$effective_value, 16 / design$effect)
+  expect_true(mean_days$effective_value < 16)
+  expect_true(mean_days$sparse_data)
+})
+
+test_that("exposed mean days pooled from a single department hold no effective number", {
+  result <- get_patients_exposed_table(
+    make_exposure_mean_single_test_ds(), use_cache = FALSE)
+  mean_days <- result[result$factor == "cvc" &
+                        result$measure == "mean_days", ]
+  # One department leaves the design effect nothing to estimate: the effective
+  # number is unknown, and the helper flags the pooled figure sparse as
+  # §13.1.2 flags a figure from a single department.
+  expect_true(mean_days$no_interval)
+  expect_equal(mean_days$ci_lower, NA_real_)
+  expect_equal(mean_days$effective_value, NA_real_)
+  expect_equal(mean_days$ci_df, NA_real_)
+  expect_true(mean_days$sparse_data)
+})
+
+test_that("a department's own exposed mean days flag on its count of exposed patients", {
+  result <- get_patients_exposed_table(
+    make_exposure_mean_single_test_ds(), use_cache = FALSE,
+    include_quartiles = FALSE)
+  mean_days <- result[result$factor == "cvc" &
+                        result$measure == "mean_days", ]
+  # The department's own mean takes its seven exposed patients as its effective
+  # number with no design effect, below the threshold and below nine.
+  expect_true(mean_days$no_interval)
+  expect_equal(mean_days$effective_value, 7)
+  expect_true(mean_days$sparse_data)
+  expect_true(mean_days$few_patients)
 })
 
 test_that("dev_ass_incidence_density_rate_table CVC event matches fixture", {
@@ -5682,4 +5771,42 @@ test_that("the Access share's quartiles take each department's own substance-day
                stats::qbeta(0.025, effective, whole - effective + 1) * 100)
   expect_equal(row$ci_upper,
                stats::qbeta(0.975, effective + 1, whole - effective) * 100)
+})
+
+test_that("a department with patients but no completed surveillance-end form enters the share's design effect", {
+  ds <- make_exposure_incomplete_form_test_ds()
+  result <- get_patients_exposed_table(ds, use_cache = FALSE)
+  cvc <- result[result$factor == "cvc" &
+                  result$measure == "patients_exposed", ]
+  # Both departments hold patients and so hold the denominator; the second,
+  # whose patients hold no completed surveillance-end form, enters the design
+  # effect at no exposed patient over its three patients (2 of the first
+  # department's 4 exposed, none of the second's 3). The reference share of 2
+  # of 7 therefore keeps an interval on the effective denominator, where a
+  # clustering that dropped the formless department would fall to one
+  # department and print none.
+  de <- neoipcr:::.design_effect(c(2L, 0L), c(4L, 3L), family = "binomial")
+  ci <- neoipcr:::.clopper_pearson_ci(2 / de$effect, 7 / de$effect, scale = 100)
+  expect_equal(cvc$ci_lower, ci$lower, tolerance = 1e-9)
+  expect_equal(cvc$ci_upper, ci$upper, tolerance = 1e-9)
+  expect_equal(cvc$effective_value, 7 / de$effect, tolerance = 1e-9)
+  expect_equal(cvc$ci_df, de$df, tolerance = 1e-9)
+  expect_false(cvc$no_interval)
+  expect_identical(cvc$n_contributing_patients, NA_integer_)
+
+  # The department's own edition stands at the raw counts over its patients,
+  # each patient its own cluster at a design effect of 1.
+  own <- get_patients_exposed_table(ds, use_cache = FALSE,
+                                    include_quartiles = FALSE)
+  own_cvc <- own[own$factor == "cvc" & own$measure == "patients_exposed", ]
+  own_ci <- neoipcr:::.clopper_pearson_ci(2L, 7L, scale = 100)
+  expect_equal(own_cvc$ci_lower, own_ci$lower, tolerance = 1e-9)
+  expect_equal(own_cvc$ci_upper, own_ci$upper, tolerance = 1e-9)
+  expect_equal(own_cvc$effective_value, 7)
+  expect_identical(own_cvc$n_contributing_patients, 7L)
+  # A share whose denominator counts the patients once carries scarcity on its
+  # sparse flag, not on few_patients (§13.1.2): the effective denominator of 7
+  # falls below 16, so sparse_data marks it while few_patients stands aside.
+  expect_true(own_cvc$sparse_data)
+  expect_false(own_cvc$few_patients)
 })
