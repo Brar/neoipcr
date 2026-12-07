@@ -1,5 +1,7 @@
-# Tests for R/calc-rates.R — the internal rate and count computers, on
-# infection forms built by make_infection_calc_test_ds() in helper-fixtures.R.
+# Tests for R/calc-rates.R — get_secondary_bsi_rates() and the internal rate
+# and count computers, on infection forms built by make_infection_calc_test_ds()
+# in helper-fixtures.R. The preconditions of the exported function and how its
+# refusals read are in test-types-check.R.
 
 no_agent <- factor(NA_character_, levels = c("no", "yes", "not_tested"))
 
@@ -135,6 +137,11 @@ test_that("each secondary-BSI rate carries the share of the type's infections fo
   expect_equal(by_dept$followup_rate, c(50, 100, 0))
   expect_equal(by_dept$n, c(1L, 0L, 0L))
   expect_identical(by_dept$rate, c(100, 0, NA_real_))
+})
+
+test_that("get_secondary_bsi_rates is exported", {
+  namespace <- readLines(system.file("NAMESPACE", package = "neoipcr"))
+  expect_true("export(get_secondary_bsi_rates)" %in% namespace)
 })
 
 test_that("an infection recorded outside its stay counts for the stay's department", {
