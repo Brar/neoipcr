@@ -14,6 +14,10 @@ section above it for the next changes.
 
 # neoipcr (development version)
 
+* The upper bound of a gestational-age range now filters as the day count it is,
+  even for an absurd week: the completed week is multiplied by seven in double,
+  whose day count never overflows to the `NA` that integer arithmetic produced
+  near its ceiling, which emptied the cohort behind an integer-overflow warning.
 * A reference dataset now carries, beside its tables, the contributors of
   every pooled table (API design §13.1.6) in a `table_contributors` slot:
   the departments `n_departments` and the patients `n_patients` that
