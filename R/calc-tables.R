@@ -1830,7 +1830,7 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
   # dropped from `num` by the attributed procedure they name.
   removed <- .ssi_leaving_procedures(x)
   # The cells as the dataset holds them, before the leaving procedures are
-  # taken out. The rows are decided from these (§13.10.4, answer 20 item 2): a
+   # taken out. The rows are decided from these (§13.10.4): a
   # cell is empty only where it had no procedure before the exclusions, so a
   # stratum or remainder whose procedures all left keeps its row, at 0
   # procedures, no rate, and its own present-at-surgery count.
@@ -2055,7 +2055,9 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
 #'
 #' @returns A tibble with the columns `row_kind`, `level`, `parent_group`,
 #'  `n_ssi`, `n_procedures`, `n_present_at_surgery`, `pooled`, `ci_lower`,
-#'  `ci_upper` and `sparse_data`.
+#'  `ci_upper` and `sparse_data`. `row_kind`, `level`, and `parent_group` are
+#'  the keys, the remainder keyed by its `parent_group`; the internal `key`
+#'  joins the measures and is dropped on return.
 #' @export
 get_ssi_rate_table <- function(x, use_cache = TRUE) {
   check_neoipcr_ds(x)

@@ -2267,6 +2267,20 @@ minimum cell (§13.10.4) requires, and `calculate_department_data()` carries the
 unsuppressed, which the Partner Report compares with the reference's. The per-class reports print no SSI table
 (§13.11.2).
 
+The table's parts stand as follows; a part marked not built names a function or a carriage the prose above describes
+and the code does not yet hold.
+
+| Part | State |
+| --- | --- |
+| The dataset edition, `get_ssi_rate_table()` | Built |
+| §13.10.1 to §13.10.3, the numerator, denominator, rows, and measure | Built into `get_ssi_rate_table()` |
+| §13.10.4, the minimum cell | Not built into the table; its disclosure-control machinery stands in [R/calc-ssi-rate.R](R/calc-ssi-rate.R), unsuppressed, no rate yet carries it |
+| The reference edition, `get_ref_ssi_rate_table()` | Not built |
+| The carriage through `calculate_reference_data()` and `calculate_department_data()` | Not built |
+| The slot registered in `.withheld_key_columns` for the data protection | Not registered |
+| The per-department edition with its Kish design effect (§13.1.4) | Not built |
+| The report's print parameter for the groups and strata (§13.10.2) | Not built |
+
 #### §13.10.1. Numerator, Denominator, and Attribution
 
 - **Counted:** the SSIs attributed to a surgical procedure of the row, each counting. An SSI already present at the time
