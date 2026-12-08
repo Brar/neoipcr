@@ -4,10 +4,21 @@
 \alias{calculate_reference_data}
 \title{Calculate a NeoIPC reference data set}
 \usage{
-calculate_reference_data(x, use_cache = TRUE)
+calculate_reference_data(x, edition = NULL, use_cache = TRUE)
 }
 \arguments{
 \item{x}{The neoipcr_ds object containing the data}
+
+\item{edition}{A named list of range options (\code{birth_weight_from},
+\code{birth_weight_to}, \code{gestational_age_from}, \code{gestational_age_to}), each a
+whole number given as an integer, a whole double, or a numeric string,
+naming the birth-weight class or gestational-age range to
+report; \code{NULL} (the default) reports the whole import. A non-NULL \code{edition}
+runs the reference calculation over \code{x} narrowed to those bounds on a fresh
+cache and requires a whole-range import (one that carries no range bound of
+its own); a malformed \code{edition} or an already-bound import aborts with class
+\code{neoipcr_invalid_edition}, and one whose part needs patient columns the
+import does not carry aborts with class \code{neoipcr_unmet_import_options}.}
 
 \item{use_cache}{Use the cache}
 }

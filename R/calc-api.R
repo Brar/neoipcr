@@ -57,11 +57,21 @@
 #' the version of neoipcr that calculated the result.
 #'
 #' @param x The neoipcr_ds object containing the data
+#' @param edition A named list of range options (`birth_weight_from`,
+#'   `birth_weight_to`, `gestational_age_from`, `gestational_age_to`), each a
+#'   whole number given as an integer, a whole double, or a numeric string,
+#'   naming the birth-weight class or gestational-age range to
+#'   report; `NULL` (the default) reports the whole import. A non-NULL `edition`
+#'   runs the reference calculation over `x` narrowed to those bounds on a fresh
+#'   cache and requires a whole-range import (one that carries no range bound of
+#'   its own); a malformed `edition` or an already-bound import aborts with class
+#'   `neoipcr_invalid_edition`, and one whose part needs patient columns the
+#'   import does not carry aborts with class `neoipcr_unmet_import_options`.
 #' @param use_cache Use the cache
 #'
 #' @returns A NeoIPC reference data set
 #' @export
-calculate_reference_data <- function(x, use_cache = TRUE) {
+calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
   check_neoipcr_ds(x)
   # Three-valued gates all need to be non-"no" for the reference
   # pipeline: department grouping, per-patient / per-enrollment / per-
@@ -79,6 +89,16 @@ calculate_reference_data <- function(x, use_cache = TRUE) {
   assert_reconciliation_summary(x, fn_name = "calculate_reference_data")
   assert_hierarchy_pair(x, fn_name = "calculate_reference_data")
   .warn_unknown_infectious_agent_codes(x)
+
+  # A class or range edition runs the whole calculation over the import narrowed
+  # to its bounds, on a fresh cache so the builders recompute the denominators
+  # over the part rather than reuse the whole range's (reference-withholding.R).
+  edition_bounds <- .edition_to_bounds(edition)
+  if (!is.null(edition_bounds)) {
+    .assert_whole_range_import(x)
+    .assert_edition_import_columns(x, edition_bounds)
+    x <- .narrow_edition_import(x, edition_bounds)
+  }
 
   # `metadata$countries` is always a tibble under the three-mode schema
   # contract; gate on the key column instead of null-ness. Under "no" the
