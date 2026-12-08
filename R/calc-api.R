@@ -201,8 +201,8 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
         effective_analysis_period = get_effective_analysis_period(x),
         countries = get_countries_with_wb_class(x)
       ),
-      birth_weight_figure = x|> get_birthweight_figure_data(),
-      gestational_age_figure = x|> get_gestational_age_figure_data(),
+      birth_weight_figure = x|> get_birthweight_figure_data(reference = TRUE),
+      gestational_age_figure = x|> get_gestational_age_figure_data(reference = TRUE),
       n_departments = x$enrollments$department_key |> unique() |> length(),
       n_patients = tibble::tibble(
         total = rp$n_patients,
