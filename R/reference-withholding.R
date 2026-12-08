@@ -79,6 +79,15 @@
   paste0("`", paste(.edition_range_columns, collapse = "`, `"), "`")
 }
 
+# Whether the import's own options carry any range bound. The reference dataset
+# reads its range from this: a dataset narrowed to a part must describe that
+# part, and the checks below treat a bound already present as a narrowed run.
+.import_has_range_bound <- function(x) {
+  opts <- x$metadata$dataset_options
+  any(vapply(.edition_range_columns,
+             function(column) !is.null(opts[[column]]), logical(1)))
+}
+
 # A non-NULL edition runs the engine over a whole-range import and narrows
 # inside, so an import that already carries a birth-weight or gestational-age
 # bound would narrow twice; it is refused with the reason named.
@@ -96,41 +105,32 @@
   invisible(TRUE)
 }
 
-# Narrowing a whole-range import to a part runs `filter_patients()`, which reads
-# `birth_weight` (the class bound and the eligibility test) and `total_gestation_days`
-# (the range bound and the same eligibility test; the text `gest_age` only completes
-# it where it stands beside it, R/filter.R:192-228). When the eligibility filter runs
-# — every import that did not set `include_ineligible_patients`, which is the default
-# — it reads both columns whatever part the edition names, so both are needed even for
-# a birth-weight class. Only when that filter is skipped is each part read by its own
-# bound alone. The columns arrive with the patient tier the import selected — the full
-# tier with the attribute named in `patient_columns` — so an import that left one out
-# has nothing to narrow on. It is refused here, naming the column and the option and
-# attribute that bring it, rather than crashing unclassed on the missing column inside
-# the narrowing. The patient table decides, not the attached options, which a dataset
-# persisted by an earlier build can misdescribe.
-.assert_edition_import_columns <- function(x, bounds,
-                                           fn_name = "calculate_reference_data") {
-  need <- character()
-  eligibility <- !isTRUE(x$metadata$dataset_options$include_ineligible_patients)
-  if (eligibility ||
-      any(c("birth_weight_from", "birth_weight_to") %in% names(bounds)))
-    need <- c(need, "birth_weight")
-  if (eligibility ||
-      any(c("gestational_age_from", "gestational_age_to") %in% names(bounds)))
-    need <- c(need, "total_gestation_days")
+# Every reference calculation reads `birth_weight` and `total_gestation_days`
+# from the patient table whatever the edition: `get_risk_time()` computes the
+# birth-weight bins and the completed weeks of gestational age for every run
+# (R/calc-denominators.R:126-132), and while the eligibility filter runs — every
+# import that did not set `include_ineligible_patients`, which is the default —
+# `filter_patients()` reads both as well (the text `gest_age` only completes the
+# stored total where it stands beside it, R/filter.R:192-228). Both columns are
+# therefore needed for every run, with an edition or without one. An import that
+# left one out is refused here, naming the column and the option and attribute
+# that bring it, rather than crashing unclassed on the missing column inside the
+# calculation. The patient table decides, not the attached options, which a
+# dataset persisted by an earlier build can misdescribe.
+.assert_reference_import_columns <- function(x,
+                                             fn_name = "calculate_reference_data") {
+  need <- c("birth_weight", "total_gestation_days")
   missing <- need[!need %in% names(x$patients)]
   if (length(missing)) {
-    # Each column arrives through one patient attribute: `birth_weight` through
-    # `birth_weight`, `total_gestation_days` through `gestational_age`. The hint
-    # names the attribute of each missing column — the import's own selection is
-    # the one that failed to carry it, so reading it back could only repeat the
-    # mistake or fall back to re-selecting everything.
+    # Each missing column arrives through exactly one patient attribute,
+    # `birth_weight` through `birth_weight` and `total_gestation_days` through
+    # `gestational_age`: the hint names that attribute, which is what a
+    # re-import must add to `patient_columns` to carry the column.
     attr_for <- c(birth_weight = "birth_weight",
                   total_gestation_days = "gestational_age")
     shown <- paste0("`", paste(unique(attr_for[missing]), collapse = "`, `"), "`")
     rlang::abort(
-      c(gettextf("%s needs %s for this class or range report, which the import does not carry.",
+      c(gettextf("%s needs %s, which the import does not carry.",
                   paste0("`", fn_name, "()`"),
                   paste0("`", paste(missing, collapse = "`, `"), "`")),
         "i" = gettextf("Re-import with %s and %s in %s.",

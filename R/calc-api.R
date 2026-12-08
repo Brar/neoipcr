@@ -65,8 +65,10 @@
 #'   runs the reference calculation over `x` narrowed to those bounds on a fresh
 #'   cache and requires a whole-range import (one that carries no range bound of
 #'   its own); a malformed `edition` or an already-bound import aborts with class
-#'   `neoipcr_invalid_edition`, and one whose part needs patient columns the
-#'   import does not carry aborts with class `neoipcr_unmet_import_options`.
+#'   `neoipcr_invalid_edition`. Every run, `edition` or none, aborts with class
+#'   `neoipcr_unmet_import_options` when the patient table lacks `birth_weight`
+#'   or `total_gestation_days`, which the reference calculation reads for every
+#'   dataset it builds.
 #' @param use_cache Use the cache
 #'
 #' @returns A NeoIPC reference data set
@@ -92,11 +94,13 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
 
   # A class or range edition runs the whole calculation over the import narrowed
   # to its bounds, on a fresh cache so the builders recompute the denominators
-  # over the part rather than reuse the whole range's (reference-withholding.R).
+  # over the part rather than reuse the whole range's. The reference calculation
+  # reads the birth-weight and gestational-age columns of the patient table on
+  # every run, edition or no edition (reference-withholding.R).
   edition_bounds <- .edition_to_bounds(edition)
+  .assert_reference_import_columns(x)
   if (!is.null(edition_bounds)) {
     .assert_whole_range_import(x)
-    .assert_edition_import_columns(x, edition_bounds)
     x <- .narrow_edition_import(x, edition_bounds)
   }
 
@@ -108,25 +112,39 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
       "Data is missing country metadata; the resulting dataset cannot be used to create reference reports.",
       namespace = "neoipcr")
 
+  # The dataset's range decides what it stores (§13.2, at the overview slots):
+  # a dataset narrowed to a class or range stores no distribution of the counts
+  # over the departments, so its per-department risk population and the
+  # quantiles of the counts are computed for the whole range only.
+  range_bound <- .import_has_range_bound(x)
+
   pd <- get_risk_time(x, use_cache = use_cache)$patient_days
+  # pd_dept stands under quartile_departments whatever the range; its quantile
+  # and pooled mean only for the whole range.
   pd_dept <- get_risk_time(
     x,
     group_cols = "enrollment_department_key",
     use_cache = use_cache)$patient_days
-  pd_q <- pd_dept |>
-    stats::quantile(probs = quartile_probs) |>
-    as.integer()
+  pd_q <- NULL
 
   rp <- x |>
     get_risk_population(use_cache = use_cache)
-  rp_dept <- x |>
-    get_risk_population(group_cols = "enrollment_department_key", use_cache = use_cache)
-  pat_q <- rp_dept$n_patients |>
-    stats::quantile(probs = quartile_probs) |>
-    as.integer()
-  enr_q <- rp_dept$n_enrollments |>
-    stats::quantile(probs = quartile_probs) |>
-    as.integer()
+  rp_dept <- NULL
+  pat_q <- NULL
+  enr_q <- NULL
+  if (!range_bound) {
+    pd_q <- pd_dept |>
+      stats::quantile(probs = quartile_probs) |>
+      as.integer()
+    rp_dept <- x |>
+      get_risk_population(group_cols = "enrollment_department_key", use_cache = use_cache)
+    pat_q <- rp_dept$n_patients |>
+      stats::quantile(probs = quartile_probs) |>
+      as.integer()
+    enr_q <- rp_dept$n_enrollments |>
+      stats::quantile(probs = quartile_probs) |>
+      as.integer()
+  }
 
   # The dataset's surgical counts stand on the surgery table's denominator:
   # their totals are the overall row's of the table, and their
@@ -157,6 +175,24 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
   ds_opts <- serializable_dataset_options(
     x$metadata$dataset_options, keep_department_filter = FALSE)
   assert_serializable_dataset_options(ds_opts, allow_department_filter = FALSE)
+
+  # §13.2: a reference dataset with a birth-weight or gestational-age range
+  # stores the totals of its counts alone. With the few departments that
+  # survive a narrowing, the pooled mean and the quartiles give the
+  # departments' sizes back; only a whole-range dataset carries the
+  # distribution. `quartile_departments` is a department count, not a
+  # distribution over the departments, and stands whatever the range. The
+  # surgical counts' quartiles stand too: §13.9.4 gives them to every
+  # reference dataset over every department, one that does not operate at 0.
+  distribution_fields <- function(counts, quartiles) {
+    if (range_bound)
+      return(list())
+    list(
+      pooled_mean = counts |> mean() |> round() |> as.integer(),
+      q1 = quartiles[1],
+      q2 = quartiles[2],
+      q3 = quartiles[3])
+  }
 
   n_infections <- dplyr::bind_rows(
     dplyr::bind_cols(
@@ -206,31 +242,13 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
       n_departments = x$enrollments$department_key |> unique() |> length(),
       n_patients = tibble::tibble(
         total = rp$n_patients,
-        pooled_mean = rp_dept$n_patients |>
-          mean() |>
-          round() |>
-          as.integer(),
-        q1 = pat_q[1],
-        q2 = pat_q[2],
-        q3 = pat_q[3]),
+        !!!distribution_fields(rp_dept$n_patients, pat_q)),
       n_enrollments = tibble::tibble(
         total = rp$n_enrollments,
-        pooled_mean = rp_dept$n_enrollments |>
-          mean() |>
-          round() |>
-          as.integer(),
-        q1 = enr_q[1],
-        q2 = enr_q[2],
-        q3 = enr_q[3]),
+        !!!distribution_fields(rp_dept$n_enrollments, enr_q)),
       n_patient_days = tibble::tibble(
         total = pd,
-        pooled_mean = pd_dept |>
-          mean() |>
-          round() |>
-          as.integer(),
-        q1 = pd_q[1],
-        q2 = pd_q[2],
-        q3 = pd_q[3],
+        !!!distribution_fields(pd_dept, pd_q),
         quartile_departments = sum(
           pd_dept >= quartile_minimum_denominator[["days"]])),
       n_surgical_departments = nrow(surgery_counts_by_dept),
