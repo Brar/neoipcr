@@ -157,24 +157,48 @@ get_surgery_counts <- function(x, group_cols = NULL, use_cache = TRUE) {
     cache(x, cache_key)
 }
 
+# For each SSI of `attribution` (a subset of `.ssi_attribution()`'s output), the
+# rows its same-date candidates let it reach (§13.10.1, §13.10.2): the shared
+# group NA where a candidate lies outside it, the shared stratum NA where any
+# candidate falls in no stratum or the candidates split across strata, and the
+# `all_in_remainder` flag set where the candidates share a group and all stand
+# in no stratum (the group's remainder). `cat_of` and `stratum_of` name each
+# procedure's group and stratum by its event key. A cross-group SSI thus shares
+# no group and rides the overall row alone; one split across a stratum and no
+# stratum shares no stratum and rides its group's total alone, not the
+# remainder. The rate table reads these for its eligible SSIs (below) and for
+# the SSIs present at surgery, so both place their counts by one rule.
+.ssi_shared_levels <- function(attribution, cat_of, stratum_of) {
+  shared_group_chr <- vapply(attribution$same_date_keys, function(keys) {
+    cats <- cat_of[as.character(keys)]
+    if (length(cats) > 0L && all(cats == cats[[1]])) cats[[1]] else NA_character_
+  }, character(1))
+  shared_stratum_chr <- vapply(seq_len(nrow(attribution)), function(i) {
+    if (is.na(shared_group_chr[[i]])) return(NA_character_)
+    strat <- stratum_of[as.character(attribution$same_date_keys[[i]])]
+    if (all(!is.na(strat)) && all(strat == strat[[1]])) strat[[1]] else NA_character_
+  }, character(1))
+  all_in_remainder <- vapply(seq_len(nrow(attribution)), function(i) {
+    if (is.na(shared_group_chr[[i]])) return(FALSE)
+    all(is.na(stratum_of[as.character(attribution$same_date_keys[[i]])]))
+  }, logical(1))
+  tibble::tibble(
+    event_key = attribution$event_key,
+    shared_group = factor(shared_group_chr, levels = .procedure_group_levels),
+    shared_stratum = factor(
+      shared_stratum_chr,
+      levels = c("clean", "clean_with_implant", "clean_contaminated",
+                 "contaminated_or_dirty")),
+    all_in_remainder = all_in_remainder)
+}
+
 # The eligible SSIs of a dataset, each on the row it can reach: one row per
 # SSI `.ssi_attribution()` finds eligible, in its attributed procedure's
 # department (§13.10.1), the cell's department the per-department edition reads
 # and this dataset edition sums over, with the group and stratum its same-date
-# candidates share. An SSI always reaches the overall row; it reaches its group's row
-# only where the candidates that take it share a group, and a stratum's row
-# only where those candidates also share the stratum — `shared_group` and
-# `shared_stratum` name the row it reaches, NA where a candidate outside it
-# keeps it in the higher row. A cross-group SSI thus names no group and no
-# stratum, riding the overall row alone so the groups need not sum to it
-# (§13.10.2). The `attributed_in_remainder` flag names the SSIs whose own
-# attributed procedure falls in no stratum (the group's remainder): an SSI
-# shared by candidates that split across two strata shares no stratum and so
-# rides its group's total alone, and that case must not be read as a remainder,
-# which holds only SSIs attributed to the procedures in no stratum (§13.10.1).
-# The ineligible (voided, punctured, ungrouped, and the death-date pair,
-# decision 5 of the attribution) leave here and count in the other SSI tables,
-# not the rate (§13.10.1).
+# candidates share (`.ssi_shared_levels()`). The ineligible (voided, punctured,
+# ungrouped, and the death-date pair, decision 5 of the attribution) leave here
+# and count in the other SSI tables, not the rate (§13.10.1).
 .ssi_numerator_cells <- function(x, use_cache = TRUE) {
   cache_key <- paste0(".v", .surgical_definitions_version())
   cache_key <- paste0("ssi_numerator_cells", cache_key)
@@ -184,31 +208,9 @@ get_surgery_counts <- function(x, group_cols = NULL, use_cache = TRUE) {
   attribution <- .ssi_attribution(x) |>
     dplyr::filter(.data$eligible)
   cells <- .surgery_procedure_cells(x, use_cache = use_cache)
-
   cat_of <- stats::setNames(as.character(cells$pro_cat), cells$event_key)
   stratum_of <- stats::setNames(as.character(cells$pro_stratum), cells$event_key)
 
-  # The group the same-date candidates share: their attributed procedure's
-  # group where they all stand in it, NA where one candidate lies outside it.
-  shared_group_chr <- vapply(attribution$same_date_keys, function(keys) {
-    cats <- cat_of[as.character(keys)]
-    if (length(cats) > 0L && all(cats == cats[[1]])) cats[[1]] else NA_character_
-  }, character(1))
-  # The stratum those candidates share: the shared group's stratum where every
-  # candidate stands in one stratum of it, NA where any falls in no stratum or
-  # the candidates split across strata.
-  shared_stratum_chr <- vapply(seq_len(nrow(attribution)), function(i) {
-    if (is.na(shared_group_chr[[i]])) return(NA_character_)
-    keys <- attribution$same_date_keys[[i]]
-    strat <- stratum_of[as.character(keys)]
-    if (all(!is.na(strat)) && all(strat == strat[[1]])) strat[[1]] else NA_character_
-  }, character(1))
-
-  # Whether the attributed procedure itself falls in no stratum (the group's
-  # remainder), which is what makes an SSI belong to the group's remainder row,
-  # as distinct from an SSI whose candidates merely split across strata.
-  attributed_in_remainder <- is.na(
-    stratum_of[as.character(attribution$attributed_key)])
   attributed <- cells |>
     dplyr::select("event_key", "department_key")
   dplyr::left_join(
@@ -216,17 +218,13 @@ get_surgery_counts <- function(x, group_cols = NULL, use_cache = TRUE) {
       event_key = attribution$event_key,
       patient_key = attribution$patient_key,
       attributed_key = attribution$attributed_key,
-      infection_type = attribution$infection_type,
-      shared_group = factor(shared_group_chr, levels = .procedure_group_levels),
-      shared_stratum = factor(
-        shared_stratum_chr,
-        levels = c("clean", "clean_with_implant", "clean_contaminated",
-                   "contaminated_or_dirty")),
-      attributed_in_remainder = attributed_in_remainder),
-    attributed, by = c("attributed_key" = "event_key")) |>
+      infection_type = attribution$infection_type),
+    .ssi_shared_levels(attribution, cat_of, stratum_of),
+    by = "event_key") |>
+    dplyr::left_join(attributed, by = c("attributed_key" = "event_key")) |>
     dplyr::select(
       "event_key", "patient_key", "department_key", "infection_type",
-      "shared_group", "shared_stratum", "attributed_in_remainder") |>
+      "shared_group", "shared_stratum", "all_in_remainder") |>
     cache(x, cache_key)
 }
 

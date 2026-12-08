@@ -156,6 +156,211 @@ test_that("an SSI whose candidates split across a group's strata reaches the gro
   expect_identical(unname(remainder$n_ssi), 0L)
 })
 
+test_that("a remainder's interval rests on its own patients, not its group's", {
+  # Nine patients each hold an abdominal remainder procedure; four of them also a
+  # clean-contaminated one. The remainder SSIs cluster in four patients, so the
+  # remainder's own design effect (nine patient clusters, df 8) exceeds 1. Its
+  # interval must be the gamma interval of the remainder's counts divided by that
+  # effect — not the group's wider-clustered effect, and not the d = 1 fallback.
+  # Relabelling the remainder onto its group (the old rem_to_group), or falling
+  # back, moves the bounds off the pair pinned below (§13.1.4 item 4, §13.10.1).
+  wc <- \(v) factor(v, levels = c("1", "2", "3", "4"))
+  # events: 9 remainder procs (day 5) + 4 stratum procs (day 20), then SSIs.
+  pk <- c(1:9, 1:4,                              # procedures
+          rep(1:4, each = 3), 1, 2)              # 12 remainder + 2 stratum SSIs
+  et <- c(rep("pro", 13), rep("ssi", 14))
+  day <- c(rep(5L, 9), rep(20L, 4),
+           rep(12:14, 4), 26L, 27L)
+  ds <- make_test_ds(
+    patients = make_test_patients(9),
+    enrollments = make_test_enrollments(9, patient_keys = 1:9),
+    events = make_test_events(
+      n = length(pk), enrollment_keys = rep(1L, length(pk)),
+      patient_keys = pk, event_type_keys = et,
+      occurredAt = as.Date("2024-01-01") + day,
+      enrollment_department_key = rep(1L, length(pk))),
+    surgeryData = make_test_surgery_data(
+      1:13, main_procedure_code = rep("PAK.FC.AA", 13),
+      wound_class = wc(c(rep("1", 9), rep("2", 4))),
+      primary_closure = c(rep(FALSE, 9), rep(TRUE, 4)),
+      implant = rep(FALSE, 13)),
+    ssiData = make_test_ssi_data(
+      14:27, infection_type = attrib_ssi_type(rep("1", 14)),
+      infection_present = rep(FALSE, 14)))
+
+  tbl <- get_ssi_rate_table(ds)
+  remainder <- tbl[tbl$row_kind == "remainder" &
+                     tbl$parent_group == "abdominal_surgery", ]
+  group <- tbl[tbl$row_kind == "group" &
+                 tbl$level == "abdominal_surgery", ]
+
+  expect_identical(unname(remainder$n_procedures), 9L)
+  expect_identical(unname(remainder$n_ssi), 12L)
+  # The remainder's own clustered interval; the group's differs (its stratum
+  # procedures and their SSIs change the clustering), so a borrowed group effect
+  # could not print this pair.
+  expect_equal(unname(remainder$ci_lower), 40.85031, tolerance = 1e-4)
+  expect_equal(unname(remainder$ci_upper), 321.1426, tolerance = 1e-4)
+  expect_false(identical(unname(remainder$ci_upper), unname(group$ci_upper)))
+})
+
+test_that("a present-at-surgery SSI split across a stratum and the remainder reaches the group total alone", {
+  # A present-at-surgery SSI reaches a clean-contaminated procedure and a
+  # remainder procedure on one day. Its candidates share the group but fall in two
+  # levels, so by the sharing rule it rides the group total alone — exactly as the
+  # rate's own counts do. Placing the present-at-surgery count by "shares the group
+  # and names no stratum" (a shared stratum is NA too) would drop it into the
+  # remainder as well, counting it twice and in a row it cannot reach (§13.10.3,
+  # §13.10.1). Both procedures leave with the SSI, so the group keeps no procedure.
+  wc <- \(v) factor(v, levels = c("1", "2", "3", "4"))
+  ds <- make_test_ds(
+    patients = make_test_patients(1),
+    enrollments = make_test_enrollments(1),
+    events = make_test_events(
+      n = 3, enrollment_keys = rep(1L, 3), patient_keys = rep(1L, 3),
+      event_type_keys = c("pro", "pro", "ssi"),
+      occurredAt = as.Date("2024-01-01") + c(5L, 5L, 5L),
+      enrollment_department_key = rep(1L, 3)),
+    surgeryData = make_test_surgery_data(
+      1:2, main_procedure_code = c("PAK.FC.AA", "PAK.FC.AA"),
+      wound_class = wc(c("2", "1")), primary_closure = c(TRUE, FALSE),
+      implant = c(FALSE, FALSE)),
+    ssiData = make_test_ssi_data(
+      3L, infection_type = attrib_ssi_type("1"), infection_present = TRUE))
+
+  tbl <- get_ssi_rate_table(ds)
+  group <- tbl[tbl$row_kind == "group" & tbl$level == "abdominal_surgery", ]
+  remainder <- tbl[tbl$row_kind == "remainder" &
+                     tbl$parent_group == "abdominal_surgery", ]
+
+  expect_identical(unname(group$n_present_at_surgery), 1L)
+  # The candidates split across a stratum and no stratum, so the SSI reaches no
+  # remainder: reading the present remainder from that split (NA stratum) would
+  # wrongly give it a count here.
+  expect_identical(unname(remainder$n_present_at_surgery), 0L)
+})
+
+test_that("a stratum whose only procedure leaves keeps its row at 0 procedures with no rate", {
+  # One clean-contaminated procedure on day 5 carries a present-at-surgery SSI,
+  # and a same-day contaminated procedure rides out with it as its candidate; a
+  # contaminated procedure on day 6 stands. After the exclusions the clean-
+  # contaminated stratum has no procedure left, yet §13.10.4 counts a cell empty
+  # only before the exclusions, so its row stands at 0 procedures and no rate
+  # rather than vanishing. Deciding the rows after the exclusions, as a
+  # denominator built from the surviving procedures alone would, drops the row.
+  # The present-at-surgery SSI reaches the group total (its candidates share the
+  # group but, spanning two strata, no stratum), which stands as one procedure.
+  wc <- \(v) factor(v, levels = c("1", "2", "3", "4"))
+  ds <- make_test_ds(
+    patients = make_test_patients(1),
+    enrollments = make_test_enrollments(1),
+    events = make_test_events(
+      n = 4, enrollment_keys = rep(1L, 4), patient_keys = rep(1L, 4),
+      event_type_keys = c("pro", "pro", "pro", "ssi"),
+      occurredAt = as.Date("2024-01-01") + c(5L, 5L, 6L, 5L),
+      enrollment_department_key = rep(1L, 4)),
+    surgeryData = make_test_surgery_data(
+      1:3, main_procedure_code = c("PAK.FC.AA", "PAK.FC.AA", "PAK.FC.AA"),
+      wound_class = wc(c("2", "3", "3")), primary_closure = rep(TRUE, 3),
+      implant = rep(FALSE, 3)),
+    ssiData = make_test_ssi_data(
+      4L, infection_type = attrib_ssi_type("1"), infection_present = TRUE))
+
+  tbl <- get_ssi_rate_table(ds)
+  cc <- tbl[tbl$row_kind == "stratum" & tbl$level == "clean_contaminated", ]
+  dirty <- tbl[tbl$row_kind == "stratum" & tbl$level == "contaminated_or_dirty", ]
+  group <- tbl[tbl$row_kind == "group" & tbl$level == "abdominal_surgery", ]
+
+  # The stratum whose procedures all left stands at 0 procedures, no rate: it
+  # would be gone had the rows been decided after the exclusions. The stratum
+  # with the standing day-6 procedure keeps its one procedure.
+  expect_identical(nrow(cc), 1L)
+  expect_identical(unname(cc$n_procedures), 0L)
+  expect_true(is.na(cc$pooled))
+  expect_identical(unname(dirty$n_procedures), 1L)
+  # The present-at-surgery SSI rides the group total, which keeps its standing
+  # day-6 procedure and the one count it lost to the leaving pair.
+  expect_identical(unname(group$n_procedures), 1L)
+  expect_identical(unname(group$n_present_at_surgery), 1L)
+})
+
+test_that("a present-at-surgery SSI whose candidates share no group rides the overall row alone", {
+  # A present-at-surgery SSI reaches an abdominal procedure and an inguinal one on
+  # the same day, so its candidates share no group. Placing the count by the
+  # attributed procedure would drop it into the abdominal group row (its
+  # attributed procedure); placing it by the shared levels, as the rate does, keeps
+  # it in the overall row alone, where no group row holds it (§13.10.3, §13.10.1).
+  wc <- \(v) factor(v, levels = c("1", "2", "3", "4"))
+  ds <- make_test_ds(
+    patients = make_test_patients(1),
+    enrollments = make_test_enrollments(1),
+    events = make_test_events(
+      n = 3, enrollment_keys = rep(1L, 3), patient_keys = rep(1L, 3),
+      event_type_keys = c("pro", "pro", "ssi"),
+      occurredAt = as.Date("2024-01-01") + c(5L, 5L, 5L),
+      enrollment_department_key = rep(1L, 3)),
+    surgeryData = make_test_surgery_data(
+      1:2, main_procedure_code = c("PAK.FC.AA", "PAM.MK.AA"),
+      wound_class = wc(c("2", "2")), primary_closure = rep(TRUE, 2),
+      implant = rep(FALSE, 2)),
+    ssiData = make_test_ssi_data(
+      3L, infection_type = attrib_ssi_type("1"), infection_present = TRUE))
+
+  tbl <- get_ssi_rate_table(ds)
+  overall <- tbl[tbl$row_kind == "overall", ]
+  abdominal <- tbl[tbl$row_kind == "group" &
+                     tbl$level == "abdominal_surgery", ]
+  inguinal <- tbl[tbl$row_kind == "group" &
+                    tbl$level == "inguinal_umbilical_hernia_repair", ]
+
+  expect_identical(unname(overall$n_present_at_surgery), 1L)
+  expect_identical(unname(abdominal$n_present_at_surgery), 0L)
+  expect_identical(unname(inguinal$n_present_at_surgery), 0L)
+})
+
+test_that("a split across strata reaches the group row alone when the remainder procedure has the lower key", {
+  # The mirror of the split above, with the two same-day procedures in the other
+  # key order: the remainder procedure (class I) is 1, the clean-contaminated one
+  # (class II) is 2. The attribution takes the lower key, so this SSI is now
+  # attributed to the remainder procedure. Reading the remainder from that one
+  # attributed procedure would count the SSI in the remainder row here and not in
+  # the other order — the count would follow the keys. Reading it from every
+  # candidate keeps it out of the remainder both ways: it shares the group but
+  # not a stratum, so it rides the group row alone (§13.10.1).
+  wc <- \(v) factor(v, levels = c("1", "2", "3", "4"))
+  ds <- make_test_ds(
+    patients = make_test_patients(1),
+    enrollments = make_test_enrollments(1),
+    events = make_test_events(
+      n = 3, enrollment_keys = rep(1L, 3), patient_keys = rep(1L, 3),
+      event_type_keys = c("pro", "pro", "ssi"),
+      occurredAt = as.Date("2024-01-01") + c(5L, 5L, 15L),
+      enrollment_department_key = rep(1L, 3)),
+    surgeryData = make_test_surgery_data(
+      1:2, main_procedure_code = c("PAK.FC.AA", "PAK.FC.AA"),
+      wound_class = wc(c("1", "2")), primary_closure = c(FALSE, TRUE),
+      implant = c(FALSE, FALSE)),
+    ssiData = make_test_ssi_data(
+      3L, infection_type = attrib_ssi_type("1"),
+      infection_present = FALSE))
+
+  tbl <- get_ssi_rate_table(ds)
+  group <- tbl[tbl$row_kind == "group" &
+                 tbl$level == "abdominal_surgery", ]
+  stratum <- tbl[tbl$row_kind == "stratum" &
+                   tbl$parent_group == "abdominal_surgery", ]
+  remainder <- tbl[tbl$row_kind == "remainder" &
+                     tbl$parent_group == "abdominal_surgery", ]
+
+  expect_identical(unname(group$n_procedures), 2L)
+  expect_identical(unname(group$n_ssi), 1L)
+  # The attributed procedure is the remainder one here, yet the SSI reaches no
+  # remainder row: the other candidate is in a stratum, so the candidates share
+  # no stratum and it rides the group total.
+  expect_identical(unname(stratum$n_ssi), 0L)
+  expect_identical(unname(remainder$n_ssi), 0L)
+})
+
 test_that("an SSI shared across two groups rides the overall row alone, not either group", {
   # One day holds two procedures of different groups: an abdominal
   # clean-contaminated one and an inguinal one in its remainder. A superficial
@@ -195,7 +400,7 @@ test_that("an SSI shared across two groups rides the overall row alone, not eith
   expect_identical(unname(inguinal$n_ssi), 0L)
 })
 
-test_that("a department edition's figure keeps its interval on the fallback of a design effect of 1", {
+test_that("the dataset edition keeps its interval on the fallback of a design effect of 1", {
   # One department, one patient. Three clean-contaminated procedures on day 5;
   # a superficial SSI on day 10 and a deep SSI on day 15, each reaching all
   # three day-5 procedures as its same-date candidates (counted once per SSI).
@@ -230,7 +435,54 @@ test_that("a department edition's figure keeps its interval on the fallback of a
   # The design effect cannot be estimated (one patient), so the figure stands on
   # the fallback of a design effect of 1: the interval is exactly the gamma
   # interval of 2 SSIs over 3 procedures per 100, not one widened by any effect
-  # (§13.1.4 item 4). A design effect above 1 would move both bounds inward.
+  # (§13.1.4 item 4). An effect above 1 divides both the SSI and the procedure
+  # count below, which widens the gamma interval: it would move the lower bound
+  # down and the upper bound up, so the wider interval below is the effect, not
+  # this exact fallback pair.
   expect_equal(unname(overall$ci_lower), 8.073642618, tolerance = 1e-6)
   expect_equal(unname(overall$ci_upper), 240.8229223, tolerance = 1e-6)
+})
+
+test_that("a row's interval rests on its own clustered design effect and its sparse flag on the effective count", {
+  # The interval and flag of a row, driven as the rate table drives them: one row
+  # and one cluster per patient with a positive denominator (§13.1.4 item 4). Two
+  # rows over twelve patients each. The first clusters its SSIs (six patients with
+  # four, six with none) so its design effect is above 1; the pin below is the
+  # gamma interval of the SSI and procedure counts divided by that effect, not the
+  # narrower d = 1 pair, and the 24 SSIs over that effect fall to 8.7 effective,
+  # below 16, so the flag stands up. The
+  # second spreads 8 SSIs over each of twelve patients so its effective count sits
+  # well above 16: the flag stands down. Ignoring the design effect, or reading
+  # the flag off the raw count, breaks one bound or one flag.
+  mk <- function(key, ssis, procs) {
+    tibble::tibble(key = key, patient_key = as.character(seq_along(ssis)),
+                   n_procedures = procs, n_ssi = ssis)
+  }
+  a <- mk("group:a", c(rep(4L, 6), rep(0L, 6)), rep(5L, 12))
+  b <- mk("group:b", rep(8L, 12), rep(20L, 12))
+  rows <- tibble::tibble(
+    key = c("group:a", "group:b"),
+    n_ssi = c(sum(a$n_ssi), sum(b$n_ssi)),
+    n_procedures = c(sum(a$n_procedures), sum(b$n_procedures)))
+  clusters <- dplyr::bind_rows(a, b)
+
+  ci <- neoipcr:::.ssi_rate_ci(rows, clusters)
+
+  de_a <- neoipcr:::.design_effect(a$n_ssi, a$n_procedures, family = "poisson")
+  expect_gt(de_a$effect, 1)
+  expect_gte(de_a$df, 8)
+  pin_a <- neoipcr:::.gamma_rate_ci(sum(a$n_ssi) / de_a$effect,
+                                    sum(a$n_procedures) / de_a$effect,
+                                    multiplier = 100)
+  expect_equal(ci$ci_lower[[1]], pin_a$lower, tolerance = 1e-6)
+  expect_equal(ci$ci_upper[[1]], pin_a$upper, tolerance = 1e-6)
+  expect_true(ci$sparse_data[[1]])
+
+  de_b <- neoipcr:::.design_effect(b$n_ssi, b$n_procedures, family = "poisson")
+  pin_b <- neoipcr:::.gamma_rate_ci(sum(b$n_ssi) / de_b$effect,
+                                    sum(b$n_procedures) / de_b$effect,
+                                    multiplier = 100)
+  expect_equal(ci$ci_lower[[2]], pin_b$lower, tolerance = 1e-6)
+  expect_equal(ci$ci_upper[[2]], pin_b$upper, tolerance = 1e-6)
+  expect_false(ci$sparse_data[[2]])
 })

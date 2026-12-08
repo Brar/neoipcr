@@ -1690,7 +1690,8 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
       de = list(.design_effect(.data$n_ssi, .data$n_procedures,
                                family = "poisson")),
       .by = "key") |>
-    dplyr::transmute(
+    dplyr::mutate(
+      .keep = "none",
       key = .data$key,
       ok = purrr::map_lgl(.data$de, ~ identical(.x$status, "ok")),
       effect = purrr::map_dbl(.data$de, ~ .x$effect),
@@ -1726,14 +1727,19 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
 # SSI for it.
 .ssi_leaving_procedures <- function(x) {
   attribution <- .ssi_attribution(x)
+  # The candidates of every eligible SSI recorded present at surgery. Seeding
+  # the removal from a present-at-surgery SSI's whole same-date set, not only
+  # its attributed procedure, keeps the leaving from following the key order:
+  # where several SSIs share one attributed procedure, taking that procedure's
+  # set by its key would let the first SSIs' set decide for all of them.
   present_keys <- integer(0)
   if ("infection_present" %in% names(x$ssiData)) {
-    present_keys <- attribution |>
+    present <- attribution |>
       dplyr::left_join(
         x$ssiData |> dplyr::select("event_key", "infection_present"),
         by = "event_key") |>
-      dplyr::filter(.data$infection_present %in% TRUE) |>
-      dplyr::pull(.data$attributed_key)
+      dplyr::filter(.data$infection_present %in% TRUE, .data$eligible)
+    present_keys <- unlist(present$same_date_keys)
   }
   death_paired <- unlist(
     attribution$attributed_key[attribution$attributed_is_death_procedure])
@@ -1741,15 +1747,19 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
 
   removed <- unique(stats::na.omit(as.integer(c(
     present_keys, death_paired, unpaired_death))))
-  # A present-at-surgery or death procedure's same-date candidates leave with
-  # it, and each removed candidate's own same-date set joins the removal, until
-  # the set is stable.
-  same_keys <- stats::setNames(attribution$same_date_keys,
-                               as.character(attribution$attributed_key))
+  # A removed procedure's same-date candidates leave with it: every SSI that
+  # takes a removed procedure among its candidates lets its whole same-date set
+  # into the removal, and the set is grown until it stops changing. Matching on
+  # candidate membership (does an SSI's same-date set hold a removed procedure),
+  # not on the attributed key, keeps several SSIs sharing one attributed procedure
+  # from letting only the first one's set decide, and carries the removal across
+  # dates when a leaving candidate is itself a same-date candidate elsewhere.
   changed <- TRUE
   while (changed && length(removed) > 0L) {
-    add <- unique(unlist(same_keys[as.character(removed)]))
-    grown <- unique(c(removed, as.integer(add)))
+    takes <- vapply(attribution$same_date_keys, function(keys)
+      any(keys %in% removed), logical(1))
+    grown <- unique(c(removed, stats::na.omit(
+      as.integer(unlist(attribution$same_date_keys[takes])))))
     changed <- !setequal(grown, removed)
     removed <- grown
   }
@@ -1773,7 +1783,8 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
         dplyr::filter(.data$reason == "2") |>
         dplyr::select("event_key"),
       dplyr::join_by("event_key")) |>
-    dplyr::transmute(.data$patient_key, death_date = .data$occurredAt) |>
+    dplyr::mutate(.keep = "none", patient_key = .data$patient_key,
+                  death_date = .data$occurredAt) |>
     dplyr::distinct()
   if (nrow(death_forms) == 0L)
     return(integer(0))
@@ -1783,8 +1794,8 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
   den <- .surgery_procedure_cells(x) |>
     dplyr::left_join(
       .completed_events(x) |>
-        dplyr::transmute(.data$event_key,
-                         procedure_date = .data$occurredAt),
+        dplyr::mutate(.keep = "none", event_key = .data$event_key,
+                      procedure_date = .data$occurredAt),
       by = "event_key") |>
     dplyr::inner_join(death_date, by = "patient_key") |>
     dplyr::filter(.data$procedure_date == .data$death_date) |>
@@ -1800,8 +1811,9 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
 # attribution levels of .ssi_numerator_cells(): the overall row counts every
 # eligible SSI once, a depth row its type's, a group row those its candidates
 # share the group of, a stratum row those sharing the stratum, and a remainder
-# row those attributed to a procedure in the remainder whose candidates share
-# the group (a shared SSI split across two strata rides the group total alone).
+# row those whose candidates share the group and all stand in no stratum (one
+# split across a stratum and no stratum, or across two strata, shares no stratum
+# and rides the group total alone).
 # The procedures of .surgery_procedure_cells
 # give the denominators, less the death-date and present-at-surgery ones that
 # leave with their SSI; the SSIs present at surgery that leave stand in their own
@@ -1817,14 +1829,12 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
   # SSI attributed to any of them. The procedures leave `den`; the SSIs are
   # dropped from `num` by the attributed procedure they name.
   removed <- .ssi_leaving_procedures(x)
-  # The leaving procedures with their group and stratum, taken before `den` is
-  # filtered: the SSIs present at surgery stand in their column against these
-  # (§13.10.3), not against the denominator they left.
-  leaving <- den |>
-    dplyr::filter(.data$event_key %in% removed) |>
-    dplyr::transmute(.data$event_key,
-                     pro_cat = as.character(.data$pro_cat),
-                     pro_stratum = as.character(.data$pro_stratum))
+  # The cells as the dataset holds them, before the leaving procedures are
+  # taken out. The rows are decided from these (§13.10.4, answer 20 item 2): a
+  # cell is empty only where it had no procedure before the exclusions, so a
+  # stratum or remainder whose procedures all left keeps its row, at 0
+  # procedures, no rate, and its own present-at-surgery count.
+  den_pre <- den
   num_by_key <- .ssi_attribution(x) |>
     dplyr::select("event_key", "attributed_key")
   num <- num |>
@@ -1835,31 +1845,45 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
 
   den_g <- as.character(den$pro_cat)
   den_s <- as.character(den$pro_stratum)
+  pre_g <- as.character(den_pre$pro_cat)
+  pre_s <- as.character(den_pre$pro_stratum)
   num_g <- as.character(num$shared_group)
   num_s <- as.character(num$shared_stratum)
   num_t <- as.character(num$infection_type)
-  num_rem <- num$attributed_in_remainder
+  num_rem <- num$all_in_remainder
 
   # The SSIs present at surgery stand in their column, not the rate (§13.10.3):
-  # attributed to a procedure that left, each counted in the rows its own
-  # procedure reaches, by the attributed procedure's group and stratum. The
-  # attribution names no SSI present at surgery, so read the flag from the form
-  # as the leaving-procedure set does, and keep only those attributed to a
-  # procedure that left.
+  # attributed to a procedure that left, each counted in the rows its same-date
+  # candidates reach by the same shared levels the eligible SSIs follow. Reading
+  # the placement from those levels, not the attributed procedure alone, keeps a
+  # cross-group or death-date-attributed present-at-surgery SSI from vanishing
+  # from every group row; it then rides the overall and depth rows alone, as its
+  # candidates share no group. Keep only those whose attributed procedure left,
+  # and read the levels from every candidate so the count names no row that a
+  # mere candidate's key would decide.
   pres_t <- character(0)
   pres_g <- character(0)
   pres_s <- character(0)
+  pres_rem <- logical(0)
   if ("infection_present" %in% names(x$ssiData)) {
-    attribution <- .ssi_attribution(x)
-    pres_att <- attribution |>
+    pres_att <- .ssi_attribution(x) |>
       dplyr::left_join(
         x$ssiData |> dplyr::select("event_key", "infection_present"),
         by = "event_key") |>
-      dplyr::filter(.data$infection_present %in% TRUE) |>
-      dplyr::inner_join(leaving, by = c("attributed_key" = "event_key"))
+      dplyr::filter(.data$infection_present %in% TRUE,
+                    .data$attributed_key %in% removed)
+    # The shared levels read from every candidate; the join also names the two
+    # columns on an empty selection, so the reads below never touch a missing one.
+    pres_att <- pres_att |> dplyr::left_join(
+      .ssi_shared_levels(
+        pres_att,
+        stats::setNames(as.character(den_pre$pro_cat), den_pre$event_key),
+        stats::setNames(as.character(den_pre$pro_stratum), den_pre$event_key)),
+      by = "event_key")
     pres_t <- as.character(pres_att$infection_type)
-    pres_g <- pres_att$pro_cat
-    pres_s <- pres_att$pro_stratum
+    pres_g <- as.character(pres_att$shared_group)
+    pres_s <- as.character(pres_att$shared_stratum)
+    pres_rem <- pres_att$all_in_remainder
   }
 
   # The overall row and its three depths stand in every dataset (§13.10.2),
@@ -1868,8 +1892,8 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
   # requires its infection type, so every eligible SSI stands in one depth, and
   # the depth rows simply split the overall row by that type. Every group stands
   # in .procedure_group_levels order, the empty ones at 0 procedures and no rate
-  # (§13.10.4), and only the groups the dataset holds a procedure of carry
-  # strata and a remainder beneath them.
+  # (§13.10.4), and only the groups the dataset held a procedure of, before the
+  # exclusions, carry strata and a remainder beneath them.
   rows <- tibble::tibble(
     row_kind = c("overall", rep("depth", 3L)),
     level = c(NA_character_, .ssi_depth_levels),
@@ -1884,6 +1908,7 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
       vapply(.ssi_infection_type_level,
              function(lv) sum(pres_t == lv, na.rm = TRUE), integer(1))))
   for (g in .procedure_group_levels) {
+    pre_in_g <- which(pre_g == g)
     in_g <- which(den_g == g)
     rows <- dplyr::bind_rows(rows, tibble::tibble(
       row_kind = "group", level = g, parent_group = NA_character_,
@@ -1891,10 +1916,10 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
       n_procedures = length(in_g),
       n_ssi = sum(num_g == g, na.rm = TRUE),
       n_present_at_surgery = sum(pres_g == g, na.rm = TRUE)))
-    if (length(in_g) == 0L) next
+    if (length(pre_in_g) == 0L) next
     for (st in .ssi_stratum_levels) {
+      if (!any(!is.na(pre_s[pre_in_g]) & pre_s[pre_in_g] == st)) next
       in_st <- in_g[!is.na(den_s[in_g]) & den_s[in_g] == st]
-      if (length(in_st) == 0L) next
       rows <- dplyr::bind_rows(rows, tibble::tibble(
         row_kind = "stratum", level = st, parent_group = g,
         key = paste0("stratum:", g, ":", st),
@@ -1903,14 +1928,13 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
         n_present_at_surgery = sum(
           pres_g == g & !is.na(pres_s) & pres_s == st, na.rm = TRUE)))
     }
-    in_rem <- in_g[is.na(den_s[in_g])]
-    if (length(in_rem) > 0L)
+    if (any(is.na(pre_s[pre_in_g])))
       rows <- dplyr::bind_rows(rows, tibble::tibble(
         row_kind = "remainder", level = NA_character_, parent_group = g,
         key = paste0("remainder:", g),
-        n_procedures = length(in_rem),
+        n_procedures = length(in_g[is.na(den_s[in_g])]),
         n_ssi = sum(num_g == g & num_rem, na.rm = TRUE),
-        n_present_at_surgery = sum(pres_g == g & is.na(pres_s), na.rm = TRUE)))
+        n_present_at_surgery = sum(pres_g == g & pres_rem, na.rm = TRUE)))
   }
   rows <- rows |>
     dplyr::mutate(
@@ -1919,14 +1943,12 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
                               NA_real_))
 
   # The per-patient counts the design effect rests on (§13.1.4 item 4): a row's
-  # denominator is its own procedures, its numerator counts its SSIs the same
-  # way the rows do (the group row those sharing the group, the stratum row
-  # those sharing the stratum, the remainder those in the group but in no
-  # stratum). The depths ride the overall row's procedures and the remainder
-  # rests on its group's patients: both take the design effect under the higher
-  # key, which the relabel below carries them to.
-  is_rem_key <- function(k) startsWith(k, "remainder:")
-  rem_to_group <- function(k) sub("^remainder:", "group:", k)
+  # denominator is its own procedures, and its numerator counts its SSIs the
+  # same way the rows do (the group row those sharing the group, the stratum row
+  # those sharing the stratum, the remainder row those the `all_in_remainder`
+  # flag reaches). The depths ride the overall row's procedures, so they take
+  # its design effect; the remainder rests on its own procedures and patients,
+  # not the group's, so its interval reflects its own clustering.
   num_reach <- function(k) {
     if (identical(k, "overall"))
       rep(TRUE, nrow(num))
@@ -1939,13 +1961,13 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
       !is.na(num_g) & num_g == gs[[1]] & !is.na(num_s) & num_s == gs[[2]]
     } else if (startsWith(k, "remainder:")) {
       g <- substring(k, 11L)
-      !is.na(num_g) & num_g == g & num_rem
+      num_rem & num_g == g
     } else {
       logical(0)
     }
   }
   den_scope <- function(k) {
-    if (identical(k, "overall") || startsWith(k, "depth:") || is_rem_key(k))
+    if (identical(k, "overall") || startsWith(k, "depth:"))
       den
     else if (startsWith(k, "group:")) {
       g <- substring(k, 7L)
@@ -1953,19 +1975,21 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
     } else if (startsWith(k, "stratum:")) {
       gs <- strsplit(substring(k, 9L), ":", fixed = TRUE)[[1]]
       den[den_g == gs[[1]] & !is.na(den_s) & den_s == gs[[2]], ]
+    } else if (startsWith(k, "remainder:")) {
+      g <- substring(k, 11L)
+      den[den_g == g & !is.na(den_g) & is.na(den_s), ]
     } else {
       den[0, ]
     }
   }
   row_keys <- rows$key
   # One row per (row key, patient) that has a procedure in the row's scope: the
-  # patient's procedures there, and its SSIs that reach the row. The remainder
-  # rests on its group's patients, so it shares the group's denominator cells.
-  # The empty tibble names the columns, so a dataset whose procedures all left
-  # still joins the design-effect grid.
+  # patient's procedures there, and its SSIs that reach the row. Each row takes
+  # its own scope from `den_scope`, so a stratum or a remainder rests on its own
+  # patients. The empty tibble names the columns, so a dataset whose procedures
+  # all left still joins the design-effect grid.
   patient_grid <- dplyr::bind_rows(lapply(row_keys, function(k) {
-    dkey <- if (is_rem_key(k)) rem_to_group(k) else k
-    den_k <- den_scope(dkey)
+    den_k <- den_scope(k)
     if (nrow(den_k) == 0L) return(NULL)
     dpl <- tapply(rep(1L, nrow(den_k)), den_k$patient_key, sum)
     tibble::tibble(key = k, patient_key = as.character(names(dpl)),
@@ -2012,7 +2036,10 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
 #' procedures on the date of a surveillance end that records death and those to
 #' which an SSI present at surgery is attributed leave the rate with their SSI;
 #' the SSIs present at surgery the rows lose stand in `n_present_at_surgery`
-#' (§13.10.3). The table builds and stores the whole row set for the dataset:
+#' (§13.10.3). A surgical procedure on a cancelled stay leaves too, as the
+#' attribution reads only the completed forms of stays that are not cancelled and
+#' so judges no SSI for one (§13.1.5). The table builds and stores the whole row
+#' set for the dataset:
 #' the overall row, its three depths, and every procedure group in fixed order,
 #' an empty group at 0 procedures and no rate (§13.10.4), with the strata and
 #' the procedures in no stratum (a group's remainder) beneath each group that
