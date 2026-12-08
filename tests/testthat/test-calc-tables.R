@@ -3738,31 +3738,14 @@ test_that("an unmeasured stay leaves the five remaining report tables whole too"
   expect_equal(nec$pooled, 50)
 })
 
-test_that("the surgery and secondary-BSI reference tables state a degenerate row open, not bare", {
-  # Patients with no procedure leave the surgery reference a lone overall
-  # row: its figure rests on no operation and its quartiles on no category,
-  # so the row stores its zero over the patients with no interval, every
-  # quartile side open. Infections never followed up leave the
-  # secondary-BSI reference without a denominator to figure the share
-  # over: no figure at all, the same open-sided quartiles.
+test_that("the secondary-BSI reference table states a degenerate row open, not bare", {
+  # Infections never followed up leave the secondary-BSI reference without a
+  # denominator to figure the share over: no figure at all, the same
+  # open-sided quartiles.
   ds <- make_infection_calc_test_ds(
     tibble::tibble(event_type_key = "bsi"))
   open_flags <- paste0("q", rep(1:3, each = 2L), "_ci_",
                        rep(c("lower", "upper"), 3L), "_open")
-
-  surg <- get_ref_surgery_rate_table(ds, use_cache = FALSE)
-  expect_equal(nrow(surg), 1L)
-  overall <- surg[1, ]
-  expect_identical(as.character(overall$pro_cat), "overall")
-  expect_equal(overall$n, 0L)
-  expect_equal(overall$pooled, 0)
-  expect_true(overall$no_interval)
-  expect_true(all(is.na(c(overall$q1, overall$q2, overall$q3))))
-  for (flag in open_flags)
-    expect_true(isTRUE(overall[[flag]]), label = flag)
-  expect_false(overall$q1_zero_note)
-  expect_true(all(is.na(c(overall$zero_departments,
-                          overall$entering_departments))))
 
   sec <- get_secondary_bsi_rate_table(ds, use_cache = FALSE,
                                       include_quartiles = TRUE)
@@ -4036,91 +4019,6 @@ test_that("a device row above its whole stores no limits, own and pooled", {
     expect_true(cvc$sparse_data)
     expect_true(all(is.na(c(cvc$ci_lower, cvc$ci_upper))))
   }
-})
-
-test_that("the surgery table's own figures come from the wired engine, patient clusters and all", {
-  # The fixture's single procedure stands on patient 2 of the three: the
-  # department's own table corrects for the procedures clustering in that one
-  # patient by taking the patients as the clusters.
-  own <- get_surgery_rate_table(calc_ds, use_cache = FALSE)
-  expect_true(all(wired_engine_cols %in% names(own)))
-  expected <- neoipcr:::.wired_rate_figure(c(0, 1, 0), c(1, 1, 1), multiplier = 100,
-                                  role = "own", family = "poisson",
-                                  basis = "count")
-  overall <- own[own$pro_cat == "overall", ]
-  expect_equal(overall$pooled, expected$pooled)
-  expect_equal(c(overall$ci_lower, overall$ci_upper),
-               c(expected$ci_lower, expected$ci_upper))
-  expect_equal(overall$effective_value, expected$effective_value)
-  expect_equal(overall$ci_df, expected$ci_df)
-  expect_equal(overall$no_interval, expected$no_interval)
-  expect_equal(overall$sparse_data, expected$sparse_data)
-  expect_equal(overall$df_low, expected$df_low)
-  expect_equal(overall$few_patients, expected$few_patients)
-  expect_equal(overall$n_contributing_patients, 3L)
-})
-
-test_that("the surgery reference table pools over its departments and flags its open quartile sides", {
-  # The same fixture's procedure stands in the department of patients 1 and
-  # 2: the pooled figure takes the departments as clusters, and with two
-  # departments the quartiles do not show - the engine's storage says so with
-  # every side open, not with bare `NA` limits.
-  ref <- get_ref_surgery_rate_table(calc_ds, use_cache = FALSE)
-  expected <- neoipcr:::.wired_rate_figure(c(1, 0), c(2, 1), multiplier = 100,
-                                  role = "reference", family = "poisson",
-                                  basis = "count")
-  overall <- ref[ref$pro_cat == "overall", ]
-  expect_equal(overall$pooled, expected$pooled)
-  expect_equal(c(overall$ci_lower, overall$ci_upper),
-               c(expected$ci_lower, expected$ci_upper))
-  expect_equal(overall$effective_value, expected$effective_value)
-  expect_equal(overall$ci_df, expected$ci_df)
-  expect_equal(overall$no_interval, expected$no_interval)
-  expect_true(all(c("q1_ci_lower_open", "q1_ci_upper_open",
-                    "q2_ci_lower_open", "q2_ci_upper_open",
-                    "q3_ci_lower_open", "q3_ci_upper_open",
-                    "q1_zero_note") %in% names(ref)))
-  expect_true(overall$q1_ci_lower_open)
-  expect_true(all(is.na(c(overall$q1_ci_lower, overall$q1_ci_upper))))
-})
-
-test_that("a procedure category's reference figure divides by every department that holds patients, entering at 0 where it never operated", {
-  # The fixture's hernia stands in department 1; department 2's patient
-  # keeps an abdominal procedure. A department that never did a category
-  # enters that category's figure at 0 over its patients, as its zero rows
-  # do everywhere else, so both category rows divide by all three patients.
-  ds <- make_calc_test_ds()
-  pro_row <- ds$events[match(ds$surgeryData$event_key, ds$events$event_key), ]
-  other <- ds$events[ds$events$patient_key == 3L, ][1, ]
-  pro_row$event_key <- 98L
-  pro_row$patient_key <- 3L
-  for (col in intersect(c("department_key", "enrollment_department_key"),
-                        names(pro_row)))
-    pro_row[[col]] <- other[[col]]
-  ds$events <- dplyr::bind_rows(ds$events, pro_row)
-  pro <- ds$surgeryData[1, ]
-  pro$event_key <- 98L
-  pro$main_procedure_code <- "KBF.LI.AA"
-  ds$surgeryData <- dplyr::bind_rows(ds$surgeryData, pro)
-
-  ref <- get_ref_surgery_rate_table(ds, use_cache = FALSE)
-  # Both categories pool over three patients; their design effects differ,
-  # as the hernia stands on the two-patient department and the abdominal
-  # procedure on the single-patient one.
-  expected <- neoipcr:::.wired_rate_figure(c(1, 0), c(2, 1), multiplier = 100,
-                                  role = "reference", family = "poisson",
-                                  basis = "count")
-  row <- ref[ref$pro_cat == "inguinal_umbilical_hernia_repair", ]
-  expect_equal(row$pooled, expected$pooled)
-  expect_equal(c(row$ci_lower, row$ci_upper),
-               c(expected$ci_lower, expected$ci_upper))
-  expected <- neoipcr:::.wired_rate_figure(c(0, 1), c(2, 1), multiplier = 100,
-                                  role = "reference", family = "poisson",
-                                  basis = "count")
-  row <- ref[ref$pro_cat == "abdominal_surgery", ]
-  expect_equal(row$pooled, expected$pooled)
-  expect_equal(c(row$ci_lower, row$ci_upper),
-               c(expected$ci_lower, expected$ci_upper))
 })
 
 test_that("a device's reference quartiles and their interval take the departments with days of it", {

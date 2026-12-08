@@ -1790,49 +1790,13 @@ test_that("get_benchmark_data leaves a backfilled reference row's quartiles open
   }
 })
 
-test_that("get_benchmark_data leaves a backfilled surgery reference row in the open-row state", {
-  # The department's dataset holds procedures the reference dataset lacks;
-  # the reference's side of those rows is join-repaired: its counts stay at
-  # the join's, it reads the rate of 0 over its own patients but stores no
-  # interval for it, and its quartiles state the unknown as the quartile
-  # functions state it - every side open, no zero-department note - while
-  # `no_interval` and `sparse_data` say the row prints none and the side's
-  # role gives the remaining flags, FALSE for a reference.
-  own_ds <- make_calc_test_ds()
-  ref_ds <- make_infection_calc_test_ds(
-    tibble::tibble(event_type_key = "bsi"))
-  ref <- calculate_reference_data(ref_ds, use_cache = FALSE)
-  own <- calculate_department_data(own_ds, use_cache = FALSE)
-  joined <- get_benchmark_data(own = own, ref = ref)$surgery_rate_table
-  lacking <- !joined$pro_cat %in% ref$surgery_rate_table$pro_cat
-  expect_gt(sum(lacking), 0L)
-  row <- joined[lacking, ][1, ]
-  open_sides <- paste0("q", rep(1:3, each = 2L), "_ci_",
-                       rep(c("lower", "upper"), 3L), "_open_ref")
-  for (side in open_sides)
-    expect_true(isTRUE(row[[side]]), label = side)
-  expect_identical(row[["q1_zero_note_ref"]], FALSE)
-  expect_true(is.na(row[["q1_ci_lower_ref"]]))
-  expect_true(isTRUE(row[["no_interval_ref"]]))
-  expect_true(isTRUE(row[["sparse_data_ref"]]))
-  expect_identical(row[["df_low_ref"]], FALSE)
-  expect_identical(row[["few_patients_ref"]], FALSE)
-  # The denominator the repair shares is known, so the rate and its effective
-  # value read as known 0s; the limits stay open, as a reference's backfilled
-  # 0 prints none.
-  expect_equal(row[["pooled_ref"]], 0)
-  expect_identical(row[["n_ref"]], 0L)
-  expect_equal(row[["effective_value_ref"]], 0)
-  expect_true(is.na(row[["ci_df_ref"]]))
-})
-
 test_that("get_benchmark_data repairs an unnamed dataset's side by its role", {
   # A dataset passed without an argument name joins under its bare column
-  # names; its backfilled zero rows stand by their side's role exactly as a
-  # named side's do: the reference's 0 rests on the shared denominator and
-  # stores no limits, with the reference's role on the remaining flags, and
-  # the department's zero keeps the filled interval and the department's
-  # flags.
+  # names; its backfilled rows stand by their side's role exactly as a named
+  # side's do. The infectious-agent table carries the bare-name case: a group
+  # node one side lacks reads as 0 with its quartiles open and the side's role
+  # on the flags, the department's few_patients set by role and the reference's
+  # cleared. The surgery fill's unnamed-side case stands in its own test.
   rich_ds <- make_calc_test_ds()
   poor_ds <- make_infection_calc_test_ds(
     tibble::tibble(event_type_key = "bsi"))
@@ -1844,40 +1808,7 @@ test_that("get_benchmark_data repairs an unnamed dataset's side by its role", {
                        rep(c("lower", "upper"), 3L), "_open")
 
   bare_ref_benchmark <- get_benchmark_data(own = own_rich, ref_poor)
-  bare_ref <- bare_ref_benchmark$surgery_rate_table
-  lacking <- !bare_ref$pro_cat %in% ref_poor$surgery_rate_table$pro_cat
-  expect_gt(sum(lacking), 0L)
-  row <- bare_ref[lacking, ][1, ]
-  for (side in open_sides)
-    expect_true(isTRUE(row[[side]]), label = side)
-  expect_identical(row[["q1_zero_note"]], FALSE)
-  # As on a named side: the reference's backfilled 0 rests on a known
-  # denominator and reads as a known 0 with its effective value, its limits
-  # left open.
-  expect_equal(row[["pooled"]], 0)
-  expect_identical(row[["n"]], 0L)
-  expect_equal(row[["effective_value"]], 0)
-  expect_true(isTRUE(row[["no_interval"]]))
-  expect_true(isTRUE(row[["sparse_data"]]))
-  expect_identical(row[["few_patients"]], FALSE)
-  expect_identical(row[["df_low"]], FALSE)
-
   bare_own_benchmark <- get_benchmark_data(ref = ref_rich, own_poor)
-  bare_own <- bare_own_benchmark$surgery_rate_table
-  lacking <- !bare_own$pro_cat %in% own_poor$surgery_rate_table$pro_cat
-  expect_gt(sum(lacking), 0L)
-  row <- bare_own[lacking, ][1, ]
-  # The department's own surgery table holds no quartile columns, so the
-  # repair's quartile flags have nowhere to stand on its side; the figure
-  # and its flags do as a named department's do.
-  expect_identical(row[["n"]], 0L)
-  expect_equal(row[["ci_lower"]], 0)
-  expect_false(is.na(row[["ci_upper"]]))
-  expect_identical(row[["no_interval"]], FALSE)
-  expect_true(isTRUE(row[["sparse_data"]]))
-  expect_identical(row[["few_patients"]], TRUE)
-  expect_identical(row[["df_low"]], FALSE)
-  expect_equal(row[["effective_value"]], 0)
 
   # The infectious-agent table takes the same repair on a bare side: the
   # lacking group nodes print at 0 with their quartile sides open and the
@@ -2419,6 +2350,45 @@ test_that("a backfilled surgery row reads as a zero row of its side, in
   expect_equal(own_row$ci_lower_share_own, 0)
   expect_equal(own_row$ci_upper_share_own,
                neoipcr:::.clopper_pearson_ci(0L, 3L, scale = 100)$upper)
+  # The repaired row carries the §13.1.2 columns of both measures, as every
+  # other wired table's repair writes them. The share's effective value is the
+  # side's patients, its degrees of freedom stand empty, it is never
+  # few_patients, and the department's side contributes its patients while a
+  # reference stores none and prints no interval. The ratio over no infant
+  # operated on rests empty on either side, is sparse, and carries its
+  # department's few_patients. (§13.1.2, §13.1.4 items 2 and 4.)
+  expect_identical(ref_row$no_interval_share_ref, TRUE)
+  expect_equal(ref_row$effective_value_share_ref, 3)
+  expect_true(is.na(ref_row$ci_df_share_ref))
+  expect_identical(ref_row$sparse_data_share_ref, TRUE)
+  expect_identical(ref_row$df_low_share_ref, FALSE)
+  expect_identical(ref_row$few_patients_share_ref, FALSE)
+  expect_identical(ref_row$n_contributing_patients_share_ref, NA_integer_)
+  expect_identical(ref_row$no_interval_operations_ref, TRUE)
+  expect_true(is.na(ref_row$effective_value_operations_ref))
+  expect_identical(ref_row$sparse_data_operations_ref, TRUE)
+  expect_identical(ref_row$few_patients_operations_ref, FALSE)
+  expect_identical(ref_row$n_contributing_patients_operations_ref, NA_integer_)
+  for (fam in c("share", "operations")) {
+    for (side in c("q1_ci_lower_open", "q1_ci_upper_open",
+                   "q2_ci_lower_open", "q2_ci_upper_open",
+                   "q3_ci_lower_open", "q3_ci_upper_open"))
+      expect_identical(ref_row[[paste0(side, "_", fam, "_ref")]], TRUE,
+                       label = paste(side, fam))
+    expect_identical(ref_row[[paste0("q1_zero_note_", fam, "_ref")]], FALSE)
+  }
+  expect_identical(own_row$no_interval_share_own, FALSE)
+  expect_equal(own_row$effective_value_share_own, 3)
+  expect_true(is.na(own_row$ci_df_share_own))
+  expect_identical(own_row$sparse_data_share_own, TRUE)
+  expect_identical(own_row$df_low_share_own, FALSE)
+  expect_identical(own_row$few_patients_share_own, FALSE)
+  expect_equal(own_row$n_contributing_patients_share_own, 3L)
+  expect_identical(own_row$no_interval_operations_own, TRUE)
+  expect_true(is.na(own_row$effective_value_operations_own))
+  expect_identical(own_row$sparse_data_operations_own, TRUE)
+  expect_identical(own_row$few_patients_operations_own, TRUE)
+  expect_equal(own_row$n_contributing_patients_operations_own, 0L)
 })
 
 

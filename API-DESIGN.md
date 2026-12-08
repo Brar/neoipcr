@@ -249,7 +249,7 @@ The four main classes span two shapes: dataset lists (`neoipcr_ds`, `neoipcr_rep
 
 **Shape**: tibble (a single result table, not a dataset list).
 
-**Columns** (§13.9.3; the dataset edition holds the first ten, the reference edition all thirty):
+**Columns** (§13.9.3; the dataset edition holds the measures and their §13.1.2 flag columns, the reference edition adds the departments' quartiles, their intervals, and their open sides):
 
 | Column | Type | Semantics |
 |---|---|---|
@@ -261,12 +261,20 @@ The four main classes span two shapes: dataset lists (`neoipcr_ds`, `neoipcr_rep
 | `ci_lower_share`, `ci_upper_share` | double | 95 % Clopper-Pearson interval of the share, on the effective counts of §13.1.4. |
 | `pooled_operations` | double | Operations per patient operated on. |
 | `ci_lower_operations`, `ci_upper_operations` | double | 95 % gamma interval of the ratio, on the effective counts of §13.1.4; the lower limit never prints below one operation, an open side staying `NA`. |
+| `no_interval_share`, `no_interval_operations` | logical | Whether the measure prints no interval (a reference's pooled 0, 100%, or single-department figure, an impossible share, or a design effect none can estimate). |
+| `effective_value_share`, `effective_value_operations` | double | The §13.1.2 effective number the sparse flag tests — the share its patients over the effect the interval divides by (its raw patients in the dataset edition, each counted once), the ratio its operations over that effect. |
+| `ci_df_share`, `ci_df_operations` | double | Degrees of freedom behind the interval; `NA` where no design effect lies behind it (a dataset share, a fallback, or a non-estimable reference effect). |
+| `sparse_data_`, `df_low_`, `few_patients_`, `n_contributing_patients_` + `share`/`operations` | logical / integer | The §13.1.2 flags per measure: sparse (no interval or effective number below 16), the design effect below 8, fewer than 9 patients operated on (never for the share, whose patients are counted once, nor for a reference), and the patients a dataset's own figure contributes (`NA` for a pooled figure). |
 | `q1_share`, `q2_share`, `q3_share` | double | The operating departments' quartiles of the share, in per cent (NA where the display test of §13.1.4 is not met). |
 | `q1_ci_lower_share`, `q1_ci_upper_share`, …, `q3_ci_upper_share` | double | Order-statistic 95 % interval of each quartile (§13.1.4 item 1). |
+| `q1_ci_lower_open_share` … `q3_ci_upper_open_share`, `q1_zero_note_share` | logical | Whether each share-quartile side is open (its limit `NA`), and the Q1 zero-note, per §13.1.4. |
 | `quartile_departments_share` | integer | Departments entering the share's quartiles. |
+| `entering_departments_share`, `zero_departments_share` | integer | The note's two counts (§13.1.4 item 1): departments entering the share's interval with a positive denominator, and of those those with none of its events; `q1_zero_note_share` prints them. |
 | `q1_operations`, `q2_operations`, `q3_operations` | double | The quartile departments' quartiles of the operations per patient operated on. |
 | `q1_ci_lower_operations`, `q1_ci_upper_operations`, …, `q3_ci_upper_operations` | double | Order-statistic 95 % interval of each quartile, the lower limits cut at one operation. |
+| `q1_ci_lower_open_operations` … `q3_ci_upper_open_operations`, `q1_zero_note_operations` | logical | Whether each operations-quartile side is open (its limit `NA`), and the Q1 zero-note. |
 | `quartile_departments_operations` | integer | Departments entering the operations' quartiles. |
+| `entering_departments_operations`, `zero_departments_operations` | integer | The note's two counts (§13.1.4 item 1): departments entering the operations' interval with a positive denominator, and of those those with no operation; `q1_zero_note_operations` prints them. |
 
 **Invariants**:
 

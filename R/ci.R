@@ -991,16 +991,20 @@ bootstrap_quantile_ci <- function(events, exposure,
 #'
 #' The sparse-data flag marks a figure whose effective count, effective
 #' count of days or effective denominator falls below the threshold - below
-#' 16 independent events a count's relative standard error exceeds 25% -
-#' and always marks a figure that has no interval: a pooled 0, a pooled
-#' share of 100%, a pooled figure from fewer than 2 departments and a share
-#' whose days exceed its denominator. The degrees-of-freedom flag marks a
-#' figure whose own design effect, or a pooled interval, rests below 8
-#' degrees of freedom. The few-patients flag marks a department's figure to
-#' which fewer than 9 patients contribute a positive denominator of the row,
-#' whatever design effect it takes; a share whose denominator counts the
-#' patients once carries the flag on its effective denominator alone, which
-#' already falls below 16 with fewer than 16 patients.
+#' 16 independent events a count's relative standard error exceeds 25% - and
+#' marks a figure that has no interval - a pooled 0, a pooled share of 100%, a
+#' pooled figure from fewer than 2 departments, and a share whose days exceed
+#' its denominator - sparse whenever it passes that `no_interval`, except the
+#' mean days per exposed patient, which always print without an interval and
+#' instead take their flag from the effective number of the exposed patients
+#' (a `no_interval` they leave to their caller and do not pass here), so a mean
+#' over 16 effective exposed patients or more is not sparse. The
+#' degrees-of-freedom flag marks a figure whose own design effect, or a pooled
+#' interval, rests below 8 degrees of freedom. The few-patients flag marks a
+#' department's figure to which fewer than 9 patients contribute a positive
+#' denominator of the row, whatever design effect it takes; a share whose
+#' denominator counts the patients once carries the flag on its effective
+#' denominator alone, which already falls below 16 with fewer than 16 patients.
 #'
 #' @param effective_value Numeric scalar or `NULL`. The count, days or
 #'   denominator divided by the design effect the figure's interval takes;

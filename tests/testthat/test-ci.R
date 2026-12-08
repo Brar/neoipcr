@@ -1114,6 +1114,12 @@ test_that(".figure_flags marks the effective value below 16, never at 16", {
   expect_true(neoipcr:::.figure_flags(effective_value = 0)$sparse_data)
   # The threshold is configurable; 16 is its default.
   expect_false(neoipcr:::.figure_flags(effective_value = 15.999, threshold = 10)$sparse_data)
+  # Raising the threshold past a count makes that count sparse. The surgery
+  # table's backfilled own zero derives its sparse flag from .figure_flags()
+  # rather than a literal, so this configurable threshold — not a second
+  # hard-coded 16 — is the bar the backfill will ride.
+  expect_false(neoipcr:::.figure_flags(effective_value = 16, threshold = 16)$sparse_data)
+  expect_true(neoipcr:::.figure_flags(effective_value = 16, threshold = 20)$sparse_data)
   # A value given but missing proves nothing; one not given leaves nothing
   # for the flag to test.
   expect_true(neoipcr:::.figure_flags(effective_value = NA_real_)$sparse_data)

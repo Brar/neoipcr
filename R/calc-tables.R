@@ -1633,23 +1633,52 @@ get_antibiotic_utilization_table <- function(
   share_join <- r[c("pro_cat", "n_patients_operated", "n_patients")] |>
     dplyr::left_join(share_effects, by = "pro_cat", na_matches = "na") |>
     dplyr::rename(n_op = "n_patients_operated", n_pat = "n_patients") |>
-    dplyr::select("n_op", "n_pat", "ok", "effect")
+    dplyr::select("n_op", "n_pat", "ok", "effect", "df")
   share_bounds <- purrr::pmap(
     share_join,
-    function(n_op, n_pat, ok, effect) {
-      # A row the risk population does not know has no denominator at
-      # all, and no share is taken over nothing: its share stands
+    function(n_op, n_pat, ok, effect, df) {
+      # A row whose risk population is empty has no patients over which to
+      # take a share, and no share is taken over nothing: its share stands
       # empty. A row whose count of infants operated on exceeds its patients holds
       # counts that cannot both be true of one population, and a share
       # over it has no interval: the Clopper-Pearson bound is a bound
       # for a part over its whole.
-      if (is.na(n_pat) || n_pat == 0L || n_op > n_pat ||
-          (reference && !isTRUE(ok)))
-        return(tibble::tibble(ci_lower_share = NA_real_,
-                              ci_upper_share = NA_real_))
-      d <- if (reference) effect else 1
-      ci <- .clopper_pearson_ci(n_op / d, n_pat / d, scale = 100)
-      tibble::tibble(ci_lower_share = ci$lower, ci_upper_share = ci$upper)
+      no_interval <- n_pat == 0L || n_op > n_pat ||
+        (reference && !isTRUE(ok))
+      # The design effect the share's interval divides by: the departments'
+      # for a reference's pooled share, none for a department's own share,
+      # whose patients are their own clusters at an effect of 1 (item 4).
+      divide <- if (reference && isTRUE(ok)) effect else 1
+      if (no_interval) {
+        ci_lower <- NA_real_
+        ci_upper <- NA_real_
+      } else {
+        ci <- .clopper_pearson_ci(n_op / divide, n_pat / divide, scale = 100)
+        ci_lower <- ci$lower
+        ci_upper <- ci$upper
+      }
+      # The share is flagged on its effective denominator (any other share,
+      # §13.1.2): the patients over the effect the interval divides by, which
+      # a 0 share still rides. A department's own share tests its raw patients,
+      # counting each once, so it is never few_patients; a reference's rests on
+      # the departments and stores no contributing patients.
+      effective_value <- if (n_pat == 0L) NA_real_ else n_pat / divide
+      flags <- .figure_flags(
+        effective_value = effective_value,
+        df = if (reference) df else NA_real_,
+        n_patients = if (reference) NULL else n_pat,
+        counts_patients_once = TRUE,
+        no_interval = no_interval)
+      tibble::tibble(
+        ci_lower_share = ci_lower, ci_upper_share = ci_upper,
+        no_interval_share = no_interval,
+        effective_value_share = effective_value,
+        ci_df_share = if (reference) df else NA_real_,
+        sparse_data_share = flags$sparse_data,
+        df_low_share = flags$df_low,
+        few_patients_share = flags$few_patients,
+        n_contributing_patients_share =
+          if (reference) NA_integer_ else as.integer(n_pat))
     })
   operations_join <- r[c("pro_cat", "n_patients_operated", "n_operations")] |>
     dplyr::left_join(
@@ -1663,27 +1692,78 @@ get_antibiotic_utilization_table <- function(
   operations_bounds <- purrr::pmap(
     operations_join,
     function(n_op, n_ops, effect_ok, effect, effect_df) {
+      # A row none of its clusters operates on makes no ratio: no patient
+      # stands as a denominator, so no figure or flag rests on nothing.
       if (n_op == 0L)
-        return(tibble::tibble(ci_lower_operations = NA_real_,
-                              ci_upper_operations = NA_real_))
+        return(tibble::tibble(
+          ci_lower_operations = NA_real_, ci_upper_operations = NA_real_,
+          no_interval_operations = TRUE,
+          effective_value_operations = NA_real_,
+          ci_df_operations = NA_real_,
+          sparse_data_operations = TRUE,
+          df_low_operations = FALSE,
+          few_patients_operations = !reference,
+          n_contributing_patients_operations =
+            if (reference) NA_integer_ else 0L))
       # The fallback of one effective operation per patient operated on
       # (item 4): the design effect that leaves the effective operations
       # at the patients' number.
       d <- n_ops / n_op
+      ci_df <- NA_real_
       if (reference) {
-        if (!isTRUE(effect_ok))
-          return(tibble::tibble(ci_lower_operations = NA_real_,
-                                ci_upper_operations = NA_real_))
+        if (!isTRUE(effect_ok)) {
+          # A pooled ratio whose departments leave no estimable effect stands
+          # with no interval, flagged, over its raw count (§13.1.4 item 2).
+          flags <- .figure_flags(effective_value = as.numeric(n_ops),
+                                 df = effect_df, no_interval = TRUE)
+          return(tibble::tibble(
+            ci_lower_operations = NA_real_, ci_upper_operations = NA_real_,
+            no_interval_operations = TRUE,
+            effective_value_operations = as.numeric(n_ops),
+            ci_df_operations = effect_df,
+            sparse_data_operations = flags$sparse_data,
+            df_low_operations = flags$df_low,
+            few_patients_operations = FALSE,
+            n_contributing_patients_operations = NA_integer_))
+        }
         d <- effect
+        ci_df <- effect_df
       } else if (isTRUE(effect_ok)) {
-        # Item 4: below 8 degrees of freedom the figure takes the larger
-        # of the fallback and its own, so no interval falls below the
-        # figure's own estimate; at 8 or more it keeps its own.
-        d <- if (.df_below8(effect_df)) max(d, effect) else effect
+        # Item 4: below 8 degrees of freedom the figure takes the larger of
+        # the fallback and its own, so no interval falls below the figure's
+        # own estimate; at 8 or more it keeps its own. Only the divisor the
+        # interval takes changes here; the flag of §13.1.2 still tests the
+        # figure's own degrees of freedom, which the reference to effect_df
+        # below keeps whatever effect the interval takes.
+        if (!.df_below8(effect_df) || d < effect) {
+          d <- effect
+          ci_df <- effect_df
+        }
       }
       ci <- .gamma_rate_ci(n_ops / d, n_op / d, multiplier = 1)
-      tibble::tibble(ci_lower_operations = ci$lower,
-                     ci_upper_operations = ci$upper)
+      # The ratio is flagged on the count its interval takes (§13.1.2): the
+      # operations over the divisor d the interval divides by, so the flag
+      # and the interval never rest on different counts. The flag tests the
+      # figure's own design-effect degrees of freedom whatever the interval
+      # takes, while the stored ci_df_operations keeps the taken effect's. A
+      # department's own row also tests its patients operated on for
+      # few_patients.
+      effective_value <- n_ops / d
+      flags <- .figure_flags(
+        effective_value = effective_value,
+        df = if (isTRUE(effect_ok)) effect_df else NA_real_,
+        n_patients = if (reference) NULL else n_op,
+        no_interval = FALSE)
+      tibble::tibble(
+        ci_lower_operations = ci$lower, ci_upper_operations = ci$upper,
+        no_interval_operations = FALSE,
+        effective_value_operations = effective_value,
+        ci_df_operations = ci_df,
+        sparse_data_operations = flags$sparse_data,
+        df_low_operations = flags$df_low,
+        few_patients_operations = flags$few_patients,
+        n_contributing_patients_operations =
+          if (reference) NA_integer_ else as.integer(n_op))
     })
 
   r <- r |>
@@ -1709,15 +1789,26 @@ get_antibiotic_utilization_table <- function(
 .surgery_quartile_family <- function(entering, pooled, fam, multiplier,
                                       minimum) {
   quartiles <- .department_quartiles(
-    entering, pooled, by = "pro_cat", scale = multiplier, type = "none",
+    entering, pooled, by = "pro_cat", scale = multiplier,
     denominator = "count") |>
-    dplyr::select(-tidyselect::matches("_ci_(lower|upper)$"))
+    dplyr::select(
+      "pro_cat", "q1", "q2", "q3", "quartile_departments",
+      "zero_departments", "entering_departments")
   entering_by_row <- split(
     entering[, c("events", "denominator")], entering$pro_cat)
   hidden <- tibble::tibble(
     q1_ci_lower = NA_real_, q1_ci_upper = NA_real_,
     q2_ci_lower = NA_real_, q2_ci_upper = NA_real_,
-    q3_ci_lower = NA_real_, q3_ci_upper = NA_real_)
+    q3_ci_lower = NA_real_, q3_ci_upper = NA_real_,
+    q1_ci_lower_open = TRUE, q1_ci_upper_open = TRUE,
+    q2_ci_lower_open = TRUE, q2_ci_upper_open = TRUE,
+    q3_ci_lower_open = TRUE, q3_ci_upper_open = TRUE,
+    q1_zero_note = FALSE)
+  stored <- c("q1_ci_lower", "q1_ci_upper", "q2_ci_lower", "q2_ci_upper",
+              "q3_ci_lower", "q3_ci_upper",
+              "q1_ci_lower_open", "q1_ci_upper_open", "q2_ci_lower_open",
+              "q2_ci_upper_open", "q3_ci_lower_open", "q3_ci_upper_open",
+              "q1_zero_note")
   cis <- purrr::pmap(
     list(
       shown = quartiles$q1,
@@ -1730,19 +1821,19 @@ get_antibiotic_utilization_table <- function(
         return(hidden)
       ci <- .order_statistic_quartile_ci(
         d$events, d$denominator, multiplier = multiplier)
-      hidden[c("q1_ci_lower", "q1_ci_upper", "q2_ci_lower", "q2_ci_upper",
-                "q3_ci_lower", "q3_ci_upper")] <-
-        ci[c("q1_ci_lower", "q1_ci_upper", "q2_ci_lower", "q2_ci_upper",
-             "q3_ci_lower", "q3_ci_upper")]
+      hidden[stored] <- ci[stored]
       hidden
     })
   # The family token stands last in the point, interval and entering-count
   # names, ahead of a benchmark's `_own` or `_ref` suffix, so `q1` becomes
-  # `q1_share`, its interval `q1_ci_lower_share`, and the entering count
-  # `quartile_departments_share`.
+  # `q1_share`, its interval `q1_ci_lower_share`, the entering count
+  # `quartile_departments_share`, and the note's counts
+  # `zero_departments_share` and `entering_departments_share`; the two
+  # families bound side by side cannot share one name.
   fam_name <- function(nm) {
     dplyr::case_when(
-      nm == "quartile_departments" | grepl("^q[123]", nm) ~
+      nm %in% c("quartile_departments", "zero_departments",
+                "entering_departments") | grepl("^q[123]", nm) ~
         paste0(nm, "_", fam),
       .default = nm)
   }
@@ -1775,8 +1866,17 @@ get_antibiotic_utilization_table <- function(
 #'
 #' @returns A tibble with the columns `pro_cat`, `n_patients`,
 #'  `n_patients_operated`, `n_operations`, `pooled_share`, `ci_lower_share`,
-#'  `ci_upper_share`, `pooled_operations`, `ci_lower_operations` and
-#'  `ci_upper_operations`.
+#'  `ci_upper_share`, `pooled_operations`, `ci_lower_operations`, and
+#'  `ci_upper_operations`; and, for each measure and suffixed `_share` or
+#'  `_operations`, the effective number its flag tests
+#'  (`effective_value_share`, `effective_value_operations`), the degrees of
+#'  freedom behind its interval (`ci_df_share`, `ci_df_operations`, `NA` where
+#'  no design effect lies behind it), whether it prints none
+#'  (`no_interval_share`, `no_interval_operations`), and the §13.1.2 flags
+#'  `sparse_data`, `df_low`, `few_patients`, and `n_contributing_patients`. The
+#'  share counts its patients once, so it is never `few_patients` and its
+#'  effective number is its patients; the ratio tests its patients operated on
+#'  for `few_patients` and reports them as its contributing patients.
 #' @export
 get_surgery_rate_table <- function(x, use_cache = TRUE) {
   check_neoipcr_ds(x)
@@ -1791,7 +1891,7 @@ get_surgery_rate_table <- function(x, use_cache = TRUE) {
   # for the dataset is served even when its events lack the pair.
   assert_hierarchy_pair(x, fn_name = "get_surgery_rate_table")
 
-  .surgery_rate_measures(x, reference = FALSE, use_cache = use_cache) |>
+  r <- .surgery_rate_measures(x, reference = FALSE, use_cache = use_cache) |>
     add_class("neoipcr_tbl_sr") |>
     cache(x, cache_key)
   r
@@ -1821,15 +1921,24 @@ get_surgery_rate_table <- function(x, use_cache = TRUE) {
 #'  neoipcr_ds object
 #' @param use_cache Use the cache. Ignored if ref is a neoipcr_ref_ds object
 #'
-#' @returns A table containing the reference's surgery measures and, per
+#' @returns A table containing the reference's surgery measures with the §13.1.2
+#'  flag and effective-number columns of both - the pooled figure's degrees of
+#'  freedom (`ci_df_share`, `ci_df_operations`, `NA` where no design effect lies
+#'  behind it), its effective number (`effective_value_share`,
+#'  `effective_value_operations`), whether it prints no interval, and the flags
+#'  `sparse_data`, `df_low`, `few_patients` (never for a reference), and
+#'  `n_contributing_patients` (which a pooled figure does not store) - and, per
 #'  measure, the departments' quartiles `q1_share` to `q3_share` and
 #'  `q1_operations` to `q3_operations` with their intervals
 #'  `q1_ci_lower_share` to `q3_ci_upper_share` and
-#'  `q1_ci_lower_operations` to `q3_ci_upper_operations`, which stand
-#'  empty where a row shows no quartiles, and the number of entering
-#'  departments `quartile_departments_share` and
-#'  `quartile_departments_operations`, which a row states whether its
-#'  quartiles show or not.
+#'  `q1_ci_lower_operations` to `q3_ci_upper_operations`, each open side `NA`
+#'  with its flag among `q1_ci_lower_open_share` to
+#'  `q3_ci_upper_open_operations` standing `TRUE` and the `q1_zero_note_share`
+#'  and `q1_zero_note_operations`, which together stand empty where a row shows
+#'  no quartiles; and the entering and zero department counts the note names,
+#'  `quartile_departments_share`, `entering_departments_share`,
+#'  `zero_departments_share`, and their `..._operations` counterparts, which a
+#'  row states whether its quartiles show or not.
 #' @export
 get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
   check_neoipcr_ds_or_ref_ds(ref)

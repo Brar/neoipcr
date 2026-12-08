@@ -1073,10 +1073,82 @@ get_benchmark_data <- function(...) {
           tbl[[share_col]][zero] <- 0
           if (n_pat_col %in% names(tbl))
             tbl[[n_pat_col]][zero] <- denominators$n_patients[[d_col]]
+          # The repaired row takes the §13.1.2 columns of both measures that
+          # every other wired table's repair writes, as the builders give them
+          # for a 0 over the side's patients. The share counts each patient
+          # once at an effect of 1, so its effective value is its patients, its
+          # degrees of freedom stand empty, it is never few_patients, and a
+          # department's side contributes its patients while a reference stores
+          # none. The ratio rests on no infant operated on, a figure over no
+          # denominator: it prints no interval, its effective value stands
+          # empty, it is sparse, and its contributing count is the 0 operations
+          # on a department and unknown on a reference. Its quartiles, where the
+          # reference edition carries them, are open on every side with the
+          # zero-note off (§13.1.2, §13.1.4 items 2 and 4).
+          pat_val <- if (n_pat_col %in% names(tbl))
+            denominators$n_patients[[d_col]] else NA_real_
+          if (paste0("effective_value_share", sfx) %in% names(tbl))
+            tbl[[paste0("effective_value_share", sfx)]][zero] <- pat_val
+          if (paste0("ci_df_share", sfx) %in% names(tbl))
+            tbl[[paste0("ci_df_share", sfx)]][zero] <- NA_real_
+          if (paste0("df_low_share", sfx) %in% names(tbl))
+            tbl[[paste0("df_low_share", sfx)]][zero] <- FALSE
+          if (paste0("few_patients_share", sfx) %in% names(tbl))
+            tbl[[paste0("few_patients_share", sfx)]][zero] <- FALSE
+          if (paste0("effective_value_operations", sfx) %in% names(tbl))
+            tbl[[paste0("effective_value_operations", sfx)]][zero] <- NA_real_
+          if (paste0("ci_df_operations", sfx) %in% names(tbl))
+            tbl[[paste0("ci_df_operations", sfx)]][zero] <- NA_real_
+          if (paste0("no_interval_operations", sfx) %in% names(tbl))
+            tbl[[paste0("no_interval_operations", sfx)]][zero] <- TRUE
+          if (paste0("sparse_data_operations", sfx) %in% names(tbl))
+            tbl[[paste0("sparse_data_operations", sfx)]][zero] <- TRUE
+          if (paste0("df_low_operations", sfx) %in% names(tbl))
+            tbl[[paste0("df_low_operations", sfx)]][zero] <- FALSE
+          if (paste0("few_patients_operations", sfx) %in% names(tbl))
+            tbl[[paste0("few_patients_operations", sfx)]][zero] <-
+              !is_reference[[j]]
+          if (paste0("n_contributing_patients_operations", sfx) %in% names(tbl))
+            tbl[[paste0("n_contributing_patients_operations", sfx)]][zero] <-
+              if (is_reference[[j]]) NA_integer_ else 0L
+          for (open_base in c("q1_ci_lower_open", "q1_ci_upper_open",
+                              "q2_ci_lower_open", "q2_ci_upper_open",
+                              "q3_ci_lower_open", "q3_ci_upper_open"))
+            for (measure in c("_share", "_operations")) {
+              open_col <- paste0(open_base, measure, sfx)
+              if (open_col %in% names(tbl))
+                tbl[[open_col]][zero] <- TRUE
+            }
+          for (measure in c("_share", "_operations")) {
+            note_col <- paste0("q1_zero_note", measure, sfx)
+            if (note_col %in% names(tbl))
+              tbl[[note_col]][zero] <- FALSE
+          }
           if (!is_reference[[j]]) {
             tbl[[lo_col]][zero] <- 0
             tbl[[hi_col]][zero] <- .clopper_pearson_ci(
               0L, denominators$n_patients[[d_col]], scale = 100)$upper
+            if (paste0("no_interval_share", sfx) %in% names(tbl))
+              tbl[[paste0("no_interval_share", sfx)]][zero] <- FALSE
+            if (paste0("sparse_data_share", sfx) %in% names(tbl))
+              # The sparse flag rides the same configurable threshold the
+              # engine's own rows take (.figure_flags()), never a second
+              # literal that would drift when that threshold is set. The
+              # share counts each patient once, so it is never few_patients.
+              tbl[[paste0("sparse_data_share", sfx)]][zero] <- .figure_flags(
+                effective_value = pat_val,
+                counts_patients_once = TRUE)$sparse_data
+            if (paste0("n_contributing_patients_share", sfx) %in% names(tbl))
+              tbl[[paste0("n_contributing_patients_share", sfx)]][zero] <-
+                as.integer(pat_val)
+          } else {
+            if (paste0("no_interval_share", sfx) %in% names(tbl))
+              tbl[[paste0("no_interval_share", sfx)]][zero] <- TRUE
+            if (paste0("sparse_data_share", sfx) %in% names(tbl))
+              tbl[[paste0("sparse_data_share", sfx)]][zero] <- TRUE
+            if (paste0("n_contributing_patients_share", sfx) %in% names(tbl))
+              tbl[[paste0("n_contributing_patients_share", sfx)]][zero] <-
+                NA_integer_
           }
           output$surgery_rate_table <- tbl
         }
