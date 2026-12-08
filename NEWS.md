@@ -22,11 +22,13 @@ section above it for the next changes.
   tables of the density of infections with resistant infectious agents
   carry an entry per row (`abr`, `row`) beside the whole-table one,
   subtracting the departments whose applicable detections of the row hold no
-  recorded result (§13.8.5). The slot
-  counts and names no department; a `withhold_cells()` coordinate blanks an
-  entry's whole pair or, with part `n_patients`, the number of patients
-  alone, so a report can state its departments while withholding its
-  patients. No benchmark joins it.
+  recorded result (§13.8.5). The slot names no department and neither
+  number lists departments or patients; a `withhold_cells()` coordinate
+  blanks an entry's whole pair or, with part `n_patients`, the number of
+  patients alone, so a report can state its departments while withholding
+  its patients. No benchmark joins the counts into a compared table;
+  `get_benchmark_data()` carries the reference's frame unjoined under its
+  name, withheld marks included.
 * The incidence-density table now carries the sepsis/BSI and the NEC by kind.
   The rows `bsi_recognized`, `bsi_commensal`, and `bsi_clinical` divide the
   sepsis by its blood culture and by the infectious agent its own slots name:

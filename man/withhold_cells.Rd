@@ -36,8 +36,11 @@ coordinate (empty \code{part}) blanks the named row's every measure; a part
 coordinate blanks the one measure it names. A figure keeps its x column: the
 report draws the axes under the withheld curve. A part mark on a count leaves
 that count recoverable from the row's remaining figures, since a part names
-one measure; the withholding rules withhold a whole row, not one measure, so
-this recovery is not a leak. \code{get_benchmark_data()} keeps a withheld
-reference row figureless, so its count is never read as the zero of a row the
-reference lacks.
+one measure; the withholding rules mark whole rows, not one measure, so this
+recovery is not a leak. The contributors' entries of §13.1.6 are the case a
+part mark is the rule for: §13.11.2 gives a Partner Report the reference's
+departments without its patients, so \code{n_patients} alone is marked, and the
+entry holds no other figure to recover it from. \code{get_benchmark_data()} keeps
+a withheld reference row figureless, so its count is never read as the zero
+of a row the reference lacks.
 }

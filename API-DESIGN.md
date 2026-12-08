@@ -223,7 +223,7 @@ The four main classes span two shapes: dataset lists (`neoipcr_ds`, `neoipcr_rep
 
 **Constructor site**: the `structure(..., class = c("neoipcr_ref_ds", "neoipcr_rep_ds", "list"))` call of `calculate_reference_data()` in [R/calc-api.R](R/calc-api.R). **Inherits from `neoipcr_rep_ds`.**
 
-**Shape**: same member structure as `neoipcr_rep_ds` with additional quartile statistics.
+**Shape**: same member structure as `neoipcr_rep_ds` with additional quartile statistics and the `table_contributors` slot (§13.1.6).
 
 **Delta from §4.2**:
 
@@ -232,6 +232,7 @@ The four main classes span two shapes: dataset lists (`neoipcr_ds`, `neoipcr_rep
 - `secondary_bsi_rate_table` gains `followup_q1` / `followup_q2` / `followup_q3`, the quartiles of the departments' shares of infections followed up, over the departments with at least 5 infections of the type, `NA` with fewer than 5 such departments.
 - `infectious_agent_detection_rate_per_inf_type_table` also gains the departments' quartiles of the share tested, `tested_q1` / `tested_q2` / `tested_q3`, with their bootstrap intervals (`tested_q1_ci_lower` and so on) and `tested_quartile_departments`, all `NA` for `bsi`. Each share's quartiles follow the rule of §13.1.1 over the share's own denominator, a department entering with at least 5 infections in it, at 0 without the share's events.
 - `metadata$dataset_options$department_filter` is the marker `"applied"` (or `NULL` for an empty filter), never the department codes; the emitted copy is asserted to name no department. `validationSummary` and `reconciliationSummary` are carried as in §4.2.
+- The reference dataset carries the slot `table_contributors`: one entry per pooled table with the number of its contributing departments (`n_departments`) and patients (`n_patients`), per-row entries (`abr`, `row`) for the two density tables of §13.8.5, and nothing else — §13.1.6 gives the counting rules, and the slot names no department. `withhold_cells()` blanks an entry whole or its `n_patients` alone; `get_benchmark_data()` carries the reference's frame unjoined under the dataset's name.
 
 **Invariants** (in addition to §4.2):
 
@@ -1515,8 +1516,10 @@ names no department, and its rows are keyed by `table`, `abr`, and `row`; a repo
 the patients (§13.11.2) marks the row with a coordinate whose part is `n_patients`, which blanks that number alone; a
 coordinate naming `table` alone reaches every entry of that table, and one naming `abr` and `row` with it narrows to
 the single entry.
-The slot takes no row of `metadata$rate_definitions` (§13.1.7): its counts describe the tables beside it and join no
-benchmark.
+The slot takes no row of `metadata$rate_definitions` (§13.1.7): its counts describe the tables beside it, and
+`get_benchmark_data()` joins them into no table — it carries the reference's frame as it stands, under the dataset's
+name and after the withheld blanking, so a Partner Report can state the reference's contributors beside the compared
+figures even where the reference withholds their patients (§13.11.2).
 
 #### §13.1.7. Version of the Rate Definitions
 

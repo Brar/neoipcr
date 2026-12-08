@@ -12,7 +12,13 @@
 #' existed; a summary of another shape is refused. `withheld` is the dataset's
 #' index of the cells its report withholds — the rows, counts, figures, and
 #' numbers of patients it does not print — named by coordinate and never by
-#' value; a dataset as calculated carries it empty.
+#' value; a dataset as calculated carries it empty. `table_contributors`
+#' counts who fed the pooled tables' figures (API design §13.1.6): one entry
+#' per pooled table, keyed `table`, the table's slot, and — for the two
+#' density tables of §13.8.5, which count per row — `abr`, the resistance
+#' category, and `row`, the table's row, all `NA` on a table's own entry;
+#' the measures are `n_departments` and `n_patients`, and no entry names a
+#' department.
 #'
 #' The dataset must have been imported with `include_department`,
 #' `include_patient`, and `include_enrollment` not `"no"` and with
@@ -55,8 +61,9 @@
 #' the release of the list (`version`, `commit`) and the `layout` of the
 #' tables whose rows are infectious agents, and `metadata$neoipcr_version`
 #' the version of neoipcr that calculated the result. The stamps do not
-#' reach the `table_contributors` counts (API design §13.1.6), which join
-#' no benchmark.
+#' reach the `table_contributors` counts (API design §13.1.6): they define
+#' no rate, join no benchmark table, and `get_benchmark_data()` carries them
+#' unjoined beside the joined figures (API design §13.11.2).
 #'
 #' @param x The neoipcr_ds object containing the data
 #' @param use_cache Use the cache
@@ -639,7 +646,13 @@ calculate_department_data <- function(x, use_cache = TRUE) {
 #'  the index; a dataset that withholds nothing contributes no entry, so the
 #'  slot serializes to `[]` when no dataset suppresses a cell and to an object
 #'  keyed by dataset name otherwise, as `validationSummary` and
-#'  `reconciliationSummary` do. `not_comparable` holds one row per table and
+#'  `reconciliationSummary` do. `table_contributors` holds a dataset's
+#'  contributors' entries (API design §13.1.6) under its name, carried
+#'  unjoined and with their withholding marks, since §13.11.2 gives a Partner
+#'  Report the reference's contributors without their patients where it
+#'  withholds their number; only a reference dataset has the slot, so the
+#'  others contribute no entry, and it serializes to `[]` where no dataset
+#'  contributes one. `not_comparable` holds one row per table and
 #'  dataset not joined: `table`, the table's slot, and `dataset`, the dataset's
 #'  name.
 #' @export
@@ -657,6 +670,7 @@ get_benchmark_data <- function(...) {
     validationSummary = list(),
     reconciliationSummary = list(),
     withheld = list(),
+    table_contributors = list(),
     not_comparable = .benchmark_not_comparable(comparable, ds_names))
   suffixes = ds_names |>
     sapply(\(x)ifelse(x=="",x,paste0("_",x)), USE.NAMES = FALSE)
@@ -732,6 +746,16 @@ get_benchmark_data <- function(...) {
     # are blanked here, so they join as missing and stay missing rather than
     # turning into a measure the dataset never reported.
     ds <- .withheld_blank_index(ds, ds[["withheld"]])
+
+    # The contributors' counts (§13.1.6) ride under the dataset's name too,
+    # after the blanking so their marks ride with them: §13.11.2 gives the
+    # Partner Report the reference's contributors without their patients where
+    # it withholds their number. They join no table — a number of contributors
+    # is a count, not a figure to compare across datasets — so the entry is
+    # carried as it stands, and only the reference dataset has one.
+    contributors <- ds[["table_contributors"]]
+    if (!is.null(contributors) && nrow(contributors) > 0L)
+      output$table_contributors[[ds_name]] <- contributors
 
     # The counts: one row, a column per count and dataset.
     for (slot in c("n_departments", "n_surgical_departments", "n_patients",
@@ -1524,10 +1548,13 @@ pretty_names.neoipcr_tbl_sr_ref <- function(x, ...) {
 #' coordinate blanks the one measure it names. A figure keeps its x column: the
 #' report draws the axes under the withheld curve. A part mark on a count leaves
 #' that count recoverable from the row's remaining figures, since a part names
-#' one measure; the withholding rules withhold a whole row, not one measure, so
-#' this recovery is not a leak. `get_benchmark_data()` keeps a withheld
-#' reference row figureless, so its count is never read as the zero of a row the
-#' reference lacks.
+#' one measure; the withholding rules mark whole rows, not one measure, so this
+#' recovery is not a leak. The contributors' entries of §13.1.6 are the case a
+#' part mark is the rule for: §13.11.2 gives a Partner Report the reference's
+#' departments without its patients, so `n_patients` alone is marked, and the
+#' entry holds no other figure to recover it from. `get_benchmark_data()` keeps
+#' a withheld reference row figureless, so its count is never read as the zero
+#' of a row the reference lacks.
 #'
 #' @param ds A calculated dataset, a report or a reference dataset.
 #' @param table A single string naming the slot: a result table, a figure, or a

@@ -669,9 +669,7 @@ get_infectious_agent_resistance_rates <- function(
     applies <- paste0("applies_", category)
     tested <- paste0("tested_", category)
     resistant <- paste0("resistant_", category)
-    members <- in_tree[in_tree[[applies]] | in_tree[[tested]], ] |>
-      .infectious_agent_memberships(
-        rows, .infectious_agent_block_nodes(category, rows)) |>
+    members <- .resistance_block_members(in_tree, category, rows) |>
       dplyr::summarise(
         resistant = any(.data[[resistant]]),
         tested = any(.data[[tested]]),
@@ -717,6 +715,21 @@ get_infectious_agent_resistance_rates <- function(
     cache(x, cache_key)
 }
 
+# The event-level detections the block of the resistance category `category`
+# counts in the version `rows`: the detections in the tree to which the list
+# applies the category or which were tested for it, assigned to the block's
+# rows. An in-tree detection tested for a category whose block holds no node
+# for it reaches no row's denominator and stands in no count. Both
+# `get_infectious_agent_resistance_rates()` and the contributors' counts of
+# §13.1.6 read this one frame, so the tables and the counts cannot drift.
+.resistance_block_members <- function(in_tree, category, rows) {
+  applies <- paste0("applies_", category)
+  tested <- paste0("tested_", category)
+  in_tree[in_tree[[applies]] | in_tree[[tested]], ] |>
+    .infectious_agent_memberships(
+      rows, .infectious_agent_block_nodes(category, rows))
+}
+
 # The counts behind the completeness of antimicrobial susceptibility testing,
 # by row (`abr` and `cond`, see `resistance_test_rows`) and `department_key`:
 # the detections (see `get_infectious_agent_detections()`) a row holds
@@ -760,6 +773,20 @@ get_resistance_test_counts <- function(x, use_cache = TRUE) {
   }) |>
     purrr::list_rbind() |>
     cache(x, cache_key)
+}
+
+# The departments a Total of §13.8.5 leaves out for its category: those the
+# plain row of the completeness counts finds with a detection to which the
+# list applies the category and no result for any of them. The density table
+# (`get_abr_infection_rate_table()`) and the contributors' counts of §13.1.6
+# read this one frame, so the table's denominators and the per-row entries
+# cannot drift. The frame's `cond`, `total` and `n` are never NA - a row
+# count, a sum of logicals and a literal - so the plain row index here
+# cannot select the all-`NA` row a `dplyr::filter()` would drop.
+.routine_untested <- function(test_counts) {
+  test_counts[
+    test_counts$cond == "routine" & test_counts$total > 0L &
+      test_counts$n == 0L, ]
 }
 
 get_secondary_bsi_rates <- function(x, group_cols = NULL, use_cache = TRUE) {
@@ -824,18 +851,24 @@ get_secondary_bsi_rates <- function(x, group_cols = NULL, use_cache = TRUE) {
 # the table, and a patient likewise, each patient record once across the
 # rows. Every count reads the frames the table builders pool over —
 # `get_risk_time()` (patient-days, or the five device-days for the
-# device-associated table), `get_risk_population()`,
+# device-associated table, or the substance-days beside them for the usage
+# table, whose Access share row divides substance-days),
+# `get_risk_population()`,
 # `get_substance_receiving_patients()`,
 # `get_infectious_agent_detection_rates()`,
 # `get_infectious_agent_detection_rates_per_inf_type()`,
 # `get_secondary_bsi_rates()`, `get_resistance_test_counts()`, and
-# `get_infectious_agent_resistance_rates()` — never a second denominator. The
-# departments that enter the quartiles are not here: the tables carry them in
-# their own `quartile_departments` columns. The two density tables of §13.8.5
-# get an entry per row as well: a row's figure leaves out departments with a
-# positive denominator but no recorded result for the row's infectious agents,
-# and the per-row entries subtract that leave-out; the table's own entry
-# keeps the plain rule. The slot names no department.
+# `get_infectious_agent_resistance_rates()` — never a second denominator: the
+# resistance tables' contributors are the block members the builder pools
+# (`.resistance_block_members()`), and the leave-out below is the frame the
+# density table subtracts (`.routine_untested()`), not a second computation of
+# either rule. The departments that enter the quartiles are not here: the
+# tables carry them in their own `quartile_departments` columns. The two
+# density tables of §13.8.5 get an entry per row as well: a row's figure
+# leaves out departments with a positive denominator but no recorded result
+# for the row's infectious agents, and the per-row entries subtract that
+# leave-out; the table's own entry keeps the plain rule. The slot names no
+# department.
 .table_contributors <- function(x, use_cache = TRUE) {
   cache_key <- "table_contributors"
   if (use_cache && !is.null(r <- get_cached(x, cache_key)))
@@ -854,21 +887,33 @@ get_secondary_bsi_rates <- function(x, group_cols = NULL, use_cache = TRUE) {
   # departments and patients of every table pooled over days, the patients
   # of a §13.8.5 row's kept departments, and the day-denominator's leave-out
   # over one and the same `get_risk_time()` grouping the density builders
-  # use.
+  # use. A blank day count makes its group's sum `NA`, which is no positive
+  # denominator anywhere: `which()` and `%in% TRUE` read the positive sums
+  # and pass the `NA` over, so the group with the blank stands in no
+  # contributor count.
   time <- get_risk_time(
     x, group_cols = c("patient_key", "enrollment_department_key"),
     use_cache = use_cache)
-  days <- time[time$patient_days > 0L, , drop = FALSE]
+  days <- time[which(time$patient_days > 0L), , drop = FALSE]
   days_departments <- unique(days$enrollment_department_key)
   patients_in <- function(departments)
     length(unique(days$patient_key[
       days$enrollment_department_key %in% departments]))
 
+  # The usage-density table pools one row more than the day rule reaches: the
+  # Access share divides Access substance-days by all substance-days
+  # (§13.6.1), so a stay with antibiotic days and no patient-day stands in
+  # that row's denominator too.
+  substance_keep <- (time$patient_days > 0L |
+    rowSums(time[, paste0(aware_levels, "_days"), drop = FALSE]) > 0L) %in% TRUE
+  usage_departments <- unique(time$enrollment_department_key[substance_keep])
+  n_usage_patients <- length(unique(time$patient_key[substance_keep]))
+
   # The device-associated table pools over device-days, not patient-days:
   # its rows divide the days of the five devices, so only a department or
   # patient with device-days of some device stands in one.
-  device <- time[rowSums(time[c("cvc_days", "pvc_days", "vs_days",
-                                "inv_days", "niv_days")]) > 0L,
+  device <- time[which(rowSums(time[c("cvc_days", "pvc_days", "vs_days",
+                                       "inv_days", "niv_days")]) > 0L),
                  , drop = FALSE]
   device_departments <- unique(device$enrollment_department_key)
   n_device_patients <- length(unique(device$patient_key))
@@ -901,19 +946,23 @@ get_secondary_bsi_rates <- function(x, group_cols = NULL, use_cache = TRUE) {
   n_confirmed_patients <- length(unique(det_patient))
   n_applicable_patients <- length(unique(
     det_patient[mask_any(category_columns("applies_"))]))
-  # The in-tree detections whose rate the resistance tables divide: the
-  # resistance figure divides the tested ones, its Tested share the ones the
-  # list applies the category to, so either makes a patient a contributor.
-  in_tree_det <- detections[detections$in_tree, , drop = FALSE]
-  in_tree_patient <- det_patient[detections$in_tree]
-  resistance_mask <- if (nrow(in_tree_det))
-    Reduce(`|`, in_tree_det[c(category_columns("applies_"),
-                              category_columns("tested_"))]) else logical(0)
-  n_resistance_patients <- length(unique(in_tree_patient[resistance_mask]))
-  # Both twins of the resistance tables share this denominator: they differ
-  # only in the node layout, not in the detections their figures divide.
-  n_resistance_departments <- length(unique(
-    in_tree_det$department_key[resistance_mask]))
+  # The in-tree detections the resistance tables divide are the block members
+  # per category, which a category's block nodes decide; a mask of the
+  # applies and tested slots would keep an in-tree detection tested for a
+  # category whose block holds no node for it, which stands in no row's
+  # denominator. Both counts read the builder's own membership frame, per
+  # twin: the twins differ in the node layout, and a detection can reach a
+  # row of the one and not of the other.
+  in_tree <- detections[detections$in_tree, , drop = FALSE]
+  block_contributors <- function(rows) {
+    members <- purrr::list_rbind(purrr::map(
+      infectious_agent_resistance_categories,
+      \(category) .resistance_block_members(in_tree, category, rows)))
+    c(
+      departments = length(unique(members$department_key)),
+      patients = length(unique(
+        det_patient[match(unique(members$event_key), detections$event_key)])))
+  }
 
   # The count denominators.
   confirmed <- get_infectious_agent_detection_rates(
@@ -933,6 +982,8 @@ get_secondary_bsi_rates <- function(x, group_cols = NULL, use_cache = TRUE) {
       x, rows = "groups", use_cache = use_cache),
     ontology = get_infectious_agent_resistance_rates(
       x, rows = "ontology", use_cache = use_cache))
+  resistance_groups <- block_contributors("groups")
+  resistance_ontology <- block_contributors("ontology")
   sec_by_dept <- get_secondary_bsi_rates(
     x, group_cols = "enrollment_department_key", use_cache = use_cache)
   n_sec_departments <- length(unique(
@@ -950,9 +1001,7 @@ get_secondary_bsi_rates <- function(x, group_cols = NULL, use_cache = TRUE) {
       x, use_cache = use_cache, include_quartiles = FALSE, rows = rows)
     untested <- resistance[[rows]]$rows
     untested <- untested[untested$untested, , drop = FALSE]
-    leave_out <- test_counts[
-      test_counts$cond == "routine" & test_counts$total > 0L &
-        test_counts$n == 0L, ]
+    leave_out <- .routine_untested(test_counts)
     # The table's own entry keeps the plain rule: every department with
     # patient-days stands in some row's denominator.
     entries <- list(entry(table, length(days_departments),
@@ -984,8 +1033,8 @@ get_secondary_bsi_rates <- function(x, group_cols = NULL, use_cache = TRUE) {
 
   dplyr::bind_rows(c(
     list(
-      entry("usage_density_rate_table", length(days_departments),
-            patients_in(days_departments)),
+      entry("usage_density_rate_table", length(usage_departments),
+            n_usage_patients),
       entry("patients_exposed_table", n_pop_departments, n_pop_patients),
       entry("antibiotic_utilization_table", n_util_departments,
             n_util_patients),
@@ -1002,9 +1051,11 @@ get_secondary_bsi_rates <- function(x, group_cols = NULL, use_cache = TRUE) {
     density_entries("ontology", "abr_infection_rate_ontology_table"),
     list(
       entry("infectious_agent_resistance_rate_table",
-            n_resistance_departments, n_resistance_patients),
+            resistance_groups[["departments"]],
+            resistance_groups[["patients"]]),
       entry("infectious_agent_resistance_rate_ontology_table",
-            n_resistance_departments, n_resistance_patients),
+            resistance_ontology[["departments"]],
+            resistance_ontology[["patients"]]),
       entry("secondary_bsi_rate_table", n_sec_departments, n_sec_patients),
       entry("infectious_agent_detection_rate_per_inf_type_table",
             n_inf_type_departments, n_inf_type_patients),

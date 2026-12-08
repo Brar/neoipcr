@@ -2291,9 +2291,11 @@ get_abr_infection_rate_table <- function(
     dplyr::select("department_key" = "enrollment_department_key",
                   "patient_days")
   # A Total tests all of a department's detections to which the list applies
-  # its category, as the plain row of the testing's completeness counts them.
-  untested <- get_resistance_test_counts(x, use_cache = use_cache) |>
-    dplyr::filter(.data$cond == "routine", .data$total > 0L, .data$n == 0L)
+  # its category, as the plain row of the testing's completeness counts them;
+  # `.routine_untested()` is the frame the contributors' entries (§13.1.6)
+  # subtract beside it.
+  untested <- .routine_untested(
+    get_resistance_test_counts(x, use_cache = use_cache))
 
   # Each department's patient-days for each row of `keys`, with the row's
   # infections `n` there, 0 where it has none.

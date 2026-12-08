@@ -1777,6 +1777,29 @@ make_patient_entry_test_ds <- function(n_dep = 2L,
   ds
 }
 
+# Secondary-BSI fixture over three departments: department 1 has a sepsis
+# and a pneumonia answered Yes, department 2 an SSI answered Not asked and
+# a NEC answered Yes, and department 3 a stay of its own 50 patient-days
+# without any infection. Each of the first two patients carries one
+# followed-up secondary BSI with a named agent. The day tables count three
+# departments and three patients; the infectious-agent tables count two,
+# the table by infection type among them over its own three types, as it
+# holds no NEC row; the secondary-BSI table counts the two departments and
+# patients of its followed-up infections. A whole-dataset count of three
+# of each passes none of the infectious-agent assertions on this fixture.
+make_sec_bsi_departments_test_ds <- function() {
+  make_infection_calc_test_ds(
+    forms = tibble::tibble(
+      event_type_key = c("bsi", "hap", "ssi", "nec"),
+      department_key = c(1L, 1L, 2L, 2L),
+      sec_bsi = c(NA, "1", "-1", "1")),
+    findings = tibble::tibble(
+      form = c(2L, 4L), secondary_bsi = c(TRUE, TRUE),
+      pathogen_key = c(934L, 934L)),
+    patient_days = 50L,
+    n_departments = 3L)
+}
+
 # Departments' quartiles of the resistance tables: 8 departments, each
 # infection a sepsis.
 #   * Departments 1-5: 100 patient-days, 5 infections with Escherichia coli
