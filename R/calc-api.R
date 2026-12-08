@@ -752,7 +752,11 @@ get_benchmark_data <- function(...) {
     # Partner Report the reference's contributors without their patients where
     # it withholds their number. They join no table — a number of contributors
     # is a count, not a figure to compare across datasets — so the entry is
-    # carried as it stands, and only the reference dataset has one.
+    # carried as it stands, and only the reference dataset has one. The
+    # masking and the check over the merged tables below reach this carried
+    # frame under the dataset's name too, over what the blanking above left:
+    # a backstop for a blanking miss, so a stale frame, computed before the
+    # marks were set, leaves figureless all the same.
     contributors <- ds[["table_contributors"]]
     if (!is.null(contributors) && nrow(contributors) > 0L)
       output$table_contributors[[ds_name]] <- contributors
@@ -1287,8 +1291,8 @@ get_benchmark_data <- function(...) {
   # each dataset's marks are masked over the merged columns once every join
   # has run, then checked.
   for (i in seq_along(x)) {
-    output <- .withheld_mask_benchmark(output, x[[i]], suffixes[i])
-    .assert_benchmark_cells_blank(output, x[[i]], suffixes[i])
+    output <- .withheld_mask_benchmark(output, x[[i]], suffixes[i], ds_names[i])
+    .assert_benchmark_cells_blank(output, x[[i]], suffixes[i], ds_names[i])
   }
   .warn_tables_not_comparable(output$not_comparable, x)
 
@@ -1403,8 +1407,27 @@ get_benchmark_data <- function(...) {
 # they fill rows a dataset lacks; this is the pass that undoes their fills.
 # A part coordinate blanks its one named measure; a row or table coordinate
 # blanks the dataset's whole row but its keys and layout columns, whatever their type.
-.withheld_mask_benchmark <- function(benchmark, ds, suffix) {
+# The contributors' frame is the dataset's own account carried under its name,
+# joined into nothing: the mark reaches that frame by the slot's own keys.
+.withheld_mask_benchmark <- function(benchmark, ds, suffix, ds_name) {
   for (cell in .withheld_index_cells(ds[["withheld"]])) {
+    if (identical(cell$table, "table_contributors")) {
+      carried <- benchmark$table_contributors[[ds_name]]
+      if (is.null(carried))
+        next
+      blanked <- if (cell$part == "")
+        c("n_departments", "n_patients") else cell$part
+      blanked <- blanked[blanked %in% names(carried)]
+      if (length(blanked) == 0L)
+        next
+      rows <- if (length(cell$keys) == 0L)
+        rep(TRUE, nrow(carried))
+      else
+        .withheld_row_matches(carried, cell$keys)
+      carried[rows, blanked] <- NA
+      benchmark$table_contributors[[ds_name]] <- carried
+      next
+    }
     tbl <- benchmark[[cell$table]]
     if (is.null(tbl) || !is.data.frame(tbl))
       next
@@ -1439,9 +1462,33 @@ get_benchmark_data <- function(...) {
 # columns included — is caught here for every dataset, the head's own columns
 # included. A withheld count or figure is not a merged table: it is blanked in
 # the dataset before any join by `.withheld_blank_index`, so this pass and the
-# masking pass skip a slot that is not a data frame.
-.assert_benchmark_cells_blank <- function(benchmark, ds, suffix) {
+# masking pass skip a slot that is not a data frame. The contributors' frame
+# is not a merged table either, but it is a carried account of figures, so the
+# two passes read the dataset's frame under its name there too.
+.assert_benchmark_cells_blank <- function(benchmark, ds, suffix, ds_name) {
   for (cell in .withheld_index_cells(ds[["withheld"]])) {
+    if (identical(cell$table, "table_contributors")) {
+      carried <- benchmark$table_contributors[[ds_name]]
+      if (is.null(carried))
+        next
+      held <- if (cell$part == "")
+        c("n_departments", "n_patients") else cell$part
+      held <- held[held %in% names(carried)]
+      if (length(held) == 0L)
+        next
+      rows <- if (length(cell$keys) == 0L)
+        rep(TRUE, nrow(carried))
+      else
+        .withheld_row_matches(carried, cell$keys)
+      values <- unlist(carried[rows, held, drop = FALSE], use.names = FALSE)
+      if (any(!is.na(values)))
+        rlang::abort(
+          c(gettextf("The benchmark still holds a value for the withheld coordinate %s.",
+                     paste0("`", cell$table, "`")),
+            "i" = gettext("The join filled a blanked withheld cell; it must stay missing.")),
+          class = "neoipcr_withheld_value")
+      next
+    }
     tbl <- benchmark[[cell$table]]
     if (is.null(tbl) || !is.data.frame(tbl))
       next
@@ -1546,15 +1593,16 @@ pretty_names.neoipcr_tbl_sr_ref <- function(x, ...) {
 #' `part` and empty `keys`) blanks the slot's every measure; a whole-row
 #' coordinate (empty `part`) blanks the named row's every measure; a part
 #' coordinate blanks the one measure it names. A figure keeps its x column: the
-#' report draws the axes under the withheld curve. A part mark on a count leaves
-#' that count recoverable from the row's remaining figures, since a part names
-#' one measure; the withholding rules mark whole rows, not one measure, so this
-#' recovery is not a leak. The contributors' entries of §13.1.6 are the case a
-#' part mark is the rule for: §13.11.2 gives a Partner Report the reference's
-#' departments without its patients, so `n_patients` alone is marked, and the
-#' entry holds no other figure to recover it from. `get_benchmark_data()` keeps
-#' a withheld reference row figureless, so its count is never read as the zero
-#' of a row the reference lacks.
+#' report draws the axes under the withheld curve. A mark blanks the smallest
+#' unit that hides the withheld figure from a reader: a whole row where the
+#' row's other figures would let a reader recover the blanked one, as every
+#' figure table does, and one named part where the row holds nothing to
+#' recover it from, as the contributors' entries of §13.1.6 do — §13.11.2
+#' gives a Partner Report the reference's departments without its patients,
+#' so `n_patients` alone is marked there, the paired `n_departments` naming no
+#' patient's number. `get_benchmark_data()` keeps a withheld reference row
+#' figureless, so its count is never read as the zero of a row the reference
+#' lacks.
 #'
 #' @param ds A calculated dataset, a report or a reference dataset.
 #' @param table A single string naming the slot: a result table, a figure, or a

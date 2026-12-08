@@ -34,13 +34,14 @@ through a stored or serialized dataset. A whole-table coordinate (empty
 \code{part} and empty \code{keys}) blanks the slot's every measure; a whole-row
 coordinate (empty \code{part}) blanks the named row's every measure; a part
 coordinate blanks the one measure it names. A figure keeps its x column: the
-report draws the axes under the withheld curve. A part mark on a count leaves
-that count recoverable from the row's remaining figures, since a part names
-one measure; the withholding rules mark whole rows, not one measure, so this
-recovery is not a leak. The contributors' entries of §13.1.6 are the case a
-part mark is the rule for: §13.11.2 gives a Partner Report the reference's
-departments without its patients, so \code{n_patients} alone is marked, and the
-entry holds no other figure to recover it from. \code{get_benchmark_data()} keeps
-a withheld reference row figureless, so its count is never read as the zero
-of a row the reference lacks.
+report draws the axes under the withheld curve. A mark blanks the smallest
+unit that hides the withheld figure from a reader: a whole row where the
+row's other figures would let a reader recover the blanked one, as every
+figure table does, and one named part where the row holds nothing to
+recover it from, as the contributors' entries of §13.1.6 do — §13.11.2
+gives a Partner Report the reference's departments without its patients,
+so \code{n_patients} alone is marked there, the paired \code{n_departments} naming no
+patient's number. \code{get_benchmark_data()} keeps a withheld reference row
+figureless, so its count is never read as the zero of a row the reference
+lacks.
 }

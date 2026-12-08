@@ -1800,6 +1800,77 @@ make_sec_bsi_departments_test_ds <- function() {
     n_departments = 3L)
 }
 
+# §13.8.5 leave-out fixture over three departments with several patients to
+# a department: departments 1 and 2 hold two patients each, department 3 one,
+# every stay of 100 patient-days. One sepsis per department carries an
+# Escherichia coli (1807); its 3GCR is answered for departments 1 and 3 and
+# blank for department 2, and every other category is blank throughout. The
+# day family counts three departments and five patients; the 3GCR rows leave
+# out department 2 with its two patients, the carbapenem and colistin rows
+# all three departments — theirs is the only species they apply to — and
+# MRSA and VRE apply to no detection here, so their leave-out reaches none.
+# A row's patient number therefore differs from its department number
+# wherever the leave-out is neither all nor none: 2 departments and 3
+# patients under 3GCR, 3 and 5 under MRSA and VRE. The fixture holds no
+# substance entry, so the antibiotic-utilization table has no row.
+make_resistance_multipatient_test_ds <- function() {
+  md <- read_test_metadata(
+    dataset_options = dhis2_dataset_options(
+      include_department = "full",
+      include_country    = "full"))
+  md$departments      <- make_test_metadata_departments(3)
+  md$hospitals        <- make_test_metadata_hospitals(3)
+  md$countries        <- make_test_metadata_countries(3)
+  md$worldBankClasses <- make_test_metadata_wb_classes(3)
+  md$eventTypes       <- make_test_metadata_event_types()
+  md$dataset_options  <- dhis2_dataset_options(
+    include_department = "full",
+    include_country    = "full",
+    include_patient    = "full",
+    include_enrollment = "full",
+    include_event      = "full")
+
+  patients <- make_test_patients(5, department_key = c(1L, 1L, 2L, 2L, 3L))
+
+  enrollments <- make_test_enrollments(5,
+    patient_keys   = 1:5,
+    department_key = c(1L, 1L, 2L, 2L, 3L))
+
+  # Stays 1, 3 and 5 — one to a department — each carry the sepsis on top of
+  # the admission and surveillance-end pair. Every event of a stay stands in
+  # that stay's unit, as the import records it.
+  department_of <- rep(c(1L, 1L, 2L, 2L, 3L), times = c(3L, 2L, 3L, 2L, 3L))
+  events <- make_test_events(
+    n               = 13,
+    enrollment_keys = c(1L, 1L, 1L, 2L, 2L, 3L, 3L, 3L, 4L, 4L, 5L, 5L, 5L),
+    patient_keys    = c(1L, 1L, 1L, 2L, 2L, 3L, 3L, 3L, 4L, 4L, 5L, 5L, 5L),
+    event_type_keys = c("adm", "end", "bsi", "adm", "end",
+                        "adm", "end", "bsi", "adm", "end",
+                        "adm", "end", "bsi"),
+    enrollment_department_key = department_of,
+    event_department_key      = department_of,
+    include_department        = "full")
+
+  make_test_ds(
+    metadata            = md,
+    patients            = patients,
+    enrollments         = enrollments,
+    events              = events,
+    admissionData       = make_test_admission_data(c(1L, 4L, 6L, 9L, 11L)),
+    surveillanceEndData = make_test_surveillance_end_data(
+      c(2L, 5L, 7L, 10L, 12L),
+      patient_days = rep(100L, 5)),
+    sepsisData          = make_test_sepsis_data(c(3L, 8L, 13L)),
+    infectiousAgentFindings = make_test_iaf(
+      c(3L, 8L, 13L),
+      pathogen_key = 1807L,
+      `3gcr` = factor(c("no", NA, "no"), levels = c("no", "yes", "not_tested")),
+      car    = factor(rep(NA, 3), levels = c("no", "yes", "not_tested")),
+      cor    = factor(rep(NA, 3), levels = c("no", "yes", "not_tested")),
+      mrsa   = factor(rep(NA, 3), levels = c("no", "yes", "not_tested")),
+      vre    = factor(rep(NA, 3), levels = c("no", "yes", "not_tested"))))
+}
+
 # Departments' quartiles of the resistance tables: 8 departments, each
 # infection a sepsis.
 #   * Departments 1-5: 100 patient-days, 5 infections with Escherichia coli
@@ -2182,6 +2253,42 @@ make_two_department_patient_ds <- function() {
       niv_days     = c(0L, 0L, 0L)),
     substanceDays       = make_test_substance_days(c(2L, 4L, 6L),
       days = c(5L, 0L, 0L)))
+}
+
+# The two-department fixture with a third patient added: their one completed
+# stay sits in department 2 with six known patient-days and holds no substance
+# and no device entry. Their days all stand in the department patient 2's
+# blanked stay empties of a known total, so the day counts — which read their
+# patients from within the departments they count — hold them nowhere; only a
+# count pooling patients across the left-out department would name a patient
+# whose only days leave with it.
+make_blank_department_days_patient_ds <- function() {
+  ds <- make_two_department_patient_ds()
+  ds$patients <- make_test_patients(3, department_key = c(1L, 2L, 2L))
+  ds$enrollments <- make_test_enrollments(4,
+    patient_keys   = c(1L, 1L, 2L, 3L),
+    department_key = c(1L, 2L, 2L, 2L),
+    enrolledAt     = as.Date(c(
+      "2024-01-01", "2024-02-01", "2024-03-01", "2024-04-01")))
+  ds$events <- make_test_events(
+    n               = 8,
+    enrollment_keys = c(1L, 1L, 2L, 2L, 3L, 3L, 4L, 4L),
+    patient_keys    = c(1L, 1L, 1L, 1L, 2L, 2L, 3L, 3L),
+    event_type_keys = rep(c("adm", "end"), 4),
+    occurredAt      = as.Date(c(
+      "2024-01-01", "2024-01-15", "2024-02-01", "2024-02-13",
+      "2024-03-01", "2024-03-01", "2024-04-01", "2024-04-07")),
+    department_key  = c(1L, 1L, 2L, 2L, 2L, 2L, 2L, 2L))
+  ds$admissionData <- make_test_admission_data(c(1L, 3L, 5L, 7L))
+  ds$surveillanceEndData <- make_test_surveillance_end_data(
+    c(2L, 4L, 6L, 8L),
+    patient_days = c(14L, 12L, 0L, 6L),
+    cvc_days     = c(5L, 0L, 0L, 0L),
+    pvc_days     = c(0L, 0L, 0L, 0L),
+    vs_days      = c(0L, 0L, 0L, 0L),
+    inv_days     = c(0L, 0L, 0L, 0L),
+    niv_days     = c(0L, 0L, 0L, 0L))
+  ds
 }
 
 # Empty calc pipeline fixture: neoipcr_ds with 0 patients/enrollments/events

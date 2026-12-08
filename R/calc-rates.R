@@ -780,8 +780,8 @@ get_resistance_test_counts <- function(x, use_cache = TRUE) {
 # list applies the category and no result for any of them. The density table
 # (`get_abr_infection_rate_table()`) and the contributors' counts of §13.1.6
 # read this one frame, so the table's denominators and the per-row entries
-# cannot drift. The frame's `cond`, `total` and `n` are never NA - a row
-# count, a sum of logicals and a literal - so the plain row index here
+# cannot drift. In the frame, `cond` is a literal, `total` a row count, and
+# `n` a sum of logicals, none of them ever `NA`, so the plain row index here
 # cannot select the all-`NA` row a `dplyr::filter()` would drop.
 .routine_untested <- function(test_counts) {
   test_counts[
@@ -883,50 +883,84 @@ get_secondary_bsi_rates <- function(x, group_cols = NULL, use_cache = TRUE) {
       n_departments = as.integer(n_departments),
       n_patients = as.integer(n_patients))
 
-  # The patient-and-department frame of the risk time: it gives the
-  # departments and patients of every table pooled over days, the patients
-  # of a §13.8.5 row's kept departments, and the day-denominator's leave-out
-  # over one and the same `get_risk_time()` grouping the density builders
-  # use. A blank day count makes its group's sum `NA`, which is no positive
-  # denominator anywhere: `which()` and `%in% TRUE` read the positive sums
-  # and pass the `NA` over, so the group with the blank stands in no
-  # contributor count.
+  # The departments the tables of patient-days pool over, from the frame
+  # those tables read: their own department-level risk time, summed by
+  # department as the builders sum it. A blank day count makes the whole
+  # department's total `NA`, and a department with an unknown total is
+  # nowhere a positive denominator: its rows are no figures to state
+  # contributors under, so it enters no count — patient-days it does hold
+  # leave with it. `which()` reads the positive totals and passes the `NA`
+  # over.
+  time_dept <- get_risk_time(
+    x, group_cols = "enrollment_department_key", use_cache = use_cache)
+  days_departments <-
+    time_dept$enrollment_department_key[which(time_dept$patient_days > 0L)]
+  # The patient-and-department frame of the same risk time gives the
+  # patients: those with days of their own within the counted departments.
+  # A group whose sum the blank leaves `NA` has no positive day total and
+  # stands in no count.
   time <- get_risk_time(
     x, group_cols = c("patient_key", "enrollment_department_key"),
     use_cache = use_cache)
   days <- time[which(time$patient_days > 0L), , drop = FALSE]
-  days_departments <- unique(days$enrollment_department_key)
+  days_patients <-
+    days$patient_key[days$enrollment_department_key %in% days_departments]
   patients_in <- function(departments)
     length(unique(days$patient_key[
       days$enrollment_department_key %in% departments]))
 
   # The usage-density table pools one row more than the day rule reaches: the
   # Access share divides Access substance-days by all substance-days
-  # (§13.6.1), so a stay with antibiotic days and no patient-day stands in
-  # that row's denominator too.
-  substance_keep <- (time$patient_days > 0L |
-    rowSums(time[, paste0(aware_levels, "_days"), drop = FALSE]) > 0L) %in% TRUE
-  usage_departments <- unique(time$enrollment_department_key[substance_keep])
-  n_usage_patients <- length(unique(time$patient_key[substance_keep]))
+  # (§13.6.1), so a department with substance-days stands in that row's
+  # denominator beside the counted departments, and a stay with antibiotic
+  # days and no patient-day joins it too. The level columns of the risk time
+  # hold no blanks: `get_substance_days()` sums away the blank entry counts
+  # and `.join_aware_days()` sets every absent level of a stay to zero, so
+  # only known days stand here and a plain sum suffices — unlike the device
+  # columns, whose blank day counts the roll-up keeps.
+  substance <- rowSums(time[, paste0(aware_levels, "_days"), drop = FALSE]) > 0L
+  usage_departments <- union(
+    days_departments,
+    unique(time$enrollment_department_key[which(substance)]))
+  n_usage_patients <- length(unique(c(days_patients,
+                                       time$patient_key[which(substance)])))
 
   # The device-associated table pools over device-days, not patient-days:
   # its rows divide the days of the five devices, so only a department or
-  # patient with device-days of some device stands in one.
+  # patient with device-days of some device stands in one. This count reads
+  # each column on its own: the roll-up keeps a group's blank day counts,
+  # so a stay's blank in one device count hides only that count, and the
+  # stay stands on its known days of the others — which are the rows it can
+  # stand under, a blanked roll-up taking its device's pooled figure from
+  # the table.
   device <- time[which(rowSums(time[c("cvc_days", "pvc_days", "vs_days",
-                                       "inv_days", "niv_days")]) > 0L),
+                                       "inv_days", "niv_days")],
+                            na.rm = TRUE) > 0L),
                  , drop = FALSE]
   device_departments <- unique(device$enrollment_department_key)
   n_device_patients <- length(unique(device$patient_key))
 
   # The antibiotic-utilization table's share rows divide the patients with
   # a substance entry, however long their stays, so a receiving patient
-  # contributes even without a single counted day.
+  # contributes even without a single counted day. §13.1.6 counts over the
+  # table's rows. Its rows are built from the entries and the substance
+  # metadata alone and divide the patients the entries reach through the
+  # stay chain, which an entry outliving its chain never reaches; where no
+  # patient is reached — the plain case being a dataset with no entry,
+  # whose table has no row at all — no row states a positive denominator,
+  # and a table stating no positive denominator states no contributor
+  # anywhere, as the infectious-agent tables do.
   receiving <- get_substance_receiving_patients(
     x, level = "substance", group_cols = "enrollment_department_key",
     use_cache = use_cache)
-  n_util_departments <- length(union(
-    days_departments, unique(receiving$enrollment_department_key)))
-  n_util_patients <- length(unique(c(days$patient_key, receiving$patient_key)))
+  if (nrow(receiving) == 0L) {
+    n_util_departments <- 0L
+    n_util_patients <- 0L
+  } else {
+    n_util_departments <- length(union(
+      days_departments, unique(receiving$enrollment_department_key)))
+    n_util_patients <- length(unique(c(days_patients, receiving$patient_key)))
+  }
 
   # The tables whose pooled denominators are patients.
   pop_by_dept <- get_risk_population(
@@ -950,9 +984,12 @@ get_secondary_bsi_rates <- function(x, group_cols = NULL, use_cache = TRUE) {
   # per category, which a category's block nodes decide; a mask of the
   # applies and tested slots would keep an in-tree detection tested for a
   # category whose block holds no node for it, which stands in no row's
-  # denominator. Both counts read the builder's own membership frame, per
-  # twin: the twins differ in the node layout, and a detection can reach a
-  # row of the one and not of the other.
+  # denominator. Each twin's count reads its own layout's membership frame:
+  # a detection can reach a row of the one layout and not of the other. On
+  # the bundled infectious-agent list the two layouts place every category's
+  # members under the same nodes, so the twins' counts coincide there and no
+  # bundled-dataset test can tell them apart; the per-twin call is what keeps
+  # each count right to its own layout.
   in_tree <- detections[detections$in_tree, , drop = FALSE]
   block_contributors <- function(rows) {
     members <- purrr::list_rbind(purrr::map(

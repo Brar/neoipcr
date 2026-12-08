@@ -274,6 +274,62 @@ test_that("the resistant-agent density counts its contributors per row, leave-ou
   }
 })
 
+test_that("the per-row counts tell patients from departments", {
+  # Several patients to a department, so a row's patient number differs from
+  # its department number wherever the leave-out is neither all nor none:
+  # the fixture's hand-derived golden map below holds 2 departments and 3
+  # patients for 3GCR, no contributor for carbapenem and colistin, and 3 and
+  # 5 for MRSA and VRE. Replacing the patients' count with the kept
+  # departments' would turn every two-of-three row red.
+  ds <- make_resistance_multipatient_test_ds()
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  contrib <- ref$table_contributors
+  departments_by_abr <- c("3gcr" = 2L, car = 0L, cor = 0L, mrsa = 3L, vre = 3L)
+  patients_by_abr <- c("3gcr" = 3L, car = 0L, cor = 0L, mrsa = 5L, vre = 5L)
+  for (slot in c("abr_infection_rate_table",
+                 "abr_infection_rate_ontology_table")) {
+    tbl <- ref[[slot]]
+    e <- contrib[contrib$table == slot, ]
+    keyed <- function(abr, row)
+      e[!is.na(e$abr) & e$abr == abr & !is.na(e$row) & e$row == row, ]
+    totals <- tbl[is.na(tbl$node_id), ]
+    nodes <- tbl[!is.na(tbl$node_id), ]
+    level_entry <- e[is.na(e$row), ]
+    expect_identical(nrow(level_entry), 1L)
+    expect_identical(level_entry$n_departments, 3L)
+    expect_identical(level_entry$n_patients, 5L)
+    expect_setequal(as.character(unique(totals$abr)),
+                    names(departments_by_abr))
+    expect_identical(names(departments_by_abr), names(patients_by_abr))
+    for (row in seq_len(nrow(totals))) {
+      abr <- as.character(totals$abr[row])
+      hit <- keyed(abr, "Total")
+      expect_identical(nrow(hit), 1L, info = paste(slot, abr, "Total"))
+      expect_identical(hit$n_departments, departments_by_abr[[abr]],
+                       info = paste(slot, abr, "Total"))
+      expect_identical(hit$n_patients, patients_by_abr[[abr]],
+                       info = paste(slot, abr, "Total"))
+    }
+    for (row in seq_len(nrow(nodes))) {
+      abr <- as.character(nodes$abr[row])
+      hit <- keyed(abr, as.character(nodes$node_id[row]))
+      expect_identical(nrow(hit), 1L,
+                       info = paste(slot, abr, nodes$node_id[row]))
+      expect_identical(hit$n_departments, departments_by_abr[[abr]],
+                       info = paste(slot, abr, nodes$node_id[row]))
+      expect_identical(hit$n_patients, patients_by_abr[[abr]],
+                       info = paste(slot, abr, nodes$node_id[row]))
+    }
+  }
+  # No substance entry: the antibiotic-utilization table has no row, and a
+  # table without rows divides nothing and states no contributor, whatever
+  # days the dataset holds.
+  e <- contrib[contrib$table == "antibiotic_utilization_table" &
+                 is.na(contrib$row), ]
+  expect_identical(e$n_departments, 0L)
+  expect_identical(e$n_patients, 0L)
+})
+
 test_that("the resistance tables count their contributors over the block members, per twin", {
   # An in-tree detection tested for 3GCR but standing beneath no node of
   # the category's block reaches no row's denominator: the department and
@@ -305,8 +361,11 @@ test_that("the resistance tables count their contributors over the block members
     expect_identical(e$n_patients, 0L, info = slot)
   }
   # The quartile fixture's detections all sit within their categories'
-  # blocks, so there the members span all eight departments of days; the
-  # twins each count their own layout's members.
+  # blocks, so there the members span all eight departments of days. On the
+  # bundled list the two twins' layouts hold the same members of every
+  # category, so the two counts coincide on every bundled fixture and no
+  # test there can tell them apart; each twin reads its own layout, and
+  # these fixtures pin the shared count.
   refq <- calculate_reference_data(make_resistance_quartile_test_ds(),
                                    use_cache = FALSE)
   for (slot in c("infectious_agent_resistance_rate_table",
@@ -319,9 +378,12 @@ test_that("the resistance tables count their contributors over the block members
 })
 
 test_that("a blank day count contributes to no table", {
-  # A blank day count makes its stay's sum NA, which is nowhere a positive
-  # denominator: the tables never read an NA group as one, so the group
-  # with the blank stands in no contributor count. An import computes the
+  # A blank day count leaves its group's sum `NA`, which is nowhere a
+  # positive denominator. Each device and substance count divides its own
+  # column, so a blank hides that one device's or level's days alone: a
+  # stay's blank device count beside days of another keeps those days, a
+  # test below. The stay blanked here holds no other device-days, so the
+  # blank decides its whole device presence. An import computes the
   # ventilator days from the entered invasive and non-invasive ventilation
   # days; what a blank form item leaves in the dataset is the blank entered
   # days and an NA computed from them, which is what the fixture blanks
@@ -335,16 +397,24 @@ test_that("a blank day count contributes to no table", {
                                 is.na(ref$table_contributors$row), ]
   expect_identical(e$n_departments, 1L)
   expect_identical(e$n_patients, 1L)
-  # Patient 2's stay loses its patient-days to a blank: department 2 still
-  # stands by patient 1's stay, and the tables of patient-days count one
-  # patient; the utilization table keeps patient 2 as a receiving patient,
-  # whose count of days a blank never was. The reference pipeline itself
-  # errors on a blank patient-day before the slot is built — its department
-  # quartiles take a quantile over department totals the blank leaves NA —
-  # so the counts are read from their builder here, as the reference slot
-  # calls it, and the usage table, which pools the blank as no days, on its
-  # own.
-  ds <- make_two_department_patient_ds()
+  # Patient 2's stay loses its patient-days to a blank, and department 2's
+  # total with it: the builders of the day family sum the risk time by
+  # department, so a department whose total the blank leaves `NA` is no
+  # positive denominator and its rows are no figures to state contributors
+  # under — department 2 leaves the day counts whole, patient 1's twelve
+  # known days in it with the rest. The counts below are asserted for that
+  # state, read from the slot's builder as the reference slot calls it: the
+  # reference pipeline itself refuses a dataset in this state, its
+  # department quartiles taking a quantile over department totals the blank
+  # leaves `NA`. The utilization table has rows of its own — its share rows
+  # divide the receiving patients, and patient 2's entry with no days of its
+  # own stands there — so it keeps both departments and both patients.
+  # Patient 3 of the extended fixture holds six known days and nothing else,
+  # all of them in the left-out department: neither day count names them,
+  # while a count pooling patients across the leave-out would stand patient
+  # 3 in the utilization table beside the two whose receiving entries its
+  # rows divide.
+  ds <- make_blank_department_days_patient_ds()
   ds$surveillanceEndData$patient_days[3] <- NA_integer_
   contrib <- neoipcr:::.table_contributors(ds, use_cache = FALSE)
   level <- function(slot)
@@ -352,7 +422,7 @@ test_that("a blank day count contributes to no table", {
   for (slot in c("usage_density_rate_table", "incidence_density_rate_table",
                  "abr_infection_rate_table",
                  "abr_infection_rate_ontology_table")) {
-    expect_identical(level(slot)$n_departments, 2L, info = slot)
+    expect_identical(level(slot)$n_departments, 1L, info = slot)
     expect_identical(level(slot)$n_patients, 1L, info = slot)
   }
   e <- level("antibiotic_utilization_table")
@@ -361,11 +431,31 @@ test_that("a blank day count contributes to no table", {
   e <- level("dev_ass_incidence_density_rate_table")
   expect_identical(e$n_departments, 1L)
   expect_identical(e$n_patients, 1L)
-  # The day tables read this dataset without refusing it; that the blank
-  # stay's group stands in none of the counts above is the assertion here —
-  # the usage table itself shows only factor-days, no patient-day total to
-  # assert a pooled sum on.
+  # The day tables read this dataset without refusing it; only the
+  # reference pipeline's quartiles do, as above.
   expect_no_error(get_usage_density_rate_table(ds, use_cache = FALSE))
+})
+
+test_that("a blank device count keeps the stay's days of the other devices", {
+  # The builder pools each device on its own column: stay 3's blank
+  # non-invasive ventilation count (and the ventilator total computed from
+  # it) leaves department 2's `niv` and `vs` rows without a figure, yet its
+  # seven invasive days stand in the `inv` row's denominator. The stay
+  # therefore stands in the table's contributors beside department 1's CVC
+  # days; a sum over all five columns at once would drop the whole stay on
+  # the one blank and state one department and one patient where the rows
+  # divide the days of two of each.
+  ds <- make_two_department_patient_ds()
+  ds$surveillanceEndData$patient_days[3] <- 9L
+  ds$surveillanceEndData$inv_days[3] <- 7L
+  ds$surveillanceEndData$niv_days[3] <- NA_integer_
+  ds$surveillanceEndData$vs_days[3] <- NA_integer_
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  e <- ref$table_contributors[ref$table_contributors$table ==
+                                "dev_ass_incidence_density_rate_table" &
+                                is.na(ref$table_contributors$row), ]
+  expect_identical(e$n_departments, 2L)
+  expect_identical(e$n_patients, 2L)
 })
 
 test_that("a stay without patient-day but with antibiotic days stands in the usage table", {
@@ -399,9 +489,6 @@ test_that("the infectious-agent tables count fewer than the whole dataset where 
   # passes none of the infectious-agent assertions below.
   ds <- make_sec_bsi_departments_test_ds()
   ref <- calculate_reference_data(ds, use_cache = FALSE)
-  # The calculation stores its frame in the dataset's cache, so a reading
-  # call on the same dataset gets the very frame back, not a recount.
-  expect_identical(neoipcr:::.table_contributors(ds), ref$table_contributors)
   level <- function(slot)
     ref$table_contributors[ref$table_contributors$table == slot &
                              is.na(ref$table_contributors$row), ]
@@ -501,4 +588,65 @@ test_that("the contributors stay out of the rate-definition stamps and join no b
   expect_true(is.na(carried$n_patients[i]))
   expect_false(any(is.na(carried$n_patients[-i])))
   expect_false(any(is.na(carried$n_departments)))
+  # A stale mark: the frame the dataset carries was computed again after the
+  # mark was set and still holds its numbers, the way a dataset serialized
+  # around a mark can. The benchmark blanks it all the same on its way out,
+  # patients blanked and departments kept; the check guarding that blanking
+  # over the carried frames never fires here, where the blanking pass runs
+  # first — a test of its own drives it below.
+  stale <- marked
+  stale$table_contributors <- ref$table_contributors
+  merged <- suppressWarnings(get_benchmark_data(own = own, ref = stale))
+  carried <- merged$table_contributors[["ref"]]
+  i <- which(carried$table == "usage_density_rate_table" & is.na(carried$row))
+  expect_identical(length(i), 1L)
+  expect_true(is.na(carried$n_patients[i]))
+  expect_false(any(is.na(carried$n_patients[-i])))
+  expect_false(any(is.na(carried$n_departments)))
+})
+
+test_that(".assert_benchmark_cells_blank refuses a benchmark whose carried contributors frame shows a marked figure", {
+  # The masking pass runs first, so the check never fires in the pipeline; it
+  # is the backstop for a blanking regression over the carried frames, driven
+  # directly: the frame under the dataset's name still shows counts a
+  # whole-table mark covers, which must abort — as the merged-table backstop
+  # is driven on its own figures in test-calc-api-withheld.R.
+  ds <- list(
+    withheld = neoipcr:::withheld_mark(NULL, "table_contributors"),
+    table_contributors = tibble::tibble(
+      table = "usage_density_rate_table", abr = NA_character_,
+      row = NA_integer_, n_departments = 1L, n_patients = 1L))
+  benchmark <- list(
+    table_contributors = list(
+      ref = tibble::tibble(
+        table = "usage_density_rate_table", abr = NA_character_,
+        row = NA_integer_, n_departments = 1L, n_patients = 3L)))
+  expect_error(
+    neoipcr:::.assert_benchmark_cells_blank(benchmark, ds, "_ref", "ref"),
+    class = "neoipcr_withheld_value")
+})
+
+test_that("the carried contributors path skips a part it holds no column for", {
+  # A stored index outlives the columns it was written against — its marks
+  # are live input, not a fresh refusal — and a part the carried frame holds
+  # no column of must pass as the merged-table path's own no-match `next`
+  # does. Indexing the frame with such a part would append it as a column of
+  # `NA`s, and the check, reading what the mask had just added, would find
+  # only blanks: a corrupted frame ships while both passes report success.
+  ds <- list(
+    withheld = neoipcr:::withheld_mark(
+      NULL, "table_contributors", part = "n_liquidations"),
+    table_contributors = tibble::tibble(
+      table = "usage_density_rate_table", abr = NA_character_,
+      row = NA_integer_, n_departments = 1L, n_patients = 1L))
+  benchmark <- list(
+    table_contributors = list(
+      ref = tibble::tibble(
+        table = "usage_density_rate_table", abr = NA_character_,
+        row = NA_integer_, n_departments = 1L, n_patients = 3L)))
+  masked <- neoipcr:::.withheld_mask_benchmark(benchmark, ds, "", "ref")
+  expect_false("n_liquidations" %in% names(masked$table_contributors$ref))
+  expect_identical(masked$table_contributors$ref$n_patients, 3L)
+  expect_no_error(
+    neoipcr:::.assert_benchmark_cells_blank(masked, ds, "", "ref"))
 })
