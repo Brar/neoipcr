@@ -42,13 +42,14 @@ Config/Needs/data-raw:
 Config/testthat/edition: 3
 Config/testthat/parallel: true
 Config/testthat/start-first: calc-api-benchmark, import-dhis2, calc-api, calc-api-provenance, calc-tables
-Config/roxygen2/version: 8.0.0
+Config/roxygen2/version: 8.1.2
 Collate:
     'cache.R'
     'calc-api.R'
     'calc-denominators.R'
     'calc-procedure-categories.R'
     'calc-rates.R'
+    'calc-ssi-rate.R'
     'calc-tables.R'
     'ci.R'
     'data-protection.R'
