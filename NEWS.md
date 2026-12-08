@@ -47,6 +47,24 @@ section above it for the next changes.
   of sepsis/BSI or pneumonia counted once each whatever their episodes and
   stays, which `get_benchmark_data()` joins suffixed like the department
   count.
+* The reference dataset's birth-weight and gestational-age figures now protect the
+  individual infant (§13.11.1). Their density curve is
+  computed from birth weights in their 50 g bin and gestational ages in their
+  completed week, with a bandwidth of at least one bin, so it no longer peaks at a
+  lone infant's exact value; it is stored and drawn only between the two points
+  nearest its ends beyond which each tail holds records of at least 3 departments,
+  none more than half and those beyond the two largest together at least 10% of the
+  largest one's part (§13.10.4), and not at all where no such span remains, since
+  individual extremes do not help to compare a department with the reference by eye.
+  A reference mark keeps its exact value only where the bin it falls in holds infants
+  of at least 3 departments and otherwise prints at its bin, and the axis runs from
+  the edges of the outermost bins, never from the exact extremes, which would place
+  an infant within half a bin. A department's own figure keeps its curve from exact
+  values, its marks at their exact quartiles and its counts per bin, but it too now
+  reads gestational age as its completed week and stores, beside its marks, the
+  records it reads and those left without the variable, so a thin tail is never read
+  as a gap in the data. A record whose only gestational age is a text in the required
+  form now counts in the figure as the filter already reads it.
 * The import's validation pass now judges rules 19 and 49, and the attribution warnings 70 to 72, over the patient's
   every stay the import's org units hold:
   where the pass runs, the import fetches the enrolments and events that are not completed before the reporting period
