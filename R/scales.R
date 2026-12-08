@@ -1,10 +1,7 @@
 ga7 <- function(x) {
-  remainder <- as.integer(x %% 7)
-  base <- as.integer(x / 7)
-  7 * dplyr::case_when(
-    remainder <= 3L ~ base,
-    .default = base + 1L
-  )
+  # The middle of the completed week, so a record at 25 + 4 days sits at 178.5,
+  # at the middle of its 25th completed week rather than a week boundary.
+  7 * (x %/% 7) + 3.5
 }
 
 bw50 <- function(x, as_factor = TRUE) {
