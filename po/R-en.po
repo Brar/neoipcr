@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: neoipcr 0.1.0\n"
 "Report-Msgid-Bugs-To: https://github.com/NeoIPC/neoipcr/issues\n"
-"POT-Creation-Date: 2026-12-08 05:18+0100\n"
+"POT-Creation-Date: 2026-12-08 10:03+0100\n"
 "PO-Revision-Date: 2025-05-27 16:56+0200\n"
 "Last-Translator: Brar Piening <brar.piening@charite.de>\n"
 "Language-Team: NeoIPC-Support <NeoIPC-Support@charite.de>\n"
@@ -528,6 +528,14 @@ msgstr ""
 msgid "Invalid DHIS2 metadata. The %s tracked-entity type is missing."
 msgstr ""
 
+#: R/dhis2-options.R:367
+msgid "`birth_weight_from` must not be above `birth_weight_to`."
+msgstr ""
+
+#: R/dhis2-options.R:370
+msgid "`gestational_age_from` must not be above `gestational_age_to`."
+msgstr ""
+
 #: R/dhis2-users.R:24
 msgid "DHIS2 authentication failed (HTTP 401) at %s."
 msgstr ""
@@ -746,35 +754,43 @@ msgid ""
 "patient, enrolment, and event tiers, and %s among %s."
 msgstr ""
 
-#: R/reference-withholding.R:19
+#: R/reference-withholding.R:21
 msgid "The edition must be NULL or a named list of the range options %s."
 msgstr ""
 
-#: R/reference-withholding.R:26
+#: R/reference-withholding.R:28
 msgid ""
 "An edition bound must be named by one of the range options %s, once each."
 msgstr ""
 
-#: R/reference-withholding.R:45 R/reference-withholding.R:55
+#: R/reference-withholding.R:42
+msgid "The edition bound `%s` must not be above `%s`."
+msgstr ""
+
+#: R/reference-withholding.R:59 R/reference-withholding.R:69
 msgid "The edition bound `%s` must be a single whole number."
 msgstr ""
 
 #: R/reference-withholding.R:73
+msgid "The edition bound `%s` must be a single whole number, not negative."
+msgstr ""
+
+#: R/reference-withholding.R:91
 msgid ""
 "%s cannot run a class or range report over an import already bound by %s."
 msgstr ""
 
-#: R/reference-withholding.R:76
+#: R/reference-withholding.R:94
 msgid ""
 "Pass a whole-range import; the engine narrows to each part of the division."
 msgstr ""
 
-#: R/reference-withholding.R:112
+#: R/reference-withholding.R:133
 msgid ""
 "%s needs %s for this class or range report, which the import does not carry."
 msgstr ""
 
-#: R/reference-withholding.R:115
+#: R/reference-withholding.R:136
 msgid "Re-import with %s and %s in %s."
 msgstr ""
 

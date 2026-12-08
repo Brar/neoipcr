@@ -9,8 +9,10 @@
 
 # Normalize `edition` to a list of integer bounds, or `NULL`. `edition` is `NULL`
 # (the overall report) or a named list of the four range options, each a single
-# whole number: an integer, a whole double, or a numeric string. Any other value
-# aborts, so a caller cannot reach a half-written range by mistake.
+# whole number: an integer, a whole double, or a numeric string. A bound is zero
+# or above and a `from` never stands above its `to`; equal bounds stand, bounding
+# one gram of birth weight or one completed week of gestational age. Anything
+# else aborts, so a caller cannot reach a half-written or empty range by mistake.
 .edition_to_bounds <- function(edition) {
   if (is.null(edition))
     return(NULL)
@@ -30,11 +32,23 @@
   for (column in nms) {
     bounds[[column]] <- .edition_bound_value(edition[[column]], column)
   }
+  # A `from` above its `to` bounds no patient yet reads like a real range, so it
+  # is refused; equal bounds stand, one gram or one completed week wide.
+  for (pair in list(c("birth_weight_from", "birth_weight_to"),
+                    c("gestational_age_from", "gestational_age_to"))) {
+    if (!is.null(bounds[[pair[1]]]) && !is.null(bounds[[pair[2]]]) &&
+        bounds[[pair[1]]] > bounds[[pair[2]]])
+      rlang::abort(
+        gettextf("The edition bound `%s` must not be above `%s`.", pair[1], pair[2]),
+        class = "neoipcr_invalid_edition")
+  }
   bounds
 }
 
-# One whole-number bound. A fraction or a non-number is refused, and so is a
-# whole double beyond the integer range, whose `as.integer()` is `NA`.
+# One whole-number bound, zero or above. A fraction or a non-number is refused,
+# and so is a whole double beyond the integer range, whose `as.integer()` is `NA`.
+# A negative bound is refused: no birth weight or completed week is negative,
+# and one would silently select nobody while reading like a real bound.
 .edition_bound_value <- function(value, column) {
   parsed <- if (is.character(value) && length(value) == 1L) {
     suppressWarnings(as.numeric(value))
@@ -53,6 +67,10 @@
   if (is.na(whole))
     rlang::abort(
       gettextf("The edition bound `%s` must be a single whole number.", column),
+      class = "neoipcr_invalid_edition")
+  if (whole < 0L)
+    rlang::abort(
+      gettextf("The edition bound `%s` must be a single whole number, not negative.", column),
       class = "neoipcr_invalid_edition")
   whole
 }
@@ -103,11 +121,14 @@
     need <- c(need, "total_gestation_days")
   missing <- need[!need %in% names(x$patients)]
   if (length(missing)) {
-    attrs <- intersect(c("birth_weight", "gestational_age"),
-                       x$metadata$dataset_options$patient_columns)
-    shown <- if (length(attrs))
-      paste0("`", paste(attrs, collapse = "`, `"), "`") else
-      "the whole selection"
+    # Each column arrives through one patient attribute: `birth_weight` through
+    # `birth_weight`, `total_gestation_days` through `gestational_age`. The hint
+    # names the attribute of each missing column — the import's own selection is
+    # the one that failed to carry it, so reading it back could only repeat the
+    # mistake or fall back to re-selecting everything.
+    attr_for <- c(birth_weight = "birth_weight",
+                  total_gestation_days = "gestational_age")
+    shown <- paste0("`", paste(unique(attr_for[missing]), collapse = "`, `"), "`")
     rlang::abort(
       c(gettextf("%s needs %s for this class or range report, which the import does not carry.",
                   paste0("`", fn_name, "()`"),

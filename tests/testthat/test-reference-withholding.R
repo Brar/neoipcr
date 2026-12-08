@@ -20,10 +20,23 @@ test_that("a malformed edition aborts with neoipcr_invalid_edition", {
     "out of integer range"     = list(birth_weight_from = 2^31),
     "missing value"            = list(birth_weight_from = NA),
     "non-numeric string"       = list(birth_weight_to = "abc"),
-    "a vector"                 = list(birth_weight_from = c(500, 999))
+    "a vector"                 = list(birth_weight_from = c(500, 999)),
+    "negative grams"           = list(birth_weight_from = -1),
+    "negative weeks"           = list(gestational_age_to = -2),
+    "inverted birth weight"    = list(birth_weight_from = 1499, birth_weight_to = 1000),
+    "inverted gestational age" = list(gestational_age_from = 30, gestational_age_to = 25)
   )
   for (case in malformed)
     expect_error(neoipcr:::.edition_to_bounds(case), class = "neoipcr_invalid_edition")
+})
+
+test_that("equal bounds stand: one gram and one completed week", {
+  expect_identical(
+    neoipcr:::.edition_to_bounds(list(birth_weight_from = 1000, birth_weight_to = 1000)),
+    list(birth_weight_from = 1000L, birth_weight_to = 1000L))
+  expect_identical(
+    neoipcr:::.edition_to_bounds(list(gestational_age_from = 27, gestational_age_to = 27)),
+    list(gestational_age_from = 27L, gestational_age_to = 27L))
 })
 
 test_that("a whole-range import passes and an already-bound one is refused", {
@@ -201,6 +214,253 @@ test_that("an edition whose part needs a patient column the import lacks is refu
   # Both columns present satisfy either configuration.
   expect_invisible(neoipcr:::.assert_edition_import_columns(ds(both), bw_class))
   expect_invisible(neoipcr:::.assert_edition_import_columns(ds(both), ga_range))
+})
+
+test_that("a gestational-age range narrows by completed weeks, at every edge", {
+  # A coverage pin over the same narrowing the class test pins, for the
+  # gestational-age side: the fixture days, week edges, equality, and the text
+  # the filter coalesces when the stored total is missing.
+  x <- make_calc_test_ds()
+  expect_identical(x$patients$total_gestation_days, c(175L, 210L, 252L))
+  keys <- x$patients$patient_key
+
+  # `from` is inclusive at its week's first day: 25 keeps day 175, 26 drops it.
+  expect_identical(
+    neoipcr:::.narrow_edition_import(
+      x, list(gestational_age_from = 25L, gestational_age_to = 31L))$patients$patient_key,
+    keys[1:2])
+  expect_identical(
+    neoipcr:::.narrow_edition_import(
+      x, list(gestational_age_from = 26L, gestational_age_to = 31L))$patients$patient_key,
+    keys[2])
+  # `to` is a completed week: 30 covers through 216, and 29 cuts at 210,
+  # keeping only the 25+0 infant's 175 days.
+  expect_identical(
+    neoipcr:::.narrow_edition_import(
+      x, list(gestational_age_from = 24L, gestational_age_to = 30L))$patients$patient_key,
+    keys[1:2])
+  expect_identical(
+    neoipcr:::.narrow_edition_import(
+      x, list(gestational_age_from = 24L, gestational_age_to = 29L))$patients$patient_key,
+    keys[1])
+  # Equal bounds stand, one completed week wide: 30/30 keeps exactly 210.
+  expect_identical(
+    neoipcr:::.narrow_edition_import(
+      x, list(gestational_age_from = 30L, gestational_age_to = 30L))$patients$patient_key,
+    keys[2])
+
+  # A missing stored total beside a well-formed text narrows on the days the
+  # text carries, as `filter_patients()` judges them: the same infant stands
+  # or falls whatever way its gestational age was recorded.
+  by_text <- x
+  by_text$patients$total_gestation_days <- NA_integer_
+  expect_identical(
+    neoipcr:::.narrow_edition_import(
+      by_text, list(gestational_age_from = 29L, gestational_age_to = 31L))$patients$patient_key,
+    keys[2])
+
+  # Eligibility reads the text too, at `filter_patients()` where the judgement
+  # lives: the 2500 g infant stands on a 31+6 text and falls on a 36+0 one, as
+  # a stored total of 223 or 252 days would judge it. Were the text ignored,
+  # its days would be missing beside a present weight and the 31+6 infant would
+  # fall. The narrowing is not the place for this: its post-filter prunes rows
+  # of its own, so only the judge is asked here.
+  by_elig <- by_text
+  by_elig$patients$gest_age <- c("25+0", "30+0", "31+6")
+  expect_identical(
+    neoipcr:::filter_patients(by_elig$patients)$patient_key, keys)
+  by_elig$patients$gest_age <- c("25+0", "30+0", "36+0")
+  expect_identical(
+    neoipcr:::filter_patients(by_elig$patients)$patient_key, keys[1:2])
+})
+
+test_that("narrowing a whole-range import to a gestational-age range equals importing at those bounds", {
+  # The gestational-age twin of the class equality test. The fixture carries
+  # PAT_1 at 30+0 (210 days) and PAT_2 at 27+3 (192 days), so each bound edge
+  # falls on a patient's own week: `from = 27` keeps 27+3, 28 drops it; `to = 30`
+  # covers 30+0, 29 ends at 29+6 and drops it. Keys are per-import pseudonyms,
+  # so the comparison is on the stable public patient ids and the surviving row
+  # counts. Eligibility is skipped, leaving the bound as the only filter.
+  conn <- dhis2_connection_options(
+    session_id = "test", hostname = "dhis2.example.org")
+  fx <- list(
+    me                = read_fixture_text("me-nested.json"),
+    metadata          = build_metadata_response("2.40.12.0",
+                                                patient_eligibility = TRUE),
+    organisationUnits = read_fixture_text("orgunits-departments.json"),
+    trackedEntities   = read_fixture_text("tracker-trackedEntities-eligibility.json"),
+    enrollments       = read_fixture_text("tracker-enrollments.json"),
+    events            = read_fixture_text("tracker-events.json"))
+  opts <- function(...) dhis2_dataset_options(
+    include_patient             = "full",
+    patient_columns             = c("id", "gestational_age"),
+    include_enrollment          = "full",
+    include_event               = "full",
+    include_department          = "pseudo",
+    include_ineligible_patients = TRUE,
+    include_invalid_patients    = TRUE,
+    ...)
+
+  httr2::local_mocked_responses(new_dhis2_mock(fx)$mock)
+  whole <- import_dhis2(conn, opts())
+  expect_setequal(as.character(whole$patients$patient_id), c("PAT_1", "PAT_2"))
+
+  narrowed <- neoipcr:::.narrow_edition_import(whole, list(gestational_age_from = 28L))
+  httr2::local_mocked_responses(new_dhis2_mock(fx)$mock)
+  bounded <- import_dhis2(conn, opts(gestational_age_from = 28))
+  expect_equal(as.character(narrowed$patients$patient_id), "PAT_1")
+  expect_setequal(as.character(narrowed$patients$patient_id),
+                  as.character(bounded$patients$patient_id))
+  expect_equal(nrow(narrowed$enrollments), nrow(bounded$enrollments))
+  expect_equal(nrow(narrowed$events), nrow(bounded$events))
+  expect_equal(nrow(narrowed$admissionData), nrow(bounded$admissionData))
+
+  narrowed <- neoipcr:::.narrow_edition_import(whole, list(gestational_age_to = 29L))
+  httr2::local_mocked_responses(new_dhis2_mock(fx)$mock)
+  bounded <- import_dhis2(conn, opts(gestational_age_to = 29))
+  expect_equal(as.character(narrowed$patients$patient_id), "PAT_2")
+  expect_equal(nrow(narrowed$enrollments), nrow(bounded$enrollments))
+  expect_equal(nrow(narrowed$events), nrow(bounded$events))
+  expect_equal(nrow(narrowed$admissionData), nrow(bounded$admissionData))
+})
+
+test_that("a joint edition bounds both sides and the result stamps both", {
+  x <- make_calc_test_ds()
+  joint <- list(birth_weight_from = 500L, birth_weight_to = 999L,
+                gestational_age_from = 24L, gestational_age_to = 31L)
+
+  narrowed <- neoipcr:::.narrow_edition_import(x, joint)
+  expect_identical(narrowed$patients$patient_key, x$patients$patient_key[1])
+  expect_identical(narrowed$metadata$dataset_options$birth_weight_to, 999L)
+  expect_identical(narrowed$metadata$dataset_options$gestational_age_to, 31L)
+
+  via_edition <- calculate_reference_data(x, edition = joint, use_cache = FALSE)
+  by_hand <- calculate_reference_data(
+    neoipcr:::.narrow_edition_import(x, joint), use_cache = FALSE)
+  via_edition$metadata$calculated <- NULL
+  by_hand$metadata$calculated <- NULL
+  expect_identical(via_edition, by_hand)
+  stamped <- via_edition$metadata$dataset_options
+  expect_identical(stamped$birth_weight_from, 500L)
+  expect_identical(stamped$gestational_age_to, 31L)
+})
+
+test_that("calculate_reference_data narrows a gestational-age edition exactly as the manual path does", {
+  x <- make_calc_test_ds()
+  ga_range <- list(gestational_age_from = 24L, gestational_age_to = 30L)
+
+  via_edition <- calculate_reference_data(x, edition = ga_range, use_cache = FALSE)
+  by_hand <- calculate_reference_data(
+    neoipcr:::.narrow_edition_import(x, ga_range), use_cache = FALSE)
+  via_edition$metadata$calculated <- NULL
+  by_hand$metadata$calculated <- NULL
+  expect_identical(via_edition, by_hand)
+
+  # A range report states its range on the way out, as the class report does.
+  stamped <- via_edition$metadata$dataset_options
+  expect_identical(stamped$gestational_age_from, 24L)
+  expect_identical(stamped$gestational_age_to, 30L)
+})
+
+test_that("the unmet-import hint names the attribute that brings each missing column", {
+  # `birth_weight` arrives through the attribute `birth_weight`,
+  # `total_gestation_days` through `gestational_age`. The hint names those for
+  # the missing columns whatever the import's own selection was: it is a way
+  # out, and the selection it arrives with is the one that failed to carry the
+  # column.
+  ds <- function(patients, patient_columns = character())
+    structure(
+      list(
+        metadata = list(dataset_options = list(patient_columns = patient_columns)),
+        patients = patients),
+      class = "neoipcr_ds")
+  only_bw  <- tibble::tibble(patient_key = 1:3, birth_weight = c(800L, 1200L, 1500L))
+  only_ga  <- tibble::tibble(patient_key = 1:3, total_gestation_days = c(200L, 300L, 400L))
+  bw_class <- list(birth_weight_from = 500L, birth_weight_to = 999L)
+  ga_range <- list(gestational_age_from = 24L, gestational_age_to = 27L)
+
+  # Missing only `total_gestation_days`: the hint names `gestational_age`, the
+  # attribute that brings it, even though the import selected no attributes.
+  ga_err <- expect_error(
+    neoipcr:::.assert_edition_import_columns(ds(only_bw), ga_range),
+    class = "neoipcr_unmet_import_options")
+  expect_match(conditionMessage(ga_err), "`gestational_age`", fixed = TRUE)
+  expect_no_match(conditionMessage(ga_err), "whole selection", fixed = TRUE)
+
+  # An import that did select attributes, just not the needed one, is pointed
+  # at the one that is missing, not at a standing invitation to re-select all.
+  # The attribute bringing `birth_weight` carries that column's own name, so no
+  # wording could set the hint's mention apart from the main line's; what
+  # distinguishes the hint here is the absence of the old fallback.
+  bw_err <- expect_error(
+    neoipcr:::.assert_edition_import_columns(
+      ds(only_ga, patient_columns = "hospital"), bw_class),
+    class = "neoipcr_unmet_import_options")
+  expect_no_match(conditionMessage(bw_err), "whole selection", fixed = TRUE)
+
+  # A table missing both columns is pointed at both attributes, in the order
+  # the columns stand in the main line.
+  key_err <- expect_error(
+    neoipcr:::.assert_edition_import_columns(
+      ds(tibble::tibble(patient_key = 1:3)), bw_class),
+    class = "neoipcr_unmet_import_options")
+  expect_match(conditionMessage(key_err), "`birth_weight`, `gestational_age`",
+               fixed = TRUE)
+})
+
+test_that("every edition part is refused for the column its table lacks, filter on or off", {
+  # A coverage pin over the refusal matrix: three one-sided tables, three edition
+  # parts (birth-weight class, gestational-age range, the two together), and the
+  # eligibility filter running and skipped. Each refusal is asserted by class and
+  # by the name of every column it lacks. The passing cells are the two where the
+  # filter is skipped and the edition's one bound reads the very column the table
+  # keeps: the birth-weight class over the birth-weight-only table, the range
+  # over the gestational-age-only one.
+  ds <- function(patients, elig_off = FALSE)
+    structure(
+      list(
+        metadata = list(dataset_options = list(
+          include_ineligible_patients = if (elig_off) TRUE else FALSE)),
+        patients = patients),
+      class = "neoipcr_ds")
+  tabs <- list(
+    only_bw  = tibble::tibble(patient_key = 1:3, birth_weight = c(800L, 1200L, 1500L)),
+    only_ga  = tibble::tibble(patient_key = 1:3, total_gestation_days = c(200L, 300L, 400L)),
+    only_key = tibble::tibble(patient_key = 1:3))
+  bw_class <- list(birth_weight_from = 500L, birth_weight_to = 999L)
+  ga_range <- list(gestational_age_from = 24L, gestational_age_to = 27L)
+  joint    <- c(bw_class, ga_range)
+  both_cols <- c("birth_weight", "total_gestation_days")
+
+  cases <- list(
+    # edition, table, columns named when eligibility runs, `NULL` standing for
+    # the pass; a `character(0)` never stands for a pass.
+    list(ed = bw_class, tbl = "only_bw",  on = "total_gestation_days", off = NULL),
+    list(ed = bw_class, tbl = "only_ga",  on = "birth_weight",         off = "birth_weight"),
+    list(ed = bw_class, tbl = "only_key", on = both_cols,              off = "birth_weight"),
+    list(ed = ga_range, tbl = "only_bw",  on = "total_gestation_days", off = "total_gestation_days"),
+    list(ed = ga_range, tbl = "only_ga",  on = "birth_weight",         off = NULL),
+    list(ed = ga_range, tbl = "only_key", on = both_cols,              off = "total_gestation_days"),
+    list(ed = joint,    tbl = "only_bw",  on = "total_gestation_days", off = "total_gestation_days"),
+    list(ed = joint,    tbl = "only_ga",  on = "birth_weight",         off = "birth_weight"),
+    list(ed = joint,    tbl = "only_key", on = both_cols,              off = both_cols))
+
+  for (case in cases) {
+    for (mode in c("on", "off")) {
+      named <- if (mode == "on") case$on else case$off
+      patients <- tabs[[case$tbl]]
+      dsx <- ds(patients, elig_off = (mode == "off"))
+      if (is.null(named)) {
+        expect_invisible(neoipcr:::.assert_edition_import_columns(dsx, case$ed))
+      } else {
+        err <- expect_error(
+          neoipcr:::.assert_edition_import_columns(dsx, case$ed),
+          class = "neoipcr_unmet_import_options")
+        for (col in named)
+          expect_match(conditionMessage(err), paste0("`", col, "`"), fixed = TRUE)
+      }
+    }
+  }
 })
 
 test_that("calculate_reference_data refuses a class report whose column the import lacks", {
