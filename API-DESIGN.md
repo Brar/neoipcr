@@ -2238,8 +2238,10 @@ records an antibiotic. The dataset's slots `n_surgical_departments`, `n_surgical
 the table: the departments with at least 1 surgical procedure, and the overall row's patients operated on and surgical
 procedures. In `calculate_reference_data()`, their per-department mean and quartiles take every department, one that
 does not operate at 0, each counting its patients operated on and surgical procedures under the same definition, with
-no antibiotic join. The surgery paragraph replaces today's, which says that SSI rates are not calculated; §13.10 gives
-them.
+no antibiotic join. As §13.2 restricts the distribution of the overview counts to the whole range, a reference dataset
+with a birth-weight or gestational-age range stores the totals of `n_surgical_patients` and `n_surgical_procedures`
+alone; a whole-range dataset carries the mean and quartiles. The surgery paragraph replaces today's, which says that SSI
+rates are not calculated; §13.10 gives them.
 
 ### §13.10. Surgical Site Infections per 100 Surgical Procedures
 

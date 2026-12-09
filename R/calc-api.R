@@ -147,30 +147,36 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
   }
 
   # The dataset's surgical counts stand on the surgery table's denominator:
-  # their totals are the overall row's of the table, and their
-  # per-department mean and quartiles take every department, one that does
-  # not operate at 0 (§13.9.4).
+  # their totals are the overall row's of the table, and §13.9.4 takes every
+  # department, one that does not operate at 0, for their per-department mean
+  # and quartiles — which a range dataset does not store (§13.2, at the
+  # overview slots below).
   surgery_counts <- x |>
     get_surgery_counts(use_cache = use_cache)
   surgery_counts_by_dept <- x |>
     get_surgery_counts(
       group_cols = "enrollment_department_key",
       use_cache = use_cache)
-  surgery_by_dept <- surgery_counts_by_dept |>
-    dplyr::full_join(
-      x$enrollments |>
-        dplyr::select(enrollment_department_key = "department_key") |>
-        dplyr::distinct(),
-      dplyr::join_by("enrollment_department_key")) |>
-    dplyr::mutate(
-      n_patients_operated = tidyr::replace_na(.data$n_patients_operated, 0L),
-      n_operations = tidyr::replace_na(.data$n_operations, 0L))
-  sur_pat_q <- surgery_by_dept$n_patients_operated |>
-    stats::quantile(probs = quartile_probs) |>
-    as.integer()
-  sur_proc_q <- surgery_by_dept$n_operations |>
-    stats::quantile(probs = quartile_probs) |>
-    as.integer()
+  surgery_by_dept <- NULL
+  sur_pat_q <- NULL
+  sur_proc_q <- NULL
+  if (!range_bound) {
+    surgery_by_dept <- surgery_counts_by_dept |>
+      dplyr::full_join(
+        x$enrollments |>
+          dplyr::select(enrollment_department_key = "department_key") |>
+          dplyr::distinct(),
+        dplyr::join_by("enrollment_department_key")) |>
+      dplyr::mutate(
+        n_patients_operated = tidyr::replace_na(.data$n_patients_operated, 0L),
+        n_operations = tidyr::replace_na(.data$n_operations, 0L))
+    sur_pat_q <- surgery_by_dept$n_patients_operated |>
+      stats::quantile(probs = quartile_probs) |>
+      as.integer()
+    sur_proc_q <- surgery_by_dept$n_operations |>
+      stats::quantile(probs = quartile_probs) |>
+      as.integer()
+  }
 
   ds_opts <- serializable_dataset_options(
     x$metadata$dataset_options, keep_department_filter = FALSE)
@@ -182,8 +188,7 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
   # departments' sizes back; only a whole-range dataset carries the
   # distribution. `quartile_departments` is a department count, not a
   # distribution over the departments, and stands whatever the range. The
-  # surgical counts' quartiles stand too: §13.9.4 gives them to every
-  # reference dataset over every department, one that does not operate at 0.
+  # surgical counts store their totals alone as well (§13.9.4 beside §13.2).
   distribution_fields <- function(counts, quartiles) {
     if (range_bound)
       return(list())
@@ -254,22 +259,11 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
       n_surgical_departments = nrow(surgery_counts_by_dept),
       n_surgical_patients = tibble::tibble(
         total = surgery_counts$n_patients_operated,
-        pooled_mean = surgery_by_dept$n_patients_operated |>
-          mean() |>
-          round() |>
-          as.integer(),
-        q1 = sur_pat_q[1],
-        q2 = sur_pat_q[2],
-        q3 = sur_pat_q[3]),
+        !!!distribution_fields(
+          surgery_by_dept$n_patients_operated, sur_pat_q)),
       n_surgical_procedures = tibble::tibble(
         total = surgery_counts$n_operations,
-        pooled_mean = surgery_by_dept$n_operations |>
-          mean() |>
-          round() |>
-          as.integer(),
-        q1 = sur_proc_q[1],
-        q2 = sur_proc_q[2],
-        q3 = sur_proc_q[3]),
+        !!!distribution_fields(surgery_by_dept$n_operations, sur_proc_q)),
       n_infections = n_infections,
       n_patients_with_severe_infection =
         .get_severe_infection_patient_count(x, use_cache),

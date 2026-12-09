@@ -745,9 +745,9 @@ test_that("a reference dataset on a range stores the totals of the overview coun
   # days) and so all standing in the 24-to-31-week range: the narrowing drops
   # nothing and the totals agree across the runs; what stands or falls is the
   # distribution beside them. `quartile_departments` is a department count,
-  # not a distribution over the departments, and stands; the surgical counts'
-  # quartiles stand whatever the range (§13.9.4). The manual path decides from
-  # the dataset's own options and stores the same fields.
+  # not a distribution over the departments, and stands; the surgical counts
+  # store their totals alone as well (§13.9.4 beside §13.2). The manual path
+  # decides from the dataset's own options and stores the same fields.
   ds <- make_patient_entry_test_ds(
     n_dep = 6L, patients_per_department = 1L,
     stay_days = c(60L, 90L, 100L, 110L, 120L, 150L))
@@ -759,13 +759,12 @@ test_that("a reference dataset on a range stores the totals of the overview coun
   expect_identical(names(ref_range$n_patient_days),
                    c("total", "quartile_departments"))
   expect_equal(ref_range$n_patients$total, 6L)
-  expect_true(all(c("pooled_mean", "q1", "q2", "q3") %in%
-                    names(ref_range$n_surgical_patients)))
-  expect_true(all(c("pooled_mean", "q1", "q2", "q3") %in%
-                    names(ref_range$n_surgical_procedures)))
+  expect_identical(names(ref_range$n_surgical_patients), "total")
+  expect_identical(names(ref_range$n_surgical_procedures), "total")
 
   ref_whole <- calculate_reference_data(ds, use_cache = FALSE)
-  for (counts in c("n_patients", "n_enrollments", "n_patient_days"))
+  for (counts in c("n_patients", "n_enrollments", "n_patient_days",
+                   "n_surgical_patients", "n_surgical_procedures"))
     expect_true(
       all(c("pooled_mean", "q1", "q2", "q3") %in% names(ref_whole[[counts]])),
       label = paste0("`", counts, "` keeps the distribution on the whole range"))
@@ -779,4 +778,6 @@ test_that("a reference dataset on a range stores the totals of the overview coun
   expect_identical(names(ref_bound$n_patients), "total")
   expect_identical(names(ref_bound$n_patient_days),
                    c("total", "quartile_departments"))
+  expect_identical(names(ref_bound$n_surgical_patients), "total")
+  expect_identical(names(ref_bound$n_surgical_procedures), "total")
 })
