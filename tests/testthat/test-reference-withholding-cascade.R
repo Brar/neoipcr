@@ -427,3 +427,248 @@ test_that("a lone class withholds its counts only when it alone has records", {
   expect_equal(sum(den$n_patients[den$part == "1000–1499 g"]), 0)
   expect_equal(sum(den$n_patients[den$part == "rest"]), 0)
 })
+
+# Fixtures for the case-mix figures of API-DESIGN.md §13.11.1 and §13.11.2:
+# one patient per department with its birth weight and its gestational age
+# in days given; the text states those days. A patient whose `gest_days` is
+# NA carries neither the stored total nor the text unless `gest_texts` gives
+# one, and the eligibility filter keeps an unrecorded patient on a birth
+# weight below 1500 g (R/filter.R:221-237); the gestational-age figures read
+# such a patient as a record without their variable.
+make_figure_test_ds <- function(departments, birth_weights, gest_days,
+                                gest_texts = NULL) {
+  if (is.null(gest_texts))
+    gest_texts <- ifelse(is.na(gest_days), NA_character_,
+                         paste0(gest_days %/% 7L, "+0"))
+  patients <- make_test_patients(
+    n = length(departments),
+    department_key = departments,
+    hospital_key = departments,
+    country_key = departments,
+    world_bank_class_key = departments,
+    birth_weight = birth_weights,
+    gest_age = gest_texts,
+    total_gestation_days = gest_days)
+  enrollments <- make_test_enrollments(
+    n = length(departments),
+    patient_keys = seq_along(departments),
+    department_key = departments,
+    hospital_key = departments,
+    country_key = departments,
+    world_bank_class_key = departments)
+  adm_events <- make_test_events(
+    n = length(departments), enrollment_keys = seq_along(departments),
+    patient_keys = seq_along(departments), event_type_keys = rep("adm", length(departments)))
+  end_events <- make_test_events(
+    n = length(departments), enrollment_keys = seq_along(departments),
+    patient_keys = seq_along(departments), event_type_keys = rep("end", length(departments)))
+  end_events$event_key <- length(departments) + seq_along(departments)
+  end_events$occurredAt <- as.Date("2024-01-15") + seq_along(departments) - 1L
+  all_events <- dplyr::bind_rows(adm_events, end_events)
+  md <- read_test_metadata()
+  md$departments <- make_test_metadata_departments(n = max(departments))
+  md$hospitals <- make_test_metadata_hospitals(n = max(departments))
+  md$countries <- make_test_metadata_countries(n = max(departments))
+  md$worldBankClasses <- make_test_metadata_wb_classes(n = max(departments))
+  md$eventTypes <- make_test_metadata_event_types()
+  md$users <- make_test_metadata_users()
+  md$orgUnitAttributes <- tibble::tibble()
+  md$departmentAttributeValues <- tibble::tibble()
+  md$hospitalAttributeValues <- tibble::tibble()
+  make_test_ds(
+    metadata = md,
+    patients = patients,
+    enrollments = enrollments,
+    events = all_events,
+    admissionData = make_test_admission_data(adm_events$event_key),
+    surveillanceEndData = make_test_surveillance_end_data(end_events$event_key),
+    eventNotes = make_test_event_notes(all_events$event_key[1:2]))
+}
+
+# The case-mix figures take the same joint rule as the counts, over the
+# records with the figure's variable recorded: the overall report's figure,
+# which prints in every case, less the printed parts' gives back the figure
+# data of the parts that do not print it, so these must together have 3
+# departments contributing records to the figure; a published report prints
+# its figure only where 3 departments contribute records to it, and a report
+# that withholds its counts withholds both figures and every row over
+# patient-days or patients (API-DESIGN.md §13.11.2).
+
+test_that("a figure stands when the non-printing parts meet its rule", {
+  # 5 departments per class and a rest of 3, all records carrying both
+  # variables: the rest alone meets the 3-department rule for either figure
+  # of either part.
+  x <- make_figure_test_ds(1:13, birth_weights = c(rep(700L, 5), rep(1200L, 5),
+                                                    300L, 300L, 300L),
+                           gest_days = rep(210L, 13))
+  counts <- neoipcr:::.counts_withheld_decisions(x, "birth_weight")
+  expect_equal(unname(as.logical(counts)), c(FALSE, FALSE))
+  decisions <- neoipcr:::.figure_withheld_decisions(
+    x, "birth_weight", "gestational_age", counts)
+  expect_equal(unname(as.logical(decisions)), c(FALSE, FALSE))
+  decisions <- neoipcr:::.figure_withheld_decisions(
+    x, "birth_weight", "birth_weight", counts)
+  expect_equal(unname(as.logical(decisions)), c(FALSE, FALSE))
+})
+
+test_that("withheld counts carry both case-mix figures with them", {
+  # 6 departments in 500–999 g carry the gestational age of 3, 5 in
+  # 1000–1499 g all 5, and the rest is empty: the counts fall on the smaller
+  # patient records, 1000–1499 g, and its counts carry both of its figures
+  # — while the gestational-age figure's own choice would rather have fallen
+  # on 500–999 g with its 3 figure records.
+  x <- make_figure_test_ds(
+    1:11, birth_weights = c(rep(700L, 6), rep(1200L, 5)),
+    gest_days = c(210L, 210L, 210L, NA_integer_, NA_integer_, NA_integer_,
+                  rep(210L, 5)))
+  counts <- neoipcr:::.counts_withheld_decisions(x, "birth_weight")
+  expect_equal(unname(as.logical(counts)), c(FALSE, TRUE))
+  decisions <- neoipcr:::.figure_withheld_decisions(
+    x, "birth_weight", "gestational_age", counts)
+  expect_equal(unname(as.logical(decisions)), c(FALSE, TRUE))
+  decisions <- neoipcr:::.figure_withheld_decisions(
+    x, "birth_weight", "birth_weight", counts)
+  expect_equal(unname(as.logical(decisions)), c(FALSE, TRUE))
+})
+
+test_that("a report prints a figure only from 3 departments of its records", {
+  # 5 departments in each class and a rest of 3, but 1000–1499 g holds the
+  # gestational age of only 2: that figure fails the 3 departments of the
+  # report's own records, while the rest's 3 meet the joint rule, so the
+  # class stands with its other variable's figure.
+  x <- make_figure_test_ds(1:13, birth_weights = c(rep(700L, 5), rep(1200L, 5),
+                                                    300L, 300L, 300L),
+                           gest_days = c(rep(210L, 7), NA_integer_, NA_integer_,
+                                         NA_integer_, rep(210L, 3)))
+  counts <- neoipcr:::.counts_withheld_decisions(x, "birth_weight")
+  expect_equal(unname(as.logical(counts)), c(FALSE, FALSE))
+  decisions <- neoipcr:::.figure_withheld_decisions(
+    x, "birth_weight", "gestational_age", counts)
+  expect_equal(unname(as.logical(decisions)), c(FALSE, TRUE))
+})
+
+test_that("the figure choice falls on the smaller figure denominator", {
+  # 6 departments in 500–999 g carry the gestational age of 3, 5 in
+  # 1000–1499 g all 5; the rest of 3 holds no gestational age, so it meets
+  # the counts' rule but stands empty to the figure — and the figure choice
+  # falls on 500–999 g with its 3 records, though its patient records are
+  # the more.
+  x <- make_figure_test_ds(
+    1:14, birth_weights = c(rep(700L, 6), rep(1200L, 5), 300L, 300L, 300L),
+    gest_days = c(210L, 210L, 210L, NA_integer_, NA_integer_, NA_integer_,
+                  rep(210L, 5), NA_integer_, NA_integer_, NA_integer_))
+  counts <- neoipcr:::.counts_withheld_decisions(x, "birth_weight")
+  expect_equal(unname(as.logical(counts)), c(FALSE, FALSE))
+  den <- neoipcr:::.figure_denominators(x, "birth_weight", "gestational_age")
+  expect_equal(sum(den$n_patients[den$part == "500–999 g"]), 3L)
+  expect_equal(sum(den$n_patients[den$part == "1000–1499 g"]), 5L)
+  expect_equal(sum(den$n_patients[den$part == "rest"]), 0L)
+  decisions <- neoipcr:::.figure_withheld_decisions(
+    x, "birth_weight", "gestational_age", counts)
+  expect_equal(unname(as.logical(decisions)), c(TRUE, FALSE))
+  # The subtraction attack: the withheld class alone holds the figure's
+  # remainder — the rest contributes no record to it and the printed class
+  # stands aside — the case §13.11.2 allows to withhold alone.
+  printed <- sum(den$n_patients[den$part %in% names(decisions)[!as.logical(decisions)]])
+  remainder <- sum(den$n_patients) - printed
+  expect_equal(remainder, sum(den$n_patients[den$part == "500–999 g"]))
+  expect_equal(sum(den$n_patients[den$part == "rest"]), 0L)
+})
+
+test_that("a withheld figure is never alone where another withheld part holds records", {
+  # The fixture of the report's own 3 departments: only 1000–1499 g withholds
+  # its gestational-age figure, and the whole remainder of 5 is its 2 records
+  # beside the rest's 3 — never its figure data alone where the rest stands.
+  x <- make_figure_test_ds(1:13, birth_weights = c(rep(700L, 5), rep(1200L, 5),
+                                                    300L, 300L, 300L),
+                           gest_days = c(rep(210L, 7), NA_integer_, NA_integer_,
+                                         NA_integer_, rep(210L, 3)))
+  counts <- neoipcr:::.counts_withheld_decisions(x, "birth_weight")
+  den <- neoipcr:::.figure_denominators(x, "birth_weight", "gestational_age")
+  decisions <- neoipcr:::.figure_withheld_decisions(
+    x, "birth_weight", "gestational_age", counts)
+  expect_equal(unname(as.logical(decisions)), c(FALSE, TRUE))
+  printed <- sum(den$n_patients[den$part %in% names(decisions)[!as.logical(decisions)]])
+  remainder <- sum(den$n_patients) - printed
+  withheld_totals <- c("rest" = sum(den$n_patients[den$part == "rest"]),
+                       "1000–1499 g" = sum(den$n_patients[den$part == "1000–1499 g"]))
+  expect_equal(remainder, sum(withheld_totals))
+  alone <- vapply(names(withheld_totals), function(name)
+    remainder == withheld_totals[[name]] &&
+      any(withheld_totals[names(withheld_totals) != name] > 0), logical(1))
+  expect_equal(any(alone), FALSE)
+})
+
+test_that("each division decides its figures on its own", {
+  # The tie fixture with 1000–1499 g short of the gestational age in 3 of
+  # its departments: the birth-weight division withholds 500–999 g's counts
+  # and both reports' gestational-age figures, while in the gestational-age
+  # division those 3 departments stand in the rest, meet the counts' rule,
+  # and protect the birth-weight figure of 28–31 weeks.
+  x <- make_figure_test_ds(1:10, birth_weights = c(rep(700L, 5), rep(1200L, 5)),
+                           gest_days = c(rep(210L, 7), NA_integer_, NA_integer_,
+                                         NA_integer_))
+  counts_bw <- neoipcr:::.counts_withheld_decisions(x, "birth_weight")
+  expect_equal(unname(as.logical(counts_bw)), c(TRUE, FALSE))
+  decisions <- neoipcr:::.figure_withheld_decisions(
+    x, "birth_weight", "gestational_age", counts_bw)
+  expect_equal(unname(as.logical(decisions)), c(TRUE, TRUE))
+  decisions <- neoipcr:::.figure_withheld_decisions(
+    x, "birth_weight", "birth_weight", counts_bw)
+  expect_equal(unname(as.logical(decisions)), c(TRUE, FALSE))
+  counts_ga <- neoipcr:::.counts_withheld_decisions(x, "gestational_age")
+  expect_equal(unname(as.logical(counts_ga)), c(TRUE, FALSE))
+  decisions <- neoipcr:::.figure_withheld_decisions(
+    x, "gestational_age", "birth_weight", counts_ga)
+  expect_equal(unname(as.logical(decisions)), c(TRUE, FALSE))
+  decisions <- neoipcr:::.figure_withheld_decisions(
+    x, "gestational_age", "gestational_age", counts_ga)
+  expect_equal(unname(as.logical(decisions)), c(TRUE, TRUE))
+})
+
+test_that("in the gestational-age division too, withheld counts carry the birth-weight figure", {
+  # 5 departments in 24–27 weeks carry the birth weight of 4 and 5 in
+  # 28–31 weeks of 3, and the gestational-age rest holds 2 departments of
+  # recorded birth weight: the counts' tie falls on 24–27 weeks, and its
+  # counts carry the birth-weight figure — while the figure's own choice
+  # would rather have fallen on 28–31 weeks with its 3 figure records.
+  x <- make_figure_test_ds(1:12,
+                           birth_weights = c(rep(700L, 4), NA_integer_,
+                                             rep(1200L, 3), NA_integer_,
+                                             NA_integer_, 300L, 300L),
+                           gest_days = c(rep(175L, 5), rep(210L, 5),
+                                         NA_integer_, NA_integer_))
+  counts <- neoipcr:::.counts_withheld_decisions(x, "gestational_age")
+  expect_equal(unname(as.logical(counts)), c(TRUE, FALSE))
+  decisions <- neoipcr:::.figure_withheld_decisions(
+    x, "gestational_age", "birth_weight", counts)
+  expect_equal(unname(as.logical(decisions)), c(TRUE, FALSE))
+})
+
+test_that("a withheld report joins the figure's side only with its figure records", {
+  # 6 departments in 24–27 weeks carry the birth weight of 3 and 5 in
+  # 28–31 weeks of 2, with no gestational-age rest: the counts fall on
+  # 28–31 weeks, whose 5 departments stand in the side when whole records
+  # count — yet it carries the figure of only 2, short of the 3 that free
+  # 24–27 weeks, so both reports print no birth-weight figure.
+  x <- make_figure_test_ds(1:11,
+                           birth_weights = c(rep(700L, 3), rep(NA_integer_, 3),
+                                             rep(1200L, 2), rep(NA_integer_, 3)),
+                           gest_days = c(rep(175L, 6), rep(210L, 5)))
+  counts <- neoipcr:::.counts_withheld_decisions(x, "gestational_age")
+  expect_equal(unname(as.logical(counts)), c(FALSE, TRUE))
+  decisions <- neoipcr:::.figure_withheld_decisions(
+    x, "gestational_age", "birth_weight", counts)
+  expect_equal(unname(as.logical(decisions)), c(TRUE, TRUE))
+})
+
+test_that("a gestational age carried only as a text still counts to the figure", {
+  # 7 departments at 700 g record the gestational age as a text only, the
+  # stored total left empty: the figure reads what the eligibility filter
+  # judges (R/filter.R:185-196), so all 7 departments carry the variable.
+  x <- make_figure_test_ds(1:7, birth_weights = rep(700L, 7),
+                           gest_days = rep(NA_integer_, 7),
+                           gest_texts = rep("30+0", 7))
+  den <- neoipcr:::.figure_denominators(x, "birth_weight", "gestational_age")
+  expect_equal(sum(den$n_patients), 7L)
+})

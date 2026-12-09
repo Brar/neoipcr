@@ -322,23 +322,17 @@
     c("enrollment_department_key", "part", measures)]
 }
 
-# The counts' joint rule of API-DESIGN.md §13.11.2 for one division: the
-# parts that print no overview counts — the rest always among them and the
-# reports the floor keeps unpublished among them from the start — must
-# together have 3 departments contributing patient records. Where they do
-# not, a further per-class report withholds its counts too, chosen by its
-# patient records, ties going by the order of the report table; the choice
-# stops when the parts meet the rule or every per-class report with patient
-# records withholds. A part without records is no candidate: it shows no
-# department's figures and forces no other part.
-.counts_withheld_decisions <- function(x, division) {
-  parts <- .division_names(division)
-  den <- .division_denominators(x, division)
-  withheld <- !.division_publication(x, division)
-  records_of <- function(part)
-    sum(den$n_patients[den$part == part])
-  departments_of <- function(part)
-    den$enrollment_department_key[den$part == part & den$n_patients > 0]
+# The choice the joint rules of API-DESIGN.md §13.11.2 share: the parts that
+# print the quantity are given as already withheld, the rest always among
+# them, and they must together have 3 departments contributing the records
+# that stand for the denominator. Where they do not, a further per-class
+# report withholds it too — the one with the fewest records among those with
+# which they would meet the rule, or, where none would, the one with the
+# fewest records, ties going by the order of the report table — until they
+# meet it or every per-class report with records withholds. A part without
+# records is no candidate: it shows no department's figures and forces no
+# other part.
+.joint_rule_choice <- function(parts, withheld, records_of, departments_of) {
   side <- departments_of("rest")
   for (name in parts)
     if (withheld[[name]])
@@ -358,4 +352,69 @@
     side <- union(side, departments_of(choice))
   }
   withheld
+}
+
+# The counts' joint rule of API-DESIGN.md §13.11.2 for one division: the
+# parts that print no overview counts — the rest always among them and the
+# reports the floor keeps unpublished among them from the start — must
+# together have 3 departments contributing patient records. The mean
+# surveillance time per admission takes the decision with the counts, one
+# decision per report, ranked by the report's patient records.
+.counts_withheld_decisions <- function(x, division) {
+  parts <- .division_names(division)
+  den <- .division_denominators(x, division)
+  withheld <- !.division_publication(x, division)
+  .joint_rule_choice(
+    parts, withheld,
+    function(part) sum(den$n_patients[den$part == part]),
+    function(part) den$enrollment_department_key[den$part == part &
+                                                   den$n_patients > 0])
+}
+
+# The denominators one case-mix figure of a division stands on: the
+# division's denominators over only the records that carry the figure's
+# variable, which is what the figure reads (API-DESIGN.md §13.11.1). A
+# gestational age counts as carried under the rule the eligibility filter
+# judges by: the stored total, and where it is missing a text the client
+# computes from (R/filter.R:185-196).
+.figure_denominators <- function(x, division, figure) {
+  patients <- x$patients
+  recorded <- switch(
+    figure,
+    birth_weight = !is.na(patients$birth_weight),
+    gestational_age = if ("gest_age" %in% names(patients))
+      !is.na(dplyr::coalesce(
+        patients$total_gestation_days,
+        .gestation_days_from_text(patients$gest_age)))
+    else
+      !is.na(patients$total_gestation_days),
+    rlang::abort(gettextf(
+      "There is no reference figure named %s.", paste0("`", figure, "`"))))
+  narrowed <- x
+  narrowed$patients <- patients[recorded, ]
+  .division_denominators(new_cache(narrowed), division)
+}
+
+# The case-mix figure's joint rule of API-DESIGN.md §13.11.2 for one
+# division: among the parts that print the figure, a published report prints
+# it only where at least 3 departments contribute records that carry its
+# variable; a report whose overview counts are withheld prints no figure
+# either, since a figure's legend counts the report's records and a row's
+# count and rate give its denominator back. The parts that print no
+# figure — the rest always among them — must together have 3 departments
+# contributing records to it; where they do not, the choice runs over the
+# reports that still print it, the figure's records standing for the
+# denominator.
+.figure_withheld_decisions <- function(x, division, figure, counts_withheld) {
+  parts <- .division_names(division)
+  den <- .figure_denominators(x, division, figure)
+  withheld <- !.division_publication(x, division) | counts_withheld[parts]
+  departments_of <- function(part)
+    den$enrollment_department_key[den$part == part & den$n_patients > 0]
+  for (name in parts)
+    if (length(unique(departments_of(name))) < 3L)
+      withheld[[name]] <- TRUE
+  .joint_rule_choice(
+    parts, withheld,
+    function(part) sum(den$n_patients[den$part == part]), departments_of)
 }
