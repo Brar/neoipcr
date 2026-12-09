@@ -220,6 +220,41 @@
   out
 }
 
+# No Reference Report publishes from fewer than 5 actively participating
+# departments (API-DESIGN.md §13.11.2), counted as the dataset it covers does:
+# over the whole reference for the overall report, over the narrowed import
+# for a per-class report. A department whose records the post-filter drops
+# contributes no record and stands in no count.
+.publication_department_floor <- 5L
+
+# An import carrying no department column holds one department, as the
+# dataset's own n_departments falls back at R/calc-api.R:491.
+.department_count <- function(x) {
+  if (is.null(x$enrollments$department_key))
+    return(1L)
+  x$enrollments$department_key |> unique() |> length()
+}
+
+# Whether a report over `bounds` publishes from `x`; `bounds` of `NULL` is
+# the whole reference, the overall report. Both branches count over the
+# filtered import, so the bounds alone decide how many departments remain.
+.edition_is_published <- function(x, bounds) {
+  narrowed <- if (is.null(bounds))
+    new_cache(filter_dataset(x, x$metadata$dataset_options))
+  else
+    .narrow_edition_import(x, bounds)
+  .department_count(narrowed) >= .publication_department_floor
+}
+
+# Which parts of a division publish their reports, named by part. A part that
+# does not upload its dataset counts among the parts printing nothing to the
+# joint rule of API-DESIGN.md §13.11.2.
+.division_publication <- function(x, division) {
+  parts <- .division_names(division)
+  vapply(parts, function(name)
+    .edition_is_published(x, .reference_editions[[name]]), logical(1))
+}
+
 # The two published parts of one division, in the order of the report table.
 .division_names <- function(division) {
   columns <- switch(

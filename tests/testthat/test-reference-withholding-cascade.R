@@ -192,3 +192,116 @@ test_that("the gestational-age division takes the fixture in 28–31 weeks", {
     expect_equal(rest$patient_days, 0L)
   }
 })
+
+# Fixtures for the department floor of API-DESIGN.md §13.11.2: one patient
+# per department, its birth weight 700 g by default and its gestational age
+# 30+0 weeks. A department whose `contribution` is FALSE keeps its enrolment
+# but loses its admission form, which the post-filter drops — the department
+# holds a record yet contributes none.
+make_floor_test_ds <- function(departments,
+                               birth_weights = rep(700L, length(departments)),
+                               contribution = rep(TRUE, length(departments))) {
+  patients <- make_test_patients(
+    n = length(departments),
+    department_key = departments,
+    hospital_key = departments,
+    country_key = departments,
+    world_bank_class_key = departments,
+    birth_weight = birth_weights,
+    gest_age = rep("30+0", length(departments)))
+  enrollments <- make_test_enrollments(
+    n = length(departments),
+    patient_keys = seq_along(departments),
+    department_key = departments,
+    hospital_key = departments,
+    country_key = departments,
+    world_bank_class_key = departments)
+  adm_events <- make_test_events(
+    n = length(departments), enrollment_keys = seq_along(departments),
+    patient_keys = seq_along(departments), event_type_keys = rep("adm", length(departments)))
+  end_events <- make_test_events(
+    n = length(departments), enrollment_keys = seq_along(departments),
+    patient_keys = seq_along(departments), event_type_keys = rep("end", length(departments)))
+  end_events$event_key <- length(departments) + seq_along(departments)
+  end_events$occurredAt <- as.Date("2024-01-15") + seq_along(departments) - 1L
+  all_events <- dplyr::bind_rows(adm_events, end_events)
+  md <- read_test_metadata()
+  md$departments <- make_test_metadata_departments(n = max(departments))
+  md$hospitals <- make_test_metadata_hospitals(n = max(departments))
+  md$countries <- make_test_metadata_countries(n = max(departments))
+  md$worldBankClasses <- make_test_metadata_wb_classes(n = max(departments))
+  md$eventTypes <- make_test_metadata_event_types()
+  md$users <- make_test_metadata_users()
+  md$orgUnitAttributes <- tibble::tibble()
+  md$departmentAttributeValues <- tibble::tibble()
+  md$hospitalAttributeValues <- tibble::tibble()
+  make_test_ds(
+    metadata = md,
+    patients = patients,
+    enrollments = enrollments,
+    events = all_events,
+    admissionData = make_test_admission_data(adm_events$event_key[contribution]),
+    surveillanceEndData = make_test_surveillance_end_data(end_events$event_key),
+    eventNotes = make_test_event_notes(all_events$event_key[1:2]))
+}
+
+test_that("a class report publishes from 5 departments and not from 4", {
+  four <- make_floor_test_ds(1:4)
+  expect_false(neoipcr:::.edition_is_published(
+    four, neoipcr:::.reference_editions[["500–999 g"]]))
+  five <- make_floor_test_ds(1:5)
+  expect_true(neoipcr:::.edition_is_published(
+    five, neoipcr:::.reference_editions[["500–999 g"]]))
+})
+
+test_that("the whole report counts departments over the whole import", {
+  expect_false(neoipcr:::.edition_is_published(
+    make_floor_test_ds(1:4), NULL))
+  expect_true(neoipcr:::.edition_is_published(
+    make_floor_test_ds(1:5), NULL))
+  # And only the contributing ones: department 5 loses its admission form.
+  expect_false(neoipcr:::.edition_is_published(
+    make_floor_test_ds(1:5, contribution = c(TRUE, TRUE, TRUE, TRUE, FALSE)),
+    NULL))
+})
+
+test_that("departments, not records, reach the floor", {
+  # Five enrolments in four departments: records enough for the floor,
+  # departments short of it.
+  expect_false(neoipcr:::.edition_is_published(
+    make_floor_test_ds(c(1L, 1L, 2L, 3L, 4L)),
+    neoipcr:::.reference_editions[["500–999 g"]]))
+})
+
+test_that("a class report counts its own departments, not the import's", {
+  # 6 departments contribute to the import: 4 hold a 500–999 g patient and
+  # 2 a 1000–1499 g one. Neither class reaches 5, although the whole does.
+  x <- make_floor_test_ds(1:6, birth_weights = c(700L, 700L, 700L, 700L,
+                                                 1200L, 1200L))
+  expect_equal(unname(as.logical(neoipcr:::.division_publication(x, "birth_weight"))),
+               c(FALSE, FALSE))
+  # The 5th department moves into 500–999 g: that class publishes, and the
+  # range it left does not follow it.
+  y <- make_floor_test_ds(1:6, birth_weights = c(700L, 700L, 700L, 700L,
+                                                 700L, 1200L))
+  expect_equal(unname(as.logical(neoipcr:::.division_publication(y, "birth_weight"))),
+               c(TRUE, FALSE))
+})
+
+test_that("only departments contributing records count towards the floor", {
+  # Department 5 holds a patient but loses its admission form, which the
+  # post-filter drops with its enrolment: 4 departments contribute.
+  x <- make_floor_test_ds(1:5, contribution = c(TRUE, TRUE, TRUE, TRUE, FALSE))
+  expect_false(neoipcr:::.edition_is_published(
+    x, neoipcr:::.reference_editions[["500–999 g"]]))
+  den <- neoipcr:::.division_denominators(x, "birth_weight")
+  expect_equal(nrow(den[den$part == "500–999 g", ]), 4L)
+  expect_equal(sum(den$n_patients[den$part == "500–999 g"]), 4L)
+})
+
+test_that("a part without a single department does not publish", {
+  # 5 departments in 28–31 weeks, none in 24–27 weeks.
+  x <- make_floor_test_ds(1:5)
+  expect_equal(unname(as.logical(neoipcr:::.division_publication(x, "gestational_age"))),
+               c(FALSE, TRUE))
+})
