@@ -1,8 +1,10 @@
-get_birthweight_figure_data <- function(x) {
+get_birthweight_figure_data <- function(x, reference = FALSE) {
   # Birth weight is an optional attribute (mandatory = false); the
   # distribution figure covers only patients with a recorded value.
-  birth_weight <- x$patients$birth_weight
-  birth_weight <- birth_weight[!is.na(birth_weight)]
+  birth_weight_all <- x$patients$birth_weight
+  birth_weight <- birth_weight_all[!is.na(birth_weight_all)]
+  n_unrecorded <- length(birth_weight_all) - length(birth_weight)
+  ref_records <- if (reference) .figure_record_departments(x, birth_weight_all) else NULL
 
   bw_quartiles <- birth_weight |>
     stats::quantile(names = FALSE) |>
@@ -12,22 +14,78 @@ get_birthweight_figure_data <- function(x) {
     mean() |>
     as.integer()
 
-  bw_scale_min <- as.integer(bw_quartiles[1] / 50L) * 50L - 50L
-  bw_scale_max <- as.integer(bw_quartiles[5] / 50L) * 50L + 100L
-
-  # density.default needs at least two points
-  if (length(birth_weight) > 1) {
-    bw_density <- birth_weight |>
-      stats::density(from = bw_scale_min, to = bw_scale_max)
-
-    density_bw <- bw_density$x
-    density_val <-  bw_density$y / sum(bw_density$y)
+  # A department's axis runs from its exact extremes. A reference axis runs from
+  # the edges of its outermost bins, never its exact extremes, so no figure singles
+  # out an infant closer than its bin: the lowest bin's first gram to the gram past
+  # the highest bin.
+  if (reference) {
+    if (length(birth_weight) == 0L) {
+      bw_scale_min <- NA_real_
+      bw_scale_max <- NA_real_
+    } else {
+      bw_bin_centre <- birth_weight |> bw50(as_factor = FALSE)
+      bw_scale_min <- min(bw_bin_centre, na.rm = TRUE) - 25L
+      bw_scale_max <- max(bw_bin_centre, na.rm = TRUE) + 25L
+    }
   } else {
-    density_bw <- double()
-    density_val <-  double()
+    bw_scale_min <- as.integer(bw_quartiles[1] / 50L) * 50L - 50L
+    bw_scale_max <- as.integer(bw_quartiles[5] / 50L) * 50L + 100L
   }
 
-  list(
+  # density.default needs at least two points. A department's curve is computed
+  # from the exact values; a reference curve is computed from the binned values
+  # at their bin centres, with a bandwidth of at least one bin, since a curve from
+  # exact values peaks at a lone infant's exact value. A
+  # reference curve is stored only between its trim points, beyond each end of
+  # which its records pass the §13.10.4 department test; where they do not pass
+  # near either end, no curve is stored.
+  bw_edges <- if (reference && length(birth_weight) > 0L) {
+    centre <- birth_weight |> bw50(as_factor = FALSE)
+    sort(unique(c(centre - 25L, centre + 25L)))
+  }
+  density_bw <- double()
+  density_val <- double()
+  if (length(birth_weight) > 1) {
+    if (reference) {
+      bw_binned <- birth_weight |> bw50(as_factor = FALSE)
+      bw_bandwidth <- if (length(unique(bw_binned)) > 1L) {
+        max(stats::bw.nrd0(bw_binned), 50)
+      } else {
+        50
+      }
+      bw_density <- stats::density(bw_binned, bw = bw_bandwidth,
+                                   from = bw_scale_min, to = bw_scale_max)
+      trim <- .density_trim_points(ref_records, bw_edges)
+      trimmed <- .density_in_trim(bw_density$x, bw_density$y,
+                                  trim$lower, trim$upper)
+      if (length(trimmed$x)) {
+        density_bw <- trimmed$x
+        density_val <- trimmed$y / sum(trimmed$y)
+      }
+    } else {
+      bw_density <- birth_weight |>
+        stats::density(from = bw_scale_min, to = bw_scale_max)
+      density_bw <- bw_density$x
+      density_val <-  bw_density$y / sum(bw_density$y)
+    }
+  }
+
+  # A department's own figure holds its counts per bin; a reference dataset stores
+  # none, so its frequency piece is removed below while a department keeps all
+  # four pieces in their original order.
+  # A department's marks are the exact quartiles. A reference mark keeps its
+  # exact value only where the bin it falls in holds records of at least 3
+  # departments, else it takes that bin's centre.
+  if (reference && length(birth_weight) > 0L) {
+    passes <- .department_records_per_bin(ref_records, \(v) bw50(v, as_factor = FALSE))
+    passes <- stats::setNames(passes$passes, as.character(passes$bin))
+    bw_q <- unname(c(bw_quartiles[2], bw_quartiles[3], bw_quartiles[4], bw_mean))
+    bw_q <- unname(.reference_mark_or_bin(bw_q, \(v) bw50(v, as_factor = FALSE), passes))
+  } else {
+    bw_q <- unname(c(bw_quartiles[2], bw_quartiles[3], bw_quartiles[4], bw_mean))
+  }
+
+  figure <- list(
     density = tibble::tibble(
       birth_weight = density_bw,
       density = density_val
@@ -39,24 +97,40 @@ get_birthweight_figure_data <- function(x) {
       dplyr::group_by(.data$birth_weight_cat) |>
       dplyr::summarise(n = dplyr::n()),
     location_parameters = tibble::tibble(
-      q1 = bw_quartiles[2],
-      q2 = bw_quartiles[3],
-      q3 = bw_quartiles[4],
-      mean = bw_mean),
+      q1 = bw_q[1],
+      q2 = bw_q[2],
+      q3 = bw_q[3],
+      mean = bw_q[4],
+      n = length(birth_weight),
+      n_unrecorded = n_unrecorded),
     scale = tibble::tibble(
       min = bw_scale_min,
       max = bw_scale_max
     )
   )
+  if (reference) figure[["frequency"]] <- NULL
+  figure
 }
 
-get_gestational_age_figure_data <- function(x) {
+get_gestational_age_figure_data <- function(x, reference = FALSE) {
   # Gestational age is an optional attribute (mandatory = false); the
   # distribution figure covers only patients with a recorded value. A
   # program rule guarantees birth weight or gestational age is present,
-  # but either one alone can be missing.
+  # but either one alone can be missing. The figure reads the gestational
+  # age the way the filter judges it (filter.R): the stored total, and
+  # where it is missing the total a text in the required format gives, so
+  # that a record a gestational-age range keeps also counts in its figure.
   total_gestation_days <- x$patients$total_gestation_days
+  if ("gest_age" %in% names(x$patients)) {
+    total_gestation_days <- dplyr::coalesce(
+      total_gestation_days,
+      .gestation_days_from_text(x$patients$gest_age))
+  }
+  ga_all <- total_gestation_days
+  n_all <- length(total_gestation_days)
   total_gestation_days <- total_gestation_days[!is.na(total_gestation_days)]
+  n_unrecorded <- n_all - length(total_gestation_days)
+  ref_records <- if (reference) .figure_record_departments(x, ga_all) else NULL
 
   ga_quartiles <- total_gestation_days |>
     stats::quantile(names = FALSE) |>
@@ -66,22 +140,77 @@ get_gestational_age_figure_data <- function(x) {
     mean() |>
     as.integer()
 
-  ga_scale_min = as.integer(ga_quartiles[1] / 7L) * 7L - 7L
-  ga_scale_max = as.integer(ga_quartiles[5] / 7L) * 7L + 14L
-
-  # density.default needs at least two points
-  if (length(total_gestation_days) > 1) {
-    ga_density <- total_gestation_days |>
-      stats::density(from = ga_scale_min, to = ga_scale_max)
-
-    density_ga <- ga_density$x
-    density_val <-  ga_density$y / sum(ga_density$y)
+  # A department's axis runs from its exact extremes. A reference axis runs from
+  # the outermost week edges, not its exact extremes, the first day of the lowest
+  # week to the day past the highest, as the birth-weight axis takes its edges from
+  # bw50(); ga7 gives the week's middle, so the edges lie 3.5 days either side.
+  if (reference) {
+    if (length(total_gestation_days) == 0L) {
+      ga_scale_min <- NA_real_
+      ga_scale_max <- NA_real_
+    } else {
+      ga_scale_min <- ga7(min(total_gestation_days, na.rm = TRUE)) - 3.5
+      ga_scale_max <- ga7(max(total_gestation_days, na.rm = TRUE)) + 3.5
+    }
   } else {
-    density_ga <- double()
-    density_val <-  double()
+    ga_scale_min = as.integer(ga_quartiles[1] / 7L) * 7L - 7L
+    ga_scale_max = as.integer(ga_quartiles[5] / 7L) * 7L + 14L
   }
 
-  list(
+  # density.default needs at least two points. A department's curve is computed
+  # from the exact values; a reference curve is computed from the gestational
+  # ages at their completed week's middle, with a bandwidth of at least one week,
+  # since a curve from exact values peaks at a lone record's exact day. A reference
+  # curve is stored only between its trim points, beyond
+  # each end of which its records pass the §13.10.4 department test; where they do
+  # not pass near either end, no curve is stored.
+  ga_edges <- if (reference && length(total_gestation_days) > 0L) {
+    week_middle <- ga7(total_gestation_days)
+    sort(unique(c(week_middle - 3.5, week_middle + 3.5)))
+  }
+  density_ga <- double()
+  density_val <- double()
+  if (length(total_gestation_days) > 1) {
+    if (reference) {
+      ga_binned <- ga7(total_gestation_days)
+      ga_bandwidth <- if (length(unique(ga_binned)) > 1L) {
+        max(stats::bw.nrd0(ga_binned), 7)
+      } else {
+        7
+      }
+      ga_density <- stats::density(ga_binned, bw = ga_bandwidth,
+                                   from = ga_scale_min, to = ga_scale_max)
+      trim <- .density_trim_points(ref_records, ga_edges)
+      trimmed <- .density_in_trim(ga_density$x, ga_density$y,
+                                  trim$lower, trim$upper)
+      if (length(trimmed$x)) {
+        density_ga <- trimmed$x
+        density_val <- trimmed$y / sum(trimmed$y)
+      }
+    } else {
+      ga_density <- total_gestation_days |>
+        stats::density(from = ga_scale_min, to = ga_scale_max)
+      density_ga <- ga_density$x
+      density_val <-  ga_density$y / sum(ga_density$y)
+    }
+  }
+
+  # A department's own figure holds its counts per bin; a reference dataset stores
+  # none, so its frequency piece is removed below while a department keeps all
+  # four pieces in their original order.
+  # A department's marks are the exact quartiles. A reference mark keeps its
+  # exact value only where the bin it falls in holds records of at least 3
+  # departments, else it takes its completed week's middle.
+  if (reference && length(total_gestation_days) > 0L) {
+    passes <- .department_records_per_bin(ref_records, \(v) ga7(v))
+    passes <- stats::setNames(passes$passes, as.character(passes$bin))
+    ga_q <- unname(c(ga_quartiles[2], ga_quartiles[3], ga_quartiles[4], ga_mean))
+    ga_q <- unname(.reference_mark_or_bin(ga_q, \(v) ga7(v), passes))
+  } else {
+    ga_q <- unname(c(ga_quartiles[2], ga_quartiles[3], ga_quartiles[4], ga_mean))
+  }
+
+  figure <- list(
     density = tibble::tibble(
       gestational_age = density_ga,
       density = density_val
@@ -93,15 +222,120 @@ get_gestational_age_figure_data <- function(x) {
       dplyr::group_by(.data$gestational_age_cat) |>
       dplyr::summarise(n = dplyr::n()),
     location_parameters = tibble::tibble(
-      q1 = ga_quartiles[2],
-      q2 = ga_quartiles[3],
-      q3 = ga_quartiles[4],
-      mean = ga_mean),
+      q1 = ga_q[1],
+      q2 = ga_q[2],
+      q3 = ga_q[3],
+      mean = ga_q[4],
+      n = length(total_gestation_days),
+      n_unrecorded = n_unrecorded),
     scale = tibble::tibble(
       min = ga_scale_min,
       max = ga_scale_max
     )
   )
+  if (reference) figure[["frequency"]] <- NULL
+  figure
+}
+
+# The reference marks (API-DESIGN §13.11.1): Q₁, the median, Q₃ and
+# the mean keep their exact value where the bin they fall in holds records that span
+# at least 3 departments, and otherwise take the bin's value. A department's own
+# marks are the exact quartiles, unchanged. `bin_of` maps a value to the centre of
+# its bin; `passes` says, keyed by the bin value, whether each bin's records span at
+# least 3 departments, from `.department_records_per_bin`.
+.reference_mark_or_bin <- function(marks, bin_of, passes) {
+  bins <- bin_of(marks)
+  ok <- passes[as.character(bins)]
+  ok[is.na(ok)] <- FALSE
+  ifelse(ok, marks, bins)
+}
+
+# A reference figure's patient records joined to their stay departments: one row
+# per patient record and stay department, so a record whose stays lie in two
+# departments appears once per department. The 3-department checks of the
+# case-mix figures count by the stay's department, so the enrolments pass through
+# `.enrollment_hierarchy_cols()` and their department, not the record's own, is
+# used. `values` is the figure's own value per patient record (aligned to
+# `x$patients`, NAs for the records that lack it), so a gestational age read
+# through its text fallback joins the same way the curve is computed. Records
+# without the value are left out.
+.figure_record_departments <- function(x, values) {
+  present <- !is.na(values)
+  records <- tibble::tibble(
+    patient_key = x$patients$patient_key[present],
+    value = values[present])
+  if (nrow(records) == 0L) {
+    return(tibble::tibble(patient_key = integer(), value = double(),
+                          enrollment_department_key = integer()))
+  }
+  enrollments <- .enrollment_hierarchy_cols(x$enrollments)
+  records |>
+    dplyr::inner_join(
+      enrollments |> dplyr::select("patient_key", "enrollment_department_key"),
+      dplyr::join_by("patient_key"))
+}
+
+# Whether the records in each bin of a reference figure span at least 3 departments,
+# read as records in sets (the §13.11.1 marks rule, a department leaving out its own
+# records there still has those of 2 others left): one row per bin with a `passes` flag.
+# A record is tested by its distinct stay departments, so a single record lying in 3
+# departments does not open its bin, as counting departments would wrongly let it.
+.department_records_per_bin <- function(records, bin_fn) {
+  if (nrow(records) == 0L) {
+    return(tibble::tibble(bin = double(), passes = logical()))
+  }
+  records |>
+    dplyr::mutate(bin = bin_fn(.data$value)) |>
+    dplyr::distinct(.data$bin, .data$patient_key, .data$enrollment_department_key) |>
+    dplyr::group_by(.data$bin) |>
+    dplyr::summarise(
+      passes = .records_span_3_departments(.data$patient_key,
+                                           .data$enrollment_department_key),
+      .groups = "drop")
+}
+
+# Whether a region's records spread over enough departments to publish openly,
+# read as distinct records in sets (§13.10.4): the records span at least 3 departments,
+# no department holds more than half of the distinct records, and the records beyond
+# the two largest together reach at least 10% of the largest. The set form is canonical
+# (calc-ssi-rate.R); a record whose stays lie in two departments counts toward each, so
+# a record cannot pass on its own by lying in three departments.
+.tail_department_test <- function(records_in_region) {
+  if (nrow(records_in_region) == 0L) return(FALSE)
+  .passes_record_department_test(
+    records_in_region$patient_key, records_in_region$enrollment_department_key)
+}
+
+# The reference curve's stored span: the two points nearest its ends at which each
+# tail's records pass the §13.10.4 department test, so each trimmed tail is the
+# narrowest tail that passes. The points lie on bin edges, and each bin holds its
+# first value, so a record on an edge counts in the upper tail, not the lower. The
+# lower point is the lowest edge below which the records pass, the upper the highest
+# edge at or above which they pass. Where no such edge exists on either side, or the
+# lower does not lie below the upper, the caller stores no curve.
+.density_trim_points <- function(records, edges) {
+  if (nrow(records) == 0L || length(edges) == 0L) {
+    return(list(lower = NA_real_, upper = NA_real_))
+  }
+  lower <- edges[vapply(edges, function(e)
+    .tail_department_test(records[records$value < e, ]), logical(1))]
+  upper <- edges[vapply(edges, function(e)
+    .tail_department_test(records[records$value >= e, ]), logical(1))]
+  list(
+    lower = if (length(lower)) min(lower) else NA_real_,
+    upper = if (length(upper)) max(upper) else NA_real_)
+}
+
+# A reference curve's stored grid: the density coordinates kept lie between the
+# two trim points, so each trimmed tail passed the §13.10.4 department test.
+# Where no point exists, or the lower does not lie below the upper, the caller
+# stores no curve: an empty pair of coordinates with its columns still named.
+.density_in_trim <- function(grid, value, lower, upper) {
+  if (is.na(lower) || is.na(upper) || lower >= upper) {
+    return(list(x = grid[FALSE], y = value[FALSE]))
+  }
+  keep <- grid >= lower & grid <= upper
+  list(x = grid[keep], y = value[keep])
 }
 
 # The departments' quartiles of a rate or share as `.department_quartiles()`
@@ -120,7 +354,8 @@ department_quartile_cols <- c(
 
 # The departments' quartiles of the patients' shares in the antibiotic
 # utilization table: the quartiles, their order-statistic intervals with their
-# open sides, and the number of departments that enter them.
+# open sides and zero-note, the department counts, and the number of
+# departments that enter them.
 share_quartile_cols <- c(
   "q1_share", "q2_share", "q3_share",
   "q1_ci_lower_share", "q1_ci_upper_share",
@@ -129,6 +364,7 @@ share_quartile_cols <- c(
   "q1_ci_lower_open_share", "q1_ci_upper_open_share",
   "q2_ci_lower_open_share", "q2_ci_upper_open_share",
   "q3_ci_lower_open_share", "q3_ci_upper_open_share",
+  "q1_zero_note_share", "zero_departments_share", "entering_departments_share",
   "quartile_departments_share")
 
 # The columns a table without quartiles leaves out: the departments'
@@ -313,6 +549,7 @@ get_usage_density_rate_table <- function(
     cache_key, use_cache, include_quartiles)))
     return(r)
 
+  thr <- .dataset_threshold(x)
   x <- .without_unmeasurable_stays(x)
   risk_time <- get_risk_time(x, use_cache = use_cache)
   # The clusters of every row's figure: the departments for a reference
@@ -381,7 +618,8 @@ get_usage_density_rate_table <- function(
                             counts_days = TRUE, kish = kish,
                             family = if (f %in% day_count_facs) "poisson" else
                               "binomial",
-                            basis = "count"))))
+                            basis = "count",
+                            threshold = thr))))
      else .wired_figure_columns("factor")
   r <- r |>
     dplyr::full_join(wired, dplyr::join_by("factor"))
@@ -411,7 +649,8 @@ get_usage_density_rate_table <- function(
           counts_days = TRUE,
           kish = if (reference || !any(access_total > 0)) NULL else
             .kish_effective_number(access_total[access_total > 0]),
-          family = "binomial", basis = "denominator")))
+          family = "binomial", basis = "denominator",
+          threshold = thr)))
   }
 
   if (include_quartiles) {
@@ -488,9 +727,10 @@ get_usage_density_rate_table <- function(
           .wired_rate_figure(rep(0, length(cluster_days)), cluster_days,
                              multiplier = 100, role = wired_role,
                              counts_days = TRUE, kish = kish,
-                              family = if (f %in% day_count_facs) "poisson" else
-                                "binomial",
-                              basis = "count")))))
+                               family = if (f %in% day_count_facs) "poisson" else
+                                 "binomial",
+                               basis = "count",
+                               threshold = thr)))))
     if (include_quartiles)
       r <- r |>
         dplyr::mutate(
@@ -596,6 +836,8 @@ get_patients_exposed_table <- function(
 
   reference <- include_quartiles
 
+  thr <- .dataset_threshold(x)
+
   # Each department's exposed patients and patients per factor, and the exposed
   # patients' days: the clustering the share's interval divides by, and the
   # quantity the mean's design effect rests on (§13.1.2, §13.6.2). The pooled
@@ -672,7 +914,8 @@ get_patients_exposed_table <- function(
                                    scale = 100); c(b$lower, b$upper) }
       share_flags <- .figure_flags(effective_value = ref_effective,
                                    df = effect$df, n_patients = NULL,
-                                   no_interval = no_interval)
+                                   no_interval = no_interval,
+                                   threshold = thr)
       share <- tibble::tibble(
         measure = "patients_exposed", n = n_exposed,
         pooled = if (n_patients > 0L) n_exposed / n_patients * 100 else NA_real_,
@@ -682,17 +925,21 @@ get_patients_exposed_table <- function(
         df_low = share_flags$df_low, few_patients = FALSE,
         n_contributing_patients = NA_integer_)
     } else if (n_patients == 0L) {
+      # The share counts each patient once, so it is never `few_patients`,
+      # even over no patient at all: its precision is covered by the flag on
+      # its effective denominator (§13.1.2, the rule at `.figure_flags()`).
       share <- tibble::tibble(
         measure = "patients_exposed", n = n_exposed, pooled = NA_real_,
         ci_lower = NA_real_, ci_upper = NA_real_, effective_value = NA_real_,
         ci_df = NA_real_, no_interval = TRUE, sparse_data = TRUE,
-        df_low = FALSE, few_patients = TRUE,
+        df_low = FALSE, few_patients = FALSE,
         n_contributing_patients = 0L)
     } else {
       ci <- .clopper_pearson_ci(n_exposed, n_patients, scale = 100)
       share_flags <- .figure_flags(effective_value = n_patients,
                                    df = NA_real_, n_patients = n_patients,
-                                   counts_patients_once = TRUE)
+                                   counts_patients_once = TRUE,
+                                   threshold = thr)
       share <- tibble::tibble(
         measure = "patients_exposed", n = n_exposed,
         pooled = n_exposed / n_patients * 100,
@@ -722,7 +969,8 @@ get_patients_exposed_table <- function(
         mean_effect$effect else NA_real_
       mean_effective <- n_exposed / mean_divide
       mean_flags <- .figure_flags(effective_value = mean_effective,
-                                  df = mean_effect$df)
+                                  df = mean_effect$df,
+                                  threshold = thr)
       mean_days <- tibble::tibble(
         measure = "mean_days", n = days, pooled = pooled_mean,
         ci_lower = NA_real_, ci_upper = NA_real_,
@@ -732,7 +980,8 @@ get_patients_exposed_table <- function(
         n_contributing_patients = NA_integer_)
     } else {
       mean_flags <- .figure_flags(effective_value = n_exposed,
-                                  df = NA_real_, n_patients = n_exposed)
+                                  df = NA_real_, n_patients = n_exposed,
+                                  threshold = thr)
       mean_days <- tibble::tibble(
         measure = "mean_days", n = days, pooled = pooled_mean,
         ci_lower = NA_real_, ci_upper = NA_real_,
@@ -936,6 +1185,7 @@ get_patients_exposed_table <- function(
 # entered, whether or not it records days.
 .utilization_share_columns <- function(x, keys, use_cache = TRUE,
                                        reference = TRUE) {
+  thr <- .dataset_threshold(x)
   receiving <- get_substance_receiving_patients(
     x, level = "substance", group_cols = "enrollment_department_key",
     use_cache = use_cache)
@@ -1071,7 +1321,8 @@ get_patients_exposed_table <- function(
         flags <- .figure_flags(effective_value = n_any_antibiotic,
                                df = NA_real_, n_patients = n_any_antibiotic,
                                counts_patients_once = TRUE,
-                               no_interval = FALSE)
+                               no_interval = FALSE,
+                               threshold = thr)
         return(tibble::tibble(
           ci_lower_share = ci$lower, ci_upper_share = ci$upper,
           effective_value_share = n_any_antibiotic, ci_df_share = NA_real_,
@@ -1082,7 +1333,8 @@ get_patients_exposed_table <- function(
       if (!isTRUE(share_ok)) {
         flags <- .figure_flags(effective_value = n_any_antibiotic,
                                df = NA_real_, n_patients = NULL,
-                               no_interval = TRUE)
+                               no_interval = TRUE,
+                               threshold = thr)
         return(tibble::tibble(
           ci_lower_share = NA_real_, ci_upper_share = NA_real_,
           effective_value_share = n_any_antibiotic, ci_df_share = NA_real_,
@@ -1094,7 +1346,8 @@ get_patients_exposed_table <- function(
                                 n_any_antibiotic / share_effect, scale = 100)
       flags <- .figure_flags(effective_value = n_any_antibiotic / share_effect,
                              df = share_df, n_patients = NULL,
-                             no_interval = FALSE)
+                             no_interval = FALSE,
+                             threshold = thr)
       tibble::tibble(
         ci_lower_share = ci$lower, ci_upper_share = ci$upper,
         effective_value_share = n_any_antibiotic / share_effect,
@@ -1144,7 +1397,9 @@ get_patients_exposed_table <- function(
     q3_ci_lower_share = NA_real_, q3_ci_upper_share = NA_real_,
     q1_ci_lower_open_share = TRUE, q1_ci_upper_open_share = TRUE,
     q2_ci_lower_open_share = TRUE, q2_ci_upper_open_share = TRUE,
-    q3_ci_lower_open_share = TRUE, q3_ci_upper_open_share = TRUE)
+    q3_ci_lower_open_share = TRUE, q3_ci_upper_open_share = TRUE,
+    q1_zero_note_share = FALSE,
+    zero_departments_share = NA_integer_, entering_departments_share = NA_integer_)
   quartiles <- purrr::pmap(
     grid[c("shown", "events", "exposure")],
     function(shown, events, exposure) {
@@ -1166,7 +1421,10 @@ get_patients_exposed_table <- function(
         q2_ci_lower_open_share = ci$q2_ci_lower_open,
         q2_ci_upper_open_share = ci$q2_ci_upper_open,
         q3_ci_lower_open_share = ci$q3_ci_lower_open,
-        q3_ci_upper_open_share = ci$q3_ci_upper_open)
+        q3_ci_upper_open_share = ci$q3_ci_upper_open,
+        q1_zero_note_share = ci$q1_zero_note,
+        zero_departments_share = ci$zero_departments,
+        entering_departments_share = ci$entering_departments)
     }) |>
     purrr::list_rbind()
 
@@ -1237,7 +1495,11 @@ get_patients_exposed_table <- function(
 #'  quartiles (`q1_share` to `q3_share`), their order-statistic interval
 #'  (`q1_ci_lower_share` to `q3_ci_upper_share`, an open side `NA` with its
 #'  flag among `q1_ci_lower_open_share` to `q3_ci_upper_open_share` TRUE),
-#'  and their entering count
+#'  their zero note and department counts (`q1_zero_note_share`, which marks
+#'  a row whose lowest quartile stands at 0, and `zero_departments_share` and
+#'  `entering_departments_share`, the departments that enter it at 0 and in
+#'  full - `FALSE` and `NA` where the row shows no quartiles), and their
+#'  entering count
 #'  (`quartile_departments_share`): a department enters a row's share
 #'  quartiles with at least 5 of its patients given any antibiotic, and
 #'  the row shows the quartiles where at least 5 departments enter, the
@@ -1260,6 +1522,7 @@ get_antibiotic_utilization_table <- function(
     cache_key, use_cache, include_quartiles)))
     return(r)
 
+  thr <- .dataset_threshold(x)
   x <- .without_unmeasurable_stays(x)
 
   # The AWaRe category a row carries: the metadata's option group code, and
@@ -1370,7 +1633,8 @@ get_antibiotic_utilization_table <- function(
                            multiplier = 1000, role = wired_role,
                            counts_days = TRUE, kish = kish,
                            family = if (id %in% atc5_rows) "poisson" else "binomial",
-                           basis = "count"))))
+                           basis = "count",
+                           threshold = thr))))
     else .wired_figure_columns("row_id")
 
   r <- totals |>
@@ -1507,7 +1771,7 @@ get_antibiotic_utilization_table <- function(
 # the effective counts of the operations clustering in the departments
 # (§13.1.4 item 2) and leaves no interval where no design effect can be
 # estimated: from fewer than two contributing departments, over a pooled 0
-# and over a pooled share of 100 %, which leave no variance. The dataset
+# and over a pooled share of 100%, which leave no variance. The dataset
 # edition's share counts every patient once, which makes the patients
 # their own clusters at a design effect of 1 (item 4), so its interval of a
 # 0 stands; its operations ratio, without a reference, falls back to one
@@ -1518,6 +1782,7 @@ get_antibiotic_utilization_table <- function(
 # limit of the ratio prints below one operation, where the measure can
 # never fall below it (§13.1.4).
 .surgery_rate_measures <- function(x, reference = TRUE, use_cache = TRUE) {
+  thr <- .dataset_threshold(x)
   patients <- get_risk_population(x, use_cache = use_cache)
   patients_by_dept <- get_risk_population(
     x, group_cols = "enrollment_department_key", use_cache = use_cache)
@@ -1668,7 +1933,8 @@ get_antibiotic_utilization_table <- function(
         df = if (reference) df else NA_real_,
         n_patients = if (reference) NULL else n_pat,
         counts_patients_once = TRUE,
-        no_interval = no_interval)
+        no_interval = no_interval,
+        threshold = thr)
       tibble::tibble(
         ci_lower_share = ci_lower, ci_upper_share = ci_upper,
         no_interval_share = no_interval,
@@ -1715,7 +1981,8 @@ get_antibiotic_utilization_table <- function(
           # A pooled ratio whose departments leave no estimable effect stands
           # with no interval, flagged, over its raw count (§13.1.4 item 2).
           flags <- .figure_flags(effective_value = as.numeric(n_ops),
-                                 df = effect_df, no_interval = TRUE)
+                                 df = effect_df, no_interval = TRUE,
+                                 threshold = thr)
           return(tibble::tibble(
             ci_lower_operations = NA_real_, ci_upper_operations = NA_real_,
             no_interval_operations = TRUE,
@@ -1753,7 +2020,8 @@ get_antibiotic_utilization_table <- function(
         effective_value = effective_value,
         df = if (isTRUE(effect_ok)) effect_df else NA_real_,
         n_patients = if (reference) NULL else n_op,
-        no_interval = FALSE)
+        no_interval = FALSE,
+        threshold = thr)
       tibble::tibble(
         ci_lower_operations = ci$lower, ci_upper_operations = ci$upper,
         no_interval_operations = FALSE,
@@ -1935,10 +2203,12 @@ get_surgery_rate_table <- function(x, use_cache = TRUE) {
 #'  with its flag among `q1_ci_lower_open_share` to
 #'  `q3_ci_upper_open_operations` standing `TRUE` and the `q1_zero_note_share`
 #'  and `q1_zero_note_operations`, which together stand empty where a row shows
-#'  no quartiles; and the entering and zero department counts the note names,
-#'  `quartile_departments_share`, `entering_departments_share`,
-#'  `zero_departments_share`, and their `..._operations` counterparts, which a
-#'  row states whether its quartiles show or not.
+#'  no quartiles; and the department counts the note names,
+#'  `quartile_departments_share` and its `..._operations` counterpart, which a
+#'  row states whether its quartiles show or not, and
+#'  `entering_departments_share`, `zero_departments_share`, and their
+#'  `..._operations` counterparts, which it states only where its quartiles
+#'  show.
 #' @export
 get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
   check_neoipcr_ds_or_ref_ds(ref)
@@ -2083,6 +2353,7 @@ get_incidence_density_rate_table <- function(
     cache_key, use_cache, include_quartiles, include_event = "full")))
     return(r)
 
+  thr <- .dataset_threshold(x)
   x <- .without_unmeasurable_stays(x)
 
   # The pooled rates and the departments' quartiles over patient-days: every
@@ -2129,7 +2400,8 @@ get_incidence_density_rate_table <- function(
     interval = "poisson",
     denominator = "days",
     include_quartiles = include_quartiles,
-    kish = kish) |>
+    kish = kish,
+    threshold = thr) |>
     dplyr::select(-"total") |>
     dplyr::mutate(
       n_agent_unclassified = dplyr::if_else(
@@ -2189,6 +2461,7 @@ get_dev_ass_incidence_density_rate_table <- function(
     cache_key, use_cache, include_quartiles)))
     return(r)
 
+  thr <- .dataset_threshold(x)
   x <- .without_unmeasurable_stays(x)
   # The clusters of every row's figure, as in the usage table: departments
   # for a reference table, whose figures are pooled even from a single
@@ -2219,7 +2492,8 @@ get_dev_ass_incidence_density_rate_table <- function(
         cluster_days <- rates_by_cluster$days[j][kept]
         .wired_rate_figure(
           as.numeric(rates_by_cluster$n[j][kept]), cluster_days,
-          multiplier = 1000, role = wired_role, basis = "count")
+          multiplier = 1000, role = wired_role, basis = "count",
+          threshold = thr)
       })))
     else .wired_figure_columns("dev")
 
@@ -2287,7 +2561,7 @@ get_dev_ass_incidence_density_rate_table <- function(
     # carries a day of it, so the engine's figure-less row stands for it.
     zero_figure <- .wired_rate_figure(
       numeric(0), numeric(0), multiplier = 1000, role = wired_role,
-      basis = "count")
+      basis = "count", threshold = thr)
     r <- r |>
       dplyr::bind_rows(
         dplyr::bind_cols(
@@ -2509,6 +2783,7 @@ get_infectious_agent_detection_rate_per_inf_type_table <- function(
     cache_key, use_cache, include_quartiles, include_event = "full")))
     return(r)
 
+  thr <- .dataset_threshold(x)
   x <- .without_unmeasurable_stays(x)
   types <- testing_infection_types
   # The clusters of every figure: the departments of a reference table, the
@@ -2534,7 +2809,8 @@ get_infectious_agent_detection_rate_per_inf_type_table <- function(
       scale = 100,
       interval = "wilson",
       denominator = "count",
-      include_quartiles = include_quartiles)
+      include_quartiles = include_quartiles,
+      threshold = thr)
 
   # Primary sepsis/BSI has no tested share, its form not recording whether a
   # blood culture was taken.
@@ -2657,6 +2933,7 @@ get_infectious_agent_detection_rate_per_agent_table <- function(
     x, use_cache = TRUE, include_quartiles = TRUE,
     rows = c("groups", "ontology")) {
   rows <- rlang::arg_match(rows)
+  thr <- .dataset_threshold(x)
   cache_key <- infectious_agent_detection_table_names[[rows]]
   if(!is.null(r <- x |> check_ds_and_try_get_table(
     cache_key, use_cache, include_quartiles, include_event = "full")))
@@ -2679,7 +2956,8 @@ get_infectious_agent_detection_rate_per_agent_table <- function(
     interval = "poisson",
     denominator = "count",
     include_quartiles = include_quartiles,
-    types = infectious_agent_infection_types)
+    types = infectious_agent_infection_types,
+    threshold = thr)
   node_rows <- .infectious_agent_rate_columns(
     d$rows,
     keys = d$layout["node_id"],
@@ -2689,7 +2967,8 @@ get_infectious_agent_detection_rate_per_agent_table <- function(
     interval = "wilson",
     denominator = "count",
     include_quartiles = include_quartiles,
-    types = infectious_agent_infection_types)
+    types = infectious_agent_infection_types,
+    threshold = thr)
 
   r <- dplyr::bind_rows(
     tibble::tibble(
@@ -2822,6 +3101,7 @@ get_abr_infection_rate_table <- function(
     cache_key, use_cache, include_quartiles, include_event = "full")))
     return(r)
 
+  thr <- .dataset_threshold(x)
   x <- .without_unmeasurable_stays(x)
   # The clusters of every figure and the leave-out of untested ones: the
   # departments of a reference table, the patients of a department's own
@@ -2872,7 +3152,8 @@ get_abr_infection_rate_table <- function(
       interval = "poisson",
       denominator = "days",
       include_quartiles = include_quartiles,
-      outside = outside)
+      outside = outside,
+      threshold = thr)
 
     # A row tests a department's detections of its own infectious agents to
     # which the list applies the category, its Tested share's.
@@ -2892,7 +3173,8 @@ get_abr_infection_rate_table <- function(
       interval = "poisson",
       denominator = "days",
       include_quartiles = include_quartiles,
-      outside = counts[counts$untested, c("node_id", "department_key")])
+      outside = counts[counts$untested, c("node_id", "department_key")],
+      threshold = thr)
     layout <- .infectious_agent_layout(
       tibble::tibble(node_id = node_rows$node_id, rate = node_rows$pooled),
       rows)
@@ -3025,6 +3307,7 @@ get_infectious_agent_resistance_rate_table <- function(
     x, use_cache = TRUE, include_quartiles = TRUE,
     rows = c("groups", "ontology")) {
   rows <- rlang::arg_match(rows)
+  thr <- .dataset_threshold(x)
   cache_key <- infectious_agent_resistance_rate_table_names[[rows]]
   if(!is.null(r <- x |> check_ds_and_try_get_table(
     cache_key, use_cache, include_quartiles, include_event = "full")))
@@ -3053,7 +3336,8 @@ get_infectious_agent_resistance_rate_table <- function(
       scale = 100,
       interval = "wilson",
       denominator = "count",
-      include_quartiles = include_quartiles)
+      include_quartiles = include_quartiles,
+      threshold = thr)
     tested <- .infectious_agent_rate_columns(
       tibble::tibble(
         node_id = counts$node_id,
@@ -3066,7 +3350,8 @@ get_infectious_agent_resistance_rate_table <- function(
       scale = 100,
       interval = "wilson",
       denominator = "count",
-      include_quartiles = include_quartiles) |>
+      include_quartiles = include_quartiles,
+      threshold = thr) |>
       dplyr::rename_with(\(name) paste0("tested_", name), !"node_id") |>
       dplyr::select(!dplyr::starts_with(
         paste0("tested_", department_quartile_cols)))
@@ -3162,6 +3447,7 @@ get_resistance_test_rate_table <- function(
     cache_key, use_cache, include_quartiles, include_event = "full")))
     return(r)
 
+  thr <- .dataset_threshold(x)
   x <- .without_unmeasurable_stays(x)
   r <- .infectious_agent_rate_columns(
     # The clusters of every figure: the departments of a reference table,
@@ -3176,7 +3462,8 @@ get_resistance_test_rate_table <- function(
     scale = 100,
     interval = "wilson",
     denominator = "count",
-    include_quartiles = include_quartiles) |>
+    include_quartiles = include_quartiles,
+    threshold = thr) |>
     dplyr::mutate(
       abr = factor(.data$abr, levels = infectious_agent_resistance_categories),
       cond = factor(.data$cond,
@@ -3242,6 +3529,7 @@ get_secondary_bsi_rate_table <- function(
     cache_key, use_cache, include_quartiles, include_event = "full")))
     return(r)
 
+  thr <- .dataset_threshold(x)
   x <- .without_unmeasurable_stays(x)
   # Calculate pooled rates
   rates <- x |>
@@ -3271,7 +3559,7 @@ get_secondary_bsi_rate_table <- function(
           as.numeric(rates_by_cluster$n[j]),
           as.numeric(rates_by_cluster$followup_n[j]),
           multiplier = 100, role = wired_role, family = "binomial",
-          basis = "denominator")
+          basis = "denominator", threshold = thr)
       }))) |>
     add_class("neoipcr_tbl_sec_bsi")
 
@@ -3343,7 +3631,7 @@ get_secondary_bsi_rate_table <- function(
     # row stands for it.
     zero_figure <- .wired_rate_figure(
       numeric(0), numeric(0), multiplier = 100, role = wired_role,
-      family = "binomial", basis = "denominator")
+      family = "binomial", basis = "denominator", threshold = thr)
     missing_rows <- dplyr::bind_cols(
       tibble::tibble(event_type_key = missing, n = 0L),
       dplyr::slice(zero_figure, rep(1L, length(missing))))

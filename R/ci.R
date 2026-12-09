@@ -1043,8 +1043,26 @@ bootstrap_quantile_ci <- function(events, exposure,
     (!is.null(effective_value) &&
        (is.na(effective_value) || effective_value < threshold))
   df_low <- !is.null(df) && .df_below8(df)
+  # A share whose denominator counts each patient once - the exposed patients'
+  # share, the surgery share - carries its precision in the flag on its
+  # effective denominator, not in a count of few patients, so it is never
+  # `few_patients`; its store passes `counts_patients_once`, and a row of it
+  # over no patient stores FALSE too, not the few-patients default.
   few_patients <- !is.null(n_patients) && !counts_patients_once && n_patients < 9
   list(sparse_data = sparse_data, df_low = df_low, few_patients = few_patients)
+}
+
+#' The sparse-data threshold a dataset's flags test against
+#'
+#' A dataset its pipeline calculated carries the threshold in its metadata;
+#' a builder called on an import that never went through `calculate_*_data()`
+#' carries none and takes the same default [`.figure_flags()`] gives its
+#' `threshold` argument.
+#'
+#' @noRd
+.dataset_threshold <- function(x) {
+  threshold <- x$metadata$sparse_threshold
+  if (is.null(threshold)) 16 else threshold
 }
 
 #' Cut a lower limit at its measure's minimum
@@ -1147,11 +1165,13 @@ bootstrap_quantile_ci <- function(events, exposure,
                                counts_days = FALSE,
                                kish = NULL,
                                family = c("poisson", "binomial"),
-                               basis) {
+                               basis,
+                               threshold = 16) {
   role <- rlang::arg_match(role)
   family <- rlang::arg_match(family)
   basis <- rlang::arg_match(basis, c("count", "denominator"))
   check_number_decimal(multiplier, min = .Machine$double.eps)
+  check_number_decimal(threshold, min = .Machine$double.eps)
   if (length(y) != length(w)) {
     rlang::abort(gettextf("%s and %s must have the same length.", "`y`", "`w`"))
   }
@@ -1177,7 +1197,8 @@ bootstrap_quantile_ci <- function(events, exposure,
     # table stands and the row says it holds no figure.
     flags <- .figure_flags(
       n_patients = if (role == "own") n_contrib else NULL,
-      no_interval = TRUE)
+      no_interval = TRUE,
+      threshold = threshold)
     return(tibble::tibble(
       pooled = NA_real_, ci_lower = NA_real_, ci_upper = NA_real_,
       effective_value = NA_real_, ci_df = NA_real_,
@@ -1191,7 +1212,8 @@ bootstrap_quantile_ci <- function(events, exposure,
     # infinite sum carries a value.
     flags <- .figure_flags(
       n_patients = if (role == "own") n_contrib else NULL,
-      no_interval = TRUE)
+      no_interval = TRUE,
+      threshold = threshold)
     return(tibble::tibble(
       pooled = NA_real_, ci_lower = NA_real_, ci_upper = NA_real_,
       effective_value = NA_real_, ci_df = NA_real_,
@@ -1259,7 +1281,8 @@ bootstrap_quantile_ci <- function(events, exposure,
     effective_value = effective,
     df = df_flag,
     n_patients = if (role == "own") n_contrib else NULL,
-    no_interval = no_interval)
+    no_interval = no_interval,
+    threshold = threshold)
 
   tibble::tibble(
     pooled = pooled,

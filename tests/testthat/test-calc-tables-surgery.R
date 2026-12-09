@@ -364,6 +364,14 @@ test_that("the quartiles' intervals are the order-statistic ones", {
   expect_equal(overall$q1_operations, 1)
   expect_equal(overall$q2_operations, 1)
   expect_identical(overall$q1_ci_lower_operations, NA_real_)
+  # The operations note: no department's ratio stands at 0 (every department
+  # operates once per infant operated on, so the first quartile needs no zero
+  # note), and the sixteen that enter the interval are the note's entering
+  # count. Pinning the values, not just their presence: a share note read
+  # through here, or the entering count swapped with the quartile count, would
+  # move these.
+  expect_equal(overall$zero_departments_operations, 0L)
+  expect_equal(overall$entering_departments_operations, 16L)
 })
 
 test_that("with at least eight degrees of freedom the operations measure keeps
@@ -389,6 +397,16 @@ test_that("with at least eight degrees of freedom the operations measure keeps
   g <- neoipcr:::.gamma_rate_ci(27 / de$effect, 18 / de$effect, multiplier = 1)
   expect_equal(overall$ci_upper_operations, g$upper)
   expect_equal(overall$ci_lower_operations, max(1, g$lower))
+  # The effective count the flags test, the degrees of freedom the interval
+  # takes, and the flag they drive: a raw n_operations in place of the
+  # operations over the effect would leave the limits above unchanged, since
+  # they divide the same counts by the same effect. Eighteen patients
+  # operated on give seventeen degrees of freedom, at or above eight, so the
+  # figure keeps its own effect and its flag reads not sparse.
+  expect_equal(overall$ci_df_operations, 17)
+  expect_equal(overall$effective_value_operations, 27 / de$effect)
+  expect_identical(overall$df_low_operations, FALSE)
+  expect_false(overall$sparse_data_operations)
 })
 
 test_that("below eight degrees of freedom the operations measure takes its
@@ -410,6 +428,15 @@ test_that("below eight degrees of freedom the operations measure takes its
   g <- neoipcr:::.gamma_rate_ci(12 / de$effect, 3 / de$effect, multiplier = 1)
   expect_equal(overall$ci_upper_operations, g$upper)
   expect_equal(overall$ci_lower_operations, max(1, g$lower))
+  # Below eight degrees of freedom the larger of the two effects takes the
+  # interval, and here that is the own effect; the flag still tests the figure's
+  # own degrees of freedom. Three patients operated on give two degrees of
+  # freedom, below eight. The fallback's divisor, or a raw count, would move
+  # the effective count and the degrees of freedom below.
+  expect_equal(overall$ci_df_operations, 2)
+  expect_equal(overall$effective_value_operations, 12 / de$effect)
+  expect_identical(overall$df_low_operations, TRUE)
+  expect_true(overall$sparse_data_operations)
 })
 
 test_that("below eight degrees of freedom the operations measure takes the
@@ -652,10 +679,44 @@ test_that("a reference's surgery figures rest on the design effect of its depart
   expect_false(overall$few_patients_operations)    # never for a reference
 })
 
+test_that("a reference's operations ratio takes its departments' estimable effect", {
+  # Four departments, every one of them operated on by five patients or more,
+  # whose operations-per-operated-patient ratios differ (1, 2, 2, 2): the
+  # clustering of the operations across the departments is estimable, so the
+  # pooled ratio takes that design effect as its divisor, keeps an interval,
+  # stores the effect's degrees of freedom, and is flagged on the operations
+  # over the effect rather than its raw count. A reference that kept the
+  # fallback of one effective operation per patient operated on in place of the
+  # estimable effect would divide by 130/70 here, not by the effect, and these
+  # pins would fail (§13.1.4 items 2 and 4).
+  ds <- make_surgery_ds(
+    dept_pats = rep(100L, 4L),
+    dept_operated = c(10L, 20L, 15L, 25L),
+    dept_ops = c(10L, 40L, 30L, 50L))
+  de <- neoipcr:::.design_effect(c(10, 40, 30, 50), c(10, 20, 15, 25),
+                                 family = "poisson")
+  expect_identical(de$status, "ok")
+  tab <- get_ref_surgery_rate_table(ds, use_cache = FALSE)
+  overall <- tab[tab$pro_cat == "overall", ]
+  expect_equal(overall$n_patients_operated, 70L)
+  expect_equal(overall$n_operations, 130L)
+  g <- neoipcr:::.gamma_rate_ci(130 / de$effect, 70 / de$effect, multiplier = 1)
+  expect_equal(overall$ci_upper_operations, g$upper)
+  expect_equal(overall$ci_lower_operations, max(1, g$lower))
+  # The estimable effect's degrees of freedom ride beside the share's: the
+  # operations' clustering across the four departments leaves a design effect on
+  # its own fractional degrees of freedom (the Satterthwaite df the estimator
+  # returns), below the eight the flag tests, and the effective number the flag
+  # reads is the operations over the effect, not the raw hundred and thirty.
+  expect_equal(overall$ci_df_operations, de$df)
+  expect_equal(overall$effective_value_operations, 130 / de$effect)
+  expect_true(overall$df_low_operations)
+})
+
 test_that("the surgery editions carry the open-side quartile storage by edition", {
   # The dataset edition shows no quartiles, so it holds none of their open
   # sides nor the note's counts; the reference edition carries, per measure,
-  # the six open flags, the zero-note and the zero and entering department
+  # the six open flags, the zero-note, and the zero and entering department
   # counts the note names, and an open side is exactly a missing limit.
   own <- get_surgery_rate_table(make_calc_test_ds(), use_cache = FALSE)
   ref <- get_ref_surgery_rate_table(make_calc_test_ds(), use_cache = FALSE)

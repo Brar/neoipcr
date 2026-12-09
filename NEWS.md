@@ -35,6 +35,24 @@ section above it for the next changes.
   of sepsis/BSI or pneumonia counted once each whatever their episodes and
   stays, which `get_benchmark_data()` joins suffixed like the department
   count.
+* The reference dataset's birth-weight and gestational-age figures now protect the
+  individual infant (§13.11.1). Their density curve is
+  computed from birth weights in their 50 g bin and gestational ages in their
+  completed week, with a bandwidth of at least one bin, so it no longer peaks at a
+  lone infant's exact value; it is stored and drawn only between the two points
+  nearest its ends beyond which each tail holds records of at least 3 departments,
+  none more than half and those beyond the two largest together at least 10% of the
+  largest one's part (§13.10.4), and not at all where no such span remains, since
+  individual extremes do not help to compare a department with the reference by eye.
+  A reference mark keeps its exact value only where the bin it falls in holds infants
+  of at least 3 departments and otherwise prints at its bin, and the axis runs from
+  the edges of the outermost bins, never from the exact extremes, which would place
+  an infant within half a bin. A department's own figure keeps its curve from exact
+  values, its marks at their exact quartiles and its counts per bin, but it too now
+  reads gestational age as its completed week and stores, beside its marks, the
+  records it reads and those left without the variable, so a thin tail is never read
+  as a gap in the data. A record whose only gestational age is a text in the required
+  form now counts in the figure as the filter already reads it.
 * The import's validation pass now judges rules 19 and 49, and the attribution warnings 70 to 72, over the patient's
   every stay the import's org units hold:
   where the pass runs, the import fetches the enrolments and events that are not completed before the reporting period
@@ -159,13 +177,16 @@ section above it for the next changes.
   its figures no interval at a pooled 0, a share of 100 per cent, a figure to which fewer than two
   departments contribute patient-days, or a figure whose design effect is not estimable, while a
   department's own figure keeps its interval there. In a benchmark, a substance one dataset recorded and the
-  other did not is now a rate of 0 over the second dataset's own patient-days, not an empty cell, where that
-  dataset is passed with a name: a department's backfilled 0 takes its row's own method on the department's
-  Kish effective number of its patients, Clopper-Pearson for a substance and the gamma interval for a group,
-  and a reference's stands without one; where that number is absent, the exact Poisson interval over the raw
-  patient-days stands; where that dataset has no patient-days of its own, the rate and its bounds stay empty;
-  a dataset passed without a name keeps its backfilled rate and bounds empty, while its counts and its share
-  fill. The backfill is shared, so the rate of 0 also reaches the usage-density and
+  other did not is now a rate of 0 over the second dataset's own patient-days, not an empty cell: a
+  department's backfilled 0 takes its row's own method on the department's Kish effective number of its
+  patients, Clopper-Pearson for a substance and the gamma interval for a group, and a reference's stands
+  without one; where that Kish number is absent, the exact Poisson interval over the raw patient-days stands;
+  where that dataset has no patient-days of its own, the rate and its bounds stay empty. A side fills whether
+  its dataset was passed with a name or not. A backfilled 0 of the antibiotic table's share row reads as a
+  genuine zero share on its side: its effective value is that side's patients given any antibiotic, its
+  degrees of freedom are none (a share counts each patient once), its sparse flag comes from
+  `.figure_flags()` on that count, and `few_patients` is FALSE; on a reference's side it stands without an
+  interval and is flagged sparse, storing no contributing count. The backfill is shared, so the rate of 0 also reaches the usage-density and
   incidence-density tables. The surgery table's zero of the infants
   operated on fills on every side, the unnamed one included, since a zero with a denominator takes
   its row's upper limit on no other condition (§13.1.3): the backfilled row's share stands at 0, it
@@ -216,10 +237,13 @@ section above it for the next changes.
 * `get_patients_exposed_table()` is a new export: one row per exposure factor — central venous
   catheter, peripheral venous catheter, invasive and non-invasive ventilation, any antibiotic,
   human milk, probiotics, and kangaroo care — and measure, giving the share of exposed patients
-  and the factor's days over those patients. The share carries the exact Clopper-Pearson interval,
-  empty where the dataset has no patients. The mean days carry no interval: a Poisson interval on
-  the exposed patients as exposures treats every day of one patient's stay as an independent
-  event, so the mean days' `ci_lower` and `ci_upper` and their quartiles' intervals are `NA`.
+  and the factor's days over those patients. The share carries the exact Clopper-Pearson interval on
+  the effective denominator, printing none where the dataset has no patients, no patient is exposed,
+  the share reaches its whole, fewer than two departments contribute, or its design effect is not
+  estimable. The mean days carry no pooled interval — a Poisson interval on the exposed patients as
+  exposures treats every day of one patient's stay as an independent event — so their `ci_lower` and
+  `ci_upper` are `NA`, while their departments' quartiles carry the order-statistic intervals §13.1.4
+  gives, as every other row's do.
 * Both calculated datasets carry the new `patients_exposed_table` slot with the stamp of its
   rate definitions; datasets calculated before it lack the slot, and `get_benchmark_data()`
   joins the table on `factor` and `measure`, taking the rows of the datasets that hold it.
@@ -372,8 +396,10 @@ section above it for the next changes.
   given any antibiotic divided by the effect the interval takes (the effective denominator its sparse flag
   tests), `ci_df_share`, and the flags `no_interval_share`,
   `sparse_data_share`, `df_low_share`, `few_patients_share`, and `n_contributing_patients_share` — and its
-  quartiles carry order-statistic intervals (`q1_ci_lower_share` to `q3_ci_upper_share`) with their open sides
-  (`q1_ci_lower_open_share` to `q3_ci_upper_open_share`) and their entering count (`quartile_departments_share`).
+   quartiles carry order-statistic intervals (`q1_ci_lower_share` to `q3_ci_upper_share`) with their open sides
+   (`q1_ci_lower_open_share` to `q3_ci_upper_open_share`), their zero note and department counts
+   (`q1_zero_note_share`, `zero_departments_share`, and `entering_departments_share`), and their entering
+   count (`quartile_departments_share`).
   A patient receives a substance where an entry records it, whether or not the entry records that substance's days.
 * The usage-density table gains the Access share row: the Access substance-days over all substance-days, Not
   classified included, as a per cent with its Clopper-Pearson interval on the effective days, that

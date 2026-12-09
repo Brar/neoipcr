@@ -58,10 +58,15 @@
 #'
 #' @param x The neoipcr_ds object containing the data
 #' @param use_cache Use the cache
+#' @param sparse_threshold A whole number, the effective count or denominator
+#'   below which a row's figure is flagged sparse (API design §13.1.2). Stored
+#'   in the dataset's metadata, so every table this dataset builds and every
+#'   [get_benchmark_data()] over it test the same threshold; it defaults to 16.
 #'
 #' @returns A NeoIPC reference data set
 #' @export
-calculate_reference_data <- function(x, use_cache = TRUE) {
+calculate_reference_data <- function(x, use_cache = TRUE,
+                                     sparse_threshold = 16L) {
   check_neoipcr_ds(x)
   # Three-valued gates all need to be non-"no" for the reference
   # pipeline: department grouping, per-patient / per-enrollment / per-
@@ -79,6 +84,17 @@ calculate_reference_data <- function(x, use_cache = TRUE) {
   assert_reconciliation_summary(x, fn_name = "calculate_reference_data")
   assert_hierarchy_pair(x, fn_name = "calculate_reference_data")
   .warn_unknown_infectious_agent_codes(x)
+  check_number_whole(sparse_threshold, min = 1)
+  # The threshold every row's sparse-data flag of this dataset tests against
+  # (§13.1.2), set before the first table is built so every builder reads it
+  # from the dataset rather than its own argument.
+  x$metadata$sparse_threshold <- sparse_threshold
+  # The cache rides on the dataset, so an import reused across calls can hold
+  # entries warmed under another threshold, whose flags would answer to a
+  # different sparse-data cut than the rows built here (§13.1.2). Start this
+  # calculation on a fresh cache, so every cached figure answers to the
+  # threshold just set.
+  x <- new_cache(x)
 
   # `metadata$countries` is always a tibble under the three-mode schema
   # contract; gate on the key column instead of null-ness. Under "no" the
@@ -179,10 +195,11 @@ calculate_reference_data <- function(x, use_cache = TRUE) {
         dataset_options = ds_opts,
         data_up_to = x$metadata$system$date,
         effective_analysis_period = get_effective_analysis_period(x),
-        countries = get_countries_with_wb_class(x)
+        countries = get_countries_with_wb_class(x),
+        sparse_threshold = sparse_threshold
       ),
-      birth_weight_figure = x|> get_birthweight_figure_data(),
-      gestational_age_figure = x|> get_gestational_age_figure_data(),
+      birth_weight_figure = x|> get_birthweight_figure_data(reference = TRUE),
+      gestational_age_figure = x|> get_gestational_age_figure_data(reference = TRUE),
       n_departments = x$enrollments$department_key |> unique() |> length(),
       n_patients = tibble::tibble(
         total = rp$n_patients,
@@ -307,10 +324,15 @@ calculate_reference_data <- function(x, use_cache = TRUE) {
 #'
 #' @param x The neoipcr_ds object containing the data
 #' @param use_cache Use the cache
+#' @param sparse_threshold A whole number, the effective count or denominator
+#'   below which a row's figure is flagged sparse (API design §13.1.2). Stored
+#'   in the dataset's metadata, so every table this dataset builds and every
+#'   [get_benchmark_data()] over it test the same threshold; it defaults to 16.
 #'
 #' @returns A NeoIPC department report data set
 #' @export
-calculate_department_data <- function(x, use_cache = TRUE) {
+calculate_department_data <- function(x, use_cache = TRUE,
+                                      sparse_threshold = 16L) {
   check_neoipcr_ds(x)
   # Three-valued gates all need to be non-"no" for the department
   # pipeline: department grouping, per-patient / per-enrollment / per-
@@ -327,6 +349,17 @@ calculate_department_data <- function(x, use_cache = TRUE) {
   assert_reconciliation_summary(x, fn_name = "calculate_department_data")
   assert_hierarchy_pair(x, fn_name = "calculate_department_data")
   .warn_unknown_infectious_agent_codes(x)
+  check_number_whole(sparse_threshold, min = 1)
+  # The threshold every row's sparse-data flag of this dataset tests against
+  # (§13.1.2), set before the first table is built so every builder reads it
+  # from the dataset rather than its own argument.
+  x$metadata$sparse_threshold <- sparse_threshold
+  # The cache rides on the dataset, so an import reused across calls can hold
+  # entries warmed under another threshold, whose flags would answer to a
+  # different sparse-data cut than the rows built here (§13.1.2). Start this
+  # calculation on a fresh cache, so every cached figure answers to the
+  # threshold just set.
+  x <- new_cache(x)
 
   rt <- x |>
     get_risk_time(use_cache = use_cache)
@@ -364,9 +397,11 @@ calculate_department_data <- function(x, use_cache = TRUE) {
   # Kish's effective number of the department's patients over their
   # patient-days (API design §13.1.4 item 3), stored in the metadata so a
   # department's own rate row that falls to the Kish fallback can use it
-  # (item 4); the benchmark's backfilled antibiotic zero does not read it,
-  # resting on the side's raw patient-days instead (§13.1.3). No patient-day
-  # leaves no number to estimate.
+  # (item 4), and so the benchmark's backfilled antibiotic zero of a department
+  # side reads the same bound that row's own zero does (§13.1.3). A department
+  # serialized before this member existed carries no number; its backfilled
+  # zero keeps the raw-day Poisson (item 3). No patient-day leaves no number to
+  # estimate.
   kish_effective_patients <- if (rt$patient_days > 0)
     .kish_effective_number(get_risk_time(
       x, group_cols = "patient_key", use_cache = use_cache)$patient_days)
@@ -389,7 +424,8 @@ calculate_department_data <- function(x, use_cache = TRUE) {
         hospitals = x$metadata$hospitals,
         departments = x$metadata$departments,
         countries = get_countries_with_wb_class(x),
-        kish_effective_patients = kish_effective_patients
+        kish_effective_patients = kish_effective_patients,
+        sparse_threshold = sparse_threshold
       ),
       birth_weight_figure = get_birthweight_figure_data(x),
       gestational_age_figure = get_gestational_age_figure_data(x),
@@ -587,6 +623,34 @@ get_benchmark_data <- function(...) {
       class = "neoipcr_no_benchmark_datasets")
   ds_names = rlang::names2(x)
   comparable <- .benchmark_comparability(x)
+  # The threshold every merged row's sparse flag tests against. Datasets merge
+  # into one set of tables, so their flags must ride one threshold: a benchmark
+  # of datasets calculated at different thresholds is refused rather than
+  # merged into a table whose flags disagree about what is sparse (§13.1.2).
+  # Only the datasets that hold a joined table can clash; a dataset calculated
+  # before metadata carried the member takes the flag function's default.
+  # NEOIPC-PERMANENT(sparse-threshold-from-metadata): a stored dataset predates
+  # the member, so a benchmark reading its figures - flagged at the default when
+  # it was calculated - must keep the default, not a threshold from a partner.
+  ds_thresholds <- vapply(x, .dataset_threshold, numeric(1))
+  participates <- vapply(
+    seq_along(x),
+    \(i) any(vapply(comparable, \(j) isTRUE(j[[i]]), logical(1))),
+    logical(1))
+  threshold_values <- unique(ds_thresholds[participates])
+  if (length(threshold_values) > 1L) {
+    label <- function(name)
+      if (name == "") gettext("an unnamed dataset") else paste0("`", name, "`")
+    rlang::abort(
+      c(gettextf(
+        "The datasets given to `get_benchmark_data()` were calculated at different sparse-data thresholds (%s).",
+        paste(label(ds_names[participates]), "=",
+              ds_thresholds[participates], collapse = ", ")),
+        i = gettext(
+          "Give it datasets calculated at one `sparse_threshold`, so every figure is flagged against the same one.")),
+      class = "neoipcr_benchmark_thresholds_differ")
+  }
+  sparse_threshold <- if (length(threshold_values)) threshold_values[1L] else 16
   output <- list(
     dataset_names = ds_names,
     metadata = list(),
@@ -603,6 +667,18 @@ get_benchmark_data <- function(...) {
   # backfills below must tell the two sides of every merged table apart by
   # the class of the dataset each suffix came from.
   ref_suffixes <- suffixes[is_reference]
+  # Each dataset's Kish effective number of its patients, which the repair of
+  # a department side's antibiotic rows reads so a backfilled 0 takes the same
+  # bound its own 0-event row of the column does (§13.1.3). A reference dataset
+  # carries no such number; a department serialized before the member existed
+  # gives no way to derive it, and its backfilled 0 keeps the exact Poisson over
+  # the raw patient-days (NEOIPC-PERMANENT kish-from-metadata, see
+  # fix_zero_event_ci()).
+  kish_patients <- vapply(
+    x, \(d) {
+      k <- d[["metadata"]][["kish_effective_patients"]]
+      if (is.null(k)) NA_real_ else as.numeric(k)
+    }, numeric(1))
 
   # The columns that each table holds of the datasets not joined into it,
   # which stay empty whatever a later dataset's join fills in.
@@ -901,11 +977,19 @@ get_benchmark_data <- function(...) {
             # The repaired row reads as the genuine zero share on its own side:
             # its effective value and contributing count are the patients given
             # any antibiotic that already bound the upper limit above, a share
-            # counts each patient once at an effect of 1, so its sparse flag
-            # rides that effective denominator below 16 and the few-patients
-            # flag stands aside for it (§13.1.2).
+            # counts each patient once at an effect of 1, so it takes the sparse
+            # flag from `.figure_flags()` on that effective denominator, exactly
+            # as the engine's own rows do, never a second literal that would
+            # drift when the threshold is set; the few-patients flag stands aside
+            # for it (§13.1.2). `.figure_flags()` is scalar, so each backfilled
+            # row of the side is flagged in turn.
             if (sparse_col %in% names(tbl))
-              tbl[[sparse_col]][zero] <- tbl[[any_col]][zero] < 16
+              tbl[[sparse_col]][zero] <- vapply(
+                tbl[[any_col]][zero],
+              \(n) .figure_flags(
+                effective_value = n, counts_patients_once = TRUE,
+                threshold = sparse_threshold)$sparse_data,
+                logical(1))
             if (few_share_col %in% names(tbl))
               tbl[[few_share_col]][zero] <- FALSE
             if (n_contrib_share_col %in% names(tbl))
@@ -984,6 +1068,7 @@ get_benchmark_data <- function(...) {
           multiplier = 1000,
           cap = ifelse(substances, 1000, NA_real_),
           reference = is_reference,
+          kish = kish_patients, row_type = "row_type",
           withheld_columns = paste0(neoipcr_withheld_measure_column, suffixes))
 
         # Re-sort after merge: ATC5 group, then header before substances
@@ -1137,7 +1222,8 @@ get_benchmark_data <- function(...) {
               # share counts each patient once, so it is never few_patients.
               tbl[[paste0("sparse_data_share", sfx)]][zero] <- .figure_flags(
                 effective_value = pat_val,
-                counts_patients_once = TRUE)$sparse_data
+                counts_patients_once = TRUE,
+                threshold = sparse_threshold)$sparse_data
             if (paste0("n_contributing_patients_share", sfx) %in% names(tbl))
               tbl[[paste0("n_contributing_patients_share", sfx)]][zero] <-
                 as.integer(pat_val)
@@ -1383,7 +1469,7 @@ get_benchmark_data <- function(...) {
       output[[tbl_name]] <- .complete_infectious_agent_table(
         output[[tbl_name]], tbl_name, agent_suffixes[[tbl_name]],
         agent_order[[tbl_name]]$rows, denominators$n_patient_days,
-        ref_suffixes = ref_suffixes)
+        ref_suffixes = ref_suffixes, threshold = sparse_threshold)
   # A later join may have filled in a column left empty, such as a count
   # set to 0 where a row lacked it.
   for (tbl_name in names(left_empty))
@@ -1792,9 +1878,11 @@ mark_repaired_row_flags <- function(tbl, sfx, rows, few) {
     for (col in paste0(open_base, c("", "_share"), sfx))
       if (col %in% names(tbl))
         tbl[[col]][rows] <- TRUE
-  note_col <- paste0("q1_zero_note", sfx)
-  if (note_col %in% names(tbl))
-    tbl[[note_col]][rows] <- FALSE
+  for (note_base in paste0("q1_zero_note", c("", "_share"))) {
+    note_col <- paste0(note_base, sfx)
+    if (note_col %in% names(tbl))
+      tbl[[note_col]][rows] <- FALSE
+  }
   df_col <- paste0("df_low", sfx)
   if (df_col %in% names(tbl))
     tbl[[df_col]][rows] <- FALSE
@@ -1814,8 +1902,11 @@ mark_repaired_row_flags <- function(tbl, sfx, rows, few) {
 # to the table's rows: the exact Clopper-Pearson bounds for a share of the
 # denominator, the exact gamma bounds for a rate over it, and the exact
 # Poisson ones for the count tables that use it. A department's 0 takes its
-# family's exact bounds over the raw denominator, the engine's own for a
-# backfilled row (§13.1.3); a reference's
+# family's exact bounds over the denominator its column names: the side's Kish
+# effective number of its patients for an antibiotic row, so a backfilled 0
+# reads the bound the department's own 0-event row does, and the raw
+# denominator for every other table, with the exact Poisson over it standing
+# where no Kish number was stored (§13.1.3); a reference's
 # pooled 0 has no interval, since it leaves no design effect to estimate
 # (§13.1.4 item 2), and keeps its limits `NA` while it flags itself
 # `no_interval` and `sparse_data`. `cap` is the measure's whole, which a
@@ -1852,6 +1943,7 @@ fix_zero_event_ci <- function(tbl, suffixes, denominator_tbl,
                               multiplier = 100,
                               cap = NULL,
                               reference = NULL,
+                              row_type = NULL, kish = NULL,
                               withheld_columns = NULL) {
   # A table of no rows holds no zero-event row to repair; the per-row
   # arguments a caller derives from its columns are empty with it.
@@ -1924,17 +2016,40 @@ fix_zero_event_ci <- function(tbl, suffixes, denominator_tbl,
         tbl <- mark_repaired_row_flags(tbl, sfx, zero, few = FALSE)
         next
       }
-      # The department's repaired row prints its family's exact bounds
-      # over the raw denominator: a 0 in a row that counts no days of its
-      # own takes a design effect of 1, so these are the engine's own
-      # bounds (§13.1.3).
+      # The department's repaired row prints its family's exact bounds. Where
+      # the caller names the row kinds and gives the side's Kish effective
+      # number of its patients (the antibiotic table), a 0 prints those bounds
+      # over that number - the denominator its own 0-event row of the column
+      # rests on - so the backfilled 0 reads the one bound its own 0 does
+      # (§13.1.3). A department serialized before its metadata carried that
+      # member gives no way to derive it, and its repaired rows keep the exact
+      # Poisson over the raw denominator: collected datasets outlive every
+      # deployment, so nothing removes that branch (NEOIPC-PERMANENT
+      # kish-from-metadata). Every other table, which names no row kinds,
+      # keeps its row's own family over the raw denominator.
+      side_kish <- if (!is.null(row_type) && !is.null(kish) &&
+                        row_type %in% names(tbl) && i <= length(kish))
+        kish[[i]]
+      else
+        NA_real_
+      if (isTRUE(side_kish > 0)) {
+        den <- side_kish
+        poisson_only <- FALSE
+      } else if (!is.null(row_type) && !is.null(kish)) {
+        den <- denom
+        poisson_only <- TRUE
+      } else {
+        den <- denom
+        poisson_only <- FALSE
+      }
       rows <- which(zero)
       bounds <- vapply(rows, \(row) {
+        fam <- if (poisson_only) "poisson" else family[[row]]
         ci <- switch(
-          family[[row]],
-          share = .clopper_pearson_ci(0, denom, scale = multiplier[[row]]),
-          rate = .gamma_rate_ci(0, denom, multiplier = multiplier[[row]]),
-          neoipc_poisson_ci(0, denom, multiplier = multiplier[[row]]))
+          fam,
+          share = .clopper_pearson_ci(0, den, scale = multiplier[[row]]),
+          rate = .gamma_rate_ci(0, den, multiplier = multiplier[[row]]),
+          neoipc_poisson_ci(0, den, multiplier = multiplier[[row]]))
         upper <- ci$upper
         if (!is.null(cap)) {
           # `cap` stands per row: an `NA` row whole leaves the upper free,
@@ -2446,7 +2561,8 @@ neoipcr_withheld_measure_column <- "neoipcr_withheld_measure_row"
 
 .complete_infectious_agent_table <- function(tbl, slot, suffixes, reference,
                                              patient_days,
-                                             ref_suffixes = character()) {
+                                             ref_suffixes = character(),
+                                             threshold = 16) {
   tbl <- tbl[.benchmark_row_order(tbl, reference), ]
   for (suffix in suffixes) {
     col <- function(name) paste0(name, suffix)
@@ -2473,11 +2589,13 @@ neoipcr_withheld_measure_column <- "neoipcr_withheld_measure_row"
     quartile_departments <- col("quartile_departments")
     if (slot %in% infectious_agent_detection_table_names) {
       tbl <- .zero_event_measures(tbl, lacking, col, shared("total"),
-                                  100, "share", reference_side)
+                                  100, "share", reference_side,
+                                  threshold = threshold)
       for (type in infectious_agent_infection_types)
         tbl <- .zero_event_measures(
           tbl, lacking, \(name) col(paste0(name, "_", type)),
-          shared(paste0("total_", type)), 100, "share", reference_side)
+          shared(paste0("total_", type)), 100, "share", reference_side,
+          threshold = threshold)
       if (quartile_departments %in% names(tbl))
         tbl[[quartile_departments]][lacking] <- shared("quartile_departments")
     } else if (slot %in% abr_infection_rate_table_names) {
@@ -2496,10 +2614,10 @@ neoipcr_withheld_measure_column <- "neoipcr_withheld_measure_row"
       }
     } else {
       tbl <- .zero_event_measures(tbl, lacking, col, 0L, 100, "share",
-                                  reference_side)
+                                  reference_side, threshold = threshold)
       tbl <- .zero_event_measures(
         tbl, lacking, \(name) col(paste0("tested_", name)), 0L, 100,
-        "share", reference_side)
+        "share", reference_side, threshold = threshold)
       if (quartile_departments %in% names(tbl))
         tbl[[quartile_departments]][lacking] <- 0L
     }
@@ -2545,12 +2663,14 @@ neoipcr_withheld_measure_column <- "neoipcr_withheld_measure_row"
 # reference, the zero row
 # instead stores no limits at all and flags itself with `no_interval` and
 # `sparse_data`, as §13.1.4 item 2 gives a reference's pooled 0;
-# `effective_value` of a 0 is 0 over any design effect, and the row holds the
-# engine's no-cluster degrees-of-freedom flags: `df_low` FALSE,
-# `few_patients` TRUE only on the department's own side.
+# `effective_value` of a 0 is the denominator of a share, so a 0 stands where
+# its rows' denominator does and the department's own side flags sparse only
+# below the threshold; a rate's 0 has the effective value 0 over any design
+# effect. The row holds the engine's no-cluster degrees-of-freedom flags:
+# `df_low` FALSE, `few_patients` TRUE only on the department's own side.
 .zero_event_measures <- function(tbl, rows, name, denominator, scale,
                                  family = c("share", "rate"),
-                                 reference = FALSE) {
+                                 reference = FALSE, threshold = 16) {
   family <- rlang::arg_match(family)
   if (!name("n") %in% names(tbl))
     return(tbl)
@@ -2568,15 +2688,29 @@ neoipcr_withheld_measure_column <- "neoipcr_withheld_measure_row"
     if (is.null(ci)) NA_real_ else ci$upper
   if (name("no_interval") %in% names(tbl))
     tbl[[name("no_interval")]][rows] <- !keeps_interval
+  share <- family == "share"
+  # A backfilled 0 of a share stands over the denominator its rows share: the
+  # engine flags a detection table's own share on its effective denominator
+  # (basis `denominator`), so a 0 over a denominator at or above the threshold
+  # is not sparse, and a share backfilled to match it must not disagree. A
+  # rate's 0 keeps the effective value of a 0, 0 over any design effect. The
+  # department side of a share takes its sparse flag from `.figure_flags()` on
+  # that denominator; a reference's pooled 0 is sparse on its own (§13.1.4
+  # item 2), so its flag stays set whatever the denominator.
+  effective_value <- if (!isTRUE(denominator > 0)) NA_real_ else
+    if (share) denominator else 0
   if (name("sparse_data") %in% names(tbl))
-    tbl[[name("sparse_data")]][rows] <- TRUE
+    tbl[[name("sparse_data")]][rows] <-
+      if (share && !reference)
+        .figure_flags(effective_value = effective_value,
+                      threshold = threshold)$sparse_data
+      else TRUE
   if (name("df_low") %in% names(tbl))
     tbl[[name("df_low")]][rows] <- FALSE
   if (name("few_patients") %in% names(tbl))
     tbl[[name("few_patients")]][rows] <- !reference
   if (name("effective_value") %in% names(tbl))
-    tbl[[name("effective_value")]][rows] <-
-      if (isTRUE(denominator > 0)) 0 else NA_real_
+    tbl[[name("effective_value")]][rows] <- effective_value
   tbl
 }
 

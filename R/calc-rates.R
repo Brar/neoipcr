@@ -1319,9 +1319,10 @@ infectious_agent_residual_suffix <- "~n.o.s."
 .infectious_agent_rate_columns <- function(
     counts, keys, by, scale, interval = c("wilson", "poisson"),
     denominator = c("count", "days"), include_quartiles = FALSE,
-    types = NULL, outside = NULL, kish = NULL, basis) {
+    types = NULL, outside = NULL, kish = NULL, basis, threshold = 16) {
   interval <- rlang::arg_match(interval)
   denominator <- rlang::arg_match(denominator)
+  check_number_decimal(threshold, min = .Machine$double.eps)
   role <- if (include_quartiles) "reference" else "own"
   family <- if (interval == "wilson") "binomial" else "poisson"
   if (!is.null(outside))
@@ -1336,7 +1337,8 @@ infectious_agent_residual_suffix <- "~n.o.s."
         keys,
         tibble::tibble(n = integer(0), total = integer(0)),
         .wired_rate_figure(0, 0, multiplier = scale, role = role,
-                           family = family, basis = basis)[0, ]))
+                           family = family, basis = basis,
+                           threshold = threshold)[0, ]))
     per_cluster <- d |>
       dplyr::summarise(
         n = sum(.data$n),
@@ -1373,7 +1375,7 @@ infectious_agent_residual_suffix <- "~n.o.s."
           .wired_rate_figure(
             as.numeric(rows$n), as.numeric(rows$total),
             multiplier = scale, role = role, family = family, kish = kish,
-            basis = basis))
+            basis = basis, threshold = threshold))
       }) |>
       dplyr::bind_rows() |>
       # group_map gives back its groups in its own order; the table's rows

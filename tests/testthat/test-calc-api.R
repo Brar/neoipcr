@@ -882,17 +882,16 @@ test_that("the benchmark keeps no contributing-patient count for the reference s
   expect_gte(seen, 8L)
 })
 
-test_that("a benchmark's backfilled zero substance row takes the repair's Clopper-Pearson interval on the substance's share of the patient-days", {
+test_that("a benchmark's backfilled zero substance row takes the repair's Clopper-Pearson interval on the substance's share of the department's Kish effective patients", {
   # One department of two patient-days using no sparfloxacin: the
   # reference's substance row joins down to a 0 over those two days, and the
   # repair backfills it with the interval the builder would have printed for
-  # that row. A substance's figure is a share of the patient-days per 1000,
-  # so the repair takes the exact Clopper-Pearson bounds on 0 over the 2
-  # patient-days at the per-1000 scale, whose upper stands below the 1000
-  # whole by construction (§13.1.3). A wired share row computes its own 0
-  # elsewhere, on its family: the builders' tests in test-calc-tables.R pin
-  # that, and the repair divides over the raw days without the design effect
-  # of §13.1.3.
+  # that row. A substance's figure is a share of the department's Kish
+  # effective patients per 1000, so the repair takes the exact
+  # Clopper-Pearson bounds on 0 over that count at the per-1000 scale, whose
+  # upper stands below the 1000 whole by construction (§13.1.3). A wired
+  # share row computes its own 0 elsewhere, on its family: the builders'
+  # tests in test-calc-tables.R pin that.
   own_ds <- make_clustered_calc_test_ds(tibble::tibble(
     patient_key = 1L, department_key = 1L, patient_days = 2L, ab_days = 0L))
   own <- calculate_department_data(own_ds, use_cache = FALSE)
@@ -905,7 +904,8 @@ test_that("a benchmark's backfilled zero substance row takes the repair's Cloppe
   expect_equal(spar$n_own, 0L)
   expect_equal(spar$ci_lower_own, 0)
   expect_equal(spar$ci_upper_own,
-               neoipcr:::.clopper_pearson_ci(0, 2, scale = 1000)$upper)
+               neoipcr:::.clopper_pearson_ci(
+                 0, own$metadata$kish_effective_patients, scale = 1000)$upper)
   # The row is backfilled, so its count of contributing patients stays
   # unknown: the join zero-fills the counts it can, never this one.
   expect_true(is.na(spar$n_contributing_patients_own))
@@ -918,8 +918,8 @@ test_that("a benchmark's backfilled zero ATC5 header takes the free gamma rate i
   # substance and so answer to no whole: it keeps the day-count family, the
   # gamma rate interval free to pass the 1000 whole. Its backfilled upper
   # stands above that whole. The substance rows behind it each answer to the
-  # patient-days' whole as a share per 1000 and take the Clopper-Pearson
-  # interval, whose upper stands inside the 1000 whole.
+  # department's Kish effective patients as a share per 1000 and take the
+  # Clopper-Pearson interval, whose upper stands inside the 1000 whole.
   ref_ds <- make_clustered_calc_test_ds(tibble::tribble(
     ~patient_key, ~department_key, ~patient_days, ~ab_days,
     1L, 1L, 2L, 2L,
@@ -936,9 +936,9 @@ test_that("a benchmark's backfilled zero ATC5 header takes the free gamma rate i
     substances = tibble::tribble(
       ~stay, ~substance_code, ~days,
       1L, "J01CA04", 1L))
+  own <- calculate_department_data(own_ds, use_cache = FALSE)
   bm <- get_benchmark_data(
-    own = calculate_department_data(own_ds, use_cache = FALSE),
-    ref = calculate_reference_data(ref_ds, use_cache = FALSE))
+    own = own, ref = calculate_reference_data(ref_ds, use_cache = FALSE))
   abx <- bm$antibiotic_utilization_table
   header <- dplyr::filter(abx, .data$row_id == "J01DH",
                           .data$row_type == "atc5")
@@ -950,7 +950,8 @@ test_that("a benchmark's backfilled zero ATC5 header takes the free gamma rate i
   expect_gt(header$ci_upper_own, 1000)
   expect_equal(carb$n_own, 0L)
   expect_equal(carb$ci_upper_own,
-               neoipcr:::.clopper_pearson_ci(0, 2, scale = 1000)$upper)
+               neoipcr:::.clopper_pearson_ci(
+                 0, own$metadata$kish_effective_patients, scale = 1000)$upper)
   # Both rows are backfilled from the reference side, so neither knows a
   # count of contributing patients: the join zero-fills its counts around
   # this column, never it.
@@ -994,11 +995,13 @@ test_that("a backfilled row the reference lacks prints no interval, its flags sa
 })
 
 test_that("a department's backfilled zero keeps its interval, its flag saying so", {
-  # On the same fixture, the row the department lacks: its 0 over its own
-  # days keeps an interval (§13.1.3), which the backfill gives it as the
-  # substance's share of the patient-days per 1000, inside the 1000 whole -
-  # and the flag says the row does print one, as the builder would have left
-  # it.
+  # On the same fixture, the row the department lacks: its 0 keeps an interval
+  # over the department's Kish effective number of its patients, the same
+  # denominator its own 0-event row reads (§13.1.3) - the substance's share
+  # over that number per 1000, inside the 1000 whole - and the flag says the
+  # row prints one, as the builder would have left it. The lone patient of 2
+  # patient-days gives a Kish effective number of 1; the raw 2 patient-days
+  # would print a narrower bound than this row's own zero does.
   ref_ds <- make_clustered_calc_test_ds(tibble::tribble(
     ~patient_key, ~department_key, ~patient_days, ~ab_days,
     1L, 1L, 2L, 2L,
@@ -1013,8 +1016,9 @@ test_that("a department's backfilled zero keeps its interval, its flag saying so
     substances = tibble::tribble(
       ~stay, ~substance_code, ~days,
       1L, "J01MA09", 1L))
+  own <- calculate_department_data(own_ds, use_cache = FALSE)
   bm <- get_benchmark_data(
-    own = calculate_department_data(own_ds, use_cache = FALSE),
+    own = own,
     ref = calculate_reference_data(ref_ds, use_cache = FALSE))
   amox <- dplyr::filter(
     bm$antibiotic_utilization_table,
@@ -1024,7 +1028,8 @@ test_that("a department's backfilled zero keeps its interval, its flag saying so
   expect_equal(amox$ci_lower_own, 0)
   expect_gt(amox$ci_upper_own, 0)
   expect_equal(amox$ci_upper_own,
-               neoipcr:::.clopper_pearson_ci(0, 2, scale = 1000)$upper)
+               neoipcr:::.clopper_pearson_ci(0, own$metadata$kish_effective_patients,
+                                            scale = 1000)$upper)
   expect_false(amox$no_interval_own)
   # An interval prints with its flags: an effective count of 0, no degrees
   # of freedom, flagged sparse and on few patients, as the builder leaves a

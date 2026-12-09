@@ -192,16 +192,16 @@ The four main classes span two shapes: dataset lists (`neoipcr_ds`, `neoipcr_rep
 
 **Member tibbles**:
 
-- `metadata` — list: `calculated` (timestamp), `dataset_options` (the serializable copy: an exception list replaced by `"exception_list_applied"`, the department's own filter kept), `data_up_to`, `effective_analysis_period`, `hospitals`, `departments`, `countries`; `kish_effective_patients`, Kish's effective number of the dataset's patients over their patient-days (§13.1.4, item 3), `NA` without patient-days, which a department's own rate row that falls to the Kish fallback reads (item 4), and which a dataset calculated before the member existed lacks; the interval of a 0 that `get_benchmark_data()` backfills into the antibiotic utilization table does not read it, resting on the row's own family over the side's raw patient-days instead (§13.1.3); `rate_definitions`, one row per table with the version of its rate definitions, the digests of what it reads from the bundled infectious-agent list, and the digests of the AWaRe category and the ATC group the dataset's substance metadata gives its substances (`table`, `version`, `common_commensal_digest`, `concept_mapping_digest`, `groups_tree_digest`, `ontology_tree_digest`, `layout`, `applicability_digest`, `aware_category_digest`, `atc5_group_digest`), `NA` where the table does not read it (§13.1.7 and §7.5); `infectious_agent_tables`, the list's `version` and `commit` and the `layout` (§7.5); and `neoipcr_version`.
+- `metadata` — list: `calculated` (timestamp), `dataset_options` (the serializable copy: an exception list replaced by `"exception_list_applied"`, the department's own filter kept), `data_up_to`, `effective_analysis_period`, `hospitals`, `departments`, `countries`; `kish_effective_patients`, Kish's effective number of the dataset's patients over their patient-days (§13.1.4, item 3), `NA` without patient-days, which a department's own rate row that falls to the Kish fallback reads (item 4), which `get_benchmark_data()` reads for the interval of a 0 it backfills into the antibiotic utilization table (§13.1.3), and which a dataset calculated before the member existed lacks, its backfilled 0 then keeping the exact Poisson interval over the patient-days; `rate_definitions`, one row per table with the version of its rate definitions, the digests of what it reads from the bundled infectious-agent list, and the digests of the AWaRe category and the ATC group the dataset's substance metadata gives its substances (`table`, `version`, `common_commensal_digest`, `concept_mapping_digest`, `groups_tree_digest`, `ontology_tree_digest`, `layout`, `applicability_digest`, `aware_category_digest`, `atc5_group_digest`), `NA` where the table does not read it (§13.1.7 and §7.5); `infectious_agent_tables`, the list's `version` and `commit` and the `layout` (§7.5); and `neoipcr_version`.
 - `validationSummary` — the imported dataset's summary (§4.1), carried verbatim; the calculation refuses a dataset without it.
 - `reconciliationSummary` — the imported dataset's reconciliation summary (§4.1), carried verbatim; `NULL` for a raw dataset written before the slot existed, which the calculation accepts because a raw dataset kept as a backup outlives the code that wrote it (`NEOIPC-PERMANENT(dataset-format)` in `assert_reconciliation_summary()`). A slot that is neither the schema's columns nor 0×0 is refused with class `neoipcr_malformed_reconciliation_summary`.
 - `withheld` — a tibble recording the coordinate of every suppressed cell and never its value: one row per key column of a keyed cell, sharing a `cell` identifier, with `table`, `part`, `key_column`, `key_value` (columns 1 to 5). A non-empty index that is not a data frame, whose columns are not these five, or that holds a row without its `cell`, `table`, or `part` is refused wherever the index is read, with class `neoipcr_malformed_withheld_index`, since such a row would otherwise leave its cell unchecked. A cell with no row key is one row with `NA` key columns; a key value left unrecorded is `NA`. `withhold_cells()` records a coordinate and blanks the cell's measures; a freshly calculated dataset carries it empty (0 rows). A dataset serialized before the slot existed carries `NULL`, which the calculation and the benchmark accept because a file on disk outlives the code that wrote it (`NEOIPC-PERMANENT(dataset-format)`).
-- `birth_weight_figure`, `gestational_age_figure` — histogram tibbles for figures.
+- `birth_weight_figure`, `gestational_age_figure` — a case-mix figure, a list of four pieces: `density`, the curve's coordinates, in the axis column the builder names (`birth_weight` or `gestational_age`) and `density`; `frequency`, the count per bin; `location_parameters`, the figure's `q1`, `q2`, `q3`, and `mean` with `n` (the records the figure reads) and `n_unrecorded` (the records left without the variable); and `scale` (`min`, `max`), the axis range. A department's dataset stores all four; a reference dataset stores no `frequency` piece (§4.3, §13.11.1).
 - `n_departments`, `n_patients`, `n_enrollments`, `n_patient_days` — summary counts.
 - `n_surgical_departments`, `n_surgical_patients`, `n_surgical_procedures` — surgery-specific counts.
 - `n_infections` — tibble (`inf_type`, `total`).
 - `n_patients_with_severe_infection` — scalar count of the patient records with at least one episode of sepsis/BSI or pneumonia, each record counted once whatever its episodes and stays (§13.3).
-- Fifteen result tables: `usage_density_rate_table`, `patients_exposed_table`, `antibiotic_utilization_table`, `surgery_rate_table`, `incidence_density_rate_table`, `dev_ass_incidence_density_rate_table`, `infectious_agent_detection_rate_per_agent_table`, `infectious_agent_detection_rate_per_inf_type_table`, `abr_infection_rate_table`, `infectious_agent_resistance_rate_table`, `secondary_bsi_rate_table`, `resistance_test_rate_table`, and the full-ontology versions of the three tables whose rows are infectious agents, `infectious_agent_detection_rate_per_agent_ontology_table`, `abr_infection_rate_ontology_table`, and `infectious_agent_resistance_rate_ontology_table` — each a tibble with factors, counts, pooled rate, its exact 95 % interval, and the engine's columns of §13.1.4 beside each figure, the figures clustered by the department's own patients, whose rates §13 defines. **No quartile columns** — that's what distinguishes `neoipcr_rep_ds` from `neoipcr_ref_ds`.
+- Fifteen result tables: `usage_density_rate_table`, `patients_exposed_table`, `antibiotic_utilization_table`, `surgery_rate_table`, `incidence_density_rate_table`, `dev_ass_incidence_density_rate_table`, `infectious_agent_detection_rate_per_agent_table`, `infectious_agent_detection_rate_per_inf_type_table`, `abr_infection_rate_table`, `infectious_agent_resistance_rate_table`, `secondary_bsi_rate_table`, `resistance_test_rate_table`, and the full-ontology versions of the three tables whose rows are infectious agents, `infectious_agent_detection_rate_per_agent_ontology_table`, `abr_infection_rate_ontology_table`, and `infectious_agent_resistance_rate_ontology_table` — each a tibble with factors, counts, pooled rate, its exact 95% interval, and the engine's columns of §13.1.4 beside each figure, the figures clustered by the department's own patients, whose rates §13 defines. **No quartile columns** — that's what distinguishes `neoipcr_rep_ds` from `neoipcr_ref_ds`.
 
 **Invariants**:
 
@@ -231,6 +231,7 @@ The four main classes span two shapes: dataset lists (`neoipcr_ds`, `neoipcr_rep
 - Their order-statistic intervals §13.1.4 gives are stored with `q1_ci_lower` / `q1_ci_upper` / `q2_ci_lower` / `q2_ci_upper` / `q3_ci_lower` / `q3_ci_upper`, an open side `NA` with its flag among `q1_ci_lower_open` to `q3_ci_upper_open`, the note `q1_zero_note`, the counts `zero_departments` and `entering_departments`, and, in the tables that give them, `quartile_departments`.
 - `secondary_bsi_rate_table` gains `followup_q1` / `followup_q2` / `followup_q3`, the quartiles of the departments' shares of infections followed up, over the departments with at least 5 infections of the type, `NA` with fewer than 5 such departments.
 - `infectious_agent_detection_rate_per_inf_type_table` also gains the departments' quartiles of the share tested, `tested_q1` / `tested_q2` / `tested_q3`, with their order-statistic intervals (`tested_q1_ci_lower` and so on) and `tested_quartile_departments`, all `NA` for `bsi`. Each share's quartiles follow the rule of §13.1.1 over the share's own denominator, a department entering with at least 5 infections in it, at 0 without the share's events.
+- The two case-mix figures differ from a department's (§4.2): a reference stores no `frequency` piece; its `density` is computed from the binned values and stored and drawn only between its 2 trim points, so it may hold no rows where no such span remains; its `location_parameters` marks round to their bin except where that bin holds records of at least 3 departments (§13.11.1); and its `scale` runs from the edges of its outermost bins, not from its exact extremes.
 - `metadata$dataset_options$department_filter` is the marker `"applied"` (or `NULL` for an empty filter), never the department codes; the emitted copy is asserted to name no department. `validationSummary` and `reconciliationSummary` are carried as in §4.2.
 
 **Invariants** (in addition to §4.2):
@@ -258,23 +259,23 @@ The four main classes span two shapes: dataset lists (`neoipcr_ds`, `neoipcr_rep
 | `n_patients_operated` | integer | Patients with at least one surgical procedure of the row. |
 | `n_operations` | integer | Surgical procedures of the row. |
 | `pooled_share` | double | Share of the patients operated on, in per cent. |
-| `ci_lower_share`, `ci_upper_share` | double | 95 % Clopper-Pearson interval of the share, on the effective counts of §13.1.4. |
+| `ci_lower_share`, `ci_upper_share` | double | 95% Clopper-Pearson interval of the share, on the effective counts of §13.1.4. |
 | `pooled_operations` | double | Operations per patient operated on. |
-| `ci_lower_operations`, `ci_upper_operations` | double | 95 % gamma interval of the ratio, on the effective counts of §13.1.4; the lower limit never prints below one operation, an open side staying `NA`. |
+| `ci_lower_operations`, `ci_upper_operations` | double | 95% gamma interval of the ratio, on the effective counts of §13.1.4; the lower limit never prints below one operation, an open side staying `NA`. |
 | `no_interval_share`, `no_interval_operations` | logical | Whether the measure prints no interval (a reference's pooled 0, 100%, or single-department figure, an impossible share, or a design effect none can estimate). |
 | `effective_value_share`, `effective_value_operations` | double | The §13.1.2 effective number the sparse flag tests — the share its patients over the effect the interval divides by (its raw patients in the dataset edition, each counted once), the ratio its operations over that effect. |
 | `ci_df_share`, `ci_df_operations` | double | Degrees of freedom behind the interval; `NA` where no design effect lies behind it (a dataset share, a fallback, or a non-estimable reference effect). |
-| `sparse_data_`, `df_low_`, `few_patients_`, `n_contributing_patients_` + `share`/`operations` | logical / integer | The §13.1.2 flags per measure: sparse (no interval or effective number below 16), the design effect below 8, fewer than 9 patients operated on (never for the share, whose patients are counted once, nor for a reference), and the patients a dataset's own figure contributes (`NA` for a pooled figure). |
-| `q1_share`, `q2_share`, `q3_share` | double | The operating departments' quartiles of the share, in per cent (NA where the display test of §13.1.4 is not met). |
-| `q1_ci_lower_share`, `q1_ci_upper_share`, …, `q3_ci_upper_share` | double | Order-statistic 95 % interval of each quartile (§13.1.4 item 1). |
+| `sparse_data_`, `df_low_`, `few_patients_`, `n_contributing_patients_` + `share`/`operations` | logical / integer | The §13.1.2 flags per measure: sparse (no interval or effective number below 16), the design effect's degrees of freedom below 8, fewer than 9 patients operated on (never for the share, whose patients are counted once, nor for a reference), and the patients a dataset's own figure contributes (`NA` for a pooled figure). |
+| `q1_share`, `q2_share`, `q3_share` | double | The operating departments' quartiles of the share, in per cent (NA where the display test of §13.1.1 is not met). |
+| `q1_ci_lower_share`, `q1_ci_upper_share`, …, `q3_ci_upper_share` | double | Order-statistic 95% interval of each quartile (§13.1.4 item 1). |
 | `q1_ci_lower_open_share` … `q3_ci_upper_open_share`, `q1_zero_note_share` | logical | Whether each share-quartile side is open (its limit `NA`), and the Q1 zero-note, per §13.1.4. |
 | `quartile_departments_share` | integer | Departments entering the share's quartiles. |
-| `entering_departments_share`, `zero_departments_share` | integer | The note's two counts (§13.1.4 item 1): departments entering the share's interval with a positive denominator, and of those those with none of its events; `q1_zero_note_share` prints them. |
+| `entering_departments_share`, `zero_departments_share` | integer | The note's two counts (§13.1.4 item 1): departments entering the share's interval with a positive denominator, and of those with none of its events; `q1_zero_note_share` prints them. |
 | `q1_operations`, `q2_operations`, `q3_operations` | double | The quartile departments' quartiles of the operations per patient operated on. |
-| `q1_ci_lower_operations`, `q1_ci_upper_operations`, …, `q3_ci_upper_operations` | double | Order-statistic 95 % interval of each quartile, the lower limits cut at one operation. |
+| `q1_ci_lower_operations`, `q1_ci_upper_operations`, …, `q3_ci_upper_operations` | double | Order-statistic 95% interval of each quartile, the lower limits cut at one operation. |
 | `q1_ci_lower_open_operations` … `q3_ci_upper_open_operations`, `q1_zero_note_operations` | logical | Whether each operations-quartile side is open (its limit `NA`), and the Q1 zero-note. |
 | `quartile_departments_operations` | integer | Departments entering the operations' quartiles. |
-| `entering_departments_operations`, `zero_departments_operations` | integer | The note's two counts (§13.1.4 item 1): departments entering the operations' interval with a positive denominator, and of those those with no operation; `q1_zero_note_operations` prints them. |
+| `entering_departments_operations`, `zero_departments_operations` | integer | The note's two counts (§13.1.4 item 1): departments entering the operations' interval with a positive denominator, and of those with no operation; `q1_zero_note_operations` prints them. |
 
 **Invariants**:
 
@@ -2398,8 +2399,12 @@ them.
 
 An openly published cell that holds procedures holds at least 16 of them from at least 3 departments, none contributing
 more than half of them, and the departments beyond the 2 largest together contributing at least 10% of the largest one's
-procedures, the p% rule of statistical disclosure control at p = 10 (Hundepool A, Domingo-Ferrer J, Franconi L, et al.
-*Statistical Disclosure Control*. Wiley; 2012. doi:10.1002/9781118348239), so that the cell's SSIs come from enough
+procedures (where the cell counts patient records rather than procedures, the case-mix figures and the per-class reports
+of §13.11: a record with a stay in more than one department counts in each such department's part, but once toward the
+distinct total, and the records beyond the 2 largest are those with no stay in either of them, so a lone record in 3
+departments spans 3 yet is 1 and opens nothing on its own), the p% rule of statistical disclosure control at p = 10
+(Hundepool A, Domingo-Ferrer J, Franconi L, et al. *Statistical Disclosure Control*. Wiley; 2012.
+doi:10.1002/9781118348239), so that the cell's SSIs come from enough
 departments that neither of the 2 largest can attribute the others' SSIs to 1 department. The SSI rate alone holds its
 cells to a minimum, where the overall report's other rates flag a small figure (§13.1.2), since its cells are small by
 design: it splits few procedures by group, stratum, and depth, so many of its cells come from 1 or 2 departments, while
@@ -2460,8 +2465,9 @@ is withheld. Each department sees its own counts, unsuppressed, in its Partner R
 #### §13.11.1. Distributions of Birth Weight and Gestational Age
 
 The internal `get_birthweight_figure_data()` and `get_gestational_age_figure_data()` fill the slots
-`birth_weight_figure` and `gestational_age_figure` of both datasets: a density curve, the quartiles and mean, the axis
-range, and in a department's dataset the frequency per bin, which a reference dataset does not store. Each figure shows
+`birth_weight_figure` and `gestational_age_figure` of both datasets: a `density` curve, the `location_parameters` (the
+quartiles and mean, with `n` and `n_unrecorded`), and the `scale` axis range, and in a department's dataset the
+`frequency` per bin, which a reference dataset does not store. Each figure shows
 a distribution, not a rate.
 
 | Measure | Counted | Over | Scale | Interval | Flag | Quartiles |
@@ -2470,7 +2476,13 @@ a distribution, not a rate.
 | Gestational age | patient records per completed week | patient records with a recorded gestational age | a department's count per bin; a density curve from 10 patient records | none | none | none; the figure marks the patients' Q₁, median, Q₃, and mean from 10 patient records |
 
 Each patient record with a stay whose surveillance ended in the period counts once, whatever its number of stays; in
-the reference, a patient registered by 2 departments counts twice.
+the reference, a patient registered by 2 departments counts twice. Where these records serve as the counts of the
+department test (§13.10.4), the test reads them as sets: a record with a stay in more than one department is in each
+such department's part but stands once in the distinct total, and where the rule leaves a department the records of 2
+others, leaving its own records out must leave at least 2 records lying in the 2 other departments — a single record
+with stays in both is one patient, not the records of 2. Records beyond the 2 largest are those with no stay in either
+of them; where parts tie for the largest or the second largest, the records beyond the 2 largest are the fewest that
+any pair of a largest and a second-largest part leaves outside.
 
 A 50 g bin is centred on a multiple of 50 g, so that the 1500 g bin holds 1475 to 1524 g: recorded birth weights heap at
 the class boundaries that reimbursement draws, an infant being recorded on the side of a boundary that pays more, and
@@ -2484,7 +2496,8 @@ peaking at each one's value; from 10, a mark can still equal an unnamed infant's
 of records does, which the edition accepts, as it accepts a quartile equal to an unnamed department's count (§13.2), for
 a department's own marks, which only its Partner Report prints, and for a mark of the reference only where the bin it
 falls in holds infants of at least 3 departments, so that a department leaving out its own infants there still has those
-of 2 others left. Elsewhere a mark of the reference prints rounded to its bin, to the nearest 50 g or the completed
+of 2 others left — at least 2 infants of 2 other departments, since one infant with stays in both is one infant.
+Elsewhere a mark of the reference prints rounded to its bin, to the nearest 50 g or the completed
 week, since the curve gives back each bin's count and a mark in the bin of a lone infant would give its exact value.
 
 A department's bars, which give each value to within 50 g or 1 week, print in its Partner Report wherever its figure
