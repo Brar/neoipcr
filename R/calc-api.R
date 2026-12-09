@@ -59,16 +59,16 @@
 #' the version of neoipcr that calculated the result.
 #'
 #' @param x The neoipcr_ds object containing the data
-#' @param edition A named list of range options (`birth_weight_from`,
-#'   `birth_weight_to`, `gestational_age_from`, `gestational_age_to`), each a
-#'   whole number within R's integer range given as an integer, a whole double,
-#'   or a numeric string, or
-#'   `NULL` naming the side that stays unbounded,
-#'   naming the birth-weight class or gestational-age range to
-#'   report; `NULL` (the default) reports the whole import. A malformed
-#'   `edition` aborts with class `neoipcr_invalid_edition` whatever its bounds.
-#'   An edition that bounds at least one side runs the reference calculation
-#'   over `x` narrowed to those bounds on a fresh cache, states the
+#' @param edition The birth-weight class or gestational-age range to report:
+#'   one of the published edition names (`"500–999 g"`, `"1000–1499 g"`,
+#'   `"24–27 weeks"`, `"28–31 weeks"`), or a named list of range options
+#'   (`birth_weight_from`, `birth_weight_to`, `gestational_age_from`,
+#'   `gestational_age_to`), each a whole number within R's integer range given
+#'   as an integer, a whole double, or a numeric string, or `NULL` naming the
+#'   side that stays unbounded; `NULL` (the default) reports the whole import.
+#'   A malformed `edition` aborts with class `neoipcr_invalid_edition` whatever
+#'   its bounds. An edition that bounds at least one side runs the reference
+#'   calculation over `x` narrowed to those bounds on a fresh cache, states the
 #'   whole-range import's effective analysis period, and requires a
 #'   whole-range import (one that carries no range bound of its own), so an
 #'   already-bound import aborts with the same class; an edition that bounds

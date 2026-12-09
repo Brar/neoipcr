@@ -11,7 +11,7 @@ test_that("edition normalizes to integer bounds", {
 
 test_that("a malformed edition aborts with neoipcr_invalid_edition", {
   malformed <- list(
-    "not a list"               = "500-999 g",
+    "unknown name"             = "500-999 g",
     "empty list"               = list(),
     "unnamed list"             = list(500, 999),
     "unrecognized name"        = list(foo = 1),

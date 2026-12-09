@@ -2,28 +2,45 @@
 # calculation over a whole-range import narrowed to the bounds an `edition`
 # names, on a fresh cache (API-DESIGN.md §13.11.2). The functions here validate
 # an edition, assert the import can carry the narrowing, report whether the
-# import carries a range bound of its own, and narrow to the bounds.
+# import carries a range bound of its own, narrow to the bounds, and read the
+# per-department denominators of the division the joint rule of §13.11.2
+# decides over.
 
 # The four range bounds `edition` may name.
 .edition_range_columns <- c("birth_weight_from", "birth_weight_to",
                             "gestational_age_from", "gestational_age_to")
 
+# The four published class and range reports of API-DESIGN.md §13.11.2, in the
+# order of that table — §13.11.2 fixes that same order for choosing among
+# equally small denominators. Names resolve through `edition` to their
+# bounds; bounds matching one part exactly are that part's report, and bounds
+# matching none of them are a range the joint rule withholds nothing on.
+.reference_editions <- list(
+  "500\u2013999 g" = list(birth_weight_from = 500L, birth_weight_to = 999L),
+  "1000\u20131499 g" = list(birth_weight_from = 1000L, birth_weight_to = 1499L),
+  "24\u201327 weeks" = list(gestational_age_from = 24L, gestational_age_to = 27L),
+  "28\u201331 weeks" = list(gestational_age_from = 28L, gestational_age_to = 31L))
+
 # Normalize `edition` to a list of integer bounds, or `NULL`. `edition` is `NULL`
-# (the overall report) or a named list of the four range options, each a single
-# whole number: an integer, a whole double, or a numeric string. A `NULL` bound
-# names the side that stays unbounded, as a stamped result and a JSON parameter
-# file with nulls give it, and bounds nothing; an edition that bounds nothing
-# is the overall report, read as `NULL`. A bound is zero
+# (the overall report), one of the four published edition names, or a named list
+# of the four range options, each a single whole number: an integer, a whole
+# double, or a numeric string. A `NULL` bound names the side that stays
+# unbounded, as a stamped result and a JSON parameter file with nulls give it,
+# and bounds nothing; an edition that bounds nothing is the overall report, read
+# as `NULL`. A bound is zero
 # or above and a `from` never stands above its `to`; equal bounds stand, bounding
 # one gram of birth weight or one completed week of gestational age. Anything
 # else aborts, so a caller cannot reach a half-written or empty range by mistake.
 .edition_to_bounds <- function(edition, call = rlang::caller_env()) {
   if (is.null(edition))
     return(NULL)
+  if (is.character(edition) && length(edition) == 1L &&
+      edition %in% names(.reference_editions))
+    return(.reference_editions[[edition]])
   if (!is.list(edition) || !length(edition))
     rlang::abort(
-      gettextf("The edition must be NULL or a named list of the range options %s.",
-               .edition_columns_phrase()),
+      gettextf("The edition must be NULL, a named list of the range options %s, or one of the published edition names %s.",
+               .edition_columns_phrase(), .edition_names_phrase()),
       class = "neoipcr_invalid_edition", call = call)
   nms <- names(edition)
   if (is.null(nms) || !all(nms %in% .edition_range_columns) ||
@@ -97,6 +114,27 @@
   .edition_range_columns[
     vapply(.edition_range_columns,
            function(column) !is.null(opts[[column]]), logical(1))]
+}
+
+.edition_names_phrase <- function() {
+  paste0("`", paste(names(.reference_editions), collapse = "`, `"), "`")
+}
+
+# Which published report a set of bounds is: bounds standing exactly as one
+# part of the table gives them, in any key order. Bounds matching no part — a
+# narrower class, a lone bound, or birth weight and gestational age combined —
+# are a range the joint rule of API-DESIGN.md §13.11.2 withholds nothing on;
+# only the per-class reports of the table withhold as that section says.
+.published_part_of_bounds <- function(bounds) {
+  for (name in names(.reference_editions)) {
+    part <- .reference_editions[[name]]
+    if (length(bounds) == length(part) &&
+        setequal(names(bounds), names(part)) &&
+        identical(unlist(bounds[sort(names(bounds))]),
+                  unlist(part[sort(names(part))])))
+      return(name)
+  }
+  NULL
 }
 
 # Whether the import's own options carry any range bound. The reference dataset
@@ -180,4 +218,71 @@
   out <- new_cache(filter_dataset(x, applied))
   out$metadata$dataset_options <- opts
   out
+}
+
+# The two published parts of one division, in the order of the report table.
+.division_names <- function(division) {
+  columns <- switch(
+    division,
+    birth_weight = c("birth_weight_from", "birth_weight_to"),
+    gestational_age = c("gestational_age_from", "gestational_age_to"),
+    rlang::abort(gettextf(
+      "There is no reference division named %s.", paste0("`", division, "`"))))
+  names(.reference_editions)[vapply(
+    .reference_editions,
+    function(part) setequal(names(part), columns), logical(1))]
+}
+
+# The per-department denominators of a dataset as the table builders read
+# them: `get_risk_population()` and `get_risk_time()` grouped by the
+# enrollment's department, the same call the §13.2 overview and every
+# per-department table stand on.
+.denominators_by_department <- function(x) {
+  pop <- get_risk_population(x, group_cols = "enrollment_department_key")
+  rt <- get_risk_time(x, group_cols = "enrollment_department_key")
+  dplyr::left_join(
+    pop,
+    rt[, c("enrollment_department_key", "patient_days")],
+    by = "enrollment_department_key")
+}
+
+# The denominators the joint rule of API-DESIGN.md §13.11.2 decides a division
+# over: each published part of the division and the rest, per department. A
+# part is the whole-range import narrowed to the part's bounds on a fresh
+# cache; the rest is, per department, the whole range less its two parts, so
+# unrecorded birth weights and gestational ages fall into it by construction.
+# Nothing here prints — it is the ground the rule reads to decide what the
+# reports of the division may print.
+.division_denominators <- function(x, division) {
+  parts <- .division_names(division)
+  per_part <- lapply(parts, function(name)
+    .denominators_by_department(.narrow_edition_import(
+      x, .reference_editions[[name]])))
+  names(per_part) <- parts
+  measures <- c("n_patients", "n_enrollments", "patient_days")
+  rest <- .denominators_by_department(x)
+  for (name in parts) {
+    rest <- rest |>
+      dplyr::left_join(
+        dplyr::rename(
+          dplyr::select(per_part[[name]], "enrollment_department_key",
+                        tidyselect::all_of(measures)),
+          n_patients_less = "n_patients",
+          n_enrollments_less = "n_enrollments",
+          patient_days_less = "patient_days"),
+        by = "enrollment_department_key") |>
+      dplyr::mutate(
+        n_patients = .data$n_patients -
+          tidyr::replace_na(.data$n_patients_less, 0L),
+        n_enrollments = .data$n_enrollments -
+          tidyr::replace_na(.data$n_enrollments_less, 0L),
+        patient_days = .data$patient_days -
+          tidyr::replace_na(.data$patient_days_less, 0L)) |>
+      dplyr::select(-tidyselect::ends_with("_less"))
+  }
+  for (name in parts)
+    per_part[[name]] <- dplyr::mutate(per_part[[name]], part = name)
+  per_part[["rest"]] <- dplyr::mutate(rest, part = "rest")
+  dplyr::bind_rows(per_part)[,
+    c("enrollment_department_key", "part", measures)]
 }
