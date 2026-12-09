@@ -358,3 +358,40 @@ test_that("a voided present-at-surgery SSI leaves no peer and is not counted", {
   expect_identical(unname(group$n_present_at_surgery), 1L)
   expect_identical(unname(stratum$n_present_at_surgery), 1L)
 })
+
+test_that("a voided non-present SSI does not pull its co-holder into the leaving set", {
+  # The leaving set closes only over the SSIs the rate counts. Implant procedure A
+  # and plain procedure B are both abdominal on day 5, and an ungrouped procedure C
+  # stands on day 10. A deep SSI on day 45, present at surgery, lies in A's implant
+  # window alone (B's 30-day window holds only to day 34) and is voided by no one
+  # (C's 30-day window reaches only to day 39), so it seeds A. A superficial SSI on
+  # day 15 is held by
+  # both A and B but is voided by C and is not present at surgery, so it is not one
+  # the rate counts and must not carry B into the removal. B therefore stands: the
+  # overall row holds 1 procedure, not 0. §13.10.1.
+  wc <- \(v) factor(v, levels = c("1", "2", "3", "4"))
+  build <- function(deep_first) {
+    # deep_first gives the deep present-at-surgery SSI the lower event key.
+    days <- if (deep_first) c(45L, 15L) else c(15L, 45L)
+    types <- if (deep_first) c("2", "1") else c("1", "2")
+    present <- if (deep_first) c(TRUE, FALSE) else c(FALSE, TRUE)
+    make_test_ds(
+      patients = make_test_patients(1), enrollments = make_test_enrollments(1),
+      events = make_test_events(n = 5L, enrollment_keys = rep(1L, 5L),
+        patient_keys = rep(1L, 5L), event_type_keys = c("pro", "pro", "pro", "ssi", "ssi"),
+        occurredAt = as.Date("2024-01-01") + c(5L, 5L, 10L, days),
+        enrollment_department_key = rep(1L, 5L)),
+      surgeryData = make_test_surgery_data(1:3,
+        main_procedure_code = c("PAK.FC.AA", "PAK.FC.AA", "ZZZ.ZZ.ZZ"),
+        wound_class = wc(c("2", "2", "2")), implant = c(TRUE, FALSE, FALSE),
+        primary_closure = c(TRUE, TRUE, TRUE)),
+      ssiData = make_test_ssi_data(4:5, infection_type = attrib_ssi_type(types),
+        infection_present = present))
+  }
+  for (deep_first in c(TRUE, FALSE)) {
+    tbl <- get_ssi_rate_table(build(deep_first))
+    overall <- tbl[tbl$row_kind == "overall", ]
+    expect_identical(unname(overall$n_procedures), 1L)
+    expect_identical(unname(overall$n_present_at_surgery), 1L)
+  }
+})
