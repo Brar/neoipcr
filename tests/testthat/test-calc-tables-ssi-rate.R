@@ -120,9 +120,9 @@ test_that("an SSI whose candidates split across a group's strata reaches the gro
   # superficial SSI ten days later reaches both as its same-date candidates, so
   # the candidates share the group but fall in two different levels: a stratum
   # and the remainder. The SSI counts in the abdominal group total and neither
-  # of those rows: an SSI shared across strata rides the group row alone, and
-  # only an SSI attributed to a remainder procedure reaches the remainder row
-  # (§13.10.1).
+  # of those rows: an SSI shared across strata rides the group row alone, and an
+  # SSI reaches the remainder row only when every candidate of its date stands in
+  # no stratum (§13.10.1).
   wc <- \(v) factor(v, levels = c("1", "2", "3", "4"))
   ds <- make_test_ds(
     patients = make_test_patients(1),
@@ -162,8 +162,8 @@ test_that("a remainder's interval rests on its own patients, not its group's", {
   # remainder's own design effect (nine patient clusters, df 8) exceeds 1. Its
   # interval must be the gamma interval of the remainder's counts divided by that
   # effect — not the group's wider-clustered effect, and not the d = 1 fallback.
-  # Relabelling the remainder onto its group (the old rem_to_group), or falling
-  # back, moves the bounds off the pair pinned below (§13.1.4 item 4, §13.10.1).
+  # Relabelling the remainder onto its group, or falling back to a design effect
+  # of 1, moves the bounds off the pair pinned below (§13.1.4 item 4, §13.10.1).
   wc <- \(v) factor(v, levels = c("1", "2", "3", "4"))
   # events: 9 remainder procs (day 5) + 4 stratum procs (day 20), then SSIs.
   pk <- c(1:9, 1:4,                              # procedures
@@ -435,10 +435,10 @@ test_that("the dataset edition keeps its interval on the fallback of a design ef
   # The design effect cannot be estimated (one patient), so the figure stands on
   # the fallback of a design effect of 1: the interval is exactly the gamma
   # interval of 2 SSIs over 3 procedures per 100, not one widened by any effect
-  # (§13.1.4 item 4). An effect above 1 divides both the SSI and the procedure
-  # count below, which widens the gamma interval: it would move the lower bound
-  # down and the upper bound up, so the wider interval below is the effect, not
-  # this exact fallback pair.
+  # (§13.1.4 item 4). An effect above 1 would divide both the SSI and the
+  # procedure count, widening the gamma interval by moving the lower bound down
+  # and the upper bound up; the exact 2-over-3 bounds pinned below therefore
+  # stand for the fallback effect of 1, not a widened one.
   expect_equal(unname(overall$ci_lower), 8.073642618, tolerance = 1e-6)
   expect_equal(unname(overall$ci_upper), 240.8229223, tolerance = 1e-6)
 })

@@ -32,8 +32,9 @@ so judges no SSI for one (§13.1.5). The table builds and stores the whole row
 set for the dataset:
 the overall row, its three depths, and every procedure group in fixed order,
 an empty group at 0 procedures and no rate (§13.10.4), with the strata and
-the procedures in no stratum (a group's remainder) beneath each group that
-holds procedures. Which rows a report prints is the report's choice (§13.10.2
+the procedures in no stratum (a group's remainder) beneath each group that held
+a procedure before the exclusions. Which rows a report prints is the report's
+choice (§13.10.2
 item 2). A group's SSIs need not sum to the overall row's, and its strata and
 remainder to the group's, where the candidates of one date share across them
 (§13.10.1). The interval rests on the design effect of the row's SSIs

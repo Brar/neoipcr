@@ -1961,11 +1961,11 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
 # SSI for it.
 .ssi_leaving_procedures <- function(x) {
   attribution <- .ssi_attribution(x)
-  # The candidates of every eligible SSI recorded present at surgery. Seeding
-  # the removal from a present-at-surgery SSI's whole same-date set, not only
-  # its attributed procedure, keeps the leaving from following the key order:
-  # where several SSIs share one attributed procedure, taking that procedure's
-  # set by its key would let the first SSIs' set decide for all of them.
+  # The candidates of every eligible SSI recorded present at surgery. The removal
+  # seeds from each such SSI's whole same-date set, so the procedures of one date
+  # that take the SSI leave together. Several SSIs can share one attributed
+  # procedure; seeding from each SSI's own set, not one set looked up by that
+  # procedure's key, counts every SSI's candidates whatever the keys' order.
   present_keys <- integer(0)
   if ("infection_present" %in% names(x$ssiData)) {
     present <- attribution |>
@@ -1981,17 +1981,22 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
 
   removed <- unique(stats::na.omit(as.integer(c(
     present_keys, death_paired, unpaired_death))))
-  # A removed procedure's same-date candidates leave with it: every SSI that
-  # takes a removed procedure among its candidates lets its whole same-date set
-  # into the removal, and the set is grown until it stops changing. Matching on
-  # candidate membership (does an SSI's same-date set hold a removed procedure),
-  # not on the attributed key, keeps several SSIs sharing one attributed procedure
-  # from letting only the first one's set decide, and carries the removal across
-  # dates when a leaving candidate is itself a same-date candidate elsewhere.
+  # A removed procedure's same-date candidates leave with it: every SSI the rate
+  # counts that takes a removed procedure among its candidates lets its whole
+  # same-date set into the removal, and the set is grown until it stops changing.
+  # The closure runs over the same domain as the seed: an SSI the rate counts is an
+  # eligible one or the one paired to a death-form procedure, and a voided SSI is in
+  # neither, so the loop never grows over one. Matching on candidate membership (does
+  # an SSI's same-date set hold a removed procedure), not on the attributed key,
+  # keeps several SSIs sharing one attributed procedure from letting only one
+  # SSI's set decide. A same-date set lies on one date, so a leaving candidate
+  # pulls in only that date's candidates; the set grows once more when one it adds
+  # is a candidate of another SSI on that date.
+  can_grow <- attribution$eligible | attribution$attributed_is_death_procedure
   changed <- TRUE
   while (changed && length(removed) > 0L) {
     takes <- vapply(attribution$same_date_keys, function(keys)
-      any(keys %in% removed), logical(1))
+      any(keys %in% removed), logical(1)) & can_grow
     grown <- unique(c(removed, stats::na.omit(
       as.integer(unlist(attribution$same_date_keys[takes])))))
     changed <- !setequal(grown, removed)
@@ -2064,7 +2069,7 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
   # dropped from `num` by the attributed procedure they name.
   removed <- .ssi_leaving_procedures(x)
   # The cells as the dataset holds them, before the leaving procedures are
-   # taken out. The rows are decided from these (§13.10.4): a
+  # taken out. The rows are decided from these (§13.10.4): a
   # cell is empty only where it had no procedure before the exclusions, so a
   # stratum or remainder whose procedures all left keeps its row, at 0
   # procedures, no rate, and its own present-at-surgery count.
@@ -2086,14 +2091,17 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
   num_t <- as.character(num$infection_type)
   num_rem <- num$all_in_remainder
 
-  # The SSIs present at surgery stand in their column, not the rate (§13.10.3):
-  # attributed to a procedure that left, each counted in the rows its same-date
-  # candidates reach by the same shared levels the eligible SSIs follow. Reading
-  # the placement from those levels, not the attributed procedure alone, keeps a
-  # cross-group or death-date-attributed present-at-surgery SSI from vanishing
-  # from every group row; it then rides the overall and depth rows alone, as its
-  # candidates share no group. Keep only those whose attributed procedure left,
-  # and read the levels from every candidate so the count names no row that a
+  # The SSIs present at surgery stand in their column, not the rate (§13.10.3),
+  # and only an SSI the rate counts places there: an eligible one or the one
+  # paired to a death-form procedure. A present-at-surgery SSI the attribution
+  # voids was never in the rate, so the rows never lost it and it places no count.
+  # Of the counted ones, each stands attributed to a procedure that left, in the
+  # rows its same-date candidates reach by the same shared levels the eligible SSIs
+  # follow. Reading the placement from those levels, not the attributed procedure
+  # alone, keeps a cross-group or death-date-attributed present-at-surgery SSI from
+  # vanishing from every group row; it then rides the overall and depth rows alone,
+  # as its candidates share no group. Keep only those whose attributed procedure
+  # left, and read the levels from every candidate so the count names no row that a
   # mere candidate's key would decide.
   pres_t <- character(0)
   pres_g <- character(0)
@@ -2105,6 +2113,7 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
         x$ssiData |> dplyr::select("event_key", "infection_present"),
         by = "event_key") |>
       dplyr::filter(.data$infection_present %in% TRUE,
+                    .data$eligible | .data$attributed_is_death_procedure,
                     .data$attributed_key %in% removed)
     # The shared levels read from every candidate; the join also names the two
     # columns on an empty selection, so the reads below never touch a missing one.
@@ -2121,10 +2130,14 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
   }
 
   # The overall row and its three depths stand in every dataset (§13.10.2),
-  # the depths over the overall row's procedures. The three depths add up to the
-  # overall row's SSI count and to its present-at-surgery count: the SSI form
-  # requires its infection type, so every eligible SSI stands in one depth, and
-  # the depth rows simply split the overall row by that type. Every group stands
+  # the depths over the overall row's procedures. The depths split the overall
+  # row by infection type. A completed SSI form carries its infection type, which
+  # its stage requires on completion, so among fully recorded forms every eligible
+  # SSI stands in exactly one depth and the three depths add up to the overall
+  # row's SSI count and to its present-at-surgery count. Only an import that
+  # bypassed that completion validation could leave an SSI without a type; such an
+  # SSI stands in the overall row and in no depth, so the depths then fall short of
+  # the overall count by it. Every group stands
   # in .procedure_group_levels order, the empty ones at 0 procedures and no rate
   # (§13.10.4), and only the groups the dataset held a procedure of, before the
   # exclusions, carry strata and a remainder beneath them.
@@ -2180,9 +2193,10 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
   # denominator is its own procedures, and its numerator counts its SSIs the
   # same way the rows do (the group row those sharing the group, the stratum row
   # those sharing the stratum, the remainder row those the `all_in_remainder`
-  # flag reaches). The depths ride the overall row's procedures, so they take
-  # its design effect; the remainder rests on its own procedures and patients,
-  # not the group's, so its interval reflects its own clustering.
+  # flag reaches). The depths ride the overall row's procedures, so their
+  # denominator is the overall row's, but each takes its own design effect from
+  # its own SSIs over those procedures; the remainder rests on its own procedures
+  # and patients, not the group's, so its interval reflects its own clustering.
   num_reach <- function(k) {
     if (identical(k, "overall"))
       rep(TRUE, nrow(num))
@@ -2276,8 +2290,9 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
 #' set for the dataset:
 #' the overall row, its three depths, and every procedure group in fixed order,
 #' an empty group at 0 procedures and no rate (§13.10.4), with the strata and
-#' the procedures in no stratum (a group's remainder) beneath each group that
-#' holds procedures. Which rows a report prints is the report's choice (§13.10.2
+#' the procedures in no stratum (a group's remainder) beneath each group that held
+#' a procedure before the exclusions. Which rows a report prints is the report's
+#' choice (§13.10.2
 #' item 2). A group's SSIs need not sum to the overall row's, and its strata and
 #' remainder to the group's, where the candidates of one date share across them
 #' (§13.10.1). The interval rests on the design effect of the row's SSIs

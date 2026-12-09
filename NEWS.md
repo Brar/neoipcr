@@ -19,8 +19,9 @@ section above it for the next changes.
   per 100 of the row's surgical procedures, with its gamma interval and the flag
   for an effective count of SSIs below 16. It builds the whole row set for the
   dataset — the overall row, its three infection-type depths, and every procedure
-  group in fixed order, an empty group at 0 procedures and no rate, each with its
-  infection-risk strata and the procedures in no stratum beneath it. The
+  group in fixed order, an empty group at 0 procedures and no rate; a group that
+  held a procedure before the exclusions carries the strata it held and the
+  procedures in no stratum beneath it. The
   procedure on the date a surveillance end records the patient's death, and the
   one to which an SSI present at surgery is attributed, leave the rate with their
   SSI; what the rows lose this way stands in `n_present_at_surgery`, and the

@@ -170,8 +170,14 @@ get_surgery_counts <- function(x, group_cols = NULL, use_cache = TRUE) {
 # the SSIs present at surgery, so both place their counts by one rule.
 .ssi_shared_levels <- function(attribution, cat_of, stratum_of) {
   shared_group_chr <- vapply(attribution$same_date_keys, function(keys) {
+    # A candidate no group takes (its death-date pair includes it) shares no
+    # group, as two different groups do; either leaves the shared group NA.
     cats <- cat_of[as.character(keys)]
-    if (length(cats) > 0L && all(cats == cats[[1]])) cats[[1]] else NA_character_
+    if (length(cats) > 0L && !anyNA(cats) && all(cats == cats[[1]])) {
+      cats[[1]]
+    } else {
+      NA_character_
+    }
   }, character(1))
   shared_stratum_chr <- vapply(seq_len(nrow(attribution)), function(i) {
     if (is.na(shared_group_chr[[i]])) return(NA_character_)
