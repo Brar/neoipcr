@@ -2056,6 +2056,23 @@ make_test_ds <- function(
   # which records the dataset holds, so the options alone decide them.
   reconciliation_summary <- neoipcr:::.reconciliation_summary(
     neoipcr:::.reconciliation_log(), list(metadata = metadata))
+  # The slots the import keeps for an edition's recount, in the shape an
+  # import that ran its pass or its reconciliation leaves them: present in
+  # their zero shape where the options run the pass or the reconciliation,
+  # and absent where they run neither. The class values are rebuilt below
+  # from the findings that survive the overrides, so the dots cannot hand
+  # findings class values that do not place them; exempted findings an
+  # override adds belong to the exempted slot, which a caller passes by
+  # name. A synthetic
+  # dataset of a run these did execute but the slots were nulled stands
+  # for an import written before they existed, which an edition refuses.
+  validation_exempted <- if (ncol(validation_results) == 0L) NULL else
+    validation_results[, c("rule_id", "patient_key", "enrollment_key", "event_key")]
+  edition_class_values <- if (ncol(validation_results) == 0L) NULL else
+    tibble::tibble(patient_key = integer(), birth_weight = integer(),
+                   total_gestation_days = integer(), gest_age = character())
+  reconciliation_log <- if (neoipcr:::.reconciliation_runs(metadata$dataset_options))
+    neoipcr:::.reconciliation_log() else NULL
 
   # Empty tibbles with correct column names so rules can select columns
   # even when no data rows exist.
@@ -2078,6 +2095,9 @@ make_test_ds <- function(
     validationResults       = validation_results,
     validationSummary       = validation_summary,
     reconciliationSummary   = reconciliation_summary,
+    validationExempted      = validation_exempted,
+    editionClassValues      = edition_class_values,
+    reconciliationLog       = reconciliation_log,
     metadata                = structure(metadata, class = c("neoipcr_metadata", class(metadata))),
     .cache                  = new.env(parent = emptyenv())
   )
@@ -2085,6 +2105,30 @@ make_test_ds <- function(
   overrides <- list(...)
   for (nm in names(overrides))
     base[[nm]] <- overrides[[nm]]
+
+  # Where the pass ran, the kept class values name the patients the
+  # findings left after the overrides, judged by the patients table that
+  # survived them: a caller cannot hand findings the kept content does not
+  # know. Findings without the four class columns are refused outright,
+  # since the recount would silently drop what no frame can place.
+  if (!is.null(base$editionClassValues)) {
+    has_class_cols <- all(c("patient_key", "birth_weight",
+                            "total_gestation_days", "gest_age") %in%
+                          names(base$patients))
+    if (!has_class_cols && nrow(base$validationResults) > 0L)
+      rlang::abort(paste0(
+        "make_test_ds(): overriding validationResults with findings needs ",
+        "a patients table carrying the birth weight, the total gestation ",
+        "days and the gestational-age text."))
+    if (has_class_cols) {
+      class_values <- base$patients |>
+        dplyr::semi_join(base$validationResults, by = "patient_key") |>
+        dplyr::select("patient_key", "birth_weight", "total_gestation_days",
+                      "gest_age")
+      class(class_values) <- c("tbl_df", "tbl", "data.frame")
+      base$editionClassValues <- class_values
+    }
+  }
 
   structure(base, class = c("neoipcr_ds", "list"))
 }

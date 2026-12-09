@@ -535,3 +535,258 @@ test_that("calculate_reference_data refuses an import whose patient column it la
       class = "neoipcr_unmet_import_options")
   }
 })
+
+# --- The per-part recount of an edition's summaries --------------------------
+# Narrowing a whole-range import drops the patients outside the bound, and
+# with them the removals, exemptions, warnings, and repairs the whole range
+# recorded. The summaries must therefore be recounted part by part, from
+# content the import keeps beside the public tables: the findings its
+# exception list exempted, the class values of every patient a finding names
+# — the patients the pass removed included, whom no public table holds —
+# and the reconciliation log trimmed to keys. The fixture set
+# `tracker-*-edition-recount.json` holds nine infants around the bounds of a
+# birth-weight class of 1000-1499 g and a gestational-age range of 24-31
+# completed weeks: two patients rule 58 removes, one inside the class and
+# its 161 stored days below the range, one outside the class and inside the
+# range; two its exception list exempts, one inside both bounds at 1200 g
+# and 210 days and one inside the same 210 days at 1600 g outside the
+# class; one patient rule 73 warns about for want of a birth weight,
+# inside the range and outside the class; and two whose stored gestation
+# total reconciliation 3 repairs from valid text, one landing into the
+# range at 203 days and one staying out of it at 252.
+
+edition_recount_fx <- function() list(
+  me                = read_fixture_text("me-nested.json"),
+  metadata          = build_metadata_response("2.40.12.0",
+                                              patient_eligibility = TRUE,
+                                              surveillance_end    = TRUE),
+  organisationUnits = read_fixture_text("orgunits-departments.json"),
+  trackedEntities   = read_fixture_text("tracker-trackedEntities-edition-recount.json"),
+  enrollments       = read_fixture_text("tracker-enrollments-edition-recount.json"),
+  events            = read_fixture_text("tracker-events-edition-recount.json"))
+
+# The exception list stands for a partner's file: rule 58's findings on the
+# two patients named here are exempted instead of removing them.
+edition_recount_exceptions <- tibble::tibble(
+  RULE_ID           = c(58L, 58L),
+  NEOIPC_PATIENT_ID = c("PAT_EXC", "PAT_EXC_OUT"),
+  ENROLMENT_DATE    = as.Date(c(NA, NA)),
+  EVENT_TYPE        = c(NA_character_, NA_character_),
+  EVENT_DATE        = as.Date(c(NA, NA)))
+
+edition_recount_opts <- function(...) {
+  defaults <- list(
+    include_patient             = "full",
+    patient_columns             = c("id", "birth_weight", "gestational_age"),
+    include_enrollment          = "full",
+    include_event               = "full",
+    include_department          = "pseudo",
+    include_ineligible_patients = TRUE,
+    include_invalid_patients    = edition_recount_exceptions)
+  do.call(dhis2_dataset_options, utils::modifyList(defaults, list(...)))
+}
+
+edition_recount_import <- function(...) {
+  conn <- dhis2_connection_options(
+    session_id = "test", hostname = "dhis2.example.org")
+  httr2::local_mocked_responses(new_dhis2_mock(edition_recount_fx())$mock)
+  import_dhis2(conn, edition_recount_opts(...))
+}
+
+test_that("an import keeps what an edition's recount of its summaries reads from", {
+  whole <- edition_recount_import()
+  # The whole-range summaries the parts recount down: rule 58 removes two
+  # patients and the exception list exempts two, rule 73 warns about one,
+  # and reconciliation 3 repairs two gestation totals.
+  # `which()`, not the mask: the totals rows' `rule_id` is `NA`, and a
+  # logical `NA` in a row mask selects a row of `NA`s.
+  vs <- whole$validationSummary
+  rule_58 <- vs[which(vs$rule_id == 58L), ]
+  expect_equal(rule_58$n_removed, 2L)
+  expect_equal(rule_58$n_exempted, 2L)
+  expect_equal(vs$n_warned[which(vs$rule_id == 73L)], 1L)
+  rs <- whole$reconciliationSummary
+  expect_equal(rs$n_repaired[which(rs$reconciliation_id == 3L)], 2L)
+
+  # The exempted findings, in the finding's shape without its context: the
+  # context of an exempted record would carry the malformed value the
+  # exception is taken on, which is why the import dropped these findings.
+  expect_false(is.null(whole$validationExempted))
+  expect_named(whole$validationExempted,
+               c("rule_id", "patient_key", "enrollment_key", "event_key"))
+  expect_equal(nrow(whole$validationExempted), 2L)
+  expect_true(all(whole$validationExempted$rule_id == 58L))
+
+  # The class values of every patient a finding names, and nothing else of
+  # them: the bound's own columns as the import judged the patient by them.
+  expect_false(is.null(whole$editionClassValues))
+  expect_named(whole$editionClassValues,
+               c("patient_key", "birth_weight", "total_gestation_days", "gest_age"))
+  named <- unique(c(whole$validationResults$patient_key,
+                    whole$validationExempted$patient_key))
+  expect_length(named, 5L)
+  expect_setequal(whole$editionClassValues$patient_key, named)
+  # The two patients the pass removed stand in it though no public table
+  # holds them, judged by the 1200 g and the 1600 g the class reads and by
+  # the days the import judged them by.
+  removed <- dplyr::filter(whole$editionClassValues,
+                           !.data$patient_key %in% whole$patients$patient_key)
+  expect_equal(nrow(removed), 2L)
+  expect_equal(sort(removed$birth_weight), c(1200L, 1600L))
+  expect_equal(sort(removed$total_gestation_days), c(161L, 210L))
+  # A bare judge's frame, not a patient table wearing the class of the
+  # table its columns were read from.
+  expect_false(inherits(whole$editionClassValues, "neoipcr_pat"))
+
+  # The reconciliation log trimmed to its keys, values and audit fields
+  # left behind: the two repairs of the gestation totals stand in it.
+  expect_false(is.null(whole$reconciliationLog))
+  expect_named(whole$reconciliationLog,
+               c("reconciliation_id", "action", "patient_key",
+                 "enrollment_key", "event_key"))
+  expect_equal(nrow(whole$reconciliationLog), 2L)
+  expect_true(all(whole$reconciliationLog$reconciliation_id == 3L))
+  expect_true(all(whole$reconciliationLog$action == "repair"))
+})
+
+test_that("an edition's recount equals the summaries of an import at its bounds", {
+  whole <- edition_recount_import()
+  parts <- list(
+    "a birth-weight class"    = list(birth_weight_from = 1000L, birth_weight_to = 1499L),
+    "a gestational-age range" = list(gestational_age_from = 24L, gestational_age_to = 31L),
+    "a joint edition"         = list(birth_weight_from = 1000L, birth_weight_to = 1499L,
+                                     gestational_age_from = 24L, gestational_age_to = 31L))
+  for (bounds in parts) {
+    narrowed <- neoipcr:::.narrow_edition_import(whole, bounds)
+    bounded  <- do.call(edition_recount_import, bounds)
+    expect_equal(narrowed$validationSummary, bounded$validationSummary)
+    expect_equal(narrowed$reconciliationSummary, bounded$reconciliationSummary)
+  }
+  # The parts are not vacuous on any count the bounds move: the
+  # birth-weight class counts one removal (PAT_DEL), one exemption
+  # (PAT_EXC), and one warning (PAT_NOWEIGHT, no birth weight) fewer than
+  # the whole range; the gestational-age range holds PAT_DEL out of its
+  # findings by the 161 days and PAT_REPAIR_OUT out of its repairs by the
+  # 252.
+  # Totals of the summary's own count columns, not `all.equal` over the
+  # whole tables: a table of a different length compares through the
+  # factor's levels and warns about recycling on the way.
+  bw <- neoipcr:::.narrow_edition_import(whole, parts[["a birth-weight class"]])
+  expect_lt(sum(bw$validationSummary$n_removed),
+            sum(whole$validationSummary$n_removed))
+  expect_lt(sum(bw$validationSummary$n_exempted),
+            sum(whole$validationSummary$n_exempted))
+  expect_lt(sum(bw$validationSummary$n_warned),
+            sum(whole$validationSummary$n_warned))
+  ga <- neoipcr:::.narrow_edition_import(whole, parts[["a gestational-age range"]])
+  expect_lt(sum(ga$validationSummary$n_removed),
+            sum(whole$validationSummary$n_removed))
+  expect_lt(sum(ga$reconciliationSummary$n_repaired),
+            sum(whole$reconciliationSummary$n_repaired))
+  # Bounds every finding's patient stands in recount the whole range's
+  # summaries unchanged: the recount adds no rows no bound asked for.
+  wide <- neoipcr:::.narrow_edition_import(
+    whole, list(gestational_age_from = 20L, gestational_age_to = 45L))
+  expect_equal(wide$validationSummary, whole$validationSummary)
+  expect_equal(wide$reconciliationSummary, whole$reconciliationSummary)
+})
+
+test_that("a reconciliation the options did not run is neither recounted nor asked for", {
+  whole <- edition_recount_import(reconcile = FALSE)
+  expect_equal(ncol(whole$reconciliationSummary), 0L)
+  expect_null(whole$reconciliationLog)
+  bounds <- list(birth_weight_from = 1000L, birth_weight_to = 1499L)
+  narrowed <- neoipcr:::.narrow_edition_import(whole, bounds)
+  expect_equal(ncol(narrowed$reconciliationSummary), 0L)
+  bounded <- do.call(edition_recount_import,
+                     utils::modifyList(bounds, list(reconcile = FALSE)))
+  expect_equal(narrowed$reconciliationSummary, bounded$reconciliationSummary)
+  # The validation summary, whose pass ran, still recounts.
+  expect_equal(narrowed$validationSummary, bounded$validationSummary)
+})
+
+test_that("a dataset without usable kept recount content is refused for an edition", {
+  # NEOIPC-PERMANENT(dataset-format): see .assert_edition_recount_slots().
+  # A dataset imported before the kept content outlives the code that
+  # wrote it, and the edition's recount has no way to rebuild it.
+  # A dataset in the old shape reads as it did: only the recount needs the
+  # kept content, and it is the edition that runs the recount. The refusal
+  # names the slot it misses; re-importing at the whole range is the way to
+  # an edition over such a dataset, and the message says so.
+  x <- make_calc_test_ds()
+  slots <- c("validationExempted", "editionClassValues", "reconciliationLog")
+  for (slot in slots) {
+    stale <- x
+    stale[[slot]] <- NULL
+    err <- expect_error(
+      neoipcr:::.narrow_edition_import(stale, list(birth_weight_from = 1000L,
+                                                   birth_weight_to = 1499L)),
+      class = "neoipcr_edition_needs_kept_slots")
+    expect_match(conditionMessage(err), slot, fixed = TRUE)
+  }
+  # A slot of another shape is as unusable as a missing one: a judge
+  # column `editionClassValues` lacks would make `filter_patients()`
+  # answer differently from the bounded import's read, silently, and a
+  # missing key or count column empties a recount's findings without a
+  # word. Each of these drops one of the columns the import keeps.
+  narrowed_shapes <- list(
+    validationExempted  = c("rule_id", "patient_key", "enrollment_key"),
+    editionClassValues  = c("patient_key", "birth_weight",
+                            "total_gestation_days"),
+    reconciliationLog   = c("reconciliation_id", "patient_key",
+                            "enrollment_key", "event_key"))
+  for (slot in names(narrowed_shapes)) {
+    stale <- x
+    stale[[slot]] <- stale[[slot]][, narrowed_shapes[[slot]]]
+    err <- expect_error(
+      neoipcr:::.narrow_edition_import(stale, list(birth_weight_from = 1000L,
+                                                   birth_weight_to = 1499L)),
+      class = "neoipcr_edition_needs_kept_slots")
+    expect_match(conditionMessage(err), slot, fixed = TRUE)
+  }
+  # The same dataset without any of the three reads as before for a run
+  # without an edition: the refusal guards the recount alone.
+  stale <- x
+  for (slot in slots) stale[[slot]] <- NULL
+  expect_no_error(calculate_reference_data(stale, use_cache = FALSE))
+  # And an import whose options ran neither the pass nor the reconciliation
+  # — one that tolerates invalid patients and reconciles nothing — stores
+  # only 0×0 summaries, keeps none of the slots, is narrowed without a
+  # recount, and asks for none of them.
+  lenient <- edition_recount_import(include_invalid_patients = TRUE,
+                                    reconcile = FALSE)
+  expect_equal(ncol(lenient$validationSummary), 0L)
+  expect_equal(ncol(lenient$reconciliationSummary), 0L)
+  for (slot in slots) expect_null(lenient[[slot]])
+  lenient_narrowed <- neoipcr:::.narrow_edition_import(
+    lenient, list(birth_weight_from = 1000L, birth_weight_to = 1499L))
+  expect_equal(ncol(lenient_narrowed$validationSummary), 0L)
+  expect_equal(ncol(lenient_narrowed$reconciliationSummary), 0L)
+})
+
+test_that("the reference dataset carries the recounted summaries and none of the kept content", {
+  whole <- edition_recount_import()
+  bounds <- list(birth_weight_from = 1000L, birth_weight_to = 1499L)
+  via_edition <- calculate_reference_data(whole, edition = bounds, use_cache = FALSE)
+  expect_null(via_edition$validationExempted)
+  expect_null(via_edition$editionClassValues)
+  expect_null(via_edition$reconciliationLog)
+  bounded <- do.call(edition_recount_import, bounds)
+  via_bounds <- calculate_reference_data(bounded, use_cache = FALSE)
+  # The summaries are counts, not keys: they compare across the two
+  # imports' per-import pseudonyms.
+  expect_equal(via_edition$validationSummary, via_bounds$validationSummary)
+  expect_equal(via_edition$reconciliationSummary, via_bounds$reconciliationSummary)
+  # The class's own summaries on the edition's reference dataset, and the
+  # JSON carries them without one of the kept slots.
+  json <- as.character(write_json(via_edition))
+  expect_match(json, "\"validationSummary\"", fixed = TRUE)
+  for (slot in c("validationExempted", "editionClassValues", "reconciliationLog"))
+    expect_false(grepl(slot, json, fixed = TRUE))
+  # The department-report dataset, the other published shape carrying the
+  # summaries, sheds the kept content the same way.
+  report <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
+  expect_null(report$validationExempted)
+  expect_null(report$editionClassValues)
+  expect_null(report$reconciliationLog)
+})

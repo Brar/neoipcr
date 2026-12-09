@@ -81,6 +81,20 @@ so they count \code{NA} under \code{include_enrollment} or \code{include_event}
 \code{"no"}. The slot is 0×0 when the import reconciles nothing:
 under \code{reconcile = FALSE}, or without patients.
 \code{\link[=reconciliation_details]{reconciliation_details()}} lists the records themselves.
+
+Beside the public tables the dataset keeps what an edition's recount of
+the two summaries reads from: \code{validationExempted}, the findings the
+exception list exempted, trimmed to \code{rule_id} and the three key columns
+because a finding's context carries the malformed value the exception is
+taken on; \code{editionClassValues}, the birth weight, total gestation days,
+and gestational-age text of every patient a finding names — the patients
+the pass removed included, whom no public table holds — as reconciled,
+before the schema narrowing; and \code{reconciliationLog}, the per-record log
+the reconciliation summary counts from, trimmed to reconciliation,
+action, and keys. Each is present exactly where the summary it feeds is
+populated; they ride on the raw dataset, and the reference- and
+department-report datasets, which carry the summaries, hold none of
+them.
 }
 \description{
 Import data from a NeoIPC DHIS2 server

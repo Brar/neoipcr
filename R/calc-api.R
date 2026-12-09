@@ -65,7 +65,14 @@
 #'   runs the reference calculation over `x` narrowed to those bounds on a fresh
 #'   cache and requires a whole-range import (one that carries no range bound of
 #'   its own); a malformed `edition` or an already-bound import aborts with class
-#'   `neoipcr_invalid_edition`. Every run, `edition` or none, aborts with class
+#'   `neoipcr_invalid_edition`. The narrowed run recounts the part's own
+#'   `validationSummary` and `reconciliationSummary`, since what the whole-range
+#'   import recorded of the patients the bounds drop says nothing about the
+#'   part; an import missing the kept content its populated summary
+#'   recounts from, or keeping it in a shape this version's import does
+#'   not write, aborts with class
+#'   `neoipcr_edition_needs_kept_slots` — import it again at the whole
+#'   range. Every run, `edition` or none, aborts with class
 #'   `neoipcr_unmet_import_options` when the patient table lacks `birth_weight`
 #'   or `total_gestation_days`, which the reference calculation reads for every
 #'   dataset it builds.
