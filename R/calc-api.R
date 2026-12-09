@@ -672,7 +672,7 @@ get_benchmark_data <- function(...) {
   # bound its own 0-event row of the column does (§13.1.3). A reference dataset
   # carries no such number; a department serialized before the member existed
   # gives no way to derive it, and its backfilled 0 keeps the exact Poisson over
-  # the raw patient-days (NEOIPC-PERMANENT kish-from-metadata, see
+  # the raw patient-days (NEOIPC-PERMANENT(kish-from-metadata), see
   # fix_zero_event_ci()).
   kish_patients <- vapply(
     x, \(d) {
@@ -2024,8 +2024,9 @@ fix_zero_event_ci <- function(tbl, suffixes, denominator_tbl,
       # (§13.1.3). A department serialized before its metadata carried that
       # member gives no way to derive it, and its repaired rows keep the exact
       # Poisson over the raw denominator: collected datasets outlive every
-      # deployment, so nothing removes that branch (NEOIPC-PERMANENT
-      # kish-from-metadata). Every other table, which names no row kinds,
+      # deployment, so nothing removes that branch
+      # (NEOIPC-PERMANENT(kish-from-metadata)). Every other table, which names
+      # no row kinds,
       # keeps its row's own family over the raw denominator.
       side_kish <- if (!is.null(row_type) && !is.null(kish) &&
                         row_type %in% names(tbl) && i <= length(kish))

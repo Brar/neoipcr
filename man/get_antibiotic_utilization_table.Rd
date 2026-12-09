@@ -65,7 +65,11 @@ in a department's own table. With \code{include_quartiles}, the share's
 quartiles (\code{q1_share} to \code{q3_share}), their order-statistic interval
 (\code{q1_ci_lower_share} to \code{q3_ci_upper_share}, an open side \code{NA} with its
 flag among \code{q1_ci_lower_open_share} to \code{q3_ci_upper_open_share} TRUE),
-and their entering count
+their zero note and department counts (\code{q1_zero_note_share}, which marks
+a row whose lowest quartile stands at 0, and \code{zero_departments_share} and
+\code{entering_departments_share}, the departments that enter it at 0 and in
+full - \code{FALSE} and \code{NA} where the row shows no quartiles), and their
+entering count
 (\code{quartile_departments_share}): a department enters a row's share
 quartiles with at least 5 of its patients given any antibiotic, and
 the row shows the quartiles where at least 5 departments enter, the

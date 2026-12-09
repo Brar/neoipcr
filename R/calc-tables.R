@@ -2201,9 +2201,9 @@ get_surgery_rate_table <- function(x, use_cache = TRUE) {
 #'  `q1_ci_lower_share` to `q3_ci_upper_share` and
 #'  `q1_ci_lower_operations` to `q3_ci_upper_operations`, each open side `NA`
 #'  with its flag among `q1_ci_lower_open_share` to
-#'  `q3_ci_upper_open_operations` standing `TRUE` and the `q1_zero_note_share`
-#'  and `q1_zero_note_operations`, which together stand empty where a row shows
-#'  no quartiles; and the department counts the note names,
+#'  `q3_ci_upper_open_operations` standing `TRUE`; the zero notes
+#'  `q1_zero_note_share` and `q1_zero_note_operations`, which stand `FALSE`
+#'  where a row shows no quartiles; and the department counts the note names,
 #'  `quartile_departments_share` and its `..._operations` counterpart, which a
 #'  row states whether its quartiles show or not, and
 #'  `entering_departments_share`, `zero_departments_share`, and their

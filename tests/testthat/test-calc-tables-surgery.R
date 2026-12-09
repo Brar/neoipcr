@@ -336,7 +336,7 @@ test_that("the quartiles' intervals are the order-statistic ones", {
   # Twenty operating departments of a hundred patients each, one operated
   # infant more than the last: the quartiles' intervals run between the
   # rates of two departments, from the innermost ranks whose binomial
-  # tails hold at most 2.5 % (§13.1.4, item 1).
+  # tails hold at most 2.5% (§13.1.4, item 1).
   ds <- make_surgery_ds(
     dept_pats = rep(100L, 20L),
     dept_operated = seq_len(20L),
@@ -517,7 +517,7 @@ test_that("no reference interval stands where no variance can be estimated", {
   expect_identical(overall$ci_lower_operations, NA_real_)
   expect_identical(overall$ci_upper_operations, NA_real_)
 
-  # A pooled share of 100 % and a pooled 0 alike leave none.
+  # A pooled share of 100% and a pooled 0 alike leave none.
   full <- make_surgery_ds(rep(3L, 3), rep(3L, 3), rep(3L, 3))
   ref_full <- get_ref_surgery_rate_table(full, use_cache = FALSE)
   overall_full <- ref_full[ref_full$pro_cat == "overall", ]

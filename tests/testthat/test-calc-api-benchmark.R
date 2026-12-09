@@ -2232,7 +2232,7 @@ test_that("the benchmark's backfilled 0 of a dataset serialized without the Kish
   # dataset serialized before the slot existed gives no way to derive it,
   # so its backfilled 0 keeps the exact Poisson over the raw patient-days -
   # a bound distinct from the Clopper-Pearson and gamma ones the Kish number
-  # gives (API design §13.1.3; NEOIPC-PERMANENT kish-from-metadata). The slot
+  # gives (API design §13.1.3; NEOIPC-PERMANENT(kish-from-metadata)). The slot
   # therefore changes the repair, and the two datasets do not read one bound.
   # The department used J01CA04 only; the reference recorded J01CR02.
   mk <- function(code) {

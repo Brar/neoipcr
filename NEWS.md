@@ -395,11 +395,11 @@ section above it for the next changes.
   interval engine's measures beside its bounds, under the same suffix — `effective_value_share`, the patients
   given any antibiotic divided by the effect the interval takes (the effective denominator its sparse flag
   tests), `ci_df_share`, and the flags `no_interval_share`,
-  `sparse_data_share`, `df_low_share`, `few_patients_share`, and `n_contributing_patients_share` — and its
-   quartiles carry order-statistic intervals (`q1_ci_lower_share` to `q3_ci_upper_share`) with their open sides
-   (`q1_ci_lower_open_share` to `q3_ci_upper_open_share`), their zero note and department counts
-   (`q1_zero_note_share`, `zero_departments_share`, and `entering_departments_share`), and their entering
-   count (`quartile_departments_share`).
+   `sparse_data_share`, `df_low_share`, `few_patients_share`, and `n_contributing_patients_share` — and its
+  quartiles carry order-statistic intervals (`q1_ci_lower_share` to `q3_ci_upper_share`) with their open sides
+  (`q1_ci_lower_open_share` to `q3_ci_upper_open_share`), their zero note and department counts
+  (`q1_zero_note_share`, `zero_departments_share`, and `entering_departments_share`), and their entering
+  count (`quartile_departments_share`).
   A patient receives a substance where an entry records it, whether or not the entry records that substance's days.
 * The usage-density table gains the Access share row: the Access substance-days over all substance-days, Not
   classified included, as a per cent with its Clopper-Pearson interval on the effective days, that
