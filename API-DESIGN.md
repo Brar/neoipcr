@@ -2280,7 +2280,7 @@ and the code does not yet hold.
 | The carriage through `calculate_reference_data()` and `calculate_department_data()` | Not built |
 | The slot registered in `.withheld_key_columns` for the data protection | Not registered |
 | The per-department edition, on the network's design effect and a design effect of 1 without a reference (§13.1.4 item 4) | Not built |
-| The report's print parameter for the groups and strata (§13.10.2) | Not built |
+| The reports' print parameter for the groups and strata (§13.10.2) | The reports' to add, not this table's code |
 
 #### §13.10.1. Numerator, Denominator, and Attribution
 
