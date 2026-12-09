@@ -321,3 +321,41 @@
   dplyr::bind_rows(per_part)[,
     c("enrollment_department_key", "part", measures)]
 }
+
+# The counts' joint rule of API-DESIGN.md §13.11.2 for one division: the
+# parts that print no overview counts — the rest always among them and the
+# reports the floor keeps unpublished among them from the start — must
+# together have 3 departments contributing patient records. Where they do
+# not, a further per-class report withholds its counts too, chosen by its
+# patient records, ties going by the order of the report table; the choice
+# stops when the parts meet the rule or every per-class report with patient
+# records withholds. A part without records is no candidate: it shows no
+# department's figures and forces no other part.
+.counts_withheld_decisions <- function(x, division) {
+  parts <- .division_names(division)
+  den <- .division_denominators(x, division)
+  withheld <- !.division_publication(x, division)
+  records_of <- function(part)
+    sum(den$n_patients[den$part == part])
+  departments_of <- function(part)
+    den$enrollment_department_key[den$part == part & den$n_patients > 0]
+  side <- departments_of("rest")
+  for (name in parts)
+    if (withheld[[name]])
+      side <- union(side, departments_of(name))
+  repeat {
+    if (length(unique(side)) >= 3L)
+      break
+    candidates <- parts[!withheld & vapply(parts, records_of, numeric(1)) > 0]
+    if (length(candidates) == 0L)
+      break
+    meeting <- candidates[vapply(candidates, function(name)
+      length(union(side, departments_of(name))) >= 3L, logical(1))]
+    pool <- if (length(meeting)) meeting else candidates
+    ranked <- pool[order(vapply(pool, records_of, numeric(1)))]
+    choice <- ranked[1]
+    withheld[[choice]] <- TRUE
+    side <- union(side, departments_of(choice))
+  }
+  withheld
+}

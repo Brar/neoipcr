@@ -305,3 +305,125 @@ test_that("a part without a single department does not publish", {
   expect_equal(unname(as.logical(neoipcr:::.division_publication(x, "gestational_age"))),
                c(FALSE, TRUE))
 })
+
+# The counts' joint rule of API-DESIGN.md §13.11.2: the overall report's
+# counts less the printed parts' give back the parts that do not print them,
+# the rest always among them, and with an empty rest a withheld report's, so
+# these parts must together have 3 departments contributing patient records;
+# where they do not, a further per-class report withholds its counts, chosen
+# by its patient records, ties by the order of the report table. The fixture
+# holds 30+0 weeks everywhere, so every patient of these imports stands in
+# 28–31 weeks and the gestational-age rest is always empty; the
+# gestational-age assertions below decide that same import's other division.
+
+test_that("the counts stand when the non-printing parts meet the rule", {
+  # Both classes publish (5 departments each) and the rest holds 3
+  # departments of its own: the non-printing side meets the 3-department
+  # rule before any report has to withhold.
+  x <- make_floor_test_ds(1:13, birth_weights = c(rep(700L, 5), rep(1200L, 5),
+                                                  300L, 300L, 300L))
+  expect_equal(unname(as.logical(neoipcr:::.counts_withheld_decisions(x, "birth_weight"))),
+               c(FALSE, FALSE))
+})
+
+test_that("an empty rest forces a withheld report's counts", {
+  # 5 departments in each class and no rest: the non-printing side is the
+  # empty rest alone, so a per-class report must withhold — the tie at 5
+  # patient records goes by the order of the report table, to 500–999 g.
+  x <- make_floor_test_ds(1:10, birth_weights = c(rep(700L, 5), rep(1200L, 5)))
+  expect_equal(unname(as.logical(neoipcr:::.counts_withheld_decisions(x, "birth_weight"))),
+               c(TRUE, FALSE))
+})
+
+test_that("the smaller patient records are chosen first", {
+  # 6 departments in 500–999 g, 5 in 1000–1499 g, no rest: the choice falls
+  # on the smaller denominator, not on the table order.
+  x <- make_floor_test_ds(1:11, birth_weights = c(rep(700L, 6), rep(1200L, 5)))
+  expect_equal(unname(as.logical(neoipcr:::.counts_withheld_decisions(x, "birth_weight"))),
+               c(FALSE, TRUE))
+})
+
+test_that("a withheld class is never the only one where the other has records", {
+  # 2 departments in 500–999 g keep that class unpublished, 5 in 1000–1499 g
+  # publish it, and the rest is empty: the unpublished class alone holds 2
+  # departments, so 1000–1499 g withholds its counts beside it.
+  x <- make_floor_test_ds(1:7, birth_weights = c(700L, 700L, rep(1200L, 5)))
+  expect_equal(unname(as.logical(neoipcr:::.counts_withheld_decisions(x, "birth_weight"))),
+               c(TRUE, TRUE))
+})
+
+test_that("the choice stops when every class with records withholds", {
+  # One department per class, no rest: both classes stand unpublished and
+  # 2 departments together still fall short — no further report is left to
+  # choose, and the decision stops with both withheld.
+  x <- make_floor_test_ds(1:2, birth_weights = c(700L, 1200L))
+  expect_equal(unname(as.logical(neoipcr:::.counts_withheld_decisions(x, "birth_weight"))),
+               c(TRUE, TRUE))
+})
+
+test_that("a class without records is no withheld report of the rule", {
+  # 5 departments in 500–999 g only, no rest: the class without records
+  # stands withheld by the floor and protects nothing, so 500–999 g is the
+  # one report with a denominator and withholds its counts alone — its flag
+  # the rule's, 1000–1499 g's the floor's.
+  x <- make_floor_test_ds(1:5)
+  decisions <- neoipcr:::.counts_withheld_decisions(x, "birth_weight")
+  expect_equal(as.logical(decisions[["500–999 g"]]), TRUE)
+  expect_equal(as.logical(decisions[["1000–1499 g"]]), TRUE)
+})
+
+test_that("each division is decided on its own", {
+  # The import of the never-alone test: birth weight decides 500–999 g by
+  # the floor and 1000–1499 g by the rule; gestational age sees 7 departments
+  # in 28–31 weeks and none in 24–27, and decides on its own denominators.
+  x <- make_floor_test_ds(1:7, birth_weights = c(700L, 700L, rep(1200L, 5)))
+  expect_equal(unname(as.logical(neoipcr:::.counts_withheld_decisions(x, "birth_weight"))),
+               c(TRUE, TRUE))
+  expect_equal(unname(as.logical(neoipcr:::.counts_withheld_decisions(x, "gestational_age"))),
+               c(TRUE, TRUE))
+  y <- make_floor_test_ds(1:13, birth_weights = c(rep(700L, 5), rep(1200L, 5),
+                                                  300L, 300L, 300L))
+  expect_equal(unname(as.logical(neoipcr:::.counts_withheld_decisions(y, "birth_weight"))),
+               c(FALSE, FALSE))
+  expect_equal(unname(as.logical(neoipcr:::.counts_withheld_decisions(y, "gestational_age"))),
+               c(TRUE, TRUE))
+})
+
+test_that("the overall counts minus the printed classes give no class alone", {
+  # The attack on the never-alone fixture: nothing prints, and the overall
+  # remainder of 7 patient records is the sum of both withheld classes, not
+  # one of them where the other has records.
+  x <- make_floor_test_ds(1:7, birth_weights = c(700L, 700L, rep(1200L, 5)))
+  den <- neoipcr:::.division_denominators(x, "birth_weight")
+  total <- sum(den$n_patients[den$part == "rest"]) +
+    sum(den$n_patients[den$part == "500–999 g"]) +
+    sum(den$n_patients[den$part == "1000–1499 g"])
+  decisions <- neoipcr:::.counts_withheld_decisions(x, "birth_weight")
+  printed <- sum(den$n_patients[den$part %in% names(decisions)[!as.logical(decisions)]])
+  remainder <- total - printed
+  part_totals <- vapply(names(decisions), function(name)
+    sum(den$n_patients[den$part == name]), numeric(1))
+  # The remainder is the whole of the non-printing side (both classes and
+  # the empty rest), and no single withheld class's total equals it while
+  # another withheld part holds records.
+  expect_equal(remainder, sum(part_totals))
+  alone <- vapply(names(decisions), function(name)
+    remainder == part_totals[[name]] &&
+      any(part_totals[names(part_totals) != name] > 0), logical(1))
+  expect_equal(any(alone), FALSE)
+})
+
+test_that("a lone class withholds its counts only when it alone has records", {
+  # The attack on the empty-class fixture: 500–999 g prints nothing and its
+  # total of 5 is the whole remainder, but no other part of the division
+  # holds patient records — the case §13.11.2 allows to withhold alone.
+  x <- make_floor_test_ds(1:5)
+  den <- neoipcr:::.division_denominators(x, "birth_weight")
+  decisions <- neoipcr:::.counts_withheld_decisions(x, "birth_weight")
+  printed <- sum(den$n_patients[den$part %in% names(decisions)[!as.logical(decisions)]])
+  total <- sum(den$n_patients)
+  remainder <- total - printed
+  expect_equal(remainder, sum(den$n_patients[den$part == "500–999 g"]))
+  expect_equal(sum(den$n_patients[den$part == "1000–1499 g"]), 0)
+  expect_equal(sum(den$n_patients[den$part == "rest"]), 0)
+})
