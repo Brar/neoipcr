@@ -137,3 +137,63 @@ test_that("a benchmark's backfilled zero share flags its department side against
   expect_false(default$sparse_data_share_own)
   expect_true(raised$sparse_data_share_own)
 })
+
+# A benchmark of a department and the reference it is measured against: the two
+# datasets are the pair whose thresholds the benchmark must reconcile. The
+# department recorded J01CA04 and the reference the same stays on the J01CR02 it
+# alone holds, so both datasets reach a comparable table and both must answer to
+# one threshold.
+benchmark_pair <- function(own_thr, ref_thr, named = TRUE) {
+  stays <- tibble::tibble(
+    patient_key    = 1:20L,
+    department_key = rep(1L, 20L),
+    patient_days   = rep(10L, 20L),
+    cvc_days       = rep(0L, 20L),
+    ab_days        = rep(4L, 20L))
+  own <- make_clustered_calc_test_ds(stays)
+  ref <- make_clustered_calc_test_ds(
+    stays,
+    substances = tibble::tibble(stay = 1:20L, substance_code = "J01CR02",
+                                days = 4L))
+  own <- calculate_department_data(own, sparse_threshold = own_thr,
+                                   use_cache = FALSE)
+  ref <- calculate_reference_data(ref, sparse_threshold = ref_thr,
+                                  use_cache = FALSE)
+  if (named) get_benchmark_data(own = own, ref = ref)
+  else get_benchmark_data(own, ref)
+}
+
+test_that("the benchmark refuses datasets calculated at different sparse-data thresholds", {
+  # A benchmark merges its datasets into one set of tables whose figures must
+  # all answer to one sparse-data cut, so it refuses a pair calculated at
+  # different thresholds and joins a pair calculated at one (§13.1.2). The
+  # refusal names every participating dataset, so the message carries each.
+  expect_error(
+    benchmark_pair(16L, 40L),
+    "different sparse-data thresholds \\(`own` = 16, `ref` = 40\\)",
+    class = "neoipcr_benchmark_thresholds_differ")
+  # Passed unnamed, a pair whose thresholds differ still answers to one refusal,
+  # so the label stands in for the datasets without names.
+  expect_error(
+    benchmark_pair(16L, 40L, named = FALSE),
+    "different sparse-data thresholds \\(an unnamed dataset = 16, an unnamed dataset = 40\\)",
+    class = "neoipcr_benchmark_thresholds_differ")
+  expect_error(benchmark_pair(40L, 16L), class = "neoipcr_benchmark_thresholds_differ")
+  expect_no_error(benchmark_pair(16L, 16L))
+  expect_no_error(benchmark_pair(40L, 40L))
+})
+
+test_that("a calculation refuses a sparse-data threshold that is not a whole number at least 1", {
+  # The threshold is a positive whole number; a lesser, fractional, or
+  # non-numeric argument is refused before any table is built (§13.1.2).
+  for (bad in list(0L, -1L, 2.5, "16")) {
+    expect_error(calculate_department_data(threshold_fixture(),
+                                           sparse_threshold = bad,
+                                           use_cache = FALSE),
+                 "sparse_threshold.*must be a whole number", class = "rlang_error")
+  }
+  expect_error(calculate_reference_data(threshold_fixture(),
+                                        sparse_threshold = 0L,
+                                        use_cache = FALSE),
+               "must be a whole number", class = "rlang_error")
+})

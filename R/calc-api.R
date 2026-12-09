@@ -58,10 +58,11 @@
 #'
 #' @param x The neoipcr_ds object containing the data
 #' @param use_cache Use the cache
-#' @param sparse_threshold A whole number, the effective count or denominator
-#'   below which a row's figure is flagged sparse (API design §13.1.2). Stored
-#'   in the dataset's metadata, so every table this dataset builds and every
-#'   [get_benchmark_data()] over it test the same threshold; it defaults to 16.
+#' @param sparse_threshold A whole number of at least 1, the effective count or
+#'   denominator below which a row's figure is flagged sparse (API design
+#'   §13.1.2); a lesser one is refused. Stored in the dataset's metadata, so
+#'   every table this dataset builds and every [get_benchmark_data()] over it
+#'   test the same threshold; it defaults to 16.
 #'
 #' @returns A NeoIPC reference data set
 #' @export
@@ -324,10 +325,11 @@ calculate_reference_data <- function(x, use_cache = TRUE,
 #'
 #' @param x The neoipcr_ds object containing the data
 #' @param use_cache Use the cache
-#' @param sparse_threshold A whole number, the effective count or denominator
-#'   below which a row's figure is flagged sparse (API design §13.1.2). Stored
-#'   in the dataset's metadata, so every table this dataset builds and every
-#'   [get_benchmark_data()] over it test the same threshold; it defaults to 16.
+#' @param sparse_threshold A whole number of at least 1, the effective count or
+#'   denominator below which a row's figure is flagged sparse (API design
+#'   §13.1.2); a lesser one is refused. Stored in the dataset's metadata, so
+#'   every table this dataset builds and every [get_benchmark_data()] over it
+#'   test the same threshold; it defaults to 16.
 #'
 #' @returns A NeoIPC department report data set
 #' @export
@@ -600,6 +602,12 @@ calculate_department_data <- function(x, use_cache = TRUE,
 #' `organism_resistance_rate_table`, which counts as its
 #' `infectious_agent_resistance_rate_table`.
 #'
+#' The benchmark flags every figure against one sparse-data threshold, so each
+#' dataset whose rows reach a comparable table must be calculated at the same
+#' `sparse_threshold` (§13.1.2); `get_benchmark_data()` refuses datasets spanning
+#' more than one threshold, naming each in a `neoipcr_benchmark_thresholds_differ`
+#' error, and only a dataset that contributes no comparable row keeps its own.
+#'
 #' @returns A neoipcr_bnch_ds. Each dataset's `metadata`,
 #'  `validationSummary`, `reconciliationSummary`, and `withheld` index are
 #'  carried under the dataset's name — a dataset serialized before a slot
@@ -640,7 +648,7 @@ get_benchmark_data <- function(...) {
   threshold_values <- unique(ds_thresholds[participates])
   if (length(threshold_values) > 1L) {
     label <- function(name)
-      if (name == "") gettext("an unnamed dataset") else paste0("`", name, "`")
+      ifelse(name == "", gettext("an unnamed dataset"), paste0("`", name, "`"))
     rlang::abort(
       c(gettextf(
         "The datasets given to `get_benchmark_data()` were calculated at different sparse-data thresholds (%s).",

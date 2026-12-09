@@ -134,4 +134,10 @@ rates, which have no rate there. A table calculated before its rows had
 are; such a dataset holds its resistance rates per infectious agent as
 \code{organism_resistance_rate_table}, which counts as its
 \code{infectious_agent_resistance_rate_table}.
+
+The benchmark flags every figure against one sparse-data threshold, so each
+dataset whose rows reach a comparable table must be calculated at the same
+\code{sparse_threshold} (§13.1.2); \code{get_benchmark_data()} refuses datasets spanning
+more than one threshold, naming each in a \code{neoipcr_benchmark_thresholds_differ}
+error, and only a dataset that contributes no comparable row keeps its own.
 }
