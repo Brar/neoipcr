@@ -143,7 +143,7 @@ test_that("a benchmark's backfilled zero share flags its department side against
 # department recorded J01CA04 and the reference the same stays on the J01CR02 it
 # alone holds, so both datasets reach a comparable table and both must answer to
 # one threshold.
-benchmark_pair <- function(own_thr, ref_thr, named = TRUE) {
+benchmark_datasets <- function(own_thr, ref_thr) {
   stays <- tibble::tibble(
     patient_key    = 1:20L,
     department_key = rep(1L, 20L),
@@ -155,12 +155,17 @@ benchmark_pair <- function(own_thr, ref_thr, named = TRUE) {
     stays,
     substances = tibble::tibble(stay = 1:20L, substance_code = "J01CR02",
                                 days = 4L))
-  own <- calculate_department_data(own, sparse_threshold = own_thr,
-                                   use_cache = FALSE)
-  ref <- calculate_reference_data(ref, sparse_threshold = ref_thr,
-                                  use_cache = FALSE)
-  if (named) get_benchmark_data(own = own, ref = ref)
-  else get_benchmark_data(own, ref)
+  list(
+    own = calculate_department_data(own, sparse_threshold = own_thr,
+                                    use_cache = FALSE),
+    ref = calculate_reference_data(ref, sparse_threshold = ref_thr,
+                                   use_cache = FALSE))
+}
+
+benchmark_pair <- function(own_thr, ref_thr, named = TRUE) {
+  d <- benchmark_datasets(own_thr, ref_thr)
+  if (named) get_benchmark_data(own = d$own, ref = d$ref)
+  else get_benchmark_data(d$own, d$ref)
 }
 
 test_that("the benchmark refuses datasets calculated at different sparse-data thresholds", {
@@ -196,4 +201,22 @@ test_that("a calculation refuses a sparse-data threshold that is not a whole num
                                         sparse_threshold = 0L,
                                         use_cache = FALSE),
                "must be a whole number", class = "rlang_error")
+})
+
+test_that("a benchmark reads a dataset stored before the threshold member at the default", {
+  # A dataset serialized before metadata carried sparse_threshold has no member
+  # to read, so it answers to the flag functions' default 16 (the only place the
+  # 16 stands for that case, NEOIPC-PERMANENT(sparse-threshold-from-metadata)):
+  # a partner at another threshold still clashes with it, and a partner at 16
+  # joins it (§13.1.2). A dataset built at 16 has that member removed to stand
+  # for one stored before it existed.
+  clash <- benchmark_datasets(16L, 40L)
+  clash$own$metadata$sparse_threshold <- NULL
+  expect_error(
+    get_benchmark_data(own = clash$own, ref = clash$ref),
+    "different sparse-data thresholds \\(`own` = 16, `ref` = 40\\)",
+    class = "neoipcr_benchmark_thresholds_differ")
+  join <- benchmark_datasets(16L, 16L)
+  join$own$metadata$sparse_threshold <- NULL
+  expect_no_error(get_benchmark_data(own = join$own, ref = join$ref))
 })
