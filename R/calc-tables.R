@@ -3138,8 +3138,9 @@ get_abr_infection_rate_table <- function(
   stay_patients <- get_risk_time(
     x, group_cols = c("patient_key", "enrollment_department_key"),
     use_cache = use_cache) |>
-    dplyr::transmute(patient_key = .data$patient_key,
-                     department_key = .data$enrollment_department_key)
+    dplyr::mutate(patient_key = .data$patient_key,
+                  department_key = .data$enrollment_department_key,
+                  .keep = "none")
   # A left-out department's rows in this table's denominator unit: its patients
   # in a department's own table, the department itself in a reference's.
   left_out <- function(department_keys)
@@ -3193,8 +3194,9 @@ get_abr_infection_rate_table <- function(
     if (!include_quartiles)
       node_outside <- dplyr::inner_join(
         node_outside, stay_patients, by = "department_key") |>
-        dplyr::transmute(node_id = .data$node_id,
-                         department_key = .data$patient_key)
+        dplyr::mutate(node_id = .data$node_id,
+                      department_key = .data$patient_key,
+                      .keep = "none")
     node_rows <- .infectious_agent_rate_columns(
       over_patient_days(
         tibble::tibble(
