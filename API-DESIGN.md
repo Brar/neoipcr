@@ -1591,7 +1591,11 @@ such a row, which the reference lacks, the departments that enter its quartiles 
 | Patient-days per department, Q₁, Q₂, and Q₃ (overall Reference Report) | each department's patient-days | — | days | — | — | every department, from 5 departments |
 
 The mean surveillance time per admission is the mean length of stay over which exposure accrues; the quartiles per
-department show how far the largest departments carry the pooled rates.
+department show how far the largest departments carry the pooled rates. Two universes enumerate the departments here:
+`n_departments`, `n_patients`, and `n_enrollments` count from the population, while `n_patient_days` and the
+distribution of its `quartile_departments` count only the stays whose surveillance ended, so a department with nothing
+but open stays stands in the counts and holds no day to place in the distribution; the withholding of §13.11.2
+enumerates from the population and reads the absent days as 0, as the rate tables join them.
 
 ### §13.3. Incidence Density Rates of Nosocomial Infections
 
@@ -1781,7 +1785,11 @@ its Thirteenth General Programme of Work), and that of the political declaration
 United Nations General Assembly adopted on 7 October 2024, at least 70% of human antibiotic use globally by 2030
 (resolution 79/2, paragraph 64), concern antibiotic use in human health as a whole, not the care of high-risk neonates,
 for which no realistic benchmark is known, so the departments' quartiles are the reference. A department whose policy
-excludes a factor, such as probiotics or donor milk, has a true 0, which enters the pooled rate and the quartiles.
+excludes a factor, such as probiotics or donor milk, has a true 0, which enters the pooled rate and the quartiles. The
+grid of the Access share enumerates its departments from the risk time: every department of a completed stay holding
+substance-days enters each of its rows at a share of 0 where none of its patients received the row's substance or
+group, and a department whose patients received no antibiotic holds no denominator of substance-days and stands out
+of the grid.
 
 #### §13.6.2. Patients Exposed and Their Days of Exposure
 

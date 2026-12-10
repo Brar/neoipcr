@@ -268,21 +268,33 @@
     function(part) setequal(names(part), columns), logical(1))]
 }
 
+# The risk-time day counts the withholding reads as denominators: the stay
+# days and the days of the eight exposure factors of the exposed-patients
+# table, R/calc-denominators.R, with the ventilatory support's days added —
+# the import derives them as the invasive plus the non-invasive days,
+# R/dhis2-events.R.
+day_denominator_columns <- c("patient_days", "vs_days",
+                             exposure_factor_day_columns)
+
 # The per-department denominators of a dataset as the table builders read
 # them: `get_risk_population()` and `get_risk_time()` grouped by the
 # enrollment's department, the same call the §13.2 overview and every
-# per-department table stand on. A department whose every stay stands open at
-# the cut-off has no risk-time row and reads as no days, as the rate tables
-# join it (R/calc-rates.R:170-171) — the withholding protects what those
-# tables print, so it reads the same denominators.
+# per-department table stand on — the stay days and the days of the devices,
+# the ventilatory support, and the exposure factors the exposure tables count.
+# A department whose every stay stands open at the cut-off has no risk-time
+# row and reads as no day of any of them, as the rate tables join it
+# (R/calc-rates.R:170-171) — the withholding protects what those tables print,
+# so it reads the same denominators.
 .denominators_by_department <- function(x) {
   pop <- get_risk_population(x, group_cols = "enrollment_department_key")
   rt <- get_risk_time(x, group_cols = "enrollment_department_key")
   dplyr::left_join(
     pop,
-    rt[, c("enrollment_department_key", "patient_days")],
+    rt[, c("enrollment_department_key", day_denominator_columns)],
     by = "enrollment_department_key") |>
-    dplyr::mutate(patient_days = dplyr::coalesce(.data$patient_days, 0L))
+    dplyr::mutate(dplyr::across(
+      tidyselect::all_of(day_denominator_columns),
+      ~ dplyr::coalesce(.x, 0L)))
 }
 
 # The denominators the joint rule of API-DESIGN.md §13.11.2 decides a division
@@ -298,26 +310,23 @@
     .denominators_by_department(.narrow_edition_import(
       x, .reference_editions[[name]])))
   names(per_part) <- parts
-  measures <- c("n_patients", "n_enrollments", "patient_days")
+  measures <- c("n_patients", "n_enrollments", day_denominator_columns)
   rest <- .denominators_by_department(x)
   for (name in parts) {
     rest <- rest |>
       dplyr::left_join(
-        dplyr::rename(
+        dplyr::rename_with(
           dplyr::select(per_part[[name]], "enrollment_department_key",
                         tidyselect::all_of(measures)),
-          n_patients_less = "n_patients",
-          n_enrollments_less = "n_enrollments",
-          patient_days_less = "patient_days"),
+          ~ paste0(.x, "_less"),
+          .cols = tidyselect::all_of(measures)),
         by = "enrollment_department_key") |>
-      dplyr::mutate(
-        n_patients = .data$n_patients -
-          tidyr::replace_na(.data$n_patients_less, 0L),
-        n_enrollments = .data$n_enrollments -
-          tidyr::replace_na(.data$n_enrollments_less, 0L),
-        patient_days = .data$patient_days -
-          tidyr::replace_na(.data$patient_days_less, 0L)) |>
-      dplyr::select(-tidyselect::ends_with("_less"))
+      dplyr::mutate(dplyr::across(
+        tidyselect::ends_with("_less"), ~ tidyr::replace_na(.x, 0L)))
+    for (column in measures)
+      rest <- dplyr::mutate(
+        rest, !!column := .data[[column]] - .data[[paste0(column, "_less")]])
+    rest <- dplyr::select(rest, -tidyselect::ends_with("_less"))
   }
   for (name in parts)
     per_part[[name]] <- dplyr::mutate(per_part[[name]], part = name)

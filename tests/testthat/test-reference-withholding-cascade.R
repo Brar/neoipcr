@@ -678,9 +678,10 @@ test_that("a gestational age carried only as a text still counts to the figure",
 # the days of its stay given, its gestational age 30+0 weeks by default;
 # `patients_per_department` raises the count, `days` then standing per stay; a
 # weight for every stay then places patients of one department in different
-# parts, and `open_departments` leaves a department's patients with no
-# surveillance end event, hence no risk time. The 700 g departments stand in
-# 500–999 g, the 1200 g ones in 1000–1499 g, and
+# parts, `end_data_overrides` replaces a day count of the completed forms,
+# each given per stay, and `open_departments` leaves a department's patients
+# with no surveillance end event, hence no risk time. The 700 g departments
+# stand in 500–999 g, the 1200 g ones in 1000–1499 g, and
 # the 300 g ones in the birth-weight rest; three rest departments keep the
 # counts' rule met, so only the row rule decides what the parts withhold.
 make_row_test_ds <- function(departments,
@@ -689,6 +690,7 @@ make_row_test_ds <- function(departments,
                              gest_texts = rep("30+0", length(departments)),
                              patients_per_department =
                                rep(1L, length(departments)),
+                             end_data_overrides = list(),
                              open_departments = integer(0)) {
   n <- sum(patients_per_department)
   patient_departments <- rep(departments, times = patients_per_department)
@@ -740,8 +742,10 @@ make_row_test_ds <- function(departments,
     enrollments = enrollments,
     events = all_events,
     admissionData = make_test_admission_data(adm_events$event_key),
-    surveillanceEndData = make_test_surveillance_end_data(
-      end_events$event_key, patient_days = days[closed]),
+    surveillanceEndData = do.call(
+      make_test_surveillance_end_data,
+      c(list(end_events$event_key, patient_days = days[closed]),
+        end_data_overrides)),
     eventNotes = make_test_event_notes(all_events$event_key[1:2]))
 }
 
@@ -998,6 +1002,74 @@ test_that("a department of open stays reads as no day and withholds no other par
   decisions <- neoipcr:::.row_withheld_decisions(
     x, "birth_weight", "patient_days", counts)
   expect_equal(unname(as.logical(decisions)), c(FALSE, FALSE))
+})
+
+test_that("the division denominators carry the exposure day counts", {
+  # The device, support, and factor days are denominators of the reports'
+  # exposure tables, so the division frame carries every risk-time day count
+  # and partitions it like the stay days. Each stay here holds its
+  # department's number of human milk days, so 500–999 g stands at 1 + 2 + 3
+  # + 4 + 5 and the rest at 11 + 12 + 13.
+  x <- make_row_test_ds(1:13,
+                        birth_weights = c(rep(700L, 5), rep(1200L, 5), rep(300L, 3)),
+                        days = c(40L, 35L, 30L, 25L, 20L,
+                                 40L, 35L, 30L, 25L, 20L,
+                                 30L, 20L, 10L),
+                        end_data_overrides = list(human_milk_days = 1L:13L))
+  den <- neoipcr:::.division_denominators(x, "birth_weight")
+  expect_true(all(neoipcr:::day_denominator_columns %in% names(den)))
+  hm <- function(dept, part)
+    den$human_milk_days[den$enrollment_department_key == dept &
+                          den$part == part]
+  expect_identical(hm(3L, "500–999 g"), 3L)
+  # A department no patient of which falls in the part has no row of it.
+  expect_identical(length(hm(6L, "500–999 g")), 0L)
+  expect_identical(hm(11L, "rest"), 11L)
+
+  # Every part's day count sums to the narrowed dataset's pooled one, and
+  # per department the whole is its two parts plus the rest, over every day
+  # count as over the stay days.
+  c1 <- neoipcr:::.narrow_edition_import(
+    x, neoipcr:::.reference_editions[["500–999 g"]])
+  expect_equal(sum(den$human_milk_days[den$part == "500–999 g"]),
+               get_risk_time(c1, use_cache = FALSE)$human_milk_days)
+  whole <- get_risk_time(x, group_cols = "enrollment_department_key",
+                         use_cache = FALSE)
+  for (dept in seq_len(13L))
+    for (column in neoipcr:::day_denominator_columns)
+      expect_equal(sum(den[[column]][den$enrollment_department_key == dept]),
+                   whole[[column]][whole$enrollment_department_key == dept])
+})
+
+test_that("a department of open stays reads as no day of any denominator", {
+  # Departments 11–13 hold patients but no surveillance end event, so every
+  # risk-time day count — not only the stay days — reads 0 for them, as the
+  # rate tables join them.
+  x <- make_row_test_ds(1:13,
+                        birth_weights = c(rep(700L, 5), rep(1200L, 5), rep(300L, 3)),
+                        open_departments = 11:13)
+  den <- neoipcr:::.division_denominators(x, "birth_weight")
+  for (column in neoipcr:::day_denominator_columns)
+    expect_identical(den[[column]][den$enrollment_department_key == 11L], 0L)
+})
+
+test_that("a shared department loses its exposure days part by part", {
+  # Department 1 holds a 700 g and a 1200 g patient with 8 and 2 CVC days:
+  # the whole's 10 stand with their patients' classes, and the department's
+  # rest row keeps none, so a withheld rest cannot carry the classes' days.
+  x <- make_row_test_ds(1:3,
+                        birth_weights = c(700L, 1200L, 300L, 300L),
+                        days = rep(10L, 4L),
+                        patients_per_department = c(2L, 1L, 1L),
+                        end_data_overrides = list(cvc_days = c(8L, 2L, 0L, 0L)))
+  den <- neoipcr:::.division_denominators(x, "birth_weight")
+  cvc <- function(dept, part)
+    den$cvc_days[den$enrollment_department_key == dept & den$part == part]
+  expect_identical(cvc(1L, "500–999 g"), 8L)
+  expect_identical(cvc(1L, "1000–1499 g"), 2L)
+  expect_identical(cvc(1L, "rest"), 0L)
+  expect_identical(cvc(2L, "rest"), 0L)
+  expect_identical(sum(den$cvc_days[den$enrollment_department_key == 1L]), 10L)
 })
 
 # The subtraction read on the row rule: the overall report's row less the
