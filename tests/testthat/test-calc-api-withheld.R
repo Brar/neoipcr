@@ -997,6 +997,41 @@ test_that("withholding a reference incidence count and lower bound keeps its rea
   expect_equal(merged[[idr]]$ci_upper_ref[k], plain[[idr]]$ci_upper_ref[pk])
 })
 
+test_that("withholding the department's incidence count and lower bound keeps its real upper bound", {
+  # The counterpart of the reference's withheld upper just above, on the side the
+  # exclusion actually bears weight. Only the department branch of
+  # `fix_zero_event_ci()` writes an upper bound; the reference branch leaves
+  # `ci_upper` alone, so a withheld reference row keeps its real bound with or
+  # without the marker guard, and no reference-side case can pin it. A present
+  # row the department reports with a withheld count is the one the guard
+  # protects: the join fills its blanked count with 0 and its withheld lower
+  # bound reads missing, so it looks like a row it lacks, and the marker keeps the
+  # zero-event recomputation off it - the upper bound its own table built stands
+  # (API design §13.1.3). Red without the exclusion in `fix_zero_event_ci()`.
+  ds <- make_calc_test_ds()
+  idr <- "incidence_density_rate_table"
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  plain <- get_benchmark_data(own = own, ref = ref)
+  pk <- which(as.character(plain[[idr]]$inf) == "bsi")
+  expect_length(pk, 1L)
+  # The department must report this row with a real count and bound before the
+  # withholding, or the surviving upper bound below proves nothing: a green run on
+  # a row it did not report would not show the fill kept off.
+  expect_gt(plain[[idr]]$n_own[pk], 0)
+  expect_false(is.na(plain[[idr]]$ci_upper_own[pk]))
+  withheld <- withhold_cells(own, idr, part = "n", keys = c(inf = "bsi"))
+  withheld <- withhold_cells(withheld, idr, part = "ci_lower", keys = c(inf = "bsi"))
+  merged <- get_benchmark_data(own = withheld, ref = ref)
+  k <- which(as.character(merged[[idr]]$inf) == "bsi")
+  expect_length(k, 1L)
+  expect_true(is.na(merged[[idr]]$n_own[k]))
+  expect_true(is.na(merged[[idr]]$ci_lower_own[k]))
+  # The unwithheld upper bound keeps the value the department's table built, not
+  # the zero-event upper the fill would substitute over the row's patient-days.
+  expect_equal(merged[[idr]]$ci_upper_own[k], plain[[idr]]$ci_upper_own[pk])
+})
+
 test_that("a row the reference lacks takes no bounds and a row the department lacks keeps its bounds", {
   # The withheld marker spares a row whose count or a bound is
   # withheld from the zero-event fill, and nothing else: a row either

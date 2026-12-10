@@ -220,3 +220,16 @@ test_that("a benchmark reads a dataset stored before the threshold member at the
   join$own$metadata$sparse_threshold <- NULL
   expect_no_error(get_benchmark_data(own = join$own, ref = join$ref))
 })
+
+test_that("the benchmark carries the one sparse-data threshold it flagged against", {
+  # The join tests every merged figure against a single threshold, so a reader
+  # must not re-derive it from which datasets took part; `get_benchmark_data()`
+  # stores it as a top-level member (§13.1.2). A join at the default carries 16;
+  # a join at a raised threshold carries the raised value; a dataset stored
+  # before metadata carried the member still reads the default.
+  expect_equal(benchmark_pair(16L, 16L)$sparse_threshold, 16)
+  expect_equal(benchmark_pair(40L, 40L)$sparse_threshold, 40)
+  before <- benchmark_datasets(16L, 16L)
+  before$own$metadata$sparse_threshold <- NULL
+  expect_equal(get_benchmark_data(own = before$own, ref = before$ref)$sparse_threshold, 16)
+})

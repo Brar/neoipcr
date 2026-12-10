@@ -1805,6 +1805,67 @@ make_resistance_quartile_test_ds <- function() {
     patient_days = c(rep(100L, 5), 40L, 100L, 100L))
 }
 
+# The leave-out fixture of the ABR infection-rate table (API design §13.8.5):
+# one department of four patients on 100 patient-days each.
+#   * patient 1, a sepsis with Escherichia coli (1807), 3GCR "yes";
+#   * patient 2, a sepsis with Klebsiella pneumoniae (390), 3GCR blank;
+#   * patients 3 and 4, no infection.
+# The department tested one of the 3GCR category's detections (patient 1) but
+# not the other (patient 2), so the department is not left out of the 3GCR
+# Total and that Total stands over all four patients' 400 days with the patient
+# clusters intact, while the Klebsiella row - whose only detection is untested -
+# has no figure for the department. `test_klebsiella` adds a second K.
+# pneumoniae on patient 3 with 3GCR "no", which tests the row and keeps all 400
+# days at 0/400.
+make_abr_leave_out_test_ds <- function(test_klebsiella = FALSE) {
+  md <- read_test_metadata(
+    dataset_options = dhis2_dataset_options(
+      include_department = "full",
+      include_country    = "full"))
+  md$departments      <- make_test_metadata_departments(1L)
+  md$hospitals        <- make_test_metadata_hospitals(1L)
+  md$countries        <- make_test_metadata_countries(1L)
+  md$worldBankClasses <- make_test_metadata_wb_classes(1L)
+  md$eventTypes       <- make_test_metadata_event_types()
+  md$dataset_options  <- dhis2_dataset_options(
+    include_department = "full",
+    include_country    = "full",
+    include_patient    = "full",
+    include_enrollment = "full",
+    include_event      = "full")
+
+  # One admission and one completed end per patient, then a sepsis on the
+  # infected patients; the events builder numbers them in this order.
+  inf_patient <- if (test_klebsiella) c(1L, 2L, 3L) else c(1L, 2L)
+  n_event <- 8L + length(inf_patient)
+  events <- make_test_events(
+    n = n_event,
+    enrollment_keys = c(rep(seq_len(4L), each = 2L), inf_patient),
+    patient_keys    = c(rep(seq_len(4L), each = 2L), inf_patient),
+    event_type_keys = c(rep(c("adm", "end"), 4L), rep("bsi", length(inf_patient))),
+    department_key  = rep(1L, n_event))
+  ev <- events$event_key
+  iaf <- make_test_iaf(ev[events$event_type_key == "bsi"])
+  iaf$pathogen_key <- if (test_klebsiella) c(1807L, 390L, 390L) else c(1807L, 390L)
+  iaf$`3gcr` <- factor(
+    if (test_klebsiella) c("yes", NA, "no") else c("yes", NA),
+    levels = c("no", "yes", "not_tested"))
+
+  make_test_ds(
+    metadata            = md,
+    patients            = make_test_patients(4L, department_key = rep(1L, 4L)),
+    enrollments         = make_test_enrollments(
+      4L, patient_keys = seq_len(4L), department_key = rep(1L, 4L)),
+    events              = events,
+    admissionData       = make_test_admission_data(
+      ev[events$event_type_key == "adm"]),
+    surveillanceEndData = make_test_surveillance_end_data(
+      ev[events$event_type_key == "end"], patient_days = rep(100L, 4L)),
+    sepsisData              = make_test_sepsis_data(
+      ev[events$event_type_key == "bsi"]),
+    infectiousAgentFindings = iaf)
+}
+
 # Exposure-days fixture: sixteen patients in three departments of six, six
 # and four patients, on seventeen completed stays — patient 1 of department 1
 # is readmitted, and its second stay carries no antibiotic entry. The days of

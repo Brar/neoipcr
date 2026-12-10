@@ -1130,3 +1130,42 @@ test_that("every ci_lower slot of both calculated datasets carries the engine's 
   expect_gte(seen, 50L)
   expect_equal(missing, character())
 })
+
+test_that("the benchmark's reference side carries the reference builder's own engine columns", {
+  # The contract above only checks that the engine's columns stand beside
+  # every figure; the reference side must further agree with the table the
+  # reference builder itself produced, column by column, not merely alongside
+  # it (§13.1.3). One table of each figure family: a density over days, a
+  # share over detections, a density over device-days, and the mean days per
+  # exposed patient.
+  engine_cols <- c("ci_upper", "effective_value", "ci_df", "no_interval",
+                   "sparse_data", "df_low", "few_patients",
+                   "n_contributing_patients")
+  ds <- make_calc_test_ds()
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  bm <- get_benchmark_data(own = own, ref = ref)
+  agree <- function(tbl) {
+    reft <- ref[[tbl]]
+    bmt <- bm[[tbl]]
+    # The benchmark suffixes every figure column it joins from either side, so
+    # the columns it shares unsuffixed with the reference table are a row's
+    # identity; joining the `_ref` copies on those aligns each with the value
+    # the builder stored in the reference table.
+    key <- intersect(names(reft), names(bmt))
+    m <- dplyr::left_join(
+      bmt[, c(key, paste0(engine_cols, "_ref")), drop = FALSE],
+      reft[, c(key, engine_cols), drop = FALSE], by = key)
+    expect_equal(nrow(m), nrow(bmt))
+    # Non-vacuous: the builder stored a real effective number on a row.
+    expect_true(any(!is.na(m$effective_value)))
+    for (col in engine_cols) {
+      expect_equal(m[[paste0(col, "_ref")]], m[[col]],
+                   info = paste(tbl, col))
+    }
+  }
+  agree("usage_density_rate_table")
+  agree("infectious_agent_detection_rate_per_agent_table")
+  agree("dev_ass_incidence_density_rate_table")
+  agree("patients_exposed_table")
+})

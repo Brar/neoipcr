@@ -184,10 +184,11 @@ section above it for the next changes.
   where that dataset has no patient-days of its own, the rate and its bounds stay empty. A side fills whether
   its dataset was passed with a name or not. A backfilled 0 of the antibiotic table's share row reads as a
   genuine zero share on its side: its effective value is that side's patients given any antibiotic, its
-  degrees of freedom are none (a share counts each patient once), its sparse flag comes from
-  `.figure_flags()` on that count, and `few_patients` is FALSE; on a reference's side it stands without an
-  interval and is flagged sparse, storing no contributing count. The backfill is shared, so the rate of 0 also reaches the usage-density and
-  incidence-density tables. The surgery table's zero of the infants
+  degrees of freedom are none (a share counts each patient once), its sparse flag compares that
+  count with the threshold, and `few_patients` is FALSE; on a reference's side it stands
+  without an interval and is flagged sparse, storing no contributing count. The backfill is
+  shared, so the rate of 0 also reaches the usage-density and incidence-density tables. The
+  surgery table's zero of the infants
   operated on fills on every side, the unnamed one included, since a zero with a denominator takes
   its row's upper limit on no other condition (§13.1.3): the backfilled row's share stands at 0, it
   states the side's patients as its denominator, and the department side takes Clopper-Pearson's
@@ -567,12 +568,13 @@ section above it for the next changes.
   cluster whose denominator of the row is zero enters neither the figure nor the count printed
   beside it. A benchmark table's backfilled rows stand by
   their side's role: a reference's backfilled 0 stores no limits, flags itself, and states its
-  quartiles open, while a department's keeps its interval. In the usage, antibiotic,
-  incidence-density, and surgery tables the row a dataset lacks has no denominator of its own to
-  divide: its counts stay 0 and its `pooled` is `NA` where it once printed 0. The infectious-agent
-  detection tables and the ABR densities backfill against the denominator their rows share, so the
-  lacking row there prints a `pooled` 0 over it, with the same flags; a resistance table's row has
-  no denominator the lacking row could share either, and its `pooled` stays `NA` too.
+  quartiles open, while a department's keeps its interval. The row a dataset lacks prints a `pooled`
+  0 wherever its side holds the figure's denominator and `NA` where it holds none: the day-dividing
+  usage, antibiotic, and incidence-density tables over the side's patient-days, the infectious-agent
+  detection tables and the ABR densities over the denominator their rows share, and surgery's share
+  of patients operated over the side's patients each print a `pooled` 0; the surgery operations
+  figure, a resistance table's row, and a row on a side that reports none of its infection type rest
+  on no denominator and stay `NA`.
 * The department quartiles of these tables take the order-statistic interval: between the rates of
   two of the departments that enter the row, at the innermost ranks whose binomial tails hold at
   most two and a half per cent each. A side whose rank does not exist, or would rest on the lowest

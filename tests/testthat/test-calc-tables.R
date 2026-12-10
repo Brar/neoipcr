@@ -2601,8 +2601,11 @@ test_that("the Total counts every infectious agent once per infection, those out
     # the department's own figure corrects over the fallback of one cluster.
     ci <- neoipcr:::.wired_rate_figure(18, 14, multiplier = 100, role = "own",
                              family = "poisson", basis = "count")
-    expect_equal(c(total$ci_lower, total$ci_upper),
-                 c(ci$ci_lower, ci$ci_upper))
+    # The upper stays the gamma limit of the wired figure; the lower no longer
+    # prints below the measure's minimum of 100 per 100 infections (§13.1.4), so
+    # it is exactly that minimum, not the wired figure's lower.
+    expect_equal(total$ci_upper, ci$ci_upper)
+    expect_equal(total$ci_lower, 100)
     # The one cluster's own figure is the plain gamma interval, so the wired
     # columns say what the interval alone cannot: one contributing patient.
     expect_equal(total$n_contributing_patients, 1L)
@@ -2621,8 +2624,8 @@ test_that("the Total counts every infectious agent once per infection, those out
     expect_equal(total$pooled_hap, 4 / 3 * 100)
     ci <- neoipcr:::.wired_rate_figure(4, 3, multiplier = 100, role = "own",
                              family = "poisson", basis = "count")
-    expect_equal(c(total$ci_lower_hap, total$ci_upper_hap),
-                 c(ci$ci_lower, ci$ci_upper))
+    expect_equal(total$ci_upper_hap, ci$ci_upper)
+    expect_equal(total$ci_lower_hap, 100)
     expect_equal(total$n_contributing_patients_hap, 1L)
     # Every other row's share is over the 12 infections with an infectious
     # agent in the tree.
@@ -4122,14 +4125,14 @@ test_that("a department without a single patient-day enters no quartile and brea
   expect_equal(spar$zero_departments, 4L)
 })
 
-test_that("an unmeasured or riskless stay leaves the infectious-agent rows whole too", {
-  # The reading §13.1.4 item 5 gives a stay whose patient-days are missing
-  # reaches the infectious-agent tables as it does the usage table: the stay
-  # leaves whole with its days, and a row counts no more than its figure
-  # divides. A stay
-  # of no risk time at all holds nothing of a rate: its detection enters
-  # neither the count nor the figure. Department 3 stands on such a stay
-  # alone; department 1 holds a third stay whose patient-days are missing.
+test_that("an unmeasured stay leaves the day-dividing ABR row whole and counts its detection in the per-agent share", {
+  # §13.1.4 item 5 drops a stay whose patient-days are unknown only from the
+  # tables that divide by days. The ABR infection rate over patient-days loses
+  # its days and its detection; the per-agent detection rate, which divides by
+  # the tested episodes, keeps the stay's episode. A stay of no risk time at
+  # all holds nothing of a rate: its detection enters neither the count nor the
+  # figure. Department 3 stands on such a stay alone; department 1 holds a
+  # third stay whose patient-days are missing.
   stays <- tibble::tribble(
     ~patient_key, ~department_key, ~patient_days,
     1L, 1L, 100,
@@ -4159,25 +4162,22 @@ test_that("an unmeasured or riskless stay leaves the infectious-agent rows whole
   agent <- get_infectious_agent_detection_rate_per_agent_table(
     ds, use_cache = FALSE, include_quartiles = TRUE)
   tot <- agent[agent$group == "Total", ]
-  # The detection rate divides by the tested episodes: the unmeasured stay's
-  # episode leaves with the stay, while the stay of no risk time's episode
-  # stands, tested and found, in count and denominator alike - an episode's
-  # tested status does not rest on risk time, and the department of no risk
-  # time adds 0 of 0 to the figure.
-  expect_equal(tot$n, 3L)
-  expect_equal(tot$total, 3L)
+  # The detection rate divides by the tested episodes, not by days, so the
+  # unmeasured stay's episode stands in count and denominator alike; the stay
+  # of no risk time's episode likewise stands - an episode's tested status does
+  # not rest on risk time - and its department adds 0 of 0 to the figure.
+  expect_equal(tot$n, 4L)
+  expect_equal(tot$total, 4L)
   expect_equal(tot$pooled, 100)
 })
 
-test_that("an unmeasured stay leaves the five remaining report tables whole too", {
-  # The reading §13.1.4 item 5 gives a stay whose patient-days are missing
-  # reaches the remaining report tables as it does the usage and
-  # infectious-agent ones:
-  # the stay leaves whole, and no sum carries its days, its infections, or
-  # its findings. The device-associated density loses its catheter days and
-  # its device-associated infection; the infectious-agent tables lose its
-  # episode and its finding; the secondary-BSI table loses its NEC and its
-  # follow-up answer.
+test_that("an unmeasured stay leaves the device density whole and counts its infections in the remaining share rows", {
+  # §13.1.4 item 5 drops a stay whose patient-days are unknown only from the
+  # tables that divide by days. The device-associated density loses its catheter
+  # days and its device-associated infection; the four tables that divide by
+  # infections, detections or follow-ups keep the stay's episodes, findings, NEC
+  # and follow-up answer in count and denominator alike, the secondary-BSI table
+  # over its followed-up infections among them.
   stays <- tibble::tribble(
     ~patient_key, ~department_key, ~patient_days, ~cvc_days,
     1L, 1L, 100, 10,
@@ -4216,33 +4216,41 @@ test_that("an unmeasured stay leaves the five remaining report tables whole too"
   inf <- get_infectious_agent_detection_rate_per_inf_type_table(
     ds, use_cache = FALSE, include_quartiles = TRUE)
   bsi <- inf[inf$inf == "bsi", ]
-  expect_equal(bsi$n, 3L)
-  expect_equal(bsi$total, 3L)
+  # The detection share divides by the infections, so the unmeasured stay's
+  # episode counts in numerator and denominator alike.
+  expect_equal(bsi$n, 4L)
+  expect_equal(bsi$total, 4L)
 
   res <- get_infectious_agent_resistance_rate_table(
     ds, use_cache = FALSE, include_quartiles = TRUE)
   bac <- res[res$abr == "mrsa" & res$group == "Bacteria", ]
-  # The Bacteria denominator holds the four detections of measurable stays,
-  # three Staphylococcus aureus and one of the NEC's infectious agent; the
-  # NEC finding on the unmeasured stay is gone with it.
-  expect_equal(bac$n, 3L)
-  expect_equal(bac$total, 4L)
+  # The resistance share divides by the tested detections, so the unmeasured
+  # stay counts twice into the Bacteria denominator: its Staphylococcus aureus
+  # and its NEC infectious agent alike. Four Staphylococcus aureus detections
+  # and two of the NEC's infectious agent, six tested in all, the numerator's
+  # methicillin-resistant Staphylococcus aureus standing at four.
+  expect_equal(bac$n, 4L)
+  expect_equal(bac$total, 6L)
 
   tests <- get_resistance_test_rate_table(
     ds, use_cache = FALSE, include_quartiles = TRUE)
   mrsa <- tests[tests$abr == "mrsa", ]
-  expect_equal(mrsa$n, 3L)
-  expect_equal(mrsa$total, 3L)
+  # The tested-share divides by the detections, so the unmeasured stay's
+  # methicillin-resistant Staphylococcus aureus counts in numerator and
+  # denominator alike.
+  expect_equal(mrsa$n, 4L)
+  expect_equal(mrsa$total, 4L)
 
   sec <- get_secondary_bsi_rate_table(
     ds, use_cache = FALSE, include_quartiles = TRUE)
   nec <- sec[sec$event_type_key == "nec", ]
-  # Two NECs stand on measurable stays, both answered; one names a
-  # secondary infectious agent.
-  expect_equal(nec$n, 1L)
-  expect_equal(nec$followup_n, 2L)
-  expect_equal(nec$total_n, 2L)
-  expect_equal(nec$pooled, 50)
+  # The secondary-BSI share divides by the followed-up infections, so the
+  # unmeasured stay counts: three NECs stand, all answered, two of them naming
+  # a secondary infectious agent, the unmeasured stay's among them.
+  expect_equal(nec$n, 2L)
+  expect_equal(nec$followup_n, 3L)
+  expect_equal(nec$total_n, 3L)
+  expect_equal(nec$pooled, 2 / 3 * 100)
 })
 
 test_that("the secondary-BSI reference table states a degenerate row open, not bare", {
@@ -4413,11 +4421,12 @@ test_that("the table's exclusion of unmeasurable stays never reaches the caller'
   # propagating as they do in every caller's sum.
   expect_true(is.na(cached$patient_days[[1]]))
 
-  # One of the tables the wiring adds the exclusion to, so the reset stands
-  # for these call sites too: the stay with unknown days leaves the table
-  # along with its own infection, so its pneumonia is followed up none and the
-  # rate divides by the known days alone, while the caller's own cached
-  # risk-time sums keep holding the stay.
+  # The secondary-BSI table divides by followed-up infections, not days, so it
+  # keeps the exempted stay (§13.1.4 item 5, §13.1.5): stay 2 and its pneumonia
+  # now stand in the followed-up denominator, so three follow-ups count beside
+  # the one secondary BSI — a table that counts the exempted stay's infection.
+  # The cache-isolation proof above rests on the usage table, which keeps the
+  # drop; the caller's own cached sums still hold the stay here too.
   sec_ds <- make_clustered_calc_test_ds(
     stays,
     forms = tibble::tibble(
@@ -4429,10 +4438,10 @@ test_that("the table's exclusion of unmeasurable stays never reaches the caller'
   sec <- get_secondary_bsi_rate_table(
     sec_ds, use_cache = TRUE, include_quartiles = FALSE)
   sec_hap <- sec[sec$event_type_key == "hap", ]
-  # The unmeasurable stay 2 and its pneumonia leave the denominator: two
-  # follow-ups stand, one of them a secondary BSI, so the rate is a figure
-  # where a sum holding the stay's unknown days would leave it unknown.
-  expect_equal(sec_hap$total_n, 2L)
+  # Stay 2's unknown days no longer remove it from a table that reads none: its
+  # followed-up pneumonia joins the denominator, so the rate divides by three
+  # follow-ups, one a secondary BSI, where the stay's days are irrelevant here.
+  expect_equal(sec_hap$total_n, 3L)
   expect_equal(sec_hap$followup_n, 1L)
   expect_false(is.na(sec_hap$pooled))
   sec_cached <- get_risk_time(sec_ds,

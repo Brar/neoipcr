@@ -2784,7 +2784,6 @@ get_infectious_agent_detection_rate_per_inf_type_table <- function(
     return(r)
 
   thr <- .dataset_threshold(x)
-  x <- .without_unmeasurable_stays(x)
   types <- testing_infection_types
   # The clusters of every figure: the departments of a reference table, the
   # patients of a department's own one, as in the usage table.
@@ -2939,7 +2938,6 @@ get_infectious_agent_detection_rate_per_agent_table <- function(
     cache_key, use_cache, include_quartiles, include_event = "full")))
     return(r)
 
-  x <- .without_unmeasurable_stays(x)
   # The clusters of every figure: the departments of a reference table, the
   # patients of a department's own one, as in the usage table.
   d <- get_infectious_agent_detection_rates(
@@ -2958,6 +2956,14 @@ get_infectious_agent_detection_rate_per_agent_table <- function(
     include_quartiles = include_quartiles,
     types = infectious_agent_infection_types,
     threshold = thr)
+  # No lower limit of the Total is printed below the measure's minimum of 100 per
+  # 100 infections (§13.1.4): at least one infectious agent stands behind every
+  # confirmed infection, so the agents-per-infection figure's interval cannot fall
+  # below 100. Node rows are shares over the infections and keep their lower
+  # limits, so only this Total row's own and per-type lower limits are floored.
+  agent_minimum <- .measure_minimum("agents_per_infection")
+  for (col in grep("^ci_lower(_|$)", names(total), value = TRUE))
+    total[[col]] <- .cut_ci_lower(total[[col]], agent_minimum)
   node_rows <- .infectious_agent_rate_columns(
     d$rows,
     keys = d$layout["node_id"],
@@ -3103,9 +3109,8 @@ get_abr_infection_rate_table <- function(
 
   thr <- .dataset_threshold(x)
   x <- .without_unmeasurable_stays(x)
-  # The clusters of every figure and the leave-out of untested ones: the
-  # departments of a reference table, the patients of a department's own
-  # one, as in the usage table.
+  # The clusters every figure divides, patients for a department's own row and
+  # departments for a reference's, as in the usage table.
   cluster_col <- if (include_quartiles) "enrollment_department_key"
                  else "patient_key"
   d <- get_infectious_agent_resistance_rates(
@@ -3115,11 +3120,31 @@ get_abr_infection_rate_table <- function(
     x, group_cols = cluster_col, use_cache = use_cache) |>
     dplyr::select("department_key" = tidyselect::all_of(cluster_col),
                   "patient_days")
-  # A Total tests all of a department's detections to which the list applies
-  # its category, as the plain row of the testing's completeness counts them.
+  # The leave-out of the rows a department tested none of stands at the
+  # department, never the patient: a department that tested any detection the
+  # list applies to a row keeps all its patients' days there, and one that
+  # tested none leaves the row with all of them. A patient whose own detection
+  # went untested but whose department tested the row elsewhere therefore stays
+  # in the figure, and the row keeps its patient clusters as the design effect's
+  # basis. So the tested count is taken at the department and, in a department's
+  # own table, each left-out department is expanded to its patients - the unit
+  # this denominator divides.
   untested <- get_resistance_test_counts(
-    x, use_cache = use_cache, cluster_col = cluster_col) |>
+    x, use_cache = use_cache, cluster_col = "enrollment_department_key") |>
     dplyr::filter(.data$cond == "routine", .data$total > 0L, .data$n == 0L)
+  d_leave <- get_infectious_agent_resistance_rates(
+    x, rows = rows, use_cache = use_cache,
+    cluster_col = "enrollment_department_key")
+  stay_patients <- get_risk_time(
+    x, group_cols = c("patient_key", "enrollment_department_key"),
+    use_cache = use_cache) |>
+    dplyr::transmute(patient_key = .data$patient_key,
+                     department_key = .data$enrollment_department_key)
+  # A left-out department's rows in this table's denominator unit: its patients
+  # in a department's own table, the department itself in a reference's.
+  left_out <- function(department_keys)
+    if (include_quartiles) department_keys
+    else stay_patients$patient_key[stay_patients$department_key %in% department_keys]
 
   # Each department's patient-days for each row of `keys`, with the row's
   # infections `n` there, 0 where it has none.
@@ -3135,7 +3160,8 @@ get_abr_infection_rate_table <- function(
   block <- function(category) {
     outside <- tibble::tibble(
       .row = "total",
-      department_key = untested$department_key[untested$abr == category])
+      department_key = left_out(
+        untested$department_key[untested$abr == category]))
     totals <- d$total[d$total$abr == category, ]
     total_key <- tibble::tibble(.row = "total")
     total <- .infectious_agent_rate_columns(
@@ -3156,9 +3182,19 @@ get_abr_infection_rate_table <- function(
       threshold = thr)
 
     # A row tests a department's detections of its own infectious agents to
-    # which the list applies the category, its Tested share's.
+    # which the list applies the category, its Tested share's. Its leave-out is
+    # the departments that tested none of them, taken at the department and
+    # expanded to this table's denominator unit.
     counts <- d$rows[d$rows$abr == category, ]
     keys <- tibble::tibble(node_id = unique(counts$node_id))
+    node_outside <- d_leave$rows |>
+      dplyr::filter(.data$abr == category, .data$untested) |>
+      dplyr::select("node_id", "department_key")
+    if (!include_quartiles)
+      node_outside <- dplyr::inner_join(
+        node_outside, stay_patients, by = "department_key") |>
+        dplyr::transmute(node_id = .data$node_id,
+                         department_key = .data$patient_key)
     node_rows <- .infectious_agent_rate_columns(
       over_patient_days(
         tibble::tibble(
@@ -3173,7 +3209,7 @@ get_abr_infection_rate_table <- function(
       interval = "poisson",
       denominator = "days",
       include_quartiles = include_quartiles,
-      outside = counts[counts$untested, c("node_id", "department_key")],
+      outside = node_outside,
       threshold = thr)
     layout <- .infectious_agent_layout(
       tibble::tibble(node_id = node_rows$node_id, rate = node_rows$pooled),
@@ -3313,7 +3349,6 @@ get_infectious_agent_resistance_rate_table <- function(
     cache_key, use_cache, include_quartiles, include_event = "full")))
     return(r)
 
-  x <- .without_unmeasurable_stays(x)
   # The clusters of every figure: the departments of a reference table, the
   # patients of a department's own one, as in the usage table.
   d <- get_infectious_agent_resistance_rates(
@@ -3448,7 +3483,6 @@ get_resistance_test_rate_table <- function(
     return(r)
 
   thr <- .dataset_threshold(x)
-  x <- .without_unmeasurable_stays(x)
   r <- .infectious_agent_rate_columns(
     # The clusters of every figure: the departments of a reference table,
     # the patients of a department's own one, as in the usage table.
@@ -3530,7 +3564,6 @@ get_secondary_bsi_rate_table <- function(
     return(r)
 
   thr <- .dataset_threshold(x)
-  x <- .without_unmeasurable_stays(x)
   # Calculate pooled rates
   rates <- x |>
     get_secondary_bsi_rates(use_cache = use_cache)

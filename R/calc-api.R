@@ -105,9 +105,17 @@ calculate_reference_data <- function(x, use_cache = TRUE,
       "Data is missing country metadata; the resulting dataset cannot be used to create reference reports.",
       namespace = "neoipcr")
 
-  pd <- get_risk_time(x, use_cache = use_cache)$patient_days
+  # A stay whose surveillance-end form records no days counts no measurable
+  # patient-days, and the patient-day total and the departments' quartiles stand
+  # on the days a stay records: a table stands without stopping (§13.1.4 item 5),
+  # so such a stay leaves these figures rather than the quantile of a department
+  # with no known days ending the calculation. The copy drops every unmeasurable
+  # stay and is `x` itself where there are none; the share tables read the stay's
+  # infections from `x` directly and keep it (§13.1.5).
+  x_measurable <- .without_unmeasurable_stays(x)
+  pd <- get_risk_time(x_measurable, use_cache = use_cache)$patient_days
   pd_dept <- get_risk_time(
-    x,
+    x_measurable,
     group_cols = "enrollment_department_key",
     use_cache = use_cache)$patient_days
   pd_q <- pd_dept |>
@@ -606,7 +614,10 @@ calculate_department_data <- function(x, use_cache = TRUE,
 #' dataset whose rows reach a comparable table must be calculated at the same
 #' `sparse_threshold` (§13.1.2); `get_benchmark_data()` refuses datasets spanning
 #' more than one threshold, naming each in a `neoipcr_benchmark_thresholds_differ`
-#' error, and only a dataset that contributes no comparable row keeps its own.
+#' error, and only a dataset that contributes no comparable row keeps its own. The
+#' join carries the one threshold it flagged against as its `sparse_threshold`
+#' member, so a reader tests the merged figures' flags against it without
+#' re-deriving which datasets took part.
 #'
 #' @returns A neoipcr_bnch_ds. Each dataset's `metadata`,
 #'  `validationSummary`, `reconciliationSummary`, and `withheld` index are
@@ -621,7 +632,8 @@ calculate_department_data <- function(x, use_cache = TRUE,
 #'  keyed by dataset name otherwise, as `validationSummary` and
 #'  `reconciliationSummary` do. `not_comparable` holds one row per table and
 #'  dataset not joined: `table`, the table's slot, and `dataset`, the dataset's
-#'  name.
+#'  name. `sparse_threshold` is the one sparse-data threshold the merged figures'
+#'  flags were tested against, the shared threshold of the datasets that took part.
 #' @export
 get_benchmark_data <- function(...) {
   x <- list(...)
@@ -661,6 +673,7 @@ get_benchmark_data <- function(...) {
   sparse_threshold <- if (length(threshold_values)) threshold_values[1L] else 16
   output <- list(
     dataset_names = ds_names,
+    sparse_threshold = sparse_threshold,
     metadata = list(),
     validationSummary = list(),
     reconciliationSummary = list(),
