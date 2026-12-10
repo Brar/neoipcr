@@ -494,3 +494,137 @@ day_denominator_columns <- c("patient_days", "vs_days",
           length(departments_of("rest")) == 0L)
     })
 }
+
+# The exposed-patients table's reading of the eight factors, per department
+# and the division's parts: the patients with days of a factor and their
+# known days. `get_patient_exposure_days()` sums the days of every stay with
+# the blanks dropped, so a blank field adds no day, a stay whose day field
+# stands blank counts its patient unexposed, and the other parts carve the
+# departments by subtraction over them, as the division denominators do.
+.exposure_by_department <- function(x, division) {
+  per_patient <- function(y) {
+    get_patient_exposure_days(y, use_cache = TRUE) |>
+      dplyr::summarise(
+        dplyr::across(tidyselect::all_of(exposure_factor_day_columns),
+                      ~ sum(.x > 0), .names = "exposed_{.col}"),
+        dplyr::across(tidyselect::all_of(exposure_factor_day_columns),
+                      ~ sum(.x), .names = "known_days_{.col}"),
+        .by = "enrollment_department_key") |>
+      dplyr::rename_with(~ sub("_days$", "", .x),
+                        -"enrollment_department_key")
+  }
+  parts <- .division_names(division)
+  per_part <- lapply(parts, function(name)
+    per_patient(.narrow_edition_import(x, .reference_editions[[name]])))
+  names(per_part) <- parts
+  measures <- as.vector(outer(
+    c("exposed_", "known_days_"),
+    sub("_days$", "", exposure_factor_day_columns), paste0))
+  rest <- per_patient(x)
+  for (name in parts) {
+    rest <- rest |>
+      dplyr::left_join(
+        dplyr::rename_with(
+          dplyr::select(per_part[[name]], "enrollment_department_key",
+                        tidyselect::all_of(measures)),
+          ~ paste0(.x, "_less"),
+          .cols = tidyselect::all_of(measures)),
+        by = "enrollment_department_key") |>
+      dplyr::mutate(dplyr::across(
+        tidyselect::ends_with("_less"), ~ tidyr::replace_na(.x, 0L)))
+    for (measure in measures)
+      rest <- dplyr::mutate(
+        rest, !!measure := .data[[measure]] - .data[[paste0(measure, "_less")]])
+    rest <- dplyr::select(rest, -tidyselect::ends_with("_less"))
+  }
+  for (name in parts)
+    per_part[[name]] <- dplyr::mutate(per_part[[name]], part = name)
+  per_part[["rest"]] <- dplyr::mutate(rest, part = "rest")
+  dplyr::bind_rows(per_part)[,
+    c("enrollment_department_key", "part", measures)]
+}
+
+# The rule of API-DESIGN.md §13.11.2 for one device, the ventilatory support,
+# or an exposure factor, over one division: a report withholds every figure
+# of the unit where its departments with days of it, or its departments with
+# patients exposed to it, fall short of the pooled rule — the days as the
+# usage-density and device-associated tables read them, a blank leaving the
+# department out, and the exposed patients as the exposed-patients table
+# reads them, over known days. The choice runs once for the unit, by its
+# days: whole, its own test among the seeds; and its exposed-patients rows
+# apart, the reports with withheld counts among the seeds from the start,
+# since those counts carry into these rows. A part neither of whose
+# populations stands shows no figure of the unit, so it is no withheld part
+# and no candidate; §13.6.2 holds no rows of the support, whose two answers
+# then stand alike.
+.unit_withheld_decisions <- function(x, division, unit, counts_withheld) {
+  column <- paste0(unit, "_days")
+  if (!column %in% day_denominator_columns[-1L])
+    rlang::abort(gettextf(
+      "There is no unit denominator named %s.", paste0("`", unit, "`")))
+  parts <- .division_names(division)
+  den <- .division_denominators(x, division)
+  exposed <- if (unit %in% sub("_days$", "", exposure_factor_day_columns))
+    .exposure_by_department(x, division)
+  days_of <- function(part) {
+    rows <- den$part == part & !is.na(den[[column]]) & den[[column]] > 0L
+    stats::setNames(as.numeric(den[[column]][rows]),
+                    den$enrollment_department_key[rows])
+  }
+  exposed_col <- paste0("exposed_", unit)
+  days_col <- paste0("known_days_", unit)
+  exposed_of <- function(part) {
+    if (is.null(exposed))
+      return(NULL)
+    rows <- exposed$part == part & exposed[[exposed_col]] > 0L
+    stats::setNames(as.numeric(exposed[[exposed_col]][rows]),
+                    exposed$enrollment_department_key[rows])
+  }
+  known_days_of <- function(part) {
+    if (is.null(exposed))
+      return(0)
+    sum(exposed[[days_col]][exposed$part == part])
+  }
+  withheld <- !.division_publication(x, division)
+  for (name in parts) {
+    own <- days_of(name)
+    if (length(own) > 0L && !.passes_department_test(own)) {
+      withheld[[name]] <- TRUE
+      next
+    }
+    pool <- exposed_of(name)
+    if (!is.null(pool) && length(pool) > 0L && !.passes_department_test(pool))
+      withheld[[name]] <- TRUE
+  }
+  with_days <- parts[vapply(parts, function(part)
+    sum(days_of(part)) > 0, numeric(1)) > 0]
+  whole <- .joint_rule_choice(
+    parts, withheld,
+    function(part) sum(days_of(part)),
+    function(withheld_names) {
+      side <- unlist(c(lapply(c("rest", withheld_names), days_of)))
+      if (length(side) == 0L)
+        return(TRUE)
+      totals <- tapply(side, names(side), sum)
+      .passes_department_test(totals) &&
+        !(length(intersect(with_days, withheld_names)) == 1L &&
+            length(with_days) > 1L && length(days_of("rest")) == 0L)
+    })
+  if (is.null(exposed))
+    return(list(whole = whole, exposure = whole))
+  with_exposed <- parts[vapply(parts, function(part)
+    length(exposed_of(part)) > 0L, logical(1))]
+  exposure <- .joint_rule_choice(
+    parts, whole | counts_withheld[parts],
+    known_days_of,
+    function(withheld_names) {
+      side <- unlist(c(lapply(c("rest", withheld_names), exposed_of)))
+      if (length(side) == 0L)
+        return(TRUE)
+      totals <- tapply(side, names(side), sum)
+      .passes_department_test(totals) &&
+        !(length(intersect(with_exposed, withheld_names)) == 1L &&
+            length(with_exposed) > 1L && length(exposed_of("rest")) == 0L)
+    })
+  list(whole = whole, exposure = exposure)
+}
