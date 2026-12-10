@@ -672,3 +672,334 @@ test_that("a gestational age carried only as a text still counts to the figure",
   den <- neoipcr:::.figure_denominators(x, "birth_weight", "gestational_age")
   expect_equal(sum(den$n_patients), 7L)
 })
+
+# Fixtures for the row rule of API-DESIGN.md §13.11.2 over the patient-days
+# denominator: one patient per department by default, its birth weight and
+# the days of its stay given, its gestational age 30+0 weeks by default;
+# `patients_per_department` raises the count, `days` then standing per stay; a
+# weight for every stay then places patients of one department in different
+# parts. The
+# 700 g departments stand in 500–999 g, the 1200 g ones in 1000–1499 g, and
+# the 300 g ones in the birth-weight rest; three rest departments keep the
+# counts' rule met, so only the row rule decides what the parts withhold.
+make_row_test_ds <- function(departments,
+                             birth_weights,
+                             days = rep(10L, length(departments)),
+                             gest_texts = rep("30+0", length(departments)),
+                             patients_per_department =
+                               rep(1L, length(departments))) {
+  n <- sum(patients_per_department)
+  patient_departments <- rep(departments, times = patients_per_department)
+  stay_weights <-
+    if (length(birth_weights) == n)
+      birth_weights
+    else
+      rep(birth_weights, times = patients_per_department)
+  patients <- make_test_patients(
+    n = n,
+    department_key = patient_departments,
+    hospital_key = patient_departments,
+    country_key = patient_departments,
+    world_bank_class_key = patient_departments,
+    birth_weight = stay_weights,
+    gest_age = rep(gest_texts, times = patients_per_department))
+  enrollments <- make_test_enrollments(
+    n = n,
+    patient_keys = seq_len(n),
+    department_key = patient_departments,
+    hospital_key = patient_departments,
+    country_key = patient_departments,
+    world_bank_class_key = patient_departments)
+  adm_events <- make_test_events(
+    n = n, enrollment_keys = seq_len(n),
+    patient_keys = seq_len(n),
+    event_type_keys = rep("adm", n))
+  end_events <- make_test_events(
+    n = n, enrollment_keys = seq_len(n),
+    patient_keys = seq_len(n),
+    event_type_keys = rep("end", n))
+  end_events$event_key <- n + seq_len(n)
+  end_events$occurredAt <- as.Date("2024-01-15") + seq_len(n) - 1L
+  all_events <- dplyr::bind_rows(adm_events, end_events)
+  md <- read_test_metadata()
+  md$departments <- make_test_metadata_departments(n = max(departments))
+  md$hospitals <- make_test_metadata_hospitals(n = max(departments))
+  md$countries <- make_test_metadata_countries(n = max(departments))
+  md$worldBankClasses <- make_test_metadata_wb_classes(n = max(departments))
+  md$eventTypes <- make_test_metadata_event_types()
+  md$users <- make_test_metadata_users()
+  md$orgUnitAttributes <- tibble::tibble()
+  md$departmentAttributeValues <- tibble::tibble()
+  md$hospitalAttributeValues <- tibble::tibble()
+  make_test_ds(
+    metadata = md,
+    patients = patients,
+    enrollments = enrollments,
+    events = all_events,
+    admissionData = make_test_admission_data(adm_events$event_key),
+    surveillanceEndData = make_test_surveillance_end_data(
+      end_events$event_key, patient_days = days),
+    eventNotes = make_test_event_notes(all_events$event_key[1:2]))
+}
+
+# The row rule of API-DESIGN.md §13.11.2 over the stay days: a part prints a
+# row only where its departments meet the pooled rule over the row's
+# denominator — at least 3 departments, none holding more than half of it,
+# and those beyond the two largest together at least 10% of the largest one's
+# (§13.10.4) — and the parts that print no row, the rest always among them,
+# must together meet that same rule. The 500–999 g days below are the stay
+# days of its 5 departments, the 1000–1499 g ones likewise, and the rest's
+# days belong to its 300 g departments.
+test_that("parts meeting the department test over the stay days print their rows", {
+  x <- make_row_test_ds(1:13,
+                        birth_weights = c(rep(700L, 5), rep(1200L, 5), rep(300L, 3)),
+                        days = c(40L, 35L, 30L, 25L, 20L,
+                                 40L, 35L, 30L, 25L, 20L,
+                                 30L, 20L, 10L))
+  counts <- neoipcr:::.counts_withheld_decisions(x, "birth_weight")
+  expect_equal(unname(as.logical(counts)), c(FALSE, FALSE))
+  decisions <- neoipcr:::.row_withheld_decisions(
+    x, "birth_weight", "patient_days", counts)
+  expect_equal(unname(as.logical(decisions)), c(FALSE, FALSE))
+})
+
+test_that("a part holding more than half the stay days withholds its rows", {
+  # The first 500–999 g department holds 80 of the part's 115 days, so the
+  # part fails the pooled rule although its 5 departments reach the count
+  # and the 10% term; its side over the rest's 60 days meets it again.
+  x <- make_row_test_ds(1:13,
+                        birth_weights = c(rep(700L, 5), rep(1200L, 5), rep(300L, 3)),
+                        days = c(80L, 10L, 10L, 10L, 5L,
+                                 40L, 35L, 30L, 25L, 20L,
+                                 30L, 20L, 10L))
+  counts <- neoipcr:::.counts_withheld_decisions(x, "birth_weight")
+  decisions <- neoipcr:::.row_withheld_decisions(
+    x, "birth_weight", "patient_days", counts)
+  expect_equal(unname(as.logical(decisions)), c(TRUE, FALSE))
+})
+
+test_that("a part whose departments beyond the two largest fall short of 10% withholds its rows", {
+  # The part's days 40, 39, 1, 1, 1: the largest 40 stands below half of the
+  # total 82, but the 3 days beyond the two largest fall short of 10% of it —
+  # the p% term alone withholds this part.
+  x <- make_row_test_ds(1:13,
+                        birth_weights = c(rep(700L, 5), rep(1200L, 5), rep(300L, 3)),
+                        days = c(40L, 39L, 1L, 1L, 1L,
+                                 40L, 35L, 30L, 25L, 20L,
+                                 30L, 20L, 10L))
+  counts <- neoipcr:::.counts_withheld_decisions(x, "birth_weight")
+  decisions <- neoipcr:::.row_withheld_decisions(
+    x, "birth_weight", "patient_days", counts)
+  expect_equal(unname(as.logical(decisions)), c(TRUE, FALSE))
+})
+
+test_that("the row rule takes the report with which they would meet it, not the one with smaller days", {
+  # The rest's 60 days against its 20 hold more than half on their own; the
+  # 1000–1499 g part has the smaller 19 days, but joining it leaves the side
+  # on 99 days, where its 60-day department still holds more than half — only
+  # the 150 days of 500–999 g carry the side over the rule, so the choice
+  # falls on the larger denominator.
+  x <- make_row_test_ds(1:13,
+                        birth_weights = c(rep(700L, 5), rep(1200L, 5), rep(300L, 3)),
+                        days = c(40L, 35L, 30L, 25L, 20L,
+                                 5L, 4L, 4L, 3L, 3L,
+                                 60L, 10L, 10L))
+  counts <- neoipcr:::.counts_withheld_decisions(x, "birth_weight")
+  decisions <- neoipcr:::.row_withheld_decisions(
+    x, "birth_weight", "patient_days", counts)
+  expect_equal(unname(as.logical(decisions)), c(TRUE, FALSE))
+})
+
+test_that("when no single report would meet it, the rule withholds reports on until the days meet it", {
+  # Neither part's 40 days meet the rule beside the rest's 90, which hold
+  # more than half on their own: the tie of the two denominators falls on
+  # 500–999 g by the order of the report table, the side still fails, and
+  # the rule goes on to withhold 1000–1499 g, whose 40 days with the other
+  # 130 meet it.
+  x <- make_row_test_ds(1:13,
+                        birth_weights = c(rep(700L, 5), rep(1200L, 5), rep(300L, 3)),
+                        days = c(18L, 16L, 2L, 2L, 2L,
+                                 19L, 9L, 5L, 4L, 3L,
+                                 70L, 10L, 10L))
+  counts <- neoipcr:::.counts_withheld_decisions(x, "birth_weight")
+  decisions <- neoipcr:::.row_withheld_decisions(
+    x, "birth_weight", "patient_days", counts)
+  expect_equal(unname(as.logical(decisions)), c(TRUE, TRUE))
+})
+
+test_that("a row tie falls on the first part of the report table", {
+  # The rest's 30 and 20 days stand in only two departments and fall to the
+  # rule, and either part's 40 days complete it again: both stand before the
+  # choice with equal days, the tie falls on 500–999 g by the order of the
+  # report table, and the 1000–1499 g report keeps printing its rows.
+  x <- make_row_test_ds(1:13,
+                        birth_weights = c(rep(700L, 5), rep(1200L, 5), rep(300L, 3)),
+                        days = c(18L, 16L, 2L, 2L, 2L,
+                                 14L, 10L, 6L, 5L, 5L,
+                                 30L, 20L, 0L))
+  counts <- neoipcr:::.counts_withheld_decisions(x, "birth_weight")
+  expect_equal(unname(as.logical(counts)), c(FALSE, FALSE))
+  decisions <- neoipcr:::.row_withheld_decisions(
+    x, "birth_weight", "patient_days", counts)
+  expect_equal(unname(as.logical(decisions)), c(TRUE, FALSE))
+})
+
+test_that("withheld counts mark the report the row rule would not pick first", {
+  # Two rest departments with six and two patient records bring the counts'
+  # rule down on 500–999 g, the smaller of the two reports that would meet
+  # it; the row rule alone would rather take the 1000–1499 g report with its
+  # 26 days against the other's 46, so only the counts' carry marks 500–999
+  # g's rows here and leaves the other report printing them.
+  x <- make_row_test_ds(
+    1:12,
+    birth_weights = c(rep(700L, 5), rep(1200L, 5), rep(300L, 2)),
+    days = c(10L, 0L, 10L, 0L, 10L, 8L, 8L,
+             6L, 0L, 0L, 6L, 0L, 0L, 5L, 0L, 5L, 0L, 4L, 0L,
+             5L, 0L, 0L, 0L, 0L, 0L, 4L, 0L),
+    patients_per_department = c(2L, 2L, 1L, 1L, 1L,
+                                3L, 3L, 2L, 2L, 2L,
+                                6L, 2L))
+  counts <- neoipcr:::.counts_withheld_decisions(x, "birth_weight")
+  expect_equal(unname(as.logical(counts)), c(TRUE, FALSE))
+  decisions <- neoipcr:::.row_withheld_decisions(
+    x, "birth_weight", "patient_days", counts)
+  expect_equal(unname(as.logical(decisions)), c(TRUE, FALSE))
+})
+
+test_that("the withheld side counts a department the reports share once", {
+  # Department 1 holds 20 stay days in 500–999 g, 20 in 1000–1499 g, and 20 in
+  # the rest; its patients give every part the report a narrowed import needs,
+  # while the dayless patients elsewhere hold the counts' rule. 500–999 g
+  # joins its 20 days with the rest's into one department of 40 days beside
+  # 10, two departments short of the pooled rule; with 1000–1499 g withheld
+  # too, the joined department's 60 days hold more than half of the side, so
+  # both reports withhold their rows. Were the shared department's two sides
+  # of the day read as two departments, the side would meet the rule at three
+  # and leave 1000–1499 g printing its rows.
+  x <- make_row_test_ds(
+    1:11,
+    birth_weights = c(700L, 1200L, 300L, 300L,
+                      1200L, 1200L, 1200L, 700L, 700L, 700L, 700L,
+                      1200L, 300L),
+    days = c(20L, 20L, 20L, 10L,
+             12L, 12L, 10L, 0L, 0L, 0L, 0L,
+             0L, 0L),
+    patients_per_department = c(3L, rep(1L, 10L)))
+  counts <- neoipcr:::.counts_withheld_decisions(x, "birth_weight")
+  expect_equal(unname(as.logical(counts)), c(FALSE, FALSE))
+  decisions <- neoipcr:::.row_withheld_decisions(
+    x, "birth_weight", "patient_days", counts)
+  expect_equal(unname(as.logical(decisions)), c(TRUE, TRUE))
+})
+
+test_that("a part without a single day of the row is no withheld row and no candidate", {
+  # The 1000–1499 g departments contribute patients but no stay days: the
+  # half term fails 500–999 g alone, and the part with no day of the row is
+  # neither forced by it nor chosen — it shows no department's figures.
+  x <- make_row_test_ds(1:13,
+                        birth_weights = c(rep(700L, 5), rep(1200L, 5), rep(300L, 3)),
+                        days = c(80L, 10L, 10L, 10L, 5L,
+                                 0L, 0L, 0L, 0L, 0L,
+                                 0L, 0L, 0L))
+  counts <- neoipcr:::.counts_withheld_decisions(x, "birth_weight")
+  decisions <- neoipcr:::.row_withheld_decisions(
+    x, "birth_weight", "patient_days", counts)
+  expect_equal(unname(as.logical(decisions)), c(TRUE, FALSE))
+})
+
+test_that("withheld counts carry the rows over patient-days", {
+  # Only two departments stand in the rest, so the counts' rule falls on
+  # 500–999 g by the table order; its own row test passed, yet its days
+  # stand with the parts that print no row, and the side meets the rule.
+  x <- make_row_test_ds(1:12,
+                        birth_weights = c(rep(700L, 5), rep(1200L, 5), rep(300L, 2)),
+                        days = c(40L, 35L, 30L, 25L, 20L,
+                                 40L, 35L, 30L, 25L, 20L,
+                                 6L, 5L))
+  counts <- neoipcr:::.counts_withheld_decisions(x, "birth_weight")
+  expect_equal(unname(as.logical(counts)), c(TRUE, FALSE))
+  decisions <- neoipcr:::.row_withheld_decisions(
+    x, "birth_weight", "patient_days", counts)
+  expect_equal(unname(as.logical(decisions)), c(TRUE, FALSE))
+})
+
+test_that("a report whose counts fell to the rule is never the only one withholding the rows", {
+  # Two rest departments bring the counts' rule down on 500–999 g by the table
+  # order, and its stay days alone meet the row rule — yet 1000–1499 g has a
+  # denominator of the row too, and the empty rest prints nothing beside it:
+  # a withheld report is never the only part not printing the row where
+  # another part has a denominator of it, so 1000–1499 g withholds beside it
+  # and the two parts' 300 days meet the rule together.
+  x <- make_row_test_ds(1:12,
+                        birth_weights = c(rep(700L, 5), rep(1200L, 5), rep(300L, 2)),
+                        days = c(40L, 35L, 30L, 25L, 20L,
+                                 40L, 35L, 30L, 25L, 20L,
+                                 0L, 0L))
+  counts <- neoipcr:::.counts_withheld_decisions(x, "birth_weight")
+  expect_equal(unname(as.logical(counts)), c(TRUE, FALSE))
+  decisions <- neoipcr:::.row_withheld_decisions(
+    x, "birth_weight", "patient_days", counts)
+  expect_equal(unname(as.logical(decisions)), c(TRUE, TRUE))
+})
+
+test_that("each division's rows are decided on their own denominators", {
+  # One import, every gestational age 30+0 weeks: the birth-weight division
+  # prints its rows on a rest of 3 departments meeting the rule, while the
+  # gestational-age division has no rest at all, falls on its 28–31 weeks
+  # with its counts, and withholds its rows with them.
+  x <- make_row_test_ds(1:13,
+                        birth_weights = c(rep(700L, 5), rep(1200L, 5), rep(300L, 3)),
+                        days = c(40L, 35L, 30L, 25L, 20L,
+                                 40L, 35L, 30L, 25L, 20L,
+                                 30L, 20L, 10L))
+  bw_counts <- neoipcr:::.counts_withheld_decisions(x, "birth_weight")
+  expect_equal(unname(as.logical(neoipcr:::.row_withheld_decisions(
+    x, "birth_weight", "patient_days", bw_counts))), c(FALSE, FALSE))
+  ga_counts <- neoipcr:::.counts_withheld_decisions(x, "gestational_age")
+  expect_equal(unname(as.logical(ga_counts)), c(TRUE, TRUE))
+  expect_equal(unname(as.logical(neoipcr:::.row_withheld_decisions(
+    x, "gestational_age", "patient_days", ga_counts))), c(TRUE, TRUE))
+})
+
+# The subtraction read on the row rule: the overall report's row less the
+# printed parts' gives back the non-printing side, so that side may never
+# stand short of the pooled rule while a report with a denominator of the row
+# still prints it — the leak the rule exists to close. Checked over two
+# illustrative fixtures and twenty-five random day tables.
+test_that("the withheld side meets the rule, shows no department's figures, or the reports with a denominator are spent", {
+  fixtures <- list(
+    make_row_test_ds(1:13,
+                     birth_weights = c(rep(700L, 5), rep(1200L, 5), rep(300L, 3)),
+                     days = c(40L, 35L, 30L, 25L, 20L, 40L, 35L, 30L, 25L, 20L,
+                              30L, 20L, 10L)),
+    make_row_test_ds(1:13,
+                     birth_weights = c(rep(700L, 5), rep(1200L, 5), rep(300L, 3)),
+                     days = c(18L, 16L, 2L, 2L, 2L, 19L, 9L, 5L, 4L, 3L,
+                              70L, 10L, 10L)))
+  withr::local_seed(20261210L)
+  for (i in seq_len(25L))
+    fixtures[[length(fixtures) + 1L]] <- make_row_test_ds(
+      1:13,
+      birth_weights = c(rep(700L, 5), rep(1200L, 5), rep(300L, 3)),
+      days = sample(0:90L, 13L, replace = TRUE))
+  for (x in fixtures) {
+    counts <- neoipcr:::.counts_withheld_decisions(x, "birth_weight")
+    decisions <- neoipcr:::.row_withheld_decisions(
+      x, "birth_weight", "patient_days", counts)
+    den <- neoipcr:::.division_denominators(x, "birth_weight")
+    side <- den$patient_days[den$part == "rest"]
+    for (name in names(decisions))
+      if (decisions[[name]])
+        side <- c(side, den$patient_days[den$part == name])
+    side <- side[side > 0]
+    printing <- vapply(neoipcr:::.division_names("birth_weight"),
+                       function(name) sum(den$patient_days[den$part == name]),
+                       numeric(1)) > 0 &
+       !decisions[neoipcr:::.division_names("birth_weight")]
+    # A side with no day of the row shows no department's figures, which the
+    # zero-denominator sentence of §13.11.2 holds of a part's row alike.
+    expect_true(length(side) == 0L ||
+                neoipcr:::.passes_department_test(side) ||
+                !any(printing))
+  }
+})

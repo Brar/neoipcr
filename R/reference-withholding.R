@@ -323,33 +323,30 @@
 }
 
 # The choice the joint rules of API-DESIGN.md §13.11.2 share: the parts that
-# print the quantity are given as already withheld, the rest always among
-# them, and they must together have 3 departments contributing the records
-# that stand for the denominator. Where they do not, a further per-class
-# report withholds it too — the one with the fewest records among those with
-# which they would meet the rule, or, where none would, the one with the
-# fewest records, ties going by the order of the report table — until they
-# meet it or every per-class report with records withholds. A part without
-# records is no candidate: it shows no department's figures and forces no
-# other part.
-.joint_rule_choice <- function(parts, withheld, records_of, departments_of) {
-  side <- departments_of("rest")
-  for (name in parts)
-    if (withheld[[name]])
-      side <- union(side, departments_of(name))
-  repeat {
-    if (length(unique(side)) >= 3L)
-      break
-    candidates <- parts[!withheld & vapply(parts, records_of, numeric(1)) > 0]
+# already withhold the quantity are given, the rest always among them, and
+# `complete_of` judges whether the side of the rest and the withheld parts
+# is complete — for the counts and the figures, 3 departments standing on
+# the records that represent it; for a row, its denominator meeting the
+# pooled rule and no withheld report being the only part not printing while
+# another has a denominator of the row. Where it is not, a further per-class
+# report withholds too — the one with the smallest rank among those with
+# which the side would complete, or, where none would, the one with the
+# smallest rank, ties going by the order of the report table — until the
+# side completes or every per-class report with a denominator withholds. A
+# part whose rank is 0 is no candidate: it shows no department's figures and
+# forces no other part.
+.joint_rule_choice <- function(parts, withheld, rank_of, complete_of) {
+  meets <- function(extra)
+    complete_of(c(names(withheld)[withheld], extra))
+  while (!meets(character(0))) {
+    candidates <- parts[!withheld &
+                           vapply(parts, rank_of, numeric(1)) > 0]
     if (length(candidates) == 0L)
       break
-    meeting <- candidates[vapply(candidates, function(name)
-      length(union(side, departments_of(name))) >= 3L, logical(1))]
+    meeting <- candidates[vapply(candidates, meets, logical(1))]
     pool <- if (length(meeting)) meeting else candidates
-    ranked <- pool[order(vapply(pool, records_of, numeric(1)))]
-    choice <- ranked[1]
+    choice <- pool[order(vapply(pool, rank_of, numeric(1)))][1]
     withheld[[choice]] <- TRUE
-    side <- union(side, departments_of(choice))
   }
   withheld
 }
@@ -364,11 +361,14 @@
   parts <- .division_names(division)
   den <- .division_denominators(x, division)
   withheld <- !.division_publication(x, division)
+  departments_of <- function(part)
+    den$enrollment_department_key[den$part == part & den$n_patients > 0]
   .joint_rule_choice(
     parts, withheld,
     function(part) sum(den$n_patients[den$part == part]),
-    function(part) den$enrollment_department_key[den$part == part &
-                                                   den$n_patients > 0])
+    function(withheld_names)
+      length(unique(c(departments_of("rest"),
+                      unlist(lapply(withheld_names, departments_of))))) >= 3L)
 }
 
 # The denominators one case-mix figure of a division stands on: the
@@ -416,5 +416,58 @@
       withheld[[name]] <- TRUE
   .joint_rule_choice(
     parts, withheld,
-    function(part) sum(den$n_patients[den$part == part]), departments_of)
+    function(part) sum(den$n_patients[den$part == part]),
+    function(withheld_names)
+      length(unique(c(departments_of("rest"),
+                      unlist(lapply(withheld_names, departments_of))))) >= 3L)
+}
+
+# The row rule of API-DESIGN.md §13.11.2 for one division and the
+# patient-days denominator: a part prints a row only where its departments
+# meet the pooled rule of §13.10.4 over the row's denominator — at least 3
+# departments, none holding more than half of it, and those beyond the two
+# largest together at least 10% of the largest one's — and a report whose
+# overview counts are withheld prints no row over patient-days either, since
+# a row's count and rate give that denominator back. The parts that print no
+# row, the rest always among them, must meet the same rule over their share
+# of the denominator together, and a report that withholds a row is never
+# the only part not printing it while another part has a denominator of it;
+# where either fails, the choice runs over the reports that still print it,
+# the row's own denominator standing for the rank. A part without a single
+# day of the row is neither a non-printer nor a candidate: it shows no
+# department's figures and forces no other part, and the report that alone
+# has a denominator of a row withholds it alone.
+.row_withheld_decisions <- function(x, division, quantity, counts_withheld) {
+  if (!identical(quantity, "patient_days"))
+    rlang::abort(gettextf(
+      "There is no row denominator named %s.", paste0("`", quantity, "`")))
+  parts <- .division_names(division)
+  den <- .division_denominators(x, division)
+  withheld <- !.division_publication(x, division) | counts_withheld[parts]
+  departments_of <- function(part) {
+    rows <- den$part == part & den[[quantity]] > 0
+    stats::setNames(as.numeric(den[[quantity]][rows]),
+                    den$enrollment_department_key[rows])
+  }
+  for (name in parts) {
+    own <- departments_of(name)
+    if (length(own) > 0L && !.passes_department_test(own))
+      withheld[[name]] <- TRUE
+  }
+  with_days <- parts[vapply(parts, function(part)
+    sum(den[[quantity]][den$part == part]) > 0, numeric(1)) > 0]
+  .joint_rule_choice(
+    parts, withheld,
+    function(part) sum(den[[quantity]][den$part == part]),
+    function(withheld_names) {
+      side <- unlist(c(lapply(c("rest", withheld_names), departments_of)))
+      if (length(side) == 0L)
+        return(FALSE)
+      totals <- tapply(side, names(side), sum)
+      if (!.passes_department_test(totals))
+        return(FALSE)
+      !(length(intersect(with_days, withheld_names)) == 1L &&
+          length(with_days) > 1L &&
+          length(departments_of("rest")) == 0L)
+    })
 }
