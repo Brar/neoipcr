@@ -1836,7 +1836,7 @@ make_resistance_multipatient_test_ds <- function() {
     patient_keys   = 1:5,
     department_key = c(1L, 1L, 2L, 2L, 3L))
 
-  # Stays 1, 3 and 5 — one to a department — each carry the sepsis on top of
+  # Stays 1, 3, and 5 — one to a department — each carry the sepsis on top of
   # the admission and surveillance-end pair. Every event of a stay stands in
   # that stay's unit, as the import records it.
   department_of <- rep(c(1L, 1L, 2L, 2L, 3L), times = c(3L, 2L, 3L, 2L, 3L))

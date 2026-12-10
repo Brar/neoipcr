@@ -652,9 +652,11 @@ calculate_department_data <- function(x, use_cache = TRUE) {
 #'  Report the reference's contributors without their patients where it
 #'  withholds their number; only a reference dataset has the slot, so the
 #'  others contribute no entry, and it serializes to `[]` where no dataset
-#'  contributes one. `not_comparable` holds one row per table and
-#'  dataset not joined: `table`, the table's slot, and `dataset`, the dataset's
-#'  name.
+#'  contributes one. A dataset carrying either its marks or its contributors
+#'  must be named: the call refuses an unnamed one, whose entry would ride
+#'  under the empty name no reader can retrieve. `not_comparable` holds one
+#'  row per table and dataset not joined: `table`, the table's slot, and
+#'  `dataset`, the dataset's name.
 #' @export
 get_benchmark_data <- function(...) {
   x <- list(...)
@@ -737,6 +739,21 @@ get_benchmark_data <- function(...) {
     # `withheld` slot carries `NULL` there; both that and an empty index add no
     # entry, as the return value's documentation says, since a file on disk
     # outlives the code that wrote it.
+    # A dataset's withheld marks and contributors ride under its name, so an
+    # unnamed dataset carrying either would be filed under the empty name,
+    # which no reader can retrieve: `[[""]]` reads back `NULL` whatever it
+    # holds. The call refuses one rather than carry marks whose blanking and
+    # check would never reach them; an unnamed dataset carrying neither slot
+    # stays allowed, its columns taking no suffix.
+    if (ds_name == "" &&
+        ((!is.null(ds[["withheld"]]) && nrow(ds[["withheld"]]) > 0L) ||
+         (!is.null(ds[["table_contributors"]]) &&
+          nrow(ds[["table_contributors"]]) > 0L)))
+      rlang::abort(
+        gettext(
+          "A dataset carrying withheld marks or contributors must be named: the benchmark carries them under the dataset's name, and the empty name hides them from every reader."),
+        class = "neoipcr_unnamed_benchmark_dataset")
+
     withheld <- ds[["withheld"]]
     if (!is.null(withheld) && nrow(withheld) > 0L)
       output$withheld[[ds_name]] <- withheld
@@ -752,11 +769,12 @@ get_benchmark_data <- function(...) {
     # Partner Report the reference's contributors without their patients where
     # it withholds their number. They join no table — a number of contributors
     # is a count, not a figure to compare across datasets — so the entry is
-    # carried as it stands, and only the reference dataset has one. The
-    # masking and the check over the merged tables below reach this carried
-    # frame under the dataset's name too, over what the blanking above left:
-    # a backstop for a blanking miss, so a stale frame, computed before the
-    # marks were set, leaves figureless all the same.
+    # carried as it stands, and only the reference dataset has one. A stale
+    # frame — one computed before the marks were set — is blanked by the
+    # blanking above, which reads the slot at the carry; the masking and the
+    # check over the merged tables below reach this carried frame under the
+    # dataset's name as a guard against a miss of that blanking, not as the
+    # handler of a stale frame.
     contributors <- ds[["table_contributors"]]
     if (!is.null(contributors) && nrow(contributors) > 0L)
       output$table_contributors[[ds_name]] <- contributors
@@ -1485,7 +1503,7 @@ get_benchmark_data <- function(...) {
         rlang::abort(
           c(gettextf("The benchmark still holds a value for the withheld coordinate %s.",
                      paste0("`", cell$table, "`")),
-            "i" = gettext("The join filled a blanked withheld cell; it must stay missing.")),
+            "i" = gettext("The carried contributors frame still holds a marked count; it must stay missing.")),
           class = "neoipcr_withheld_value")
       next
     }

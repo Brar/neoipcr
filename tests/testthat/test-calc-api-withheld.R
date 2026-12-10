@@ -204,6 +204,20 @@ test_that("get_benchmark_data carries each dataset's withheld coordinates under 
     benchmark$withheld$ref, "birth_weight_figure", part = "density"))
 })
 
+test_that("the benchmark refuses an unnamed dataset that carries withheld marks", {
+  # An unnamed dataset's marks ride under the empty name, which reads back
+  # as nothing: neither the blanking before a join nor the check after it
+  # finds them, and a report cannot tell the dataset's cells from another's.
+  # The call refuses the dataset.
+  ds <- make_calc_test_ds()
+  own <- withhold_cells(
+    calculate_department_data(ds, use_cache = FALSE),
+    "n_patients", part = "total")
+  expect_error(
+    suppressWarnings(get_benchmark_data(own)),
+    class = "neoipcr_unnamed_benchmark_dataset")
+})
+
 test_that("a dataset without a withheld index contributes no withheld entry to the benchmark", {
   ds <- make_calc_test_ds()
   own <- calculate_department_data(ds, use_cache = FALSE)

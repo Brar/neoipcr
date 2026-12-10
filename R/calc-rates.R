@@ -927,33 +927,42 @@ get_secondary_bsi_rates <- function(x, group_cols = NULL, use_cache = TRUE) {
 
   # The device-associated table pools over device-days, not patient-days:
   # its rows divide the days of the five devices, so only a department or
-  # patient with device-days of some device stands in one. This count reads
-  # each column on its own: the roll-up keeps a group's blank day counts,
-  # so a stay's blank in one device count hides only that count, and the
-  # stay stands on its known days of the others — which are the rows it can
-  # stand under, a blanked roll-up taking its device's pooled figure from
-  # the table.
-  device <- time[which(rowSums(time[c("cvc_days", "pvc_days", "vs_days",
-                                       "inv_days", "niv_days")],
-                            na.rm = TRUE) > 0L),
-                 , drop = FALSE]
+  # patient with device-days of some device stands in one. The builder pools
+  # each device over the departments' risk time, so one blank anywhere in a
+  # column takes its pooled figure table-wide — that device's row, and the
+  # ventilator total with it, which the import computes from its
+  # components — while the other devices' rows stand. The count therefore
+  # leaves out the columns whose pooled total is `NA`, read as the builder
+  # reads it: the roll-up's `NA` reaches a column exactly where a
+  # department's total is `NA`. A stay stands wherever its known days fall
+  # in a column whose figure stands; days of a device without a figure are
+  # nowhere a positive denominator, and its only such days leave the count
+  # with the device.
+  device_cols <- c("cvc_days", "pvc_days", "vs_days", "inv_days", "niv_days")
+  device_cols <- device_cols[!is.na(colSums(time[device_cols]))]
+  device <- time[which(rowSums(time[device_cols], na.rm = TRUE) > 0L),
+                  , drop = FALSE]
   device_departments <- unique(device$enrollment_department_key)
   n_device_patients <- length(unique(device$patient_key))
 
   # The antibiotic-utilization table's share rows divide the patients with
   # a substance entry, however long their stays, so a receiving patient
   # contributes even without a single counted day. §13.1.6 counts over the
-  # table's rows. Its rows are built from the entries and the substance
-  # metadata alone and divide the patients the entries reach through the
-  # stay chain, which an entry outliving its chain never reaches; where no
-  # patient is reached — the plain case being a dataset with no entry,
-  # whose table has no row at all — no row states a positive denominator,
-  # and a table stating no positive denominator states no contributor
-  # anywhere, as the infectious-agent tables do.
+  # table's rows. Those rows come from the entries joined with the substance
+  # metadata and read no patient-days — the builder's own ATC5 level, which
+  # has a row exactly where the table has one — so an entry outliving its
+  # stay chain still leaves rate rows over the dataset's patient-days. The
+  # entry reads 0 and 0 only where the table has no row at all, the plain
+  # case being a dataset with no entry; where entries stand yet reach no
+  # patient, the union below gives the rate rows their contributors, the
+  # counted patient-day departments and patients, the empty receiving frame
+  # adding nothing.
   receiving <- get_substance_receiving_patients(
     x, level = "substance", group_cols = "enrollment_department_key",
     use_cache = use_cache)
-  if (nrow(receiving) == 0L) {
+  table_rows <- summarise_substance_days(
+    x, level = "atc5", use_cache = use_cache)
+  if (nrow(table_rows) == 0L) {
     n_util_departments <- 0L
     n_util_patients <- 0L
   } else {

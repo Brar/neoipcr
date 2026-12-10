@@ -36,9 +36,11 @@ unjoined and with their withholding marks, since §13.11.2 gives a Partner
 Report the reference's contributors without their patients where it
 withholds their number; only a reference dataset has the slot, so the
 others contribute no entry, and it serializes to \verb{[]} where no dataset
-contributes one. \code{not_comparable} holds one row per table and
-dataset not joined: \code{table}, the table's slot, and \code{dataset}, the dataset's
-name.
+contributes one. A dataset carrying either its marks or its contributors
+must be named: the call refuses an unnamed one, whose entry would ride
+under the empty name no reader can retrieve. \code{not_comparable} holds one
+row per table and dataset not joined: \code{table}, the table's slot, and
+\code{dataset}, the dataset's name.
 }
 \description{
 Creates a NeoIPC benchmark data set from department report datasets and a
