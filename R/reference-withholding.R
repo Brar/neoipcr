@@ -281,10 +281,15 @@ day_denominator_columns <- c("patient_days", "vs_days",
 # enrollment's department, the same call the §13.2 overview and every
 # per-department table stand on — the stay days and the days of the devices,
 # the ventilatory support, and the exposure factors the exposure tables count.
-# A department whose every stay stands open at the cut-off has no risk-time
-# row and reads as no day of any of them, as the rate tables join it
-# (R/calc-rates.R:170-171) — the withholding protects what those tables print,
-# so it reads the same denominators.
+# Each is read as the table that prints its rows reads it, which the
+# withholding protects: a department whose every stay stands open at the
+# cut-off has no risk-time row, and its stay days read as 0 as the rate
+# tables join them (R/calc-rates.R:170-171), while the device, support, and
+# factor days stand as they are — `get_dev_ass_incidence_density_rates()`
+# and `get_usage_density_rate_table()` keep a missing or blank day as none,
+# which prints no figure; only the exposed-patients table reads known days
+# over blanks, and it reads them from `get_patient_exposure_days()`, not
+# here.
 .denominators_by_department <- function(x) {
   pop <- get_risk_population(x, group_cols = "enrollment_department_key")
   rt <- get_risk_time(x, group_cols = "enrollment_department_key")
@@ -292,9 +297,7 @@ day_denominator_columns <- c("patient_days", "vs_days",
     pop,
     rt[, c("enrollment_department_key", day_denominator_columns)],
     by = "enrollment_department_key") |>
-    dplyr::mutate(dplyr::across(
-      tidyselect::all_of(day_denominator_columns),
-      ~ dplyr::coalesce(.x, 0L)))
+    dplyr::mutate(patient_days = dplyr::coalesce(.data$patient_days, 0L))
 }
 
 # The denominators the joint rule of API-DESIGN.md §13.11.2 decides a division
@@ -302,8 +305,10 @@ day_denominator_columns <- c("patient_days", "vs_days",
 # part is the whole-range import narrowed to the part's bounds on a fresh
 # cache; the rest is, per department, the whole range less its two parts, so
 # unrecorded birth weights and gestational ages fall into it by construction.
-# Nothing here prints — it is the ground the rule reads to decide what the
-# reports of the division may print.
+# A part that holds no row for a department subtracts no day; where the
+# whole shows no day of one of the unit counts, the rest shows none either,
+# as on the report of the whole range. Nothing here prints — it is the
+# ground the rule reads to decide what the reports of the division may print.
 .division_denominators <- function(x, division) {
   parts <- .division_names(division)
   per_part <- lapply(parts, function(name)

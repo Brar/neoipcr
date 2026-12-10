@@ -1041,16 +1041,41 @@ test_that("the division denominators carry the exposure day counts", {
                    whole[[column]][whole$enrollment_department_key == dept])
 })
 
-test_that("a department of open stays reads as no day of any denominator", {
-  # Departments 11–13 hold patients but no surveillance end event, so every
-  # risk-time day count — not only the stay days — reads 0 for them, as the
-  # rate tables join them.
+test_that("a department of open stays reads its stay days as 0 and its unit days as none", {
+  # Departments 11–13 hold patients but no surveillance end event: the rate
+  # tables join their stay days at 0 (R/calc-rates.R:170-171), while the
+  # device and usage tables show no figure at all for them — so their stay
+  # days read 0 and every unit day count stands at none.
   x <- make_row_test_ds(1:13,
                         birth_weights = c(rep(700L, 5), rep(1200L, 5), rep(300L, 3)),
                         open_departments = 11:13)
   den <- neoipcr:::.division_denominators(x, "birth_weight")
-  for (column in neoipcr:::day_denominator_columns)
-    expect_identical(den[[column]][den$enrollment_department_key == 11L], 0L)
+  rest_11 <- den[den$part == "rest" & den$enrollment_department_key == 11L, ]
+  expect_identical(rest_11$patient_days, 0L)
+  for (column in neoipcr:::day_denominator_columns[-1L])
+    expect_true(is.na(rest_11[[column]]))
+})
+
+test_that("a blank unit day field leaves the department without a figure, as the device table prints it", {
+  # Department 1's 1200 g stay leaves cvc_days blank, and get_risk_time()
+  # sums without na.rm: its CVC total is none, so the part 1000–1499 g and
+  # the rest show none with it, as the device table would print no CVC
+  # figure for department 1 over the whole range; its stay days and the
+  # known 8 days of the part 500–999 g stand.
+  x <- make_row_test_ds(1:3,
+                        birth_weights = c(700L, 1200L, 300L, 300L),
+                        days = rep(10L, 4L),
+                        patients_per_department = c(2L, 1L, 1L),
+                        end_data_overrides = list(
+                          cvc_days = c(8L, NA_integer_, 0L, 0L)))
+  den <- neoipcr:::.division_denominators(x, "birth_weight")
+  cvc <- function(dept, part)
+    den$cvc_days[den$enrollment_department_key == dept & den$part == part]
+  expect_identical(cvc(1L, "500–999 g"), 8L)
+  expect_true(is.na(cvc(1L, "1000–1499 g")))
+  expect_true(is.na(cvc(1L, "rest")))
+  expect_equal(sum(den$patient_days[den$enrollment_department_key == 1L]),
+               20L)
 })
 
 test_that("a shared department loses its exposure days part by part", {
