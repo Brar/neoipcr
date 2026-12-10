@@ -678,8 +678,9 @@ test_that("a gestational age carried only as a text still counts to the figure",
 # the days of its stay given, its gestational age 30+0 weeks by default;
 # `patients_per_department` raises the count, `days` then standing per stay; a
 # weight for every stay then places patients of one department in different
-# parts. The
-# 700 g departments stand in 500–999 g, the 1200 g ones in 1000–1499 g, and
+# parts, and `open_departments` leaves a department's patients with no
+# surveillance end event, hence no risk time. The 700 g departments stand in
+# 500–999 g, the 1200 g ones in 1000–1499 g, and
 # the 300 g ones in the birth-weight rest; three rest departments keep the
 # counts' rule met, so only the row rule decides what the parts withhold.
 make_row_test_ds <- function(departments,
@@ -687,7 +688,8 @@ make_row_test_ds <- function(departments,
                              days = rep(10L, length(departments)),
                              gest_texts = rep("30+0", length(departments)),
                              patients_per_department =
-                               rep(1L, length(departments))) {
+                               rep(1L, length(departments)),
+                             open_departments = integer(0)) {
   n <- sum(patients_per_department)
   patient_departments <- rep(departments, times = patients_per_department)
   stay_weights <-
@@ -714,12 +716,13 @@ make_row_test_ds <- function(departments,
     n = n, enrollment_keys = seq_len(n),
     patient_keys = seq_len(n),
     event_type_keys = rep("adm", n))
+  closed <- which(!patient_departments %in% open_departments)
   end_events <- make_test_events(
-    n = n, enrollment_keys = seq_len(n),
-    patient_keys = seq_len(n),
-    event_type_keys = rep("end", n))
-  end_events$event_key <- n + seq_len(n)
-  end_events$occurredAt <- as.Date("2024-01-15") + seq_len(n) - 1L
+    n = length(closed), enrollment_keys = closed,
+    patient_keys = closed,
+    event_type_keys = rep("end", length(closed)))
+  end_events$event_key <- n + seq_len(length(closed))
+  end_events$occurredAt <- as.Date("2024-01-15") + seq_len(length(closed)) - 1L
   all_events <- dplyr::bind_rows(adm_events, end_events)
   md <- read_test_metadata()
   md$departments <- make_test_metadata_departments(n = max(departments))
@@ -738,7 +741,7 @@ make_row_test_ds <- function(departments,
     events = all_events,
     admissionData = make_test_admission_data(adm_events$event_key),
     surveillanceEndData = make_test_surveillance_end_data(
-      end_events$event_key, patient_days = days),
+      end_events$event_key, patient_days = days[closed]),
     eventNotes = make_test_event_notes(all_events$event_key[1:2]))
 }
 
@@ -961,10 +964,46 @@ test_that("each division's rows are decided on their own denominators", {
     x, "gestational_age", "patient_days", ga_counts))), c(TRUE, TRUE))
 })
 
+test_that("a side with patients but no day of the row completes of itself", {
+  # The rest's three 300 g departments hold patients with 0 stay days, so the
+  # withheld side shows no department's figures; §13.11.2 says such a part
+  # makes no other part withhold it, so each part prints on its own test.
+  x <- make_row_test_ds(1:13,
+                        birth_weights = c(rep(700L, 5), rep(1200L, 5), rep(300L, 3)),
+                        days = c(40L, 35L, 30L, 25L, 20L,
+                                 40L, 35L, 30L, 25L, 20L,
+                                 0L, 0L, 0L))
+  counts <- neoipcr:::.counts_withheld_decisions(x, "birth_weight")
+  decisions <- neoipcr:::.row_withheld_decisions(
+    x, "birth_weight", "patient_days", counts)
+  expect_equal(unname(as.logical(decisions)), c(FALSE, FALSE))
+})
+
+test_that("a department of open stays reads as no day and withholds no other part", {
+  # Departments 11–13 carry patients but no surveillance end event, so
+  # get_risk_time() gives them no row and .denominators_by_department() reads
+  # them 0 patient-days, as the rate tables count them; the withheld side
+  # shows no figures and completes, so 500–999 g and 1000–1499 g keep printing.
+  x <- make_row_test_ds(1:13,
+                        birth_weights = c(rep(700L, 5), rep(1200L, 5), rep(300L, 3)),
+                        days = c(40L, 35L, 30L, 25L, 20L,
+                                 40L, 35L, 30L, 25L, 20L,
+                                 0L, 0L, 0L),
+                        open_departments = 11:13)
+  den <- neoipcr:::.division_denominators(x, "birth_weight")
+  rest_11 <- den$patient_days[den$part == "rest" &
+                                den$enrollment_department_key == 11L]
+  expect_equal(rest_11, 0)
+  counts <- neoipcr:::.counts_withheld_decisions(x, "birth_weight")
+  decisions <- neoipcr:::.row_withheld_decisions(
+    x, "birth_weight", "patient_days", counts)
+  expect_equal(unname(as.logical(decisions)), c(FALSE, FALSE))
+})
+
 # The subtraction read on the row rule: the overall report's row less the
 # printed parts' gives back the non-printing side, so that side may never
 # stand short of the pooled rule while a report with a denominator of the row
-# still prints it — the leak the rule exists to close. Checked over two
+# still prints it — the leak the rule exists to close. Checked over three
 # illustrative fixtures and twenty-five random day tables.
 test_that("the withheld side meets the rule, shows no department's figures, or the reports with a denominator are spent", {
   fixtures <- list(
@@ -975,7 +1014,11 @@ test_that("the withheld side meets the rule, shows no department's figures, or t
     make_row_test_ds(1:13,
                      birth_weights = c(rep(700L, 5), rep(1200L, 5), rep(300L, 3)),
                      days = c(18L, 16L, 2L, 2L, 2L, 19L, 9L, 5L, 4L, 3L,
-                              70L, 10L, 10L)))
+                              70L, 10L, 10L)),
+    make_row_test_ds(1:13,
+                     birth_weights = c(rep(700L, 5), rep(1200L, 5), rep(300L, 3)),
+                     days = c(40L, 35L, 30L, 25L, 20L, 40L, 35L, 30L, 25L, 20L,
+                              0L, 0L, 0L)))
   withr::local_seed(20261210L)
   for (i in seq_len(25L))
     fixtures[[length(fixtures) + 1L]] <- make_row_test_ds(

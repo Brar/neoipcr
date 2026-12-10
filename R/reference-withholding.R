@@ -271,14 +271,18 @@
 # The per-department denominators of a dataset as the table builders read
 # them: `get_risk_population()` and `get_risk_time()` grouped by the
 # enrollment's department, the same call the §13.2 overview and every
-# per-department table stand on.
+# per-department table stand on. A department whose every stay stands open at
+# the cut-off has no risk-time row and reads as no days, as the rate tables
+# join it (R/calc-rates.R:170-171) — the withholding protects what those
+# tables print, so it reads the same denominators.
 .denominators_by_department <- function(x) {
   pop <- get_risk_population(x, group_cols = "enrollment_department_key")
   rt <- get_risk_time(x, group_cols = "enrollment_department_key")
   dplyr::left_join(
     pop,
     rt[, c("enrollment_department_key", "patient_days")],
-    by = "enrollment_department_key")
+    by = "enrollment_department_key") |>
+    dplyr::mutate(patient_days = dplyr::coalesce(.data$patient_days, 0L))
 }
 
 # The denominators the joint rule of API-DESIGN.md §13.11.2 decides a division
@@ -327,8 +331,9 @@
 # `complete_of` judges whether the side of the rest and the withheld parts
 # is complete — for the counts and the figures, 3 departments standing on
 # the records that represent it; for a row, its denominator meeting the
-# pooled rule and no withheld report being the only part not printing while
-# another has a denominator of the row. Where it is not, a further per-class
+# pooled rule or the side holding no day at all, and no withheld report
+# being the only part not printing while another has a denominator of the
+# row. Where it is not, a further per-class
 # report withholds too — the one with the smallest rank among those with
 # which the side would complete, or, where none would, the one with the
 # smallest rank, ties going by the order of the report table — until the
@@ -435,8 +440,9 @@
 # where either fails, the choice runs over the reports that still print it,
 # the row's own denominator standing for the rank. A part without a single
 # day of the row is neither a non-printer nor a candidate: it shows no
-# department's figures and forces no other part, and the report that alone
-# has a denominator of a row withholds it alone.
+# department's figures and forces no other part, the report that alone has a
+# denominator of a row withholds it alone, and a side whose parts all hold no
+# day completes of itself.
 .row_withheld_decisions <- function(x, division, quantity, counts_withheld) {
   if (!identical(quantity, "patient_days"))
     rlang::abort(gettextf(
@@ -461,8 +467,11 @@
     function(part) sum(den[[quantity]][den$part == part]),
     function(withheld_names) {
       side <- unlist(c(lapply(c("rest", withheld_names), departments_of)))
+      # A side with no day of the row shows no department's figures, which
+      # §13.11.2's zero-denominator sentence holds of a part's row alike: it
+      # protects itself, and each part prints on its own test.
       if (length(side) == 0L)
-        return(FALSE)
+        return(TRUE)
       totals <- tapply(side, names(side), sum)
       if (!.passes_department_test(totals))
         return(FALSE)
