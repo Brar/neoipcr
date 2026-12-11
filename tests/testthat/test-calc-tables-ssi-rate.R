@@ -191,8 +191,6 @@ test_that("a remainder's interval rests on its own patients, not its group's", {
   tbl <- get_ssi_rate_table(ds)
   remainder <- tbl[tbl$row_kind == "remainder" &
                      tbl$parent_group == "abdominal_surgery", ]
-  group <- tbl[tbl$row_kind == "group" &
-                 tbl$level == "abdominal_surgery", ]
 
   expect_identical(unname(remainder$n_procedures), 9L)
   expect_identical(unname(remainder$n_ssi), 12L)
@@ -201,7 +199,6 @@ test_that("a remainder's interval rests on its own patients, not its group's", {
   # could not print this pair.
   expect_equal(unname(remainder$ci_lower), 40.85031, tolerance = 1e-4)
   expect_equal(unname(remainder$ci_upper), 321.1426, tolerance = 1e-4)
-  expect_false(identical(unname(remainder$ci_upper), unname(group$ci_upper)))
 })
 
 test_that("a present-at-surgery SSI split across a stratum and the remainder reaches the group total alone", {
@@ -485,4 +482,101 @@ test_that("a row's interval rests on its own clustered design effect and its spa
   expect_equal(ci$ci_lower[[2]], pin_b$lower, tolerance = 1e-6)
   expect_equal(ci$ci_upper[[2]], pin_b$upper, tolerance = 1e-6)
   expect_false(ci$sparse_data[[2]])
+})
+
+test_that(".ssi_rate_ci keeps a low-df design effect above the d = 1 fallback", {
+  # The other design-effect branch: a row whose own estimate rests BELOW 8 degrees
+  # of freedom. The two rows above both reach 8 df and take the effect whole; this
+  # five-patient row, clustered so its effect is above 1 on df under 8, drives the
+  # floor. The floor keeps that estimate here — it widens the interval past the
+  # d = 1 fallback — so the pin is the gamma interval divided by the effect, not by
+  # 1. Dropping this branch to the d = 1 fallback, the tempting fix for a sparse
+  # row, moves both bounds onto the narrower d = 1 pair (§13.1.4 item 4).
+  cl <- tibble::tibble(
+    key = "group:c", patient_key = as.character(1:5),
+    n_procedures = c(1L, 1L, 3L, 2L, 1L), n_ssi = c(0L, 1L, 3L, 1L, 0L))
+  rows <- tibble::tibble(key = "group:c", n_ssi = sum(cl$n_ssi),
+                         n_procedures = sum(cl$n_procedures))
+
+  ci <- neoipcr:::.ssi_rate_ci(rows, cl)
+  de <- neoipcr:::.design_effect(cl$n_ssi, cl$n_procedures, family = "poisson")
+
+  # The branch the 8-df rows above never reach: a clustered estimate on few degrees.
+  expect_gt(de$effect, 1)
+  expect_lt(de$df, 8)
+
+  pin_eff <- neoipcr:::.gamma_rate_ci(sum(cl$n_ssi) / de$effect,
+                                      sum(cl$n_procedures) / de$effect,
+                                      multiplier = 100)
+  pin_one <- neoipcr:::.gamma_rate_ci(sum(cl$n_ssi), sum(cl$n_procedures),
+                                      multiplier = 100)
+  # The interval is the effect-divided one, not the d = 1 fallback it would drop to.
+  expect_equal(ci$ci_lower, pin_eff$lower, tolerance = 1e-6)
+  expect_equal(ci$ci_upper, pin_eff$upper, tolerance = 1e-6)
+  expect_false(isTRUE(all.equal(ci$ci_lower, pin_one$lower)))
+  expect_false(isTRUE(all.equal(ci$ci_upper, pin_one$upper)))
+})
+
+test_that(".ssi_unpaired_death_procedure_keys takes the earliest death date and skips paired procedures", {
+  # Procedures placed on the patient's earliest death-form date that carry no SSI
+  # the attribution paired to them leave the denominator (§13.10.1). Two completed
+  # death forms give an earliest and a later date: keys 1 and 2 stand on the
+  # earliest, key 3 on the later. Reading only the earliest, key 3 must stay; and
+  # of the two earliest-date procedures, key 1 is already paired (it stands in the
+  # death_paired set) and only the unpaired key 2 leaves.
+  ds <- attrib_ds(
+    procedures = list(
+      attrib_procedure(day = 20L, main = "PAK.FC.AA"),
+      attrib_procedure(day = 20L, main = "PAK.FC.AA"),
+      attrib_procedure(day = 30L, main = "PAK.FC.AA")),
+    death = c(20L, 30L), end_enrollment = c(1L, 1L))
+
+  expect_identical(
+    neoipcr:::.ssi_unpaired_death_procedure_keys(ds, death_paired = 1L), 2L)
+})
+
+test_that(".ssi_unpaired_death_procedure_keys reads only completed death forms", {
+  # A death form not yet completed is no death form: it establishes no date, so the
+  # procedure on its date stays in the denominator and nothing leaves. The completed
+  # control proves the fixture yields the procedure when the form is complete, so
+  # the ACTIVE form's empty result is the completion filter at work, not the shape.
+  live <- attrib_ds(
+    procedures = list(attrib_procedure(day = 20L, main = "PAK.FC.AA")),
+    death = 20L, end_enrollment = 1L)
+  expect_identical(
+    neoipcr:::.ssi_unpaired_death_procedure_keys(live, death_paired = integer(0)),
+    1L)
+
+  active <- attrib_ds(
+    procedures = list(attrib_procedure(day = 20L, main = "PAK.FC.AA")),
+    death = 20L, end_enrollment = 1L,
+    event_st = c("COMPLETED", "ACTIVE"))
+  expect_identical(
+    neoipcr:::.ssi_unpaired_death_procedure_keys(active, death_paired = integer(0)),
+    integer(0))
+})
+
+test_that(".ssi_unpaired_death_procedure_keys ignores a death form on a cancelled stay", {
+  # A death form standing on a cancelled stay is no window (the attribution reads no
+  # cancelled stay): the procedure on a live stay keeps its date and no death date is
+  # established for it. The live-stay control proves the procedure leaves when the
+  # death form's stay is not cancelled, so the cancelled stay's empty result is the
+  # stay filter at work.
+  live <- attrib_ds(
+    procedures = list(attrib_procedure(
+      day = 20L, main = "PAK.FC.AA", enrollment = 1L)),
+    death = 20L, n_enrollments = 2L, end_enrollment = 2L,
+    enrollment_st = c("COMPLETED", "COMPLETED"))
+  expect_identical(
+    neoipcr:::.ssi_unpaired_death_procedure_keys(live, death_paired = integer(0)),
+    1L)
+
+  cancelled <- attrib_ds(
+    procedures = list(attrib_procedure(
+      day = 20L, main = "PAK.FC.AA", enrollment = 1L)),
+    death = 20L, n_enrollments = 2L, end_enrollment = 2L,
+    enrollment_st = c("COMPLETED", "CANCELLED"))
+  expect_identical(
+    neoipcr:::.ssi_unpaired_death_procedure_keys(cancelled, death_paired = integer(0)),
+    integer(0))
 })

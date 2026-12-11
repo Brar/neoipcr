@@ -1466,6 +1466,9 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
       if (is.na(n_procedures) || n_procedures == 0L || is.na(n_ssi))
         return(tibble::tibble(ci_lower = NA_real_, ci_upper = NA_real_,
                               sparse_data = TRUE))
+      # At 8 or more degrees of freedom the estimate is trusted whole, one below
+      # 1 included; below 8 it is too noisy to earn a narrowing past the d = 1
+      # fallback, so the floor keeps the interval no tighter than that fallback.
       d <- 1
       if (isTRUE(ok))
         d <- if (.df_below8(df)) max(1, effect) else effect
