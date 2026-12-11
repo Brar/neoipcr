@@ -477,6 +477,11 @@ test_that("a row's interval rests on its own clustered design effect and its spa
   expect_equal(ci$ci_lower[[1]], pin_a$lower, tolerance = 1e-6)
   expect_equal(ci$ci_upper[[1]], pin_a$upper, tolerance = 1e-6)
   expect_true(ci$sparse_data[[1]])
+  # The stored design effect is the divisor the interval was built on, not a
+  # constant: it equals the independently computed effect (here above 1), so a
+  # column that stopped carrying that value would go red, not just a bound.
+  expect_equal(ci$design_effect[[1]], de_a$effect, tolerance = 1e-9)
+  expect_gt(ci$design_effect[[1]], 1)
 
   de_b <- neoipcr:::.design_effect(b$n_ssi, b$n_procedures, family = "poisson")
   pin_b <- neoipcr:::.gamma_rate_ci(sum(b$n_ssi) / de_b$effect,

@@ -26,7 +26,13 @@ section above it for the next changes.
   one to which an SSI present at surgery is attributed, leave the rate with their
   SSI; what the rows lose this way stands in `n_present_at_surgery`, and the
   interval rests on the design effect of the row's SSIs clustering in the patients
-  with a positive denominator of the row, falling back to a design effect of 1.
+   with a positive denominator of the row, falling back to a design effect of 1.
+* `get_ref_ssi_rate_table()` adds the reference edition of that table: the same
+  rows and measures of the whole network, with the CR2 design effect each row's
+  interval rests on added in `design_effect` (§13.1.4 item 4) — `NA` where a row
+  holds no procedures, `1` where it holds procedures but none can be estimated,
+  the estimated effect elsewhere. `calculate_reference_data()` now carries it as
+  the `ssi_rate_table` slot of the reference dataset.
 * The upper bound of a gestational-age range now filters as the day count it is,
   even for an absurd week: the completed week is multiplied by seven in double,
   whose day count never overflows to the `NA` that integer arithmetic produced

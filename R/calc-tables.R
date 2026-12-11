@@ -1912,7 +1912,7 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
 .ssi_rate_ci <- function(rows, clusters) {
   if (nrow(rows) == 0L)
     return(tibble::tibble(ci_lower = numeric(), ci_upper = numeric(),
-                          sparse_data = logical()))
+                          sparse_data = logical(), design_effect = numeric()))
   # A patient with no procedure of the row enters no design effect; the filter
   # runs before the grouping, so every row that reaches the estimation has a
   # patient behind it.
@@ -1938,14 +1938,14 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
     function(n_ssi, n_procedures, ok, effect, df) {
       if (is.na(n_procedures) || n_procedures == 0L || is.na(n_ssi))
         return(tibble::tibble(ci_lower = NA_real_, ci_upper = NA_real_,
-                              sparse_data = TRUE))
+                              sparse_data = TRUE, design_effect = NA_real_))
       d <- 1
       if (isTRUE(ok))
         d <- if (.df_below8(df)) max(1, effect) else effect
       bounds <- .gamma_rate_ci(n_ssi / d, n_procedures / d, multiplier = 100)
       flags <- .figure_flags(effective_value = n_ssi / d)
       tibble::tibble(ci_lower = bounds$lower, ci_upper = bounds$upper,
-                     sparse_data = flags$sparse_data)
+                     sparse_data = flags$sparse_data, design_effect = d)
     }) |>
     purrr::list_rbind()
 }
@@ -2057,7 +2057,7 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
 # give the denominators, less the death-date and present-at-surgery ones that
 # leave with their SSI; the SSIs present at surgery that leave stand in their own
 # count (§13.10.3). The interval rests on the patients as clusters (§13.1.4 item 4).
-.ssi_rate_measures <- function(x, use_cache = TRUE) {
+.ssi_rate_measures <- function(x, use_cache = TRUE, reference = FALSE) {
   den <- .surgery_procedure_cells(x, use_cache = use_cache)
   num <- .ssi_numerator_cells(x, use_cache = use_cache)
 
@@ -2264,15 +2264,21 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
 
   ci <- rows[c("key", "n_ssi", "n_procedures")] |>
     dplyr::bind_cols(.ssi_rate_ci(rows, patient_grid)) |>
-    dplyr::select("key", "ci_lower", "ci_upper", "sparse_data")
+    dplyr::select(dplyr::all_of(c("key", "ci_lower", "ci_upper", "sparse_data",
+                                  if (reference) "design_effect")))
 
-  rows |>
+  out <- rows |>
     dplyr::left_join(ci, by = "key", na_matches = "na") |>
-    dplyr::select(-"key") |>
+    dplyr::select(-"key")
+  # `design_effect` is in `out` only for the reference edition, where `ci`
+  # carried it; the dataset edition never brought it in, so it is not dropped.
+  strip <- c("n_ssi", "n_procedures", "n_present_at_surgery", "pooled",
+             "ci_lower", "ci_upper")
+  if (reference)
+    strip <- c(strip, "design_effect")
+  out |>
     dplyr::mutate(dplyr::across(
-      c("n_ssi", "n_procedures", "n_present_at_surgery", "pooled",
-        "ci_lower", "ci_upper"),
-      ~ stats::setNames(.x, NULL)))
+      dplyr::all_of(strip), ~ stats::setNames(.x, NULL)))
 }
 
 #' Get the table of surgical site infections per 100 surgical procedures
@@ -2311,7 +2317,13 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
 get_ssi_rate_table <- function(x, use_cache = TRUE) {
   check_neoipcr_ds(x)
 
-  cache_key <- paste0("ssi_rate_table.v", .surgical_definitions_version())
+  # The SSI rate definitions ride `.surgical_definitions_version()` (the SSI
+  # table shares the surgical placement denominators) and their own version: a
+  # change to the SSI rate definitions alone, which the surgical tag does not
+  # carry, must retire the cached table so it never answers for a stamp that
+  # `metadata$rate_definitions` reports under a newer version.
+  cache_key <- paste0("ssi_rate_table.v", .surgical_definitions_version(),
+                      ".", rate_definition_versions[["ssi_rate_table"]])
   if (use_cache && !is.null(r <- get_cached(x, cache_key)))
     return(r)
 
@@ -2320,6 +2332,54 @@ get_ssi_rate_table <- function(x, use_cache = TRUE) {
   .ssi_rate_measures(x, use_cache = use_cache) |>
     add_class("neoipcr_tbl_ssi") |>
     cache(x, cache_key)
+}
+
+#' Get the reference table of the surgical site infection rate
+#'
+#' The reference edition of [get_ssi_rate_table()]: the same rows and measures
+#' of the whole network, with the CR2 design effect each row's interval rests on
+#' added in `design_effect` (§13.1.4 item 4). The disclosure control of §13.10.4
+#' — the minimum cell and its pooling — stands in `R/calc-ssi-rate.R` and is not
+#' carried here. `NA` in `design_effect` where a row holds no procedures; `1`
+#' where it holds procedures but no design effect can be estimated; the estimated
+#' effect (at least 1) elsewhere.
+#'
+#' @param ref The reference data set which can be either a `neoipcr_ref_ds` or a
+#'  `neoipcr_ds` object
+#' @param use_cache Use the cache. Ignored if `ref` is a `neoipcr_ref_ds` object
+#'
+#' @returns A tibble with the columns of [get_ssi_rate_table()] and, added last,
+#'  `design_effect`. `design_effect` is the CR2 design effect of the row's SSIs
+#'  clustering in the patients behind the row, the number by which the row's
+#'  counts are divided to build its interval.
+#' @export
+get_ref_ssi_rate_table <- function(ref, use_cache = TRUE) {
+  check_neoipcr_ds_or_ref_ds(ref)
+
+  if (is_neoipcr_ref_ds(ref)) {
+    # NEOIPC-PERMANENT(dataset-format): see check_ds_and_try_get_table(). A
+    # reference dataset serialized before this table existed has no slot for it,
+    # and a reference dataset holds nothing the accessor could compute the table
+    # from, so the same refusal as every other missing table, by class.
+    if (is.null(ref[["ssi_rate_table"]]))
+      rlang::abort(
+        c(gettextf("The calculated dataset has no table %s.",
+                   paste0("`", "ssi_rate_table", "`")),
+          "i" = gettext("It was calculated by a version of neoipcr that did not compute this table; calculate it again from its raw dataset.")),
+        class = "neoipcr_table_not_in_dataset")
+    return(ref[["ssi_rate_table"]])
+  }
+
+  cache_key <- paste0("ref_ssi_rate_table.v", .surgical_definitions_version(),
+                     ".", rate_definition_versions[["ssi_rate_table"]])
+  if (use_cache && !is.null(r <- get_cached(ref, cache_key)))
+    return(r)
+
+  assert_hierarchy_pair(ref, fn_name = "get_ref_ssi_rate_table")
+
+  .ssi_rate_measures(ref, use_cache = use_cache, reference = TRUE) |>
+    add_class("neoipcr_tbl_ssi") |>
+    cache(ref, cache_key)
 }
 
 #' Get the table with incidence density rates of the infections with time
