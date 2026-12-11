@@ -1021,6 +1021,23 @@ test_that("a shared department loses its exposure days part by part", {
   expect_identical(sum(den$cvc_days[den$enrollment_department_key == 1L]), 10L)
 })
 
+test_that("a department the import's own bounds drop stands in the rest with no record", {
+  # The dataset's options serve it as far as the 26th of January; the stay
+  # of department 13 ends on the 27th, so no report over this dataset prints
+  # the department, and §13.11.2 counts the withholding as the dataset it
+  # covers does: the rest, the whole the parts are cut from, must not hold
+  # its day either — every rest department that remains is one of the twelve.
+  x <- make_row_test_ds(1:13,
+                        birth_weights = c(rep(700L, 5), rep(1200L, 5),
+                                          rep(300L, 3)))
+  x$metadata$dataset_options$surveillance_end_to <- as.Date("2024-01-26")
+  den <- neoipcr:::.division_denominators(x, "birth_weight")
+  rest <- den[den$part == "rest", ]
+  expect_false(13L %in% rest$enrollment_department_key)
+  expect_identical(sort(unique(as.integer(rest$enrollment_department_key))),
+                   1:12)
+})
+
 # The subtraction read on the row rule: the overall report's row less the
 # printed parts' gives back the non-printing side, so that side may never
 # stand short of the pooled rule while a report with a denominator of the row

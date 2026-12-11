@@ -220,6 +220,15 @@
   out
 }
 
+# The whole reference as its import's own options serve it. The parts of a
+# division are read off the filtered import through `.narrow_edition_import()`,
+# and §13.11.2 counts the withholding as the dataset it covers does, so the
+# whole the rests are cut from is filtered alike: a department the post-filter
+# drops stands in neither rest.
+.whole_range_import <- function(x) {
+  new_cache(filter_dataset(x, x$metadata$dataset_options))
+}
+
 # No Reference Report publishes from fewer than 5 actively participating
 # departments (API-DESIGN.md §13.11.2), counted as the dataset it covers does:
 # over the whole reference for the overall report, over the narrowed import
@@ -240,7 +249,7 @@
 # filtered import, so the bounds alone decide how many departments remain.
 .edition_is_published <- function(x, bounds) {
   narrowed <- if (is.null(bounds))
-    new_cache(filter_dataset(x, x$metadata$dataset_options))
+    .whole_range_import(x)
   else
     .narrow_edition_import(x, bounds)
   .department_count(narrowed) >= .publication_department_floor
@@ -303,8 +312,10 @@ day_denominator_columns <- c("patient_days", "vs_days",
 # The denominators the joint rule of API-DESIGN.md §13.11.2 decides a division
 # over: each published part of the division and the rest, per department. A
 # part is the whole-range import narrowed to the part's bounds on a fresh
-# cache; the rest is, per department, the whole range less its two parts, so
-# unrecorded birth weights and gestational ages fall into it by construction.
+# cache; the rest is, per department, the filtered whole range less its two
+# parts, so unrecorded birth weights and gestational ages fall into it by
+# construction and a department the import's own options drop stands in it
+# with no record.
 # A part that holds no row for a department subtracts no day; where the
 # whole shows no day of one of the unit counts, the rest shows none either,
 # as on the report of the whole range. Nothing here prints — it is the
@@ -316,7 +327,7 @@ day_denominator_columns <- c("patient_days", "vs_days",
       x, .reference_editions[[name]])))
   names(per_part) <- parts
   measures <- c("n_patients", "n_enrollments", day_denominator_columns)
-  rest <- .denominators_by_department(x)
+  rest <- .denominators_by_department(.whole_range_import(x))
   for (name in parts) {
     rest <- rest |>
       dplyr::left_join(
@@ -520,7 +531,7 @@ day_denominator_columns <- c("patient_days", "vs_days",
   measures <- as.vector(outer(
     c("exposed_", "known_days_"),
     sub("_days$", "", exposure_factor_day_columns), paste0))
-  rest <- per_patient(x)
+  rest <- per_patient(.whole_range_import(x))
   for (name in parts) {
     rest <- rest |>
       dplyr::left_join(

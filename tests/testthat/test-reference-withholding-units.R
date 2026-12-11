@@ -173,3 +173,21 @@ test_that("an unknown unit is refused by name", {
     neoipcr:::.unit_withheld_decisions(x, "birth_weight", "patient_days", counts),
     "no unit denominator")
 })
+
+test_that("a department the import's own bounds drop stands in no exposed side", {
+  # Department 13's stay ends on the 27th of January, past the bound the
+  # dataset's own options serve, and its patient holds 5 known CVC days:
+  # the exposed-patients denominators are cut from the same whole the rate
+  # denominators are, so the department stands in the rest of neither.
+  x <- make_row_test_ds(1:13,
+                        birth_weights = c(rep(700L, 5), rep(1200L, 5),
+                                          rep(300L, 3)),
+                        end_data_overrides = list(
+                          cvc_days = c(rep(0L, 12), 5L)))
+  x$metadata$dataset_options$surveillance_end_to <- as.Date("2024-01-26")
+  exposed <- neoipcr:::.exposure_by_department(x, "birth_weight")
+  rest <- exposed[exposed$part == "rest", ]
+  expect_false(13L %in% rest$enrollment_department_key)
+  expect_identical(sort(unique(as.integer(rest$enrollment_department_key))),
+                   1:12)
+})
