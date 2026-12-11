@@ -1755,12 +1755,11 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
 }
 
 # The eligible SSIs of a dataset, each on the row it can reach: one row per
-# SSI `.ssi_attribution()` finds eligible, in its attributed procedure's
-# department (§13.10.1), the cell's department the per-department edition reads
-# and this dataset edition sums over, with the group and stratum its same-date
-# candidates share (`.ssi_shared_levels()`). The ineligible (voided, punctured,
-# ungrouped, and the death-date pair, decision 5 of the attribution) leave here
-# and count in the other SSI tables, not the rate (§13.10.1).
+# SSI `.ssi_attribution()` finds eligible, on the department of its attributed
+# procedure (§13.10.1), with the group and stratum its same-date candidates
+# share (`.ssi_shared_levels()`). The ineligible (voided, punctured, ungrouped,
+# and the death-date pair, decision 5 of the attribution) leave here and count
+# in the other SSI tables, not the rate (§13.10.1).
 .ssi_numerator_cells <- function(x, use_cache = TRUE) {
   cache_key <- paste0(".v", .surgical_definitions_version())
   cache_key <- paste0("ssi_numerator_cells", cache_key)

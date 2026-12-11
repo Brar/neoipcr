@@ -107,9 +107,9 @@ get_surgery_counts <- function(x, group_cols = NULL, use_cache = TRUE) {
 # procedure and the SSI attributed to it must fall in the same cell, in the
 # department of the stay holding the procedure (§13.10.1); the stratum and the
 # class I procedures that fall in none, the group's remainder, decide which
-# rows the rate prints (§13.10.2). The department is the cell's own third
-# dimension: the dataset edition sums this grid over departments, the
-# per-department edition reads it, so it is carried here for both. A procedure
+# rows the rate prints (§13.10.2). The department is the stay leg holding the
+# procedure, so the cell sits on the department that owns it (§13.10.1). A
+# procedure
 # on the date of a death form and one to which an SSI present at surgery is
 # attributed still stand here: the rate builder removes them with the SSI, so
 # they leave no empty cell behind.

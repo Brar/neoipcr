@@ -124,7 +124,7 @@ Where a row's return-class slug is scheduled for rename by task 1.2 (the class-s
 
 ### §3.2. Classes not covered by task 1.2 (gap report)
 
-Audit A1 discovered three return-class slugs that are **not listed in task 1.2's rename table**; the exposed-patients table's classes, added after the audit, are likewise unlisted:
+Audit A1 discovered return-class slugs that are **not listed in task 1.2's rename table**; the exposed-patients and surgical site infection rate tables' classes, added after the audit, are likewise unlisted:
 
 | Current slug | Where returned | Meaning | Suggested addition to task 1.2 |
 |---|---|---|---|
@@ -132,6 +132,7 @@ Audit A1 discovered three return-class slugs that are **not listed in task 1.2's
 | `neoipcr_tbl_rtr` / `neoipcr_tbl_rtr_ref` | `get_resistance_test_rate_table()` | Completeness of antimicrobial susceptibility testing | per §9.5 master |
 | `neoipcr_tbl_sec_bsi` / `neoipcr_tbl_sec_bsi_ref` | `get_secondary_bsi_rate_table()` | Secondary-BSI rates by infection type | per §9.5 master |
 | `neoipcr_tbl_pe` / `neoipcr_tbl_pe_ref` | `get_patients_exposed_table()` | Patients exposed to each factor and their days | per §9.5 master |
+| `neoipcr_tbl_ssi` | `get_ssi_rate_table()` | Surgical site infection rates per 100 surgical procedures (§13.10) | per §9.5 master |
 
 **Recommendation**: add these rows to task 1.2 before it executes, so the rename is comprehensive. The `neoipcr_tbl_*` slugs should adopt the §9.5 master-name scheme (D-I) rather than be renamed independently — see §9.5.6.
 
@@ -2274,7 +2275,8 @@ and the code does not yet hold.
 | Part | State |
 | --- | --- |
 | The dataset edition, `get_ssi_rate_table()` | Built |
-| §13.10.1 to §13.10.3, the numerator, denominator, rows, and measure | Built into `get_ssi_rate_table()` |
+| §13.10.1 to §13.10.3, the numerator, denominator, rows, and measure | Built into `get_ssi_rate_table()` over the stays of the rate's period and their completed forms |
+| An SSI on a stay of a later period that lies in the window of a procedure of this period (§13.10.1) | Not built: the period's rate loses such an SSI, though §13.10.1's follow-up reaches into a readmission |
 | §13.10.4, the minimum cell | Not built into the table; its disclosure-control machinery stands in [R/calc-ssi-rate.R](R/calc-ssi-rate.R), unsuppressed, no rate yet carries it |
 | The reference edition, `get_ref_ssi_rate_table()` | Not built |
 | The carriage through `calculate_reference_data()` and `calculate_department_data()` | Not built |
