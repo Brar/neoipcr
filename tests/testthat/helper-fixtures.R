@@ -1307,6 +1307,77 @@ make_calc_test_ds <- function(include = character()) {
     substanceDays       = make_test_substance_days(c(2L, 5L, 8L)))
 }
 
+# §13.1.6 whole-table-contributor fixture: seven patients over three
+# departments, on stays built so the four whole-contributor frames a pooled
+# table can divide each take a DIFFERENT count. Every stay is completed (has a
+# surveillance end), so the population frame — patients with a completed stay,
+# as `get_risk_population()` counts them — is all seven patients over the three
+# departments. The day frame needs positive patient-days, so the stays of
+# patients 6 and 7 end at zero patient-days and leave it: the day frame is the
+# five patients 1 to 5 over the three departments (patient 5 of department 3
+# still has days). Device-days stand only on patients 1 to 4 (the last three
+# stays override the device columns to zero), so the device frame is four
+# patients over departments 1 and 2. A substance entry sits on patient 6's stay
+# alone — a patient with a substance day and no counted day — so the
+# utilization frame, the day frame joined with the receiving patients, reaches
+# the six patients 1 to 6 over the three departments. The four whole-table
+# counts therefore differ by patient: population 7, utilization 6, day 5,
+# device 4; by department, population, day and utilization span three and the
+# device frame two. Patients by department: 1, 2 and 7 in department 1, 3 and 4
+# in 2, 5 and 6 in 3.
+make_contributor_families_test_ds <- function() {
+  md <- read_test_metadata(
+    dataset_options = dhis2_dataset_options(
+      include_department = "full",
+      include_country    = "full"))
+  md$departments      <- make_test_metadata_departments(3)
+  md$hospitals        <- make_test_metadata_hospitals(3)
+  md$countries        <- make_test_metadata_countries(3)
+  md$worldBankClasses <- make_test_metadata_wb_classes(3)
+  md$eventTypes       <- make_test_metadata_event_types()
+  md$dataset_options  <- dhis2_dataset_options(
+    include_department = "full",
+    include_country    = "full",
+    include_patient    = "full",
+    include_enrollment = "full",
+    include_event      = "full")
+
+  patients <- make_test_patients(7,
+    department_key = c(1L, 1L, 2L, 2L, 3L, 3L, 1L))
+  enrollments <- make_test_enrollments(7,
+    patient_keys   = 1:7,
+    department_key = c(1L, 1L, 2L, 2L, 3L, 3L, 1L))
+
+  # Seven admission-and-surveillance-end pairs; every event of a stay stands in
+  # that stay's unit. Event keys run patient-major: stay k occupies events
+  # 2k-1 (admission) and 2k (surveillance end).
+  department_of <- rep(c(1L, 1L, 2L, 2L, 3L, 3L, 1L), each = 2L)
+  events <- make_test_events(
+    n                         = 14,
+    enrollment_keys           = rep(1:7, each = 2L),
+    patient_keys              = rep(1:7, each = 2L),
+    event_type_keys           = rep(c("adm", "end"), 7L),
+    enrollment_department_key = department_of,
+    event_department_key      = department_of,
+    include_department        = "full")
+
+  make_test_ds(
+    metadata            = md,
+    patients            = patients,
+    enrollments         = enrollments,
+    events              = events,
+    admissionData       = make_test_admission_data(c(1L, 3L, 5L, 7L, 9L, 11L, 13L)),
+    surveillanceEndData = make_test_surveillance_end_data(
+      c(2L, 4L, 6L, 8L, 10L, 12L, 14L),
+      patient_days = c(10L, 10L, 10L, 10L, 10L, 0L, 0L),
+      cvc_days = c(3L, 3L, 3L, 3L, 0L, 0L, 0L),
+      pvc_days = c(2L, 2L, 2L, 2L, 0L, 0L, 0L),
+      vs_days  = c(2L, 2L, 2L, 2L, 0L, 0L, 0L),
+      inv_days = c(1L, 1L, 1L, 1L, 0L, 0L, 0L),
+      niv_days = c(1L, 1L, 1L, 1L, 0L, 0L, 0L)),
+    substanceDays = make_test_substance_days(12L))
+}
+
 # A calculation fixture of one stay with the hierarchy pair at its widest
 # spread: the patient record stands in department 1, the stay, its admission,
 # and its surveillance end in department 2, and its one sepsis and its one
@@ -1897,6 +1968,73 @@ make_resistance_quartile_test_ds <- function() {
       mrsa = NA_character_,
       vre = NA_character_),
     patient_days = c(rep(100L, 5), 40L, 100L, 100L))
+}
+
+# §13.8.5 per-node leave-out fixture: two departments, each one stay of 100
+# patient-days with one patient, and two sepsis findings to a stay — an
+# Escherichia coli (1807) and a Pseudomonas aeruginosa (1958), both applicable
+# to 3GCR and at different reporting-group nodes, enterobacterales for the
+# former and non-fermenting-gram-negative-bacilli for the latter. Department
+# 1 leaves the E. coli's 3GCR blank and answers the P. aeruginosa; department 2
+# answers both. For the 3GCR rows of the day-family density table the Total,
+# the aerobic and non-fermenting nodes, and the broad bacteria,
+# gram-negative-bacilli and gram_reaction|negative nodes keep both departments,
+# since each answers 3GCR on its P. aeruginosa; enterobacterales and the
+# facultative-anaerobic node, whose only applicable detection in department 1
+# is that unanswered E. coli, leave it out. Enterobacterales and
+# facultative-anaerobic hold 1 department and 1 patient; the other 3GCR rows,
+# the Total among them, hold 2 and 2. A node's leave-out thus differs from the
+# Total's only where the category applies to species at different nodes and a
+# department answers it at one node and not another — the one case the single-
+# species fixtures cannot reach.
+make_per_node_leave_out_test_ds <- function() {
+  make_infection_calc_test_ds(
+    forms = tibble::tibble(
+      event_type_key = c("bsi", "bsi"),
+      department_key = c(1L, 2L)),
+    findings = tibble::tribble(
+      ~form, ~pathogen_key, ~`3gcr`,
+        1L,           1807L, NA,
+        1L,           1958L, "no",
+        2L,           1807L, "no",
+        2L,           1958L, "no"),
+    patient_days = 100L)
+}
+
+# Per-agent contributor fixture separating a node row from the Total: two
+# departments of one patient and 100 patient-days each, each one sepsis.
+# Department 1's names Escherichia coli (1807), an infectious agent of the
+# reporting groups; department 2's names 99999999, a code the list lacks and
+# no node holds. The Total divides every confirmed infection and so counts both
+# departments and both patients; every node row divides the in-tree infections
+# alone and counts department 1 and its patient once, the out-of-tree infection
+# belonging to the Total alone.
+make_out_of_tree_agent_test_ds <- function() {
+  make_infection_calc_test_ds(
+    forms = tibble::tibble(
+      event_type_key = c("bsi", "bsi"),
+      department_key = c(1L, 2L)),
+    findings = tibble::tribble(
+      ~form, ~pathogen_key,
+        1L,           1807L,
+        2L,       99999999L),
+    patient_days = 100L)
+}
+
+# Per-infection-type contributor fixture separating the infections of a type
+# from its tested ones: two departments of one patient and 100 patient-days
+# each, each one pneumonia. Department 1's test result is recorded (positive),
+# department 2's is left blank, so its infection stands in the type's total but
+# not its tested count. The pneumonia row's widest denominator therefore counts
+# both departments and both patients, where a row taken at the tested infections
+# alone would name one of each.
+make_per_inf_type_untested_test_ds <- function() {
+  make_infection_calc_test_ds(
+    forms = tibble::tibble(
+      event_type_key = c("hap", "hap"),
+      department_key = c(1L, 2L),
+      microbiological_test_result = c("1", NA)),
+    patient_days = 100L)
 }
 
 # Exposure-days fixture: sixteen patients in three departments of six, six

@@ -943,7 +943,7 @@ get_patients_exposed_table <- function(
   # rows without a design effect divide their days by; the reference edition
   # gives those rows no interval, so only the department edition asks for
   # this number.
-  kish <- if (!reference && patient_days > 0)
+  kish <- if (!reference && isTRUE(patient_days > 0))
     .kish_effective_number(get_risk_time(
       x, group_cols = "patient_key", use_cache = use_cache)$patient_days)
   joined <- rows |>
@@ -952,7 +952,11 @@ get_patients_exposed_table <- function(
     joined[c("row_type", "n", "ratio_ok", "ratio_effect",
              "share_ok", "share_effect")],
     function(row_type, n, ratio_ok, ratio_effect, share_ok, share_effect) {
-      if (patient_days == 0L)
+      # A pooled patient-days that is 0 or, through a blank departmental day
+      # count, `NA` leaves no denominator to estimate an interval on either
+      # side: the table prints no rate on it (§13.6 divides by the same
+      # `na_if(patient_days, 0)`), so it states no interval.
+      if (!isTRUE(patient_days > 0L))
         return(tibble::tibble(ci_lower = NA_real_, ci_upper = NA_real_))
       if (identical(as.character(row_type), "atc5")) {
         if (!isTRUE(ratio_ok) && reference)

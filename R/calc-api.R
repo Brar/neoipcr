@@ -13,12 +13,12 @@
 #' index of the cells its report withholds — the rows, counts, figures, and
 #' numbers of patients it does not print — named by coordinate and never by
 #' value; a dataset as calculated carries it empty. `table_contributors`
-#' counts who fed the pooled tables' figures (API design §13.1.6): one entry
-#' per pooled table, keyed `table`, the table's slot, and — for the two
-#' density tables of §13.8.5, which count per row — `abr`, the resistance
-#' category, and `row`, the table's row, all `NA` on a table's own entry;
-#' the measures are `n_departments` and `n_patients`, and no entry names a
-#' department.
+#' counts who fed the pooled tables' figures (API design §13.1.6), keyed
+#' `table`, the table's slot: a table's own entry leaves `abr` and `row`
+#' `NA`, every data row of a table carries its own `row`, and a row of the
+#' density and resistance tables of §13.8.5 carries `abr` too, the resistance
+#' category; the measures are `n_departments` and `n_patients`, and no entry
+#' names a department.
 #'
 #' The dataset must have been imported with `include_department`,
 #' `include_patient`, and `include_enrollment` not `"no"` and with
@@ -1611,13 +1611,16 @@ pretty_names.neoipcr_tbl_sr_ref <- function(x, ...) {
 #' `part` and empty `keys`) blanks the slot's every measure; a whole-row
 #' coordinate (empty `part`) blanks the named row's every measure; a part
 #' coordinate blanks the one measure it names. A figure keeps its x column: the
-#' report draws the axes under the withheld curve. A mark blanks the smallest
-#' unit that hides the withheld figure from a reader: a whole row where the
-#' row's other figures would let a reader recover the blanked one, as every
-#' figure table does, and one named part where the row holds nothing to
-#' recover it from, as the contributors' entries of §13.1.6 do — §13.11.2
-#' gives a Partner Report the reference's departments without its patients,
-#' so `n_patients` alone is marked there, the paired `n_departments` naming no
+#' report draws the axes under the withheld curve. A mark blanks exactly the
+#' coordinate it is given and widens nothing to the wider row that would hide
+#' it: a whole-row coordinate (empty `part`) blanks the row's every measure, a
+#' part coordinate only the one measure it names, so a part mark leaves the
+#' figure recoverable from the row's other columns wherever those carry it — a
+#' part mark on a count hides nothing on its own, and the caller marks the whole
+#' row when a reader could otherwise recover the part from the rest. A
+#' contributors entry of §13.1.6 holds nothing else to recover from, so §13.11.2
+#' marks `n_patients` alone there: it gives a Partner Report the reference's
+#' departments without its patients, the paired `n_departments` naming no
 #' patient's number. `get_benchmark_data()` keeps a withheld reference row
 #' figureless, so its count is never read as the zero of a row the reference
 #' lacks.

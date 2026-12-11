@@ -863,11 +863,13 @@ get_secondary_bsi_rates <- function(x, group_cols = NULL, use_cache = TRUE) {
 # (`.resistance_block_members()`), and the leave-out below is the frame the
 # density table subtracts (`.routine_untested()`), not a second computation of
 # either rule. The departments that enter the quartiles are not here: the
-# tables carry them in their own `quartile_departments` columns. The two
-# density tables of §13.8.5 get an entry per row as well: a row's figure
-# leaves out departments with a positive denominator but no recorded result
-# for the row's infectious agents, and the per-row entries subtract that
-# leave-out; the table's own entry keeps the plain rule. The slot names no
+# tables carry them in their own `quartile_departments` columns. Every table
+# also gets an entry per data row (§13.1.6), keyed `row`, and `abr` besides for
+# the density and resistance tables: a row counts the departments and patients
+# with a positive denominator of that row's printed figures, its widest
+# denominator where the row prints several of them. The density and resistance
+# tables' rows subtract the leave-out their figures take, the frame the builder
+# pools it from; each table's own entry keeps the plain rule. The slot names no
 # department.
 .table_contributors <- function(x, use_cache = TRUE) {
   cache_key <- "table_contributors"
@@ -1000,6 +1002,14 @@ get_secondary_bsi_rates <- function(x, group_cols = NULL, use_cache = TRUE) {
   # bundled-dataset test can tell them apart; the per-twin call is what keeps
   # each count right to its own layout.
   in_tree <- detections[detections$in_tree, , drop = FALSE]
+  # The contributors of the per-agent tables' node rows: those tables divide
+  # the in-tree infections, so a department or patient contributes with an
+  # in-tree infectious agent, one the broad Total count also holds. The node
+  # rows share the pooled in-tree denominator, so each carries these counts;
+  # the Total row divides every confirmed infection and carries the broad
+  # counts, and an out-of-tree infection belongs to the Total alone.
+  n_intree_departments <- length(unique(in_tree$department_key))
+  n_intree_patients <- length(unique(det_patient[detections$in_tree]))
   block_contributors <- function(rows) {
     members <- purrr::list_rbind(purrr::map(
       infectious_agent_resistance_categories,
@@ -1038,6 +1048,185 @@ get_secondary_bsi_rates <- function(x, group_cols = NULL, use_cache = TRUE) {
     x, group_cols = "patient_key", use_cache = use_cache)
   n_sec_patients <- length(unique(
     sec_by_patient$patient_key[sec_by_patient$total_n > 0L]))
+
+  # Every row of a table whose rows all divide one frame carries that frame's
+  # contributors under its own row id (§13.1.6); only the rows whose figure
+  # pools over a narrower set — the usage table's Access-share row, the device
+  # table's per-device rows, the secondary-BSI and per-infection-type tables
+  # by type, the completeness and resistance tables by category — count over
+  # fewer. The row ids are read from the builders themselves, so the slot
+  # names exactly the row the table prints.
+  shared_rows <- function(table, row_ids, n_departments, n_patients)
+    lapply(row_ids, \(r)
+      entry(table, n_departments, n_patients, row = r))
+
+  incidence_rows <- as.character(get_incidence_density_rate_table(
+    x, use_cache = use_cache, include_quartiles = FALSE)$inf)
+  exposed_rows <- as.character(unique(get_patients_exposed_table(
+    x, use_cache = use_cache, include_quartiles = FALSE)$factor))
+  surgery_rows <- as.character(
+    get_surgery_rate_table(x, use_cache = use_cache)$pro_cat)
+
+  # The two per-agent tables' node rows all divide the same pooled in-tree
+  # denominator, so each carries its contributors keyed by node id; the Total
+  # row divides every confirmed infection and carries the broad counts.
+  agent_entries <- function(rows, table) {
+    tbl <- get_infectious_agent_detection_rate_per_agent_table(
+      x, use_cache = use_cache, include_quartiles = FALSE, rows = rows)
+    keys <- as.character(tbl$node_id)
+    total <- is.na(tbl$node_id)
+    keys[total] <- "Total"
+    lapply(seq_along(keys), \(i) entry(
+      table,
+      if (total[i]) n_confirmed_departments else n_intree_departments,
+      if (total[i]) n_confirmed_patients else n_intree_patients,
+      row = keys[i]))
+  }
+
+  # The usage table's rows: a device, milk, or antibiotic row divides patient-
+  # days, so it carries the day family's contributors; the Access-share row
+  # divides substance-days and carries the departments and patients that hold
+  # any substance-days.
+  usage_row_entries <- function() {
+    tbl <- get_usage_density_rate_table(
+      x, use_cache = use_cache, include_quartiles = FALSE)
+    lapply(as.character(tbl$factor), \(f) {
+      if (identical(f, usage_density_access_share_level))
+        entry("usage_density_rate_table",
+              length(unique(time$enrollment_department_key[which(substance)])),
+              length(unique(time$patient_key[which(substance)])), row = f)
+      else
+        entry("usage_density_rate_table", length(days_departments),
+              patients_in(days_departments), row = f)
+    })
+  }
+
+  # The device table's rows, one per device: a department and a patient
+  # contribute with positive known days of that device, and a device whose
+  # pooled figure a blank leaves `NA` carries none, its days leaving with it.
+  device_row_entries <- function() {
+    tbl <- get_dev_ass_incidence_density_rate_table(
+      x, use_cache = use_cache, include_quartiles = FALSE)
+    lapply(as.character(tbl$dev), \(d) {
+      col <- paste0(d, "_days")
+      if (!col %in% device_cols)
+        return(entry("dev_ass_incidence_density_rate_table", 0L, 0L, row = d))
+      hit <- which(!is.na(time[[col]]) & time[[col]] > 0L)
+      entry("dev_ass_incidence_density_rate_table",
+            length(unique(time$enrollment_department_key[hit])),
+            length(unique(time$patient_key[hit])), row = d)
+    })
+  }
+
+  # The antibiotic-utilization table's every row carries a rate over the
+  # dataset's patient-days and a share over the patients receiving any
+  # antibiotic, so the widest denominator of a row is both: the table's
+  # whole-table counts, the day contributors joined with the receiving
+  # patients. With no substance entry the table has no row, and no row means
+  # no entry.
+  utilization_row_entries <- function() {
+    tbl <- get_antibiotic_utilization_table(
+      x, use_cache = use_cache, include_quartiles = FALSE)
+    keys <- as.character(tbl$row_id)
+    # The group of no ATC5 code is the table's one row without a code; its
+    # key in the slot names it as the table's display does, so the entry is
+    # never confused with the whole-table one, whose `row` is `NA`.
+    keys[is.na(keys)] <- "no_atc_group"
+    lapply(keys, \(r)
+      entry("antibiotic_utilization_table", n_util_departments,
+            n_util_patients, row = r))
+  }
+
+  # The secondary-BSI table's rows, one per type: the row prints its rate over
+  # the followed-up infections of the type and its follow-up share over every
+  # infection of the type, so its widest denominator is the infections of the
+  # type — a department and a patient contribute with any infection of that
+  # type, followed up or not.
+  secondary_bsi_row_entries <- function() {
+    types <- as.character(get_secondary_bsi_rate_table(
+      x, use_cache = use_cache, include_quartiles = FALSE)$event_type_key)
+    lapply(types, \(t) entry(
+      "secondary_bsi_rate_table",
+      length(unique(sec_by_dept$enrollment_department_key[
+        sec_by_dept$event_type_key == t & sec_by_dept$total_n > 0L])),
+      length(unique(sec_by_patient$patient_key[
+        sec_by_patient$event_type_key == t & sec_by_patient$total_n > 0L])),
+      row = t))
+  }
+
+  # The per-infection-type table's rows, one per infection type: the row
+  # prints its detection rate over the tested infections of its type and its
+  # tested share over every infection of the type, so its widest denominator
+  # is the infections of the type, tested or not — BSI has no tested share,
+  # but its rate row stands on the tested infections. The patient of a
+  # testing infection is reached through its event.
+  inf_type_patients <- x$events |>
+    dplyr::filter(.data$event_type_key %in% testing_infection_types) |>
+    dplyr::transmute(
+      .data$patient_key,
+      event_type_key = as.character(.data$event_type_key))
+  inf_type_row_entries <- function() {
+    types <- as.character(get_infectious_agent_detection_rate_per_inf_type_table(
+      x, use_cache = use_cache, include_quartiles = FALSE)$inf)
+    lapply(types, \(t) entry(
+      "infectious_agent_detection_rate_per_inf_type_table",
+      length(unique(inf_type_counts$department_key[
+        inf_type_counts$event_type_key == t & inf_type_counts$total > 0L])),
+      length(unique(inf_type_patients$patient_key[
+        inf_type_patients$event_type_key == t])),
+      row = t))
+  }
+
+  # The completeness table's rows, one per row of `resistance_test_rows`: its
+  # share divides the detections the row holds, so a department and a patient
+  # contribute with a detection the row holds. The mask mirrors the rule
+  # `get_resistance_test_counts()`'s `holds()` applies; it is written again
+  # here only because the counts aggregate to the department and carry no
+  # patient, so the patient-level count cannot read them. A test in
+  # `test-calc-api-table-contributors.R` pins the two on the number of
+  # departments each names per row, which a predicate change that alters that
+  # count makes disagree.
+  resistance_test_row_entries <- function() {
+    resistant_3gcr <- detections$applies_3gcr & detections$resistant_3gcr
+    resistant_car <- resistant_3gcr &
+      detections$applies_car & detections$resistant_car
+    held <- function(abr, cond) {
+      applicable <- detections[[paste0("applies_", abr)]]
+      switch(
+        cond,
+        routine = applicable,
+        if_3gcr = applicable & resistant_3gcr,
+        `if_3gcr&car` = applicable & resistant_car)
+    }
+    purrr::pmap(resistance_test_rows, \(abr, cond) {
+      keep <- held(abr, cond)
+      entry("resistance_test_rate_table",
+            length(unique(detections$department_key[keep])),
+            length(unique(det_patient[keep])), abr = abr, row = cond)
+    })
+  }
+
+  # The resistance-rate tables' rows, one node per category: the count reads
+  # the block members of its own layout (`.resistance_block_members()`), the
+  # one frame the tables divide, so each node's contributors are its members'
+  # departments and the patients of its members' events.
+  resistance_rate_entries <- function(rows, table) {
+    in_tree <- detections[detections$in_tree, , drop = FALSE]
+    entries <- list()
+    for (category in infectious_agent_resistance_categories) {
+      members <- .resistance_block_members(in_tree, category, rows)
+      for (node in unique(members$node_id)) {
+        node_events <- members$event_key[members$node_id == node]
+        entries[[length(entries) + 1L]] <- entry(
+          table,
+          length(unique(members$department_key[members$node_id == node])),
+          length(unique(
+            det_patient[match(unique(node_events), detections$event_key)])),
+          abr = category, row = as.character(node))
+      }
+    }
+    entries
+  }
 
   # The per-row entries of one density table of §13.8.5: a Total per
   # resistance category, whose leave-out the completeness counts record, and
@@ -1105,8 +1294,27 @@ get_secondary_bsi_rates <- function(x, group_cols = NULL, use_cache = TRUE) {
       entry("secondary_bsi_rate_table", n_sec_departments, n_sec_patients),
       entry("infectious_agent_detection_rate_per_inf_type_table",
             n_inf_type_departments, n_inf_type_patients),
-      entry("resistance_test_rate_table", n_test_departments,
-            n_applicable_patients)))) |>
+       entry("resistance_test_rate_table", n_test_departments,
+             n_applicable_patients)),
+    shared_rows("patients_exposed_table", exposed_rows,
+                n_pop_departments, n_pop_patients),
+    shared_rows("surgery_rate_table", surgery_rows,
+                n_pop_departments, n_pop_patients),
+    shared_rows("incidence_density_rate_table", incidence_rows,
+                length(days_departments), patients_in(days_departments)),
+    agent_entries("groups", "infectious_agent_detection_rate_per_agent_table"),
+    agent_entries("ontology",
+                  "infectious_agent_detection_rate_per_agent_ontology_table"),
+    usage_row_entries(),
+    utilization_row_entries(),
+    device_row_entries(),
+    secondary_bsi_row_entries(),
+    inf_type_row_entries(),
+    resistance_test_row_entries(),
+    resistance_rate_entries(
+      "groups", "infectious_agent_resistance_rate_table"),
+    resistance_rate_entries(
+      "ontology", "infectious_agent_resistance_rate_ontology_table"))) |>
     cache(x, cache_key)
 }
 

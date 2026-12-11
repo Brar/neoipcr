@@ -28,12 +28,12 @@ existed; a summary of another shape is refused. \code{withheld} is the dataset's
 index of the cells its report withholds — the rows, counts, figures, and
 numbers of patients it does not print — named by coordinate and never by
 value; a dataset as calculated carries it empty. \code{table_contributors}
-counts who fed the pooled tables' figures (API design §13.1.6): one entry
-per pooled table, keyed \code{table}, the table's slot, and — for the two
-density tables of §13.8.5, which count per row — \code{abr}, the resistance
-category, and \code{row}, the table's row, all \code{NA} on a table's own entry;
-the measures are \code{n_departments} and \code{n_patients}, and no entry names a
-department.
+counts who fed the pooled tables' figures (API design §13.1.6), keyed
+\code{table}, the table's slot: a table's own entry leaves \code{abr} and \code{row}
+\code{NA}, every data row of a table carries its own \code{row}, and a row of the
+density and resistance tables of §13.8.5 carries \code{abr} too, the resistance
+category; the measures are \code{n_departments} and \code{n_patients}, and no entry
+names a department.
 }
 \details{
 The dataset must have been imported with \code{include_department},
