@@ -114,6 +114,7 @@ Where a row's return-class slug is scheduled for rename by task 1.2 (the class-s
 | 43 | `withhold_cells` | [R/calc-api.R](R/calc-api.R) | `(ds, table, part = "", keys = character())` | the dataset, with the cell's figures blanked | internal-stable | experimental | — | Withholds one figure, row, or count of a calculated dataset: blanking the cell's measures to `NA` and recording its coordinate in `withheld` (never its value), so a suppressed figure cannot leave a stored or serialized dataset. `keys` may name a row by a subset of the slot's key columns, which blanks every row carrying those values. Refuses a coordinate that names no row, a key that is not character, a part or slot that cannot be blanked, and a stale mark over a value that survived the blanking (§4.2 invariant); `get_benchmark_data()` keeps a withheld reference row figureless. |
 | 44 | `get_patients_exposed_table` | [R/calc-tables.R](R/calc-tables.R) | `(x, use_cache, include_quartiles)` | `neoipcr_tbl_pe` / `_pe_ref` | internal-stable | stable | — | The patients exposed to each of the eight exposure factors and their days: the share of exposed patients and the mean days per exposed patient, one row per factor and measure; this table gives the mean days no interval, so their `ci_lower` and `ci_upper` and the intervals of their quartiles are `NA`. The pooled figures count each patient once also under a pseudonymized patients table, where a patient with stays in two departments gives two rows of the per-department figures. |
 | 45 | `get_ssi_rate_table` | [R/calc-tables.R](R/calc-tables.R) | `(x, use_cache)` | `neoipcr_tbl_ssi` | internal-stable | experimental | — | The surgical site infection rate of §13.10 for one dataset, unsuppressed: the SSIs attributed to a row's procedures over the row's surgical procedures per 100, with its gamma interval and the flag for an effective count of SSIs below 16. Rows in §13.10.2's order: the overall row, its three infection-type depths, and every procedure group in fixed order, the empty ones at 0 procedures and no rate; a group that held a procedure before the exclusions carries the strata it held, and the procedures in no stratum (its remainder), beneath it. The key columns are `row_kind`, `level`, and `parent_group` (the remainder keyed by its `parent_group`); the internal `key` joins the measures and is dropped on return. A procedure on the date a surveillance end records death, and one to which an SSI present at surgery is attributed, leave the rate with their SSI (§13.10.1); the SSIs present at surgery the rows lose stand in `n_present_at_surgery` (§13.10.3). The interval rests on the design effect of the row's SSIs clustering in the patients with a positive denominator of the row, falling back to a design effect of 1 (§13.1.4 item 4). |
+| 46 | `get_ref_ssi_rate_table` | [R/calc-tables.R](R/calc-tables.R) | `(ref, use_cache)` | `neoipcr_tbl_ssi` | internal-stable | experimental | — | The reference edition of `get_ssi_rate_table()` (§13.10) for the whole network: the same rows and measures, with the CR2 design effect each row's interval rests on added in `design_effect` and last (§13.1.4 item 4); it is the number by which the row's counts are divided to build that interval, `NA` where the row holds no procedures, `1` where it holds procedures but no effect can be estimated, and the estimated effect (at least 1) elsewhere. The disclosure control of §13.10.4 is not carried in this table; its machinery stands in [R/calc-ssi-rate.R](R/calc-ssi-rate.R), unsuppressed. For a dataset, the table is built and cached, a cached one returned when `use_cache`; for a reference dataset, its stored `ssi_rate_table`, and a reference dataset that predates this table is refused by class (`neoipcr_table_not_in_dataset`), naming its recalculation. |
 
 ### §3.1. Naming patterns and inconsistencies (A1 findings, feed into §9)
 
@@ -2262,10 +2263,11 @@ counts SSIs found after discharge, where this rate counts every surgical procedu
 not closed primarily included, and only the SSIs seen in hospital (§13.10.1), which the methods texts say. No report
 gives it today; both reports print it, on by default, its overall row and depths alone unless a parameter adds the
 groups and strata (§13.10.2).
-`get_ssi_rate_table()` builds it for a dataset, and `get_ref_ssi_rate_table()` adds the reference's quartiles and
-suppression; `calculate_reference_data()` carries it as `ssi_rate_table`, its cells suppressed within the dataset as the
-minimum cell (§13.10.4) requires, and `calculate_department_data()` carries the department's own counts and rates,
-unsuppressed, which the Partner Report compares with the reference's. The per-class reports print no SSI table
+`get_ssi_rate_table()` builds it for a dataset unsuppressed, and `get_ref_ssi_rate_table()` builds the same rows and
+measures for the whole network with the design effect of §13.1.4 item 4 added; `calculate_reference_data()` carries the
+reference's table as `ssi_rate_table`, unsuppressed as built. The reference's quartiles and the minimum-cell suppression
+of §13.10.4 are added elsewhere, and `calculate_department_data()`'s carriage of the department's own counts and rates,
+which the Partner Report compares with the reference's, is not yet built. The per-class reports print no SSI table
 (§13.11.2).
 
 The table's parts stand as follows; a part marked not built names a function or a carriage the prose above describes
@@ -2276,9 +2278,9 @@ and the code does not yet hold.
 | The dataset edition, `get_ssi_rate_table()` | Built |
 | §13.10.1 to §13.10.3, the numerator, denominator, rows, and measure | Built into `get_ssi_rate_table()` |
 | §13.10.4, the minimum cell | Not built into the table; its disclosure-control machinery stands in [R/calc-ssi-rate.R](R/calc-ssi-rate.R), unsuppressed, no rate yet carries it |
-| The reference edition, `get_ref_ssi_rate_table()` | Not built |
-| The carriage through `calculate_reference_data()` and `calculate_department_data()` | Not built |
-| The slot registered in `.withheld_key_columns` for the data protection | Not registered |
+| The reference edition, `get_ref_ssi_rate_table()` | Built; its rows, measures, and `design_effect`, the reference's quartiles and the minimum-cell suppression added elsewhere |
+| The carriage through `calculate_reference_data()` | Built, unsuppressed as calculated; the carriage through `calculate_department_data()` is not built |
+| The slot registered in `.withheld_key_columns` for the data protection | Registered; nothing blanked yet, the §13.10.4 suppression not yet run |
 | The per-department edition, on the network's design effect and a design effect of 1 without a reference (§13.1.4 item 4) | Not built |
 | The reports' print parameter for the groups and strata (§13.10.2) | The reports' to add, not this table's code |
 
