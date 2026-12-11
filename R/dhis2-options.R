@@ -381,10 +381,14 @@ dhis2_dataset_options <- function(
   gestational_age_from <- whole_bound(gestational_age_from, "gestational_age_from")
   gestational_age_to <- whole_bound(gestational_age_to, "gestational_age_to")
 
-  check_number_whole(birth_weight_from, min = 0, allow_null = TRUE)
-  check_number_whole(birth_weight_to, min = 0, allow_null = TRUE)
-  check_number_whole(gestational_age_from, min = 0, allow_null = TRUE)
-  check_number_whole(gestational_age_to, min = 0, allow_null = TRUE)
+  check_number_whole(birth_weight_from, min = 0, allow_null = TRUE,
+                     class = "neoipcr_invalid_range_options")
+  check_number_whole(birth_weight_to, min = 0, allow_null = TRUE,
+                     class = "neoipcr_invalid_range_options")
+  check_number_whole(gestational_age_from, min = 0, allow_null = TRUE,
+                     class = "neoipcr_invalid_range_options")
+  check_number_whole(gestational_age_to, min = 0, allow_null = TRUE,
+                     class = "neoipcr_invalid_range_options")
   # A `from` above its `to` bounds no patient yet reads like a real range, so it
   # is refused; equal bounds stand, one gram or one completed week wide.
   if (!is.null(birth_weight_from) && !is.null(birth_weight_to) &&
