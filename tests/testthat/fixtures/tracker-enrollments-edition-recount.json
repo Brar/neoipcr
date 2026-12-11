@@ -8,6 +8,7 @@
     { "enrollment": "ENR_R6", "trackedEntity": "TE_R6", "enrolledAt": "2024-01-01T12:00:00.000", "followUp": false, "orgUnit": "OU_DEPT_1" },
     { "enrollment": "ENR_R7", "trackedEntity": "TE_R7", "enrolledAt": "2024-01-01T12:00:00.000", "followUp": false, "orgUnit": "OU_DEPT_1" },
     { "enrollment": "ENR_R8", "trackedEntity": "TE_R8", "enrolledAt": "2024-01-01T12:00:00.000", "followUp": false, "orgUnit": "OU_DEPT_1" },
-    { "enrollment": "ENR_R9", "trackedEntity": "TE_R9", "enrolledAt": "2024-01-01T12:00:00.000", "followUp": false, "orgUnit": "OU_DEPT_1" }
+    { "enrollment": "ENR_R9", "trackedEntity": "TE_R9", "enrolledAt": "2024-01-01T12:00:00.000", "followUp": false, "orgUnit": "OU_DEPT_1" },
+    { "enrollment": "ENR_R10", "trackedEntity": "TE_R10", "enrolledAt": "2024-01-01T12:00:00.000", "followUp": false, "orgUnit": "OU_DEPT_1" }
   ]
 }

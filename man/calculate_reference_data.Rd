@@ -41,9 +41,11 @@ of the dataset's: an exception list is replaced by the marker
 empty filter, which the import does not apply, leaves as \code{NULL} — so
 reference data names neither the records a list exempted nor the
 departments it was built from. \code{validationSummary} is the dataset's
-validation summary (see \code{\link[=import_dhis2]{import_dhis2()}}); a dataset without it is
-refused. \code{reconciliationSummary} is the dataset's reconciliation summary
-(see \code{\link[=import_dhis2]{import_dhis2()}}), \code{NULL} for a dataset written before the summary
+validation summary (see \code{\link[=import_dhis2]{import_dhis2()}}), or, where a non-NULL \code{edition}
+narrowed the import, that part's own recount of it (see \code{edition}); a
+dataset without it is refused. \code{reconciliationSummary} is the dataset's
+reconciliation summary (see \code{\link[=import_dhis2]{import_dhis2()}}), the part's recount under an
+\code{edition} likewise, \code{NULL} for a dataset written before the summary
 existed; a summary of another shape is refused. \code{withheld} is the dataset's
 index of the cells its report withholds — the rows, counts, figures, and
 numbers of patients it does not print — named by coordinate and never by

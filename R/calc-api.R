@@ -6,9 +6,11 @@
 #' empty filter, which the import does not apply, leaves as `NULL` — so
 #' reference data names neither the records a list exempted nor the
 #' departments it was built from. `validationSummary` is the dataset's
-#' validation summary (see [import_dhis2()]); a dataset without it is
-#' refused. `reconciliationSummary` is the dataset's reconciliation summary
-#' (see [import_dhis2()]), `NULL` for a dataset written before the summary
+#' validation summary (see [import_dhis2()]), or, where a non-NULL `edition`
+#' narrowed the import, that part's own recount of it (see `edition`); a
+#' dataset without it is refused. `reconciliationSummary` is the dataset's
+#' reconciliation summary (see [import_dhis2()]), the part's recount under an
+#' `edition` likewise, `NULL` for a dataset written before the summary
 #' existed; a summary of another shape is refused. `withheld` is the dataset's
 #' index of the cells its report withholds — the rows, counts, figures, and
 #' numbers of patients it does not print — named by coordinate and never by

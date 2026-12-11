@@ -2059,13 +2059,13 @@ make_test_ds <- function(
   # The slots the import keeps for an edition's recount, in the shape an
   # import that ran its pass or its reconciliation leaves them: present in
   # their zero shape where the options run the pass or the reconciliation,
-  # and absent where they run neither. The class values are rebuilt below
-  # from the findings that survive the overrides, so the dots cannot hand
-  # findings class values that do not place them; exempted findings an
-  # override adds belong to the exempted slot, which a caller passes by
-  # name. A synthetic
-  # dataset of a run these did execute but the slots were nulled stands
-  # for an import written before they existed, which an edition refuses.
+  # and absent where they run neither. Unless the dots pass the class
+  # values, they are rebuilt below from the findings and the exempted
+  # findings that survive the overrides, so a rebuilt slot names no
+  # finding it does not place; a slot the dots pass stands as passed.
+  # A synthetic dataset of a run these did execute but the slots were
+  # nulled stands for an import written before they existed, which an
+  # edition refuses.
   validation_exempted <- if (ncol(validation_results) == 0L) NULL else
     validation_results[, c("rule_id", "patient_key", "enrollment_key", "event_key")]
   edition_class_values <- if (ncol(validation_results) == 0L) NULL else
@@ -2106,28 +2106,44 @@ make_test_ds <- function(
   for (nm in names(overrides))
     base[[nm]] <- overrides[[nm]]
 
-  # Where the pass ran, the kept class values name the patients the
-  # findings left after the overrides, judged by the patients table that
-  # survived them: a caller cannot hand findings the kept content does not
-  # know. Findings without the four class columns are refused outright,
+  # Where the pass ran and the caller did not hand over the slot, the kept
+  # class values name every patient the findings and the exempted findings
+  # left behind, judged by the patients table that survived the overrides:
+  # the import names the exempted patients the public findings lost, so
+  # the rebuild reads the exempted slot beside the findings, as the import
+  # does. Findings without the four class columns are refused outright,
   # since the recount would silently drop what no frame can place.
-  if (!is.null(base$editionClassValues)) {
+  if (!is.null(base$editionClassValues) &&
+      !("editionClassValues" %in% names(overrides))) {
     has_class_cols <- all(c("patient_key", "birth_weight",
                             "total_gestation_days", "gest_age") %in%
                           names(base$patients))
-    if (!has_class_cols && nrow(base$validationResults) > 0L)
+    findings <- base$validationResults
+    if (nrow(findings) > 0L && !has_class_cols)
       rlang::abort(paste0(
         "make_test_ds(): overriding validationResults with findings needs ",
         "a patients table carrying the birth weight, the total gestation ",
         "days and the gestational-age text."))
     if (has_class_cols) {
+      named <- unique(c(
+        findings$patient_key,
+        if (is.null(base$validationExempted)) integer()
+        else base$validationExempted$patient_key))
       class_values <- base$patients |>
-        dplyr::semi_join(base$validationResults, by = "patient_key") |>
+        dplyr::filter(.data$patient_key %in% named) |>
         dplyr::select("patient_key", "birth_weight", "total_gestation_days",
                       "gest_age")
       class(class_values) <- c("tbl_df", "tbl", "data.frame")
       base$editionClassValues <- class_values
     }
+    # As the import leaves it, the slot shadows the returned patients
+    # table with its own key standing whatever the table holds: only
+    # those columns, in the slot's own order. The guardian allows exactly
+    # this set.
+    keep <- intersect(names(base$editionClassValues),
+                      c("patient_key", names(base$patients)))
+    base$editionClassValues <- base$editionClassValues |>
+      dplyr::select(tidyselect::all_of(keep))
   }
 
   structure(base, class = c("neoipcr_ds", "list"))
