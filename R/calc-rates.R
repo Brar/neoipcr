@@ -1445,7 +1445,7 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
   # patient behind it.
   entered <- clusters |> dplyr::filter(.data$n_procedures > 0L)
   design <- if (nrow(entered) == 0L) tibble::tibble(
-    key = character(), ok = logical(), effect = numeric(), df = numeric())
+    key = character(), ok = logical(), effect = numeric())
   else entered |>
     dplyr::summarise(
       de = list(.design_effect(.data$n_ssi, .data$n_procedures,
@@ -1455,23 +1455,24 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
       .keep = "none",
       key = .data$key,
       ok = purrr::map_lgl(.data$de, ~ identical(.x$status, "ok")),
-      effect = purrr::map_dbl(.data$de, ~ .x$effect),
-      df = purrr::map_dbl(.data$de, ~ .x$df))
+      effect = purrr::map_dbl(.data$de, ~ .x$effect))
   joined <- rows |>
     dplyr::select("key", "n_ssi", "n_procedures") |>
     dplyr::left_join(design, by = "key", na_matches = "na") |>
-    dplyr::select("n_ssi", "n_procedures", "ok", "effect", "df")
+    dplyr::select("n_ssi", "n_procedures", "ok", "effect")
   purrr::pmap(joined,
-    function(n_ssi, n_procedures, ok, effect, df) {
+    function(n_ssi, n_procedures, ok, effect) {
       if (is.na(n_procedures) || n_procedures == 0L || is.na(n_ssi))
         return(tibble::tibble(ci_lower = NA_real_, ci_upper = NA_real_,
                               sparse_data = TRUE))
-      # At 8 or more degrees of freedom the estimate is trusted whole, one below
-      # 1 included; below 8 it is too noisy to earn a narrowing past the d = 1
-      # fallback, so the floor keeps the interval no tighter than that fallback.
+      # Below 8 degrees of freedom §13.1.4 item 4 asks, for a figure of two or
+      # more patients, for the larger of the d = 1 fallback and the row's own
+      # effect. The engine (.cr2_effect) floors every effect at 1 and widens it,
+      # so the row's own is always the larger: the interval divides by the effect
+      # whole at any degrees of freedom, and by 1 only where none is estimable.
       d <- 1
       if (isTRUE(ok))
-        d <- if (.df_below8(df)) max(1, effect) else effect
+        d <- effect
       bounds <- .gamma_rate_ci(n_ssi / d, n_procedures / d, multiplier = 100)
       flags <- .figure_flags(effective_value = n_ssi / d)
       tibble::tibble(ci_lower = bounds$lower, ci_upper = bounds$upper,
