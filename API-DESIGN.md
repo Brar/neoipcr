@@ -1595,7 +1595,7 @@ department show how far the largest departments carry the pooled rates. Two univ
 `n_departments`, `n_patients`, and `n_enrollments` count from the population, while `n_patient_days` and the
 distribution of its `quartile_departments` count only the stays whose surveillance ended, so a department with nothing
 but open stays stands in the counts and holds no day to place in the distribution; the withholding of §13.11.2
-enumerates from the population and reads the absent days as 0, as the rate tables join them.
+enumerates from the population and reads the absent stay days as 0, as the rate tables join them.
 
 ### §13.3. Incidence Density Rates of Nosocomial Infections
 
