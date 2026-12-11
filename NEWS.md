@@ -14,6 +14,22 @@ section above it for the next changes.
 
 # neoipcr (development version)
 
+* `import_dhis2()` now stores the wide read's SSI attribution as the dataset
+  member `ssiAttribution`: one row per completed, dated SSI attributed to a
+  procedure the dataset keeps, the SSIs recorded on a readmission outside the
+  surveillance period among them, so an SSI counts with the procedure it is
+  attributed to even where its form left the dataset with its stay (§13.10.1).
+  A row holds the attribution, the SSI form's fields the figures read, and the
+  flags of the infectious agents its findings named, beside their codes and the
+  slot side each stood in; no susceptibility result is stored, so a carried
+  finding reads as untested. A row flagged by rule 19, 49, or 61 counts in no
+  figure, and `from_other_period` marks the rows whose own form stands on a stay
+  the period dropped. Every SSI figure — the rate and its leaving procedures
+  and present-at-surgery counts, the infection counts, the secondary-BSI rates,
+  the detection rates per infection type, and the infectious-agent tables —
+  reads the stored rows where the dataset carries them, so a period's SSI
+  counts no longer depend on where the period begins. A dataset persisted
+  before the slot is attributed over the records it holds, as it was.
 * `get_ssi_rate_table()` adds the surgical site infection rate of API design
   §13.10 for one dataset, unsuppressed: the SSIs attributed to a row's procedures
   per 100 of the row's surgical procedures, with its gamma interval and the flag

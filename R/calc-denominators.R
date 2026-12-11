@@ -199,8 +199,9 @@ get_surgery_counts <- function(x, group_cols = NULL, use_cache = TRUE) {
 }
 
 # The eligible SSIs of a dataset, each on the row it can reach: one row per
-# SSI `.ssi_attribution()` finds eligible, in its attributed procedure's
-# department (§13.10.1), the cell's department the per-department edition reads
+# SSI `.ssi_attribution_source()` finds eligible, in its attributed
+# procedure's department (§13.10.1), the cell's department the per-department
+# edition reads
 # and this dataset edition sums over, with the group and stratum its same-date
 # candidates share (`.ssi_shared_levels()`). The ineligible (voided, punctured,
 # ungrouped, and the death-date pair, decision 5 of the attribution) leave here
@@ -211,7 +212,7 @@ get_surgery_counts <- function(x, group_cols = NULL, use_cache = TRUE) {
   if (use_cache && !is.null(r <- get_cached(x, cache_key)))
     return(r)
 
-  attribution <- .ssi_attribution(x) |>
+  attribution <- .ssi_attribution_source(x) |>
     dplyr::filter(.data$eligible)
   cells <- .surgery_procedure_cells(x, use_cache = use_cache)
   cat_of <- stats::setNames(as.character(cells$pro_cat), cells$event_key)

@@ -1960,14 +1960,21 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
 # found from the death form's date, not from the attribution, which names no
 # SSI for it.
 .ssi_leaving_procedures <- function(x) {
-  attribution <- .ssi_attribution(x)
+  attribution <- .ssi_attribution_source(x)
   # The candidates of every eligible SSI recorded present at surgery. The removal
   # seeds from each such SSI's whole same-date set, so the procedures of one date
   # that take the SSI leave together. Several SSIs can share one attributed
   # procedure; seeding from each SSI's own set, not one set looked up by that
   # procedure's key, counts every SSI's candidates whatever the keys' order.
+  # A stored slot carries the form's own `infection_present` on its row, which
+  # is also what a carried SSI has: its form left the dataset with its stay.
   present_keys <- integer(0)
-  if ("infection_present" %in% names(x$ssiData)) {
+  if ("infection_present" %in% names(attribution)) {
+    present_keys <- attribution |>
+      dplyr::filter(.data$infection_present %in% TRUE, .data$eligible) |>
+      dplyr::pull("same_date_keys") |>
+      unlist()
+  } else if ("infection_present" %in% names(x$ssiData)) {
     present <- attribution |>
       dplyr::left_join(
         x$ssiData |> dplyr::select("event_key", "infection_present"),
@@ -2068,14 +2075,17 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
   # SSI attributed to any of them. The procedures leave `den`; the SSIs are
   # dropped from `num` by the attributed procedure they name.
   removed <- .ssi_leaving_procedures(x)
+  # The same attribution `.ssi_numerator_cells()` read, for the attributed
+  # keys and the present-at-surgery placement: the stored slot with its rows'
+  # own form fields, or the attribution recomputed over what the dataset holds.
+  attribution <- .ssi_attribution_source(x)
   # The cells as the dataset holds them, before the leaving procedures are
   # taken out. The rows are decided from these (§13.10.4): a
   # cell is empty only where it had no procedure before the exclusions, so a
   # stratum or remainder whose procedures all left keeps its row, at 0
   # procedures, no rate, and its own present-at-surgery count.
   den_pre <- den
-  num_by_key <- .ssi_attribution(x) |>
-    dplyr::select("event_key", "attributed_key")
+  num_by_key <- dplyr::select(attribution, "event_key", "attributed_key")
   num <- num |>
     dplyr::left_join(num_by_key, by = "event_key") |>
     dplyr::filter(!.data$attributed_key %in% removed) |>
@@ -2107,14 +2117,21 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
   pres_g <- character(0)
   pres_s <- character(0)
   pres_rem <- logical(0)
-  if ("infection_present" %in% names(x$ssiData)) {
-    pres_att <- .ssi_attribution(x) |>
-      dplyr::left_join(
-        x$ssiData |> dplyr::select("event_key", "infection_present"),
-        by = "event_key") |>
-      dplyr::filter(.data$infection_present %in% TRUE,
-                    .data$eligible | .data$attributed_is_death_procedure,
+  if ("infection_present" %in% names(attribution) ||
+      "infection_present" %in% names(x$ssiData)) {
+    # A stored slot carries the form's own `infection_present` on its row, so
+    # a carried SSI keeps the value of a form the dataset does not hold; a
+    # recomputed attribution joins it from the forms.
+    pres_att <- attribution |>
+      dplyr::filter(.data$eligible | .data$attributed_is_death_procedure,
                     .data$attributed_key %in% removed)
+    if (!("infection_present" %in% names(pres_att)))
+      pres_att <- pres_att |>
+        dplyr::left_join(
+          x$ssiData |> dplyr::select("event_key", "infection_present"),
+          by = "event_key")
+    pres_att <- pres_att |>
+      dplyr::filter(.data$infection_present %in% TRUE)
     # The shared levels read from every candidate; the join also names the two
     # columns on an empty selection, so the reads below never touch a missing one.
     pres_att <- pres_att |> dplyr::left_join(

@@ -140,3 +140,49 @@ test_that("an SSI dated on a stay of another department takes its attributed pro
   # The attributed procedure, not the SSI's stay, decides the department.
   expect_identical(unname(num$department_key), 1L)
 })
+
+# --- The stored attribution slot ---------------------------------------------
+
+test_that("the SSI numerator attributes over what a dataset without the stored attribution holds", {
+  # A persisted dataset predating the slot is attributed as it always was,
+  # on what it holds.
+  # NEOIPC-PERMANENT(dataset-format): the fallback it pins is the reader
+  # `.ssi_attribution_source()` in R/ssi-attribution.R.
+  ds <- attrib_ds(procedures = list(attrib_procedure(day = 10L)),
+                  ssis = list(attrib_ssi(day = 15L)))
+  expect_null(ds$ssiAttribution)
+
+  num <- neoipcr:::.ssi_numerator_cells(ds)
+  expect_identical(nrow(num), 1L)
+})
+
+test_that("the SSI numerator counts the stored attribution's rows the events do not carry", {
+  # The SSI stands on a stay outside the dataset: only the slot row names it,
+  # attributed to the one procedure the dataset holds.
+  ds <- attrib_ds(procedures = list(attrib_procedure(day = 10L)))
+  ds$ssiAttribution <- attrib_slot_row(event_key = 2L, day = 15L,
+                                       attributed_key = 1L)
+
+  num <- neoipcr:::.ssi_numerator_cells(ds)
+  expect_identical(nrow(num), 1L)
+  expect_identical(unname(num$department_key), 1L)
+  expect_identical(as.character(num$shared_group),
+                   "inguinal_umbilical_hernia_repair")
+})
+
+test_that("the SSI numerator leaves out the stored attribution's ineligible and flagged rows", {
+  ds <- attrib_ds(procedures = list(attrib_procedure(day = 10L)))
+  ds$ssiAttribution <- dplyr::bind_rows(
+    # Voided, so ineligible: attributed but out of the rate.
+    attrib_slot_row(event_key = 2L, day = 15L, attributed_key = 1L,
+                    eligible = FALSE, voided = TRUE),
+    # A repeat the import's pass flagged: out of the tables and the rate.
+    attrib_slot_row(event_key = 3L, day = 40L, attributed_key = 1L,
+                    flagged = 49L),
+    # The plain row beside them: the two above leave this single one.
+    attrib_slot_row(event_key = 4L, day = 20L, attributed_key = 1L))
+
+  num <- neoipcr:::.ssi_numerator_cells(ds)
+  expect_identical(nrow(num), 1L)
+  expect_identical(num$event_key[[1L]], 4L)
+})
