@@ -89,9 +89,10 @@ test_that("a range option refuses a negative bound and refuses an inverted pair"
   expect_identical(opts$gestational_age_to, 27)
   # A fractional string is refused, not truncated: "1000.7" must not enter as
   # 1000 beside a "1000", and "-0.5" not as 0. The edition route refuses the
-  # same strings, so both routes do.
+  # same strings, so both routes do. The refusal names the option and the
+  # string the caller gave.
   expect_error(dhis2_dataset_options(birth_weight_from = "1000.7"),
-               "birth_weight_from")
+               "birth_weight_from.*1000\\.7")
   expect_error(dhis2_dataset_options(gestational_age_to = "26.5"),
                "gestational_age_to")
   expect_error(dhis2_dataset_options(birth_weight_to = "-0.5"),
@@ -102,6 +103,18 @@ test_that("a range option refuses a negative bound and refuses an inverted pair"
   expect_error(
     withCallingHandlers(
       dhis2_dataset_options(birth_weight_to = "-3000000000"),
+      warning = function(w) {
+        warns <<- c(warns, conditionMessage(w))
+        invokeRestart("muffleWarning")
+      }),
+    "birth_weight_to")
+  expect_equal(warns, character())
+  # R's `as.integer()` reads down to -2147483647, so "-2147483648" is beyond
+  # the read as well: refused as a number, and again without a warning.
+  warns <- character()
+  expect_error(
+    withCallingHandlers(
+      dhis2_dataset_options(birth_weight_to = "-2147483648"),
       warning = function(w) {
         warns <<- c(warns, conditionMessage(w))
         invokeRestart("muffleWarning")

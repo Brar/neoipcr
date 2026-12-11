@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: neoipcr 0.1.0\n"
 "Report-Msgid-Bugs-To: https://github.com/NeoIPC/neoipcr/issues\n"
-"POT-Creation-Date: 2026-12-11 07:53+0100\n"
+"POT-Creation-Date: 2026-12-11 11:22+0100\n"
 "PO-Revision-Date: 2025-05-27 16:54+0200\n"
 "Last-Translator: Brar Piening <brar.piening@charite.de>\n"
 "Language-Team: NeoIPC-Support <NeoIPC-Support@charite.de>\n"
@@ -544,11 +544,15 @@ msgstr ""
 msgid "Invalid DHIS2 metadata. The %s tracked-entity type is missing."
 msgstr ""
 
-#: R/dhis2-options.R:386
+#: R/dhis2-options.R:373
+msgid "`%s` must be a whole number or `NULL`, not the string \"%s\"."
+msgstr ""
+
+#: R/dhis2-options.R:391
 msgid "`birth_weight_from` must not be above `birth_weight_to`."
 msgstr ""
 
-#: R/dhis2-options.R:389
+#: R/dhis2-options.R:394
 msgid "`gestational_age_from` must not be above `gestational_age_to`."
 msgstr ""
 
@@ -770,43 +774,43 @@ msgid ""
 "patient, enrolment, and event tiers, and %s among %s."
 msgstr ""
 
-#: R/reference-withholding.R:24
+#: R/reference-withholding.R:25
 msgid "The edition must be NULL or a named list of the range options %s."
 msgstr ""
 
-#: R/reference-withholding.R:31
+#: R/reference-withholding.R:32
 msgid ""
 "An edition bound must be named by one of the range options %s, once each."
 msgstr ""
 
-#: R/reference-withholding.R:49
+#: R/reference-withholding.R:50
 msgid "The edition bound `%s` must not be above `%s`."
 msgstr ""
 
-#: R/reference-withholding.R:66 R/reference-withholding.R:76
+#: R/reference-withholding.R:71 R/reference-withholding.R:81
 msgid "The edition bound `%s` must be a single whole number."
 msgstr ""
 
-#: R/reference-withholding.R:80
+#: R/reference-withholding.R:85
 msgid "The edition bound `%s` must be a single whole number, not negative."
 msgstr ""
 
-#: R/reference-withholding.R:111
+#: R/reference-withholding.R:116
 msgid ""
 "%s cannot run a class or range report over an import already bound by %s."
 msgstr ""
 
-#: R/reference-withholding.R:114
+#: R/reference-withholding.R:119
 msgid ""
 "Pass a whole-range import; the engine narrows it to the part the edition "
 "names."
 msgstr ""
 
-#: R/reference-withholding.R:145
+#: R/reference-withholding.R:150
 msgid "%s needs %s, which the import does not carry."
 msgstr ""
 
-#: R/reference-withholding.R:148
+#: R/reference-withholding.R:153
 msgid "Re-import with %s and %s in %s."
 msgstr ""
 

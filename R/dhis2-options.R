@@ -358,25 +358,27 @@ dhis2_dataset_options <- function(
 {
   # A string bound is read as a number, never truncated: `as.integer()` would
   # turn "1000.7" into 1000 and "-0.5" into 0, and the edition route refuses
-  # those strings, so both do. A string naming a whole number within the
-  # integer range (through any form `as.numeric()` reads, exponent or hex
-  # included) becomes its integer; any other string becomes `NA_integer_`,
-  # which `check_number_whole()` refuses by its name.
-  whole_bound <- function(value) {
+  # those strings, so both do. A string naming a whole number within what
+  # `as.integer()` reads (exponent or hex notation included) becomes its
+  # integer; R's integers end at -2147483647, since -2^31 is only
+  # `NA_integer_`. Any other string is refused where it is read, the option
+  # and the given string named.
+  whole_bound <- function(value, name, call = rlang::caller_env()) {
     if (!is.character(value) || length(value) != 1L)
       return(value)
     parsed <- suppressWarnings(as.numeric(value))
-    # `as.integer()` covers -2147483648 through `integer.max`, so
-    # `-.Machine$integer.max - 1` is the lowest bound it can still represent.
     if (is.na(parsed) || !is.finite(parsed) || parsed != floor(parsed) ||
-        parsed > .Machine$integer.max || parsed < -.Machine$integer.max - 1)
-      return(NA_integer_)
+        parsed > .Machine$integer.max || parsed < -.Machine$integer.max)
+      rlang::abort(
+        gettextf("`%s` must be a whole number or `NULL`, not the string \"%s\".",
+                 name, value),
+        call = call)
     as.integer(parsed)
   }
-  birth_weight_from <- whole_bound(birth_weight_from)
-  birth_weight_to <- whole_bound(birth_weight_to)
-  gestational_age_from <- whole_bound(gestational_age_from)
-  gestational_age_to <- whole_bound(gestational_age_to)
+  birth_weight_from <- whole_bound(birth_weight_from, "birth_weight_from")
+  birth_weight_to <- whole_bound(birth_weight_to, "birth_weight_to")
+  gestational_age_from <- whole_bound(gestational_age_from, "gestational_age_from")
+  gestational_age_to <- whole_bound(gestational_age_to, "gestational_age_to")
 
   check_number_whole(birth_weight_from, min = 0, allow_null = TRUE)
   check_number_whole(birth_weight_to, min = 0, allow_null = TRUE)
