@@ -1343,7 +1343,7 @@ infectious_agent_residual_suffix <- "~n.o.s."
       dplyr::summarise(
         n = sum(.data$n),
         total = sum(.data$total),
-        .by = c(tidyselect::all_of(by), "department_key"))
+        .by = tidyselect::all_of(c(by, "department_key")))
     keys |>
       dplyr::left_join(
         per_cluster,

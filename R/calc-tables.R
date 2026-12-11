@@ -3110,68 +3110,166 @@ get_abr_infection_rate_table <- function(
   thr <- .dataset_threshold(x)
   x <- .without_unmeasurable_stays(x)
   # The clusters every figure divides, patients for a department's own row and
-  # departments for a reference's, as in the usage table.
-  cluster_col <- if (include_quartiles) "enrollment_department_key"
-                 else "patient_key"
-  d <- get_infectious_agent_resistance_rates(
-    x, rows = rows, use_cache = use_cache, cluster_col = cluster_col)
-  # The stay leg, renamed to the plain name the resistance counts carry.
-  patient_days <- get_risk_time(
-    x, group_cols = cluster_col, use_cache = use_cache) |>
-    dplyr::select("department_key" = tidyselect::all_of(cluster_col),
-                  "patient_days")
-  # The leave-out of the rows a department tested none of stands at the
-  # department, never the patient: a department that tested any detection the
-  # list applies to a row keeps all its patients' days there, and one that
+  # departments for a reference's, as in the usage table. A reference's counts
+  # and days both stand at the department, so one department-grain rate run
+  # serves it. A department's own table divides patients, but the leave-out
+  # stands at the department: a left-out department's days leave the figure, and
+  # so must any resistant detection it holds - a detection a patient who spans
+  # the left-out and a testing department would otherwise carry onto the figure
+  # through their kept stay. Its counts therefore stand at the stay, an
+  # enrollment, mapped to the patient and department of that stay.
+  if (include_quartiles) {
+    d <- get_infectious_agent_resistance_rates(
+      x, rows = rows, use_cache = use_cache,
+      cluster_col = "enrollment_department_key")
+  } else {
+    d_stay <- get_infectious_agent_resistance_rates(
+      x, rows = rows, use_cache = use_cache, cluster_col = "enrollment_key")
+    # Each enrollment is one patient's stay in one department, so two stays of
+    # one patient in one department collapse to one (patient, department) pair
+    # here - as `stay_days` groups them below.
+    enr <- .enrollment_hierarchy_cols(x$enrollments) |>
+      dplyr::transmute(
+        enrollment_key = .data$enrollment_key,
+        patient_key = .data$patient_key,
+        department_key = .data$enrollment_department_key)
+    stay_total <- d_stay$total |>
+      dplyr::rename(enrollment_key = "department_key") |>
+      dplyr::inner_join(enr, by = "enrollment_key") |>
+      dplyr::summarise(
+        resistant = sum(.data$resistant),
+        .by = c("abr", "patient_key", "department_key"))
+    stay_rows <- d_stay$rows |>
+      dplyr::rename(enrollment_key = "department_key") |>
+      dplyr::inner_join(enr, by = "enrollment_key") |>
+      dplyr::summarise(
+        resistant = sum(.data$resistant),
+        .by = c("abr", "node_id", "patient_key", "department_key"))
+  }
+  # The denominator's legs. A reference divides departments, so its days stand
+  # at the department. A department's own table divides patients, whose days
+  # lie in the department of the stay that earned them, so it divides
+  # `stay_days`: the leave-out then removes a department's days from the
+  # figure, never a patient's whole record, and a patient stays one cluster.
+  patient_days <- if (include_quartiles)
+    get_risk_time(
+      x, group_cols = "enrollment_department_key", use_cache = use_cache) |>
+      dplyr::select("department_key" = "enrollment_department_key",
+                    "patient_days")
+  stay_days <- if (!include_quartiles)
+    get_risk_time(
+      x, group_cols = c("patient_key", "enrollment_department_key"),
+      use_cache = use_cache) |>
+      dplyr::transmute(
+        patient_key = .data$patient_key,
+        department_key = .data$enrollment_department_key,
+        patient_days = .data$patient_days)
+  # The leave-out of a row stands at the department that tested none of its
+  # detections, never the patient: a department that tested any detection the
+  # list applies to the row keeps all its patients' days there, and one that
   # tested none leaves the row with all of them. A patient whose own detection
-  # went untested but whose department tested the row elsewhere therefore stays
-  # in the figure, and the row keeps its patient clusters as the design effect's
-  # basis. So the tested count is taken at the department and, in a department's
-  # own table, each left-out department is expanded to its patients - the unit
-  # this denominator divides.
+  # went untested but who stays in a department that tested the row elsewhere
+  # therefore keeps that stay's days, and the row keeps its patient clusters as
+  # the design effect's basis. So the tested count is taken at the department.
   untested <- get_resistance_test_counts(
     x, use_cache = use_cache, cluster_col = "enrollment_department_key") |>
     dplyr::filter(.data$cond == "routine", .data$total > 0L, .data$n == 0L)
   d_leave <- get_infectious_agent_resistance_rates(
     x, rows = rows, use_cache = use_cache,
     cluster_col = "enrollment_department_key")
-  stay_patients <- get_risk_time(
-    x, group_cols = c("patient_key", "enrollment_department_key"),
-    use_cache = use_cache) |>
-    dplyr::mutate(patient_key = .data$patient_key,
-                  department_key = .data$enrollment_department_key,
-                  .keep = "none")
-  # A left-out department's rows in this table's denominator unit: its patients
-  # in a department's own table, the department itself in a reference's.
-  left_out <- function(department_keys)
-    if (include_quartiles) department_keys
-    else stay_patients$patient_key[stay_patients$department_key %in% department_keys]
 
-  # Each department's patient-days for each row of `keys`, with the row's
-  # infections `n` there, 0 where it has none.
-  over_patient_days <- function(counts, keys)
-    keys |>
-    dplyr::cross_join(patient_days) |>
-    dplyr::full_join(counts, by = c(names(keys), "department_key")) |>
-    dplyr::mutate(
-      n = dplyr::coalesce(.data$n, 0L),
-      total = dplyr::coalesce(.data$patient_days, 0L)) |>
-    dplyr::select(!"patient_days")
+  # Each row's denominator and its infections `n`, per cluster: the days of the
+  # departments that tested the row, 0 where a cluster holds none.
+  over_patient_days <- function(counts, keys, left_out_depts) {
+    if (include_quartiles)
+      # A reference divides departments and drops a department the row leaves
+      # out whole, at this function's caller through its `outside` leg.
+      keys |>
+      dplyr::cross_join(patient_days) |>
+      dplyr::full_join(counts, by = c(names(keys), "department_key")) |>
+      dplyr::mutate(
+        n = dplyr::coalesce(.data$n, 0L),
+        total = dplyr::coalesce(.data$patient_days, 0L)) |>
+      dplyr::select(!"patient_days")
+    else
+      # A department's own table divides patients, but a left-out department
+      # leaves the figure with its days *and* any resistant detection it holds: the
+      # list need not apply the category to that detection for it to count, so it
+      # cannot be assumed absent from a department the leave-out removes. Count
+      # and days therefore both stand at the stay's department, and one anti-join
+      # drops a left-out department's share of both before the (patient,
+      # department) pair folds to the patient, who stays the cluster. A patient
+      # with no kept day then drops out on the figure's own positive denominator
+      # rule, standing neither as a cluster nor as a contribution.
+      keys |>
+      dplyr::cross_join(stay_days) |>
+      dplyr::left_join(
+        counts,
+        by = c(names(keys), "patient_key", "department_key"),
+        relationship = "one-to-one") |>
+      dplyr::mutate(n = dplyr::coalesce(.data$n, 0L)) |>
+      dplyr::anti_join(left_out_depts,
+                       by = c(names(keys), "department_key")) |>
+      dplyr::summarise(
+        n = sum(.data$n),
+        total = sum(.data$patient_days),
+        .by = tidyselect::all_of(c(names(keys), "patient_key"))) |>
+      dplyr::rename(department_key = "patient_key") |>
+      dplyr::select(tidyselect::all_of(names(keys)),
+                    "department_key", "n", "total")
+  }
 
   block <- function(category) {
-    outside <- tibble::tibble(
-      .row = "total",
-      department_key = left_out(
-        untested$department_key[untested$abr == category]))
-    totals <- d$total[d$total$abr == category, ]
+    left_out_departments <- untested$department_key[untested$abr == category]
     total_key <- tibble::tibble(.row = "total")
+    # A reference drops a left-out department whole through this leg; a
+    # department's own table folds the leave-out into `over_patient_days`'s
+    # anti-join, where it removes the department's days and detections alike, and
+    # so needs none of it here.
+    outside <- if (include_quartiles)
+      tibble::tibble(.row = "total", department_key = left_out_departments)
+    # A reference's counts stand at the department, its `n_total_only` among
+    # them. A department's own counts stand at the stay's department, folded to
+    # the patient in `over_patient_days`, while its `n_total_only` stays at the
+    # department - the figure the reference reads, over the departments the
+    # category keeps.
+    if (include_quartiles) {
+      totals <- d$total[d$total$abr == category, ]
+      total_counts <- tibble::tibble(
+        .row = "total",
+        department_key = totals$department_key,
+        n = totals$resistant)
+      n_total_only <- sum(
+        totals$n_total_only[
+          !totals$department_key %in% left_out_departments])
+      counts <- d$rows[d$rows$abr == category, ]
+      node_counts <- tibble::tibble(
+        node_id = counts$node_id,
+        department_key = counts$department_key,
+        n = counts$resistant)
+    } else {
+      stay_t <- stay_total[stay_total$abr == category, ]
+      total_counts <- tibble::tibble(
+        .row = "total",
+        patient_key = stay_t$patient_key,
+        department_key = stay_t$department_key,
+        n = stay_t$resistant)
+      d_leave_total <- d_leave$total[d_leave$total$abr == category, ]
+      n_total_only <- sum(
+        d_leave_total$n_total_only[
+          !d_leave_total$department_key %in% left_out_departments])
+      stay_r <- stay_rows[stay_rows$abr == category, ]
+      node_counts <- tibble::tibble(
+        node_id = stay_r$node_id,
+        patient_key = stay_r$patient_key,
+        department_key = stay_r$department_key,
+        n = stay_r$resistant)
+    }
     total <- .infectious_agent_rate_columns(
       over_patient_days(
-        tibble::tibble(
-          .row = "total",
-          department_key = totals$department_key,
-          n = totals$resistant),
-        total_key),
+        total_counts,
+        total_key,
+        tibble::tibble(.row = "total", department_key = left_out_departments)),
       keys = total_key,
       by = ".row",
       basis = "count",
@@ -3184,26 +3282,13 @@ get_abr_infection_rate_table <- function(
 
     # A row tests a department's detections of its own infectious agents to
     # which the list applies the category, its Tested share's. Its leave-out is
-    # the departments that tested none of them, taken at the department and
-    # expanded to this table's denominator unit.
-    counts <- d$rows[d$rows$abr == category, ]
-    keys <- tibble::tibble(node_id = unique(counts$node_id))
+    # the departments that tested none of them, taken at the department.
+    keys <- tibble::tibble(node_id = unique(node_counts$node_id))
     node_outside <- d_leave$rows |>
       dplyr::filter(.data$abr == category, .data$untested) |>
       dplyr::select("node_id", "department_key")
-    if (!include_quartiles)
-      node_outside <- dplyr::inner_join(
-        node_outside, stay_patients, by = "department_key") |>
-        dplyr::mutate(node_id = .data$node_id,
-                      department_key = .data$patient_key,
-                      .keep = "none")
     node_rows <- .infectious_agent_rate_columns(
-      over_patient_days(
-        tibble::tibble(
-          node_id = counts$node_id,
-          department_key = counts$department_key,
-          n = counts$resistant),
-        keys),
+      over_patient_days(node_counts, keys, node_outside),
       keys = keys,
       by = "node_id",
       basis = "count",
@@ -3211,7 +3296,7 @@ get_abr_infection_rate_table <- function(
       interval = "poisson",
       denominator = "days",
       include_quartiles = include_quartiles,
-      outside = node_outside,
+      outside = if (include_quartiles) node_outside else NULL,
       threshold = thr)
     layout <- .infectious_agent_layout(
       tibble::tibble(node_id = node_rows$node_id, rate = node_rows$pooled),
@@ -3226,9 +3311,7 @@ get_abr_infection_rate_table <- function(
         parent_id = NA_character_,
         group = "Total") |>
         dplyr::bind_cols(dplyr::select(total, !".row")) |>
-        dplyr::mutate(n_total_only = sum(
-          totals$n_total_only[
-            !totals$department_key %in% outside$department_key])),
+        dplyr::mutate(n_total_only = n_total_only),
       layout |>
         dplyr::left_join(node_rows, dplyr::join_by("node_id")) |>
         dplyr::mutate(abr = category, .before = 1))

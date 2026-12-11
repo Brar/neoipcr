@@ -1866,6 +1866,132 @@ make_abr_leave_out_test_ds <- function(test_klebsiella = FALSE) {
     infectiousAgentFindings = iaf)
 }
 
+# Two-department leave-out fixture: three patients over four completed stays
+# of 100 patient-days each, two stays in each of two departments. Patient 1
+# stays in both: department 1 (stay 1) and department 2 (stay 3). Klebsiella
+# pneumoniae, the only infectious agent the list applies 3GCR to here, is found
+# twice - on stay 2 (patient 2, department 1) untested for 3GCR, and on stay 4
+# (patient 3, department 2) tested and susceptible. Department 1 therefore
+# tested none of the 3GCR row's applicable detections and leaves it; department 2
+# tested its own and keeps it. The rule stands at the department, so department
+# 1's 200 days (patients 1 and 2) leave the row, while department 2's 200 days
+# (patients 1 and 3) stay - so patient 1, who spans both, keeps their
+# department 2 stay's 100 days and stands as one cluster. Every 3GCR row the
+# infectious agent lies beneath thereby divides 200 patient-days over 2 patients.
+make_abr_two_departments_leave_out_test_ds <- function() {
+  md <- read_test_metadata(
+    dataset_options = dhis2_dataset_options(
+      include_department = "full",
+      include_country    = "full"))
+  md$departments      <- make_test_metadata_departments(2L)
+  md$hospitals        <- make_test_metadata_hospitals(2L)
+  md$countries        <- make_test_metadata_countries(2L)
+  md$worldBankClasses <- make_test_metadata_wb_classes(2L)
+  md$eventTypes       <- make_test_metadata_event_types()
+  md$dataset_options  <- dhis2_dataset_options(
+    include_department = "full",
+    include_country    = "full",
+    include_patient    = "full",
+    include_enrollment = "full",
+    include_event      = "full")
+
+  # Stay 1 = patient 1 in department 1, stay 2 = patient 2 in department 1,
+  # stay 3 = patient 1 in department 2, stay 4 = patient 3 in department 2.
+  enr_patient <- c(1L, 2L, 1L, 3L)
+  enr_dept    <- c(1L, 1L, 2L, 2L)
+  inf_enr     <- c(2L, 4L)
+  ev_enr      <- c(rep(seq_len(4L), each = 2L), inf_enr)
+  events <- make_test_events(
+    n               = length(ev_enr),
+    enrollment_keys = ev_enr,
+    patient_keys    = enr_patient[ev_enr],
+    event_type_keys = c(rep(c("adm", "end"), 4L), rep("bsi", length(inf_enr))),
+    department_key  = enr_dept[ev_enr])
+  ev <- events$event_key
+  iaf <- make_test_iaf(ev[events$event_type_key == "bsi"])
+  iaf$pathogen_key <- c(390L, 390L)
+  iaf$`3gcr` <- factor(c(NA, "no"), levels = c("no", "yes", "not_tested"))
+
+  make_test_ds(
+    metadata            = md,
+    patients            = make_test_patients(3L, department_key = c(1L, 1L, 2L)),
+    enrollments         = make_test_enrollments(
+      4L, patient_keys = enr_patient, department_key = enr_dept),
+    events              = events,
+    admissionData       = make_test_admission_data(
+      ev[events$event_type_key == "adm"]),
+    surveillanceEndData = make_test_surveillance_end_data(
+      ev[events$event_type_key == "end"], patient_days = rep(100L, 4L)),
+    sepsisData              = make_test_sepsis_data(
+      ev[events$event_type_key == "bsi"]),
+    infectiousAgentFindings = iaf)
+}
+
+# The two-department leave-out fixture, with a resistant detection in the
+# department the 3GCR row leaves out. Patient 1 holds a Staphylococcus aureus
+# (934), 3GCR "yes", on their department 1 stay: the list does not apply the
+# 3GCR category to S. aureus, so this detection neither tests the row nor counts
+# as applicable for the leave-out, yet its resistance stands on the rows S.
+# aureus lies beneath. Department 1's only applicable detection, a Klebsiella
+# pneumoniae (390) on patient 2, is 3GCR blank, so department 1 tested none of
+# the row's applicable detections and leaves it, and the S. aureus resistance in
+# that department must leave the department's own figure with it. Patient 1 also
+# stays in department 2, where patient 3's Klebsiella pneumoniae is 3GCR "no"
+# and tests the row, so department 2 keeps every 3GCR row at its 200 days over
+# patients 1 and 3. The infection's department is left out even though the
+# patient who holds it is kept for their other stay, so the department's own
+# figure must show the row at zero infections over 200 patient-days.
+make_abr_two_departments_leave_out_resistant_test_ds <- function() {
+  md <- read_test_metadata(
+    dataset_options = dhis2_dataset_options(
+      include_department = "full",
+      include_country    = "full"))
+  md$departments      <- make_test_metadata_departments(2L)
+  md$hospitals        <- make_test_metadata_hospitals(2L)
+  md$countries        <- make_test_metadata_countries(2L)
+  md$worldBankClasses <- make_test_metadata_wb_classes(2L)
+  md$eventTypes       <- make_test_metadata_event_types()
+  md$dataset_options  <- dhis2_dataset_options(
+    include_department = "full",
+    include_country    = "full",
+    include_patient    = "full",
+    include_enrollment = "full",
+    include_event      = "full")
+
+  # Stay 1 = patient 1 in department 1 (its S. aureus, 3GCR resistant), stay 2 =
+  # patient 2 in department 1 (the untested Klebsiella that leaves the row), stay
+  # 3 = patient 1 in department 2, stay 4 = patient 3 in department 2 (its
+  # Klebsiella, tested and susceptible).
+  enr_patient <- c(1L, 2L, 1L, 3L)
+  enr_dept    <- c(1L, 1L, 2L, 2L)
+  inf_enr     <- c(1L, 2L, 4L)
+  ev_enr      <- c(rep(seq_len(4L), each = 2L), inf_enr)
+  events <- make_test_events(
+    n               = length(ev_enr),
+    enrollment_keys = ev_enr,
+    patient_keys    = enr_patient[ev_enr],
+    event_type_keys = c(rep(c("adm", "end"), 4L), rep("bsi", length(inf_enr))),
+    department_key  = enr_dept[ev_enr])
+  ev <- events$event_key
+  iaf <- make_test_iaf(ev[events$event_type_key == "bsi"])
+  iaf$pathogen_key <- c(934L, 390L, 390L)
+  iaf$`3gcr` <- factor(c("yes", NA, "no"), levels = c("no", "yes", "not_tested"))
+
+  make_test_ds(
+    metadata            = md,
+    patients            = make_test_patients(3L, department_key = c(1L, 1L, 2L)),
+    enrollments         = make_test_enrollments(
+      4L, patient_keys = enr_patient, department_key = enr_dept),
+    events              = events,
+    admissionData       = make_test_admission_data(
+      ev[events$event_type_key == "adm"]),
+    surveillanceEndData = make_test_surveillance_end_data(
+      ev[events$event_type_key == "end"], patient_days = rep(100L, 4L)),
+    sepsisData              = make_test_sepsis_data(
+      ev[events$event_type_key == "bsi"]),
+    infectiousAgentFindings = iaf)
+}
+
 # Exposure-days fixture: sixteen patients in three departments of six, six
 # and four patients, on seventeen completed stays — patient 1 of department 1
 # is readmitted, and its second stay carries no antibiotic entry. The days of
