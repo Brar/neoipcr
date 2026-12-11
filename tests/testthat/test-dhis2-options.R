@@ -63,20 +63,31 @@ test_that("a range option refuses a negative bound and refuses an inverted pair"
   # while reading like a range. Equal bounds stand: one gram, one completed week.
   # Every refusal of a range option carries the class
   # `neoipcr_invalid_range_options`, which each expectation matches; the message
-  # matcher beside it pins the reason the one class cannot: the lower bound for
-  # a negative, the order for an inverted pair, and the option for a refused
-  # string.
+  # matcher beside it pins the reason the one class cannot: the accepted range
+  # for a negative, the order for an inverted pair, and the option for a
+  # refused string.
   expect_error(dhis2_dataset_options(birth_weight_from = -1),
-               "birth_weight_from.*larger than or equal to 0",
+               "birth_weight_from.*between 0 and 2147483647",
                class = "neoipcr_invalid_range_options")
   expect_error(dhis2_dataset_options(birth_weight_to = -2),
-               "birth_weight_to.*larger than or equal to 0",
+               "birth_weight_to.*between 0 and 2147483647",
                class = "neoipcr_invalid_range_options")
   expect_error(dhis2_dataset_options(gestational_age_from = -1),
-               "gestational_age_from.*larger than or equal to 0",
+               "gestational_age_from.*between 0 and 2147483647",
                class = "neoipcr_invalid_range_options")
   expect_error(dhis2_dataset_options(gestational_age_to = -2),
-               "gestational_age_to.*larger than or equal to 0",
+               "gestational_age_to.*between 0 and 2147483647",
+               class = "neoipcr_invalid_range_options")
+  # A bound beyond R's integers names no gram count either, refused whatever
+  # it is given as: the check refuses the double 2^31 beside the string
+  # "2147483648", which is refused where it is read. The message matcher beside
+  # each class names the reason: the range for the number above the maximum, the
+  # given string for one read past what `as.integer()` reaches.
+  expect_error(dhis2_dataset_options(birth_weight_to = 2^31),
+               "birth_weight_to.*between 0 and 2147483647",
+               class = "neoipcr_invalid_range_options")
+  expect_error(dhis2_dataset_options(gestational_age_to = "2147483648"),
+               "gestational_age_to.*2147483648",
                class = "neoipcr_invalid_range_options")
   expect_error(
     dhis2_dataset_options(birth_weight_from = 1499, birth_weight_to = 1000),

@@ -61,14 +61,19 @@
 #' @param x The neoipcr_ds object containing the data
 #' @param edition A named list of range options (`birth_weight_from`,
 #'   `birth_weight_to`, `gestational_age_from`, `gestational_age_to`), each a
-#'   whole number given as an integer, a whole double, or a numeric string, or
+#'   whole number within R's integer range given as an integer, a whole double,
+#'   or a numeric string, or
 #'   `NULL` naming the side that stays unbounded,
 #'   naming the birth-weight class or gestational-age range to
-#'   report; `NULL` (the default) reports the whole import. A non-NULL `edition`
-#'   runs the reference calculation over `x` narrowed to those bounds on a fresh
-#'   cache and requires a whole-range import (one that carries no range bound of
-#'   its own); a malformed `edition` or an already-bound import aborts with class
-#'   `neoipcr_invalid_edition`. Every run, `edition` or none, aborts with class
+#'   report; `NULL` (the default) reports the whole import. A malformed
+#'   `edition` aborts with class `neoipcr_invalid_edition` whatever its bounds.
+#'   An edition that bounds at least one side runs the reference calculation
+#'   over `x` narrowed to those bounds on a fresh cache, states the
+#'   whole-range import's effective analysis period, and requires a
+#'   whole-range import (one that carries no range bound of its own), so an
+#'   already-bound import aborts with the same class; an edition that bounds
+#'   nothing runs the plain calculation over `x` whatever bounds `x` carries.
+#'   Every run, `edition` or none, aborts with class
 #'   `neoipcr_unmet_import_options` when the patient table lacks `birth_weight`
 #'   or `total_gestation_days`, which the reference calculation reads for every
 #'   dataset it builds.
@@ -98,8 +103,6 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
   assert_validation_summary(x, fn_name = "calculate_reference_data")
   assert_reconciliation_summary(x, fn_name = "calculate_reference_data")
   assert_hierarchy_pair(x, fn_name = "calculate_reference_data")
-  .warn_unknown_infectious_agent_codes(x)
-
   # A class or range edition runs the whole calculation over the import narrowed
   # to its bounds, on a fresh cache so the builders recompute the denominators
   # over the part rather than reuse the whole range's. The reference calculation
@@ -107,10 +110,18 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
   # every run, edition or no edition (reference-withholding.R).
   edition_bounds <- .edition_to_bounds(edition)
   .assert_reference_import_columns(x)
+  # The effective analysis period is the whole-range import's: the few
+  # surveillance-end dates a small part holds must not shrink the period the
+  # dataset states, so it is computed before the narrowing.
+  effective_analysis_period <- get_effective_analysis_period(x)
   if (!is.null(edition_bounds)) {
     .assert_whole_range_import(x)
     x <- .narrow_edition_import(x, edition_bounds)
   }
+  # The unknown-code warning reads the findings the run answers for, so it
+  # follows the narrowing: an edition answers for its part, not for codes the
+  # whole import holds beside it.
+  .warn_unknown_infectious_agent_codes(x)
 
   # `metadata$countries` is always a tibble under the three-mode schema
   # contract; gate on the key column instead of null-ness. Under "no" the
@@ -257,7 +268,7 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
         infectious_agent_tables = .infectious_agent_tables(),
         dataset_options = ds_opts,
         data_up_to = x$metadata$system$date,
-        effective_analysis_period = get_effective_analysis_period(x),
+        effective_analysis_period = effective_analysis_period,
         countries = get_countries_with_wb_class(x)
       ),
       birth_weight_figure = x|> get_birthweight_figure_data(reference = TRUE),

@@ -105,9 +105,11 @@
   length(.range_bound_columns(x$metadata$dataset_options)) > 0L
 }
 
-# A non-NULL edition runs the engine over a whole-range import and narrows
-# inside, so an import that already carries a birth-weight or gestational-age
-# bound would narrow twice; it is refused with the reason named.
+# An edition that bounds at least one side runs the engine over a whole-range
+# import and narrows inside, so an import that already carries a birth-weight
+# or gestational-age bound would narrow twice; it is refused with the reason
+# named. An edition that bounds nothing runs the plain calculation over the
+# import as it stands, whatever bounds that import carries.
 .assert_whole_range_import <- function(x, fn_name = "calculate_reference_data",
                                        call = rlang::caller_env()) {
   bound <- .range_bound_columns(x$metadata$dataset_options)

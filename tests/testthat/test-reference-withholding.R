@@ -60,10 +60,14 @@ test_that("a NULL bound names the unbounded side", {
 test_that("an edition with NULL bounds reports the whole import", {
   # An edition that bounds nothing on every side is the overall report, so
   # even over an import that carries bounds of its own it runs as the plain
-  # calculation on that import.
+  # calculation on that import. The bound is inclusive at the fixture's
+  # heaviest recorded birth weight, so it narrows nothing that the plain
+  # import keeps and the run below answers for the whole import.
   raw <- make_calc_test_ds()
-  x <- neoipcr:::filter_dataset(raw, raw$metadata$dataset_options)
-  x$metadata$dataset_options <- raw$metadata$dataset_options
+  opts <- raw$metadata$dataset_options
+  opts$birth_weight_to <- 2500L
+  x <- neoipcr:::filter_dataset(raw, opts)
+  x$metadata$dataset_options <- opts
   with_nulls <- calculate_reference_data(
     x,
     edition = list(birth_weight_from = NULL, birth_weight_to = NULL,
@@ -84,6 +88,57 @@ test_that("a whole-range import passes and an already-bound one is refused", {
 
   bound <- whole(); bound$birth_weight_to <- 999L
   expect_error(neoipcr:::.assert_whole_range_import(x(bound)), class = "neoipcr_invalid_edition")
+})
+
+test_that("an edition states the whole-range import's effective analysis period", {
+  # The narrowing must not shrink the surveillance period the dataset states:
+  # every edition of one import states that import's period, computed before
+  # the narrowing. On this fixture the edition's single infant ends its
+  # surveillance on 2024-01-20, while the import's earliest end stands at
+  # 2024-01-15.
+  raw <- make_calc_test_ds()
+  x <- neoipcr:::filter_dataset(raw, raw$metadata$dataset_options)
+  ds <- calculate_reference_data(
+    x,
+    edition = list(birth_weight_from = 1000, birth_weight_to = 1200),
+    use_cache = FALSE)
+  expect_identical(ds$metadata$effective_analysis_period,
+                   list(from = as.Date("2024-01-15"), to = as.Date("2024-01-20")))
+  plain <- calculate_reference_data(x, use_cache = FALSE)
+  expect_identical(ds$metadata$effective_analysis_period,
+                   plain$metadata$effective_analysis_period)
+})
+
+test_that("the unknown-code warning runs on the narrowed import", {
+  # A class or range edition answers for its part, so its warning names only
+  # codes the part holds: this unknown code hangs off the findings of the
+  # 800 g patient. A class from 1000 g excludes that patient and stays quiet,
+  # exactly as the same narrowing done by hand — the options stamped,
+  # `filter_dataset()` run over them — which warns just as little; and a class
+  # across the 800 g keeps the patient and warns.
+  raw <- make_calc_test_ds()
+  raw$infectiousAgentFindings$pathogen_key[1L] <- 999999L
+  x <- neoipcr:::filter_dataset(raw, raw$metadata$dataset_options)
+  expect_no_warning(
+    calculate_reference_data(
+      x,
+      edition = list(birth_weight_from = 1000, birth_weight_to = 1200),
+      use_cache = FALSE),
+    class = "neoipcr_unknown_infectious_agent_code")
+  hand_opts <- raw$metadata$dataset_options
+  hand_opts$birth_weight_from <- 1000L
+  hand_opts$birth_weight_to <- 1200L
+  hand_import <- neoipcr:::filter_dataset(raw, hand_opts)
+  hand_import$metadata$dataset_options <- hand_opts
+  expect_no_warning(
+    calculate_reference_data(hand_import, use_cache = FALSE),
+    class = "neoipcr_unknown_infectious_agent_code")
+  expect_warning(
+    calculate_reference_data(
+      x,
+      edition = list(birth_weight_from = 500, birth_weight_to = 900),
+      use_cache = FALSE),
+    class = "neoipcr_unknown_infectious_agent_code")
 })
 
 test_that("a birth-weight bound narrows a whole-range import inclusively and returns a fresh cache", {
@@ -165,8 +220,15 @@ test_that("calculate_reference_data accepts an edition, narrowing exactly as the
   # run over them, and the stamped options written back, which is what an
   # import bound by hand carries in — so `edition` is a route to the
   # narrowing, not a second computation. A malformed edition is refused, and
-  # so is a non-NULL edition over an import that already carries a range bound.
+  # so is an edition with a bound over an import that already carries a
+  # range bound.
   x <- make_calc_test_ds()
+  # The clean fixture's validation and reconciliation summaries are all-zero
+  # shapes, which carried-forward and recomputed-over-the-part would share;
+  # counts written in before the run make the equality below say both routes
+  # state the import's own summaries, not a recomputation over the part.
+  x$validationSummary$n_removed[1L] <- 2L
+  x$reconciliationSummary$n_repaired[1L] <- 1L
   class_bounds <- list(birth_weight_from = 1000L, birth_weight_to = 1499L)
 
   via_edition <- calculate_reference_data(x, edition = class_bounds, use_cache = FALSE)
@@ -176,9 +238,24 @@ test_that("calculate_reference_data accepts an edition, narrowing exactly as the
   hand_import <- neoipcr:::filter_dataset(x, hand_opts)
   hand_import$metadata$dataset_options <- hand_opts
   by_hand <- calculate_reference_data(hand_import, use_cache = FALSE)
+  expect_identical(via_edition$validationSummary, x$validationSummary)
+  expect_identical(via_edition$reconciliationSummary, x$reconciliationSummary)
+  expect_identical(by_hand$validationSummary, x$validationSummary)
+  expect_identical(by_hand$reconciliationSummary, x$reconciliationSummary)
   # Each call stamps the moment it ran; the report itself is what must match.
   via_edition$metadata$calculated <- NULL
   by_hand$metadata$calculated <- NULL
+  # The two paths state the surveillance run of the import each ran on, and
+  # only the edition can state the whole range: the edition states the
+  # whole-range import's effective analysis period, computed before the
+  # narrowing, where the hand import states its own shorter one. That slot is
+  # asserted on its own below; every other slot must match.
+  expect_identical(via_edition$metadata$effective_analysis_period,
+                   neoipcr:::get_effective_analysis_period(x))
+  expect_identical(by_hand$metadata$effective_analysis_period,
+                   neoipcr:::get_effective_analysis_period(hand_import))
+  via_edition$metadata$effective_analysis_period <- NULL
+  by_hand$metadata$effective_analysis_period <- NULL
   expect_identical(via_edition, by_hand)
 
   # A class report states its range: the result's stamped options carry the
@@ -433,6 +510,14 @@ test_that("a joint edition bounds both sides and the result stamps both", {
   by_hand <- calculate_reference_data(hand_import, use_cache = FALSE)
   via_edition$metadata$calculated <- NULL
   by_hand$metadata$calculated <- NULL
+  # The period is the one slot the two paths state differently by design:
+  # the edition's is the whole-range import's, computed before the narrowing.
+  expect_identical(via_edition$metadata$effective_analysis_period,
+                   neoipcr:::get_effective_analysis_period(x))
+  expect_identical(by_hand$metadata$effective_analysis_period,
+                   neoipcr:::get_effective_analysis_period(hand_import))
+  via_edition$metadata$effective_analysis_period <- NULL
+  by_hand$metadata$effective_analysis_period <- NULL
   expect_identical(via_edition, by_hand)
   stamped <- via_edition$metadata$dataset_options
   expect_identical(stamped$birth_weight_from, 500L)
@@ -459,6 +544,14 @@ test_that("calculate_reference_data narrows a gestational-age edition exactly as
   by_hand <- calculate_reference_data(hand_import, use_cache = FALSE)
   via_edition$metadata$calculated <- NULL
   by_hand$metadata$calculated <- NULL
+  # The period is the one slot the two paths state differently by design:
+  # the edition's is the whole-range import's, computed before the narrowing.
+  expect_identical(via_edition$metadata$effective_analysis_period,
+                   neoipcr:::get_effective_analysis_period(x))
+  expect_identical(by_hand$metadata$effective_analysis_period,
+                   neoipcr:::get_effective_analysis_period(hand_import))
+  via_edition$metadata$effective_analysis_period <- NULL
+  by_hand$metadata$effective_analysis_period <- NULL
   expect_identical(via_edition, by_hand)
 
   # A range report states its range on the way out, as the class report does.

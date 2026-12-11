@@ -40,21 +40,23 @@
 #'  enrolments to include: an enrolment is included when its surveillance-end
 #'  form is dated on or before it.
 #' @param birth_weight_from The lowest birth weight (in grams) of patient
-#'  records to include into the dataset. A bound is a whole number and zero or
-#'  above; a negative one is refused, and so is a `birth_weight_from` above its
-#'  `birth_weight_to`.
+#'  records to include into the dataset. A bound is a whole number within R's
+#'  integer range and zero or above; a negative one is refused, and so is a
+#'  `birth_weight_from` above its `birth_weight_to`.
 #' @param birth_weight_to The highest birth weight (in grams) of patient
 #'  records to include into the dataset, in the same form as
 #'  `birth_weight_from`.
 #' @param gestational_age_from The lowest gestational age (in completed weeks)
 #'  of patient records to include into the dataset, judged by the total
 #'  gestation days as `include_ineligible_patients` describes. A bound is a
-#'  whole number and zero or above; a negative one is refused, and so is a
-#'  `gestational_age_from` above its `gestational_age_to`.
+#'  whole number within R's integer range and zero or above; a negative one is
+#'  refused, and so is a `gestational_age_from` above its `gestational_age_to`.
 #' @param gestational_age_to The highest gestational age (in completed weeks) of
 #'  patient records to include into the dataset, judged by the total
-#'  gestation days as `include_ineligible_patients` describes. The bound
-#'  covers the whole completed week: `31` keeps 31+0 through 31+6.
+#'  gestation days as `include_ineligible_patients` describes. A bound is a
+#'  whole number within R's integer range and zero or above; a negative one is
+#'  refused, and so is a `gestational_age_from` above it. The bound covers the
+#'  whole completed week: `31` keeps 31+0 through 31+6.
 #' @param country_filter ISO 3166 country codes	of the countries the enrolling
 #'  departments are located in to include into the dataset.
 #' @param department_filter NeoIPC department codes of the departments to
@@ -381,13 +383,19 @@ dhis2_dataset_options <- function(
   gestational_age_from <- whole_bound(gestational_age_from, "gestational_age_from")
   gestational_age_to <- whole_bound(gestational_age_to, "gestational_age_to")
 
-  check_number_whole(birth_weight_from, min = 0, allow_null = TRUE,
+  # The upper limit is a double: the check reads `max` as a double.
+  max_bound <- as.double(.Machine$integer.max)
+  check_number_whole(birth_weight_from, min = 0, max = max_bound,
+                     allow_null = TRUE,
                      class = "neoipcr_invalid_range_options")
-  check_number_whole(birth_weight_to, min = 0, allow_null = TRUE,
+  check_number_whole(birth_weight_to, min = 0, max = max_bound,
+                     allow_null = TRUE,
                      class = "neoipcr_invalid_range_options")
-  check_number_whole(gestational_age_from, min = 0, allow_null = TRUE,
+  check_number_whole(gestational_age_from, min = 0, max = max_bound,
+                     allow_null = TRUE,
                      class = "neoipcr_invalid_range_options")
-  check_number_whole(gestational_age_to, min = 0, allow_null = TRUE,
+  check_number_whole(gestational_age_to, min = 0, max = max_bound,
+                     allow_null = TRUE,
                      class = "neoipcr_invalid_range_options")
   # A `from` above its `to` bounds no patient yet reads like a real range, so it
   # is refused; equal bounds stand, one gram or one completed week wide.

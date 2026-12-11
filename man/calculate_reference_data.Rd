@@ -11,14 +11,19 @@ calculate_reference_data(x, edition = NULL, use_cache = TRUE)
 
 \item{edition}{A named list of range options (\code{birth_weight_from},
 \code{birth_weight_to}, \code{gestational_age_from}, \code{gestational_age_to}), each a
-whole number given as an integer, a whole double, or a numeric string, or
+whole number within R's integer range given as an integer, a whole double,
+or a numeric string, or
 \code{NULL} naming the side that stays unbounded,
 naming the birth-weight class or gestational-age range to
-report; \code{NULL} (the default) reports the whole import. A non-NULL \code{edition}
-runs the reference calculation over \code{x} narrowed to those bounds on a fresh
-cache and requires a whole-range import (one that carries no range bound of
-its own); a malformed \code{edition} or an already-bound import aborts with class
-\code{neoipcr_invalid_edition}. Every run, \code{edition} or none, aborts with class
+report; \code{NULL} (the default) reports the whole import. A malformed
+\code{edition} aborts with class \code{neoipcr_invalid_edition} whatever its bounds.
+An edition that bounds at least one side runs the reference calculation
+over \code{x} narrowed to those bounds on a fresh cache, states the
+whole-range import's effective analysis period, and requires a
+whole-range import (one that carries no range bound of its own), so an
+already-bound import aborts with the same class; an edition that bounds
+nothing runs the plain calculation over \code{x} whatever bounds \code{x} carries.
+Every run, \code{edition} or none, aborts with class
 \code{neoipcr_unmet_import_options} when the patient table lacks \code{birth_weight}
 or \code{total_gestation_days}, which the reference calculation reads for every
 dataset it builds.}
