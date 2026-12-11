@@ -73,6 +73,11 @@
 #'   whole-range import (one that carries no range bound of its own), so an
 #'   already-bound import aborts with the same class; an edition that bounds
 #'   nothing runs the plain calculation over `x` whatever bounds `x` carries.
+#'   Of these, only the bounds of the four published reports — a name's, or a
+#'   list matching one of them, whichever order it names its options in —
+#'   enter the joint rules of API-DESIGN.md §13.11.2, which withhold rows,
+#'   counts, and figures in the per-class reports; any other bounds calculate
+#'   a report that withholds nothing.
 #'   Every run, `edition` or none, aborts with class
 #'   `neoipcr_unmet_import_options` when the patient table lacks `birth_weight`
 #'   or `total_gestation_days`, which the reference calculation reads for every
