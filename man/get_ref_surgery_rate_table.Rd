@@ -17,7 +17,10 @@ A table containing the reference's surgery measures with the §13.1.2
 flag and effective-number columns of both - the pooled figure's degrees of
 freedom (\code{ci_df_share}, \code{ci_df_operations}, \code{NA} where no design effect lies
 behind it), its effective number (\code{effective_value_share},
-\code{effective_value_operations}), whether it prints no interval, and the flags
+\code{effective_value_operations}) and the divisor each of those figures rests
+on (\code{design_effect_share}, \code{design_effect_operations}, \code{NA} where the
+measure carries no figure, 1 where a divisor of 1 stands behind it - the
+dataset's own share counted once or no effect estimable), whether it prints no interval, and the flags
 \code{sparse_data}, \code{df_low}, \code{few_patients} (never for a reference), and
 \code{n_contributing_patients} (which a pooled figure does not store) - and, per
 measure, the departments' quartiles \code{q1_share} to \code{q3_share} and

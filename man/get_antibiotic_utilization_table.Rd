@@ -41,6 +41,9 @@ keeps its interval there, the group's rate and the substance's share
 both standing on Kish's effective number of the dataset's patients;
 both editions leave the bounds empty where a substance's days exceed
 the patient-days, and where the pooled patient-days are 0;
+\code{design_effect}, the divisor the row's figure rests on (\code{NA}
+where the row carries no figure, 1 where a divisor of 1 stands behind the
+figure - a dataset's own count taken once or no effect estimable);
 \code{effective_value}, the days divided by the row's design effect, the
 quantity the flags test; \code{ci_df}; and the flags \code{sparse_data} and
 \code{df_low}, and \code{few_patients} and \code{n_contributing_patients}, which are
@@ -54,7 +57,11 @@ any antibiotic) with its Clopper-Pearson interval (\code{ci_lower_share},
 on the counts divided by the CR2 design effect of the patients
 clustering in the departments in a reference's, empty there wherever
 that effect is not estimable. Beside the interval the share carries the
-engine's measures under the same suffix - \code{effective_value_share}, the
+engine's measures under the same suffix - \code{design_effect_share}, the
+divisor the share's figure rests on (\code{NA} where it carries no figure, 1
+where a divisor of 1 stands behind it - the dataset's own share counted
+once or no effect estimable),
+\code{effective_value_share}, the
 patients given any antibiotic over the design effect the interval takes
 (the effective denominator its sparse flag tests, that count itself at the
 own edition's effect of 1), \code{ci_df_share}, and the flags

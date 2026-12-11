@@ -602,5 +602,6 @@ test_that("an empty block answers no rows of the columns the caller binds", {
     by = "agent_key", scale = 100, basis = "count")
   expect_identical(nrow(out), 0L)
   expect_true(all(c("n", "total", "pooled", "ci_lower", "ci_upper",
-                    "no_interval", "n_contributing_patients") %in% names(out)))
+                    "design_effect", "no_interval",
+                    "n_contributing_patients") %in% names(out)))
 })

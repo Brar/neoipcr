@@ -2142,10 +2142,12 @@ test_that("the benchmark's backfill reaches an unnamed first dataset's rate and 
   expect_gt(nrow(ant0), 0L)
   expect_true(all(ant0$n_any_antibiotic == 0L))
   expect_true(all(c("no_interval_share", "sparse_data_share", "df_low_share",
-                    "few_patients_share", "n_contributing_patients_share")
+                    "few_patients_share", "design_effect_share",
+                    "n_contributing_patients_share")
                   %in% names(ant0)))
   expect_true(all(is.na(ant0$pooled_share)))
   expect_true(all(is.na(ant0$ci_lower_share)))
+  expect_true(all(is.na(ant0$design_effect_share)))
   # The join-lacking rows take the share builder's no-denominator row: with
   # no patient given any antibiotic, nothing divides the count, so the figure
   # and its bounds stay empty above, and the row flags itself as it does at

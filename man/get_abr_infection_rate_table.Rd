@@ -39,7 +39,8 @@ Total; \code{parent_id}, the \code{node_id} of the row's parent, \code{NA} for a
 top-level row; \code{group}, the row's label; \code{n}, the infections counted;
 \code{total}, the patient-days; \code{pooled}, the wired density per 1000
 patient-days, \code{NA} without patient-days; its exact gamma interval
-\code{ci_lower} and \code{ci_upper}, \code{effective_value}, \code{ci_df}, and the flags
+\code{ci_lower} and \code{ci_upper}, \code{design_effect}, \code{effective_value}, \code{ci_df},
+and the flags
 \code{no_interval}, \code{sparse_data}, and \code{df_low}, with \code{few_patients} and
 \code{n_contributing_patients} only meaningful in a department's own table;
 with \code{include_quartiles}, the departments' quartiles \code{q1}, \code{q2}, and \code{q3},
