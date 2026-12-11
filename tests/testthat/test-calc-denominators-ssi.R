@@ -38,6 +38,23 @@ test_that("the SSI procedure denominator places each procedure in its group, str
   expect_identical(cells$department_key, c(1L, 1L, 1L, 2L, 2L))
 })
 
+test_that("an ACTIVE surgery form stands in no procedure cell of the SSI denominator", {
+  # The attribution the rate's numerator rests on reads only completed forms, so
+  # §13.10.1 holds the denominator to the same procedures: a surgery form not yet
+  # completed, which no SSI can be attributed to, leaves the denominator rather
+  # than dividing the rate by a procedure that can never carry an SSI.
+  ds <- attrib_ds(
+    procedures = list(
+      attrib_procedure(day = 10L, main = "PAK.FC.AA"),
+      attrib_procedure(day = 11L, main = "PAK.FC.AA")),
+    event_st = c("COMPLETED", "ACTIVE"))
+
+  cells <- neoipcr:::.surgery_procedure_cells(ds)
+
+  # Only the completed form's procedure stands; the active one leaves.
+  expect_identical(cells$event_key, 1L)
+})
+
 # An SSI the candidates of one date share counts once: in the overall row, in
 # the group's row only where those candidates share the group, and in the
 # stratum's row only where they also share the stratum (§13.10.1).

@@ -99,7 +99,8 @@ get_surgery_counts <- function(x, group_cols = NULL, use_cache = TRUE) {
 }
 
 # Every surgical procedure of a dataset as the SSI rate table sees it: one
-# row per surgical procedure — those whose codes no group takes left out as in
+# row per completed surgical procedure — those whose codes no group takes left
+# out as in
 # get_surgery_counts() — each placed in its group and its infection-risk
 # stratum, and on the stay leg whose department counts it. The SSI rate
 # divides the SSIs attributed to a procedure by these procedures, so a
@@ -136,11 +137,12 @@ get_surgery_counts <- function(x, group_cols = NULL, use_cache = TRUE) {
 
   # As get_surgery_counts(): the events table already carries the stay-leg
   # department, and the enrolments join brings the patient key it lacks. Unlike
-  # get_surgery_counts(), this reads only the stays a cancellation did not
-  # end: §13.10.1 holds a period's numerator and denominator to the same
-  # procedures, and the attribution the numerator rests on already skips a
-  # cancelled stay's procedure, so the denominator must not count it.
-  stays <- x$events |>
+  # get_surgery_counts(), this reads only the completed forms on the stays a
+  # cancellation did not end: §13.10.1 holds a period's numerator and
+  # denominator to the same procedures, and the attribution the numerator rests
+  # on skips a cancelled stay's procedure and a form not yet completed, so the
+  # denominator must count neither.
+  stays <- .completed_events(x) |>
     dplyr::filter(.data$enrollment_key %in% .non_cancelled_enrolment_keys(x)) |>
     dplyr::inner_join(surgeryData, dplyr::join_by("event_key"))
   enrollments <- .enrollment_hierarchy_cols(x$enrollments)
