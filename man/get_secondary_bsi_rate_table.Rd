@@ -26,7 +26,8 @@ their wired share of the infections followed up, in percent - its exact
 Clopper-Pearson interval \code{ci_lower} and \code{ci_upper} (a pooled share that
 reaches its whole stores no limits and says so with \code{no_interval}, while
 a department's own full share keeps its limits),
-\code{effective_value}, \code{ci_df}, and the flags \code{no_interval}, \code{sparse_data}
+\code{design_effect}, \code{effective_value}, \code{ci_df}, and the flags
+\code{no_interval}, \code{sparse_data}
 and \code{df_low},
 with \code{few_patients} and \code{n_contributing_patients} only meaningful in a
 department's own table; with \code{include_quartiles} the quartiles of the

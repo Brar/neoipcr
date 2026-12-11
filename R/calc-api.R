@@ -978,6 +978,11 @@ get_benchmark_data <- function(...) {
           ev_col <- paste0("effective_value_share", sfx)
           if (ev_col %in% names(tbl))
             tbl[[ev_col]][zero] <- tbl[[any_col]][zero]
+          # The repaired row's figure stands at its raw count on both sides,
+          # at a design effect of 1, as the share builder's own rows do.
+          de_col <- paste0("design_effect_share", sfx)
+          if (de_col %in% names(tbl))
+            tbl[[de_col]][zero] <- 1
           df_share_col <- paste0("ci_df_share", sfx)
           if (df_share_col %in% names(tbl))
             tbl[[df_share_col]][zero] <- NA_real_
@@ -1072,6 +1077,11 @@ get_benchmark_data <- function(...) {
           if (contrib_col %in% names(tbl))
             tbl[[contrib_col]][no_denom] <-
               if (is_reference[[i]]) NA_integer_ else 0L
+          # The figure stays empty over no denominator, so no divisor was
+          # applied to it and the row stores no design effect either.
+          de_col <- paste0("design_effect_share", sfx)
+          if (de_col %in% names(tbl))
+            tbl[[de_col]][no_denom] <- NA_real_
           output$antibiotic_utilization_table <- tbl
         }
 
@@ -1195,6 +1205,13 @@ get_benchmark_data <- function(...) {
             denominators$n_patients[[d_col]] else NA_real_
           if (paste0("effective_value_share", sfx) %in% names(tbl))
             tbl[[paste0("effective_value_share", sfx)]][zero] <- pat_val
+          # The share's figure is the raw patients, counted once at a design
+          # effect of 1, as the builders' rows are; where the effective value
+          # stays empty for want of the patients column, no design effect
+          # stands either.
+          if (paste0("design_effect_share", sfx) %in% names(tbl) &&
+              n_pat_col %in% names(tbl))
+            tbl[[paste0("design_effect_share", sfx)]][zero] <- 1
           if (paste0("ci_df_share", sfx) %in% names(tbl))
             tbl[[paste0("ci_df_share", sfx)]][zero] <- NA_real_
           if (paste0("df_low_share", sfx) %in% names(tbl))
@@ -1203,6 +1220,10 @@ get_benchmark_data <- function(...) {
             tbl[[paste0("few_patients_share", sfx)]][zero] <- FALSE
           if (paste0("effective_value_operations", sfx) %in% names(tbl))
             tbl[[paste0("effective_value_operations", sfx)]][zero] <- NA_real_
+          # The ratio rests over no denominator, so it stores no design
+          # effect either.
+          if (paste0("design_effect_operations", sfx) %in% names(tbl))
+            tbl[[paste0("design_effect_operations", sfx)]][zero] <- NA_real_
           if (paste0("ci_df_operations", sfx) %in% names(tbl))
             tbl[[paste0("ci_df_operations", sfx)]][zero] <- NA_real_
           if (paste0("no_interval_operations", sfx) %in% names(tbl))
@@ -2031,6 +2052,12 @@ fix_zero_event_ci <- function(tbl, suffixes, denominator_tbl,
         ev_col <- paste0("effective_value", sfx)
         if (ev_col %in% names(tbl))
           tbl[[ev_col]][zero] <- 0
+        # The repaired count is the raw 0 divided by nothing: no design
+        # effect is estimable on a row the join repaired, so it stands at 1,
+        # the value the engine stores where no effect could be estimated.
+        de_col <- paste0("design_effect", sfx)
+        if (de_col %in% names(tbl))
+          tbl[[de_col]][zero] <- 1
         df_col <- paste0("ci_df", sfx)
         if (df_col %in% names(tbl))
           tbl[[df_col]][zero] <- NA_real_
@@ -2095,6 +2122,12 @@ fix_zero_event_ci <- function(tbl, suffixes, denominator_tbl,
       ev_col <- paste0("effective_value", sfx)
       if (ev_col %in% names(tbl))
         tbl[[ev_col]][zero] <- 0
+      # The raw count this row stands at is the 0 itself: no design effect
+      # is estimable on a row the join repaired, so it stores 1, the value
+      # the engine stores where no effect could be estimated.
+      de_col <- paste0("design_effect", sfx)
+      if (de_col %in% names(tbl))
+        tbl[[de_col]][zero] <- 1
       df_col <- paste0("ci_df", sfx)
       if (df_col %in% names(tbl))
         tbl[[df_col]][zero] <- NA_real_
@@ -2733,6 +2766,12 @@ neoipcr_withheld_measure_column <- "neoipcr_withheld_measure_row"
     tbl[[name("few_patients")]][rows] <- !reference
   if (name("effective_value") %in% names(tbl))
     tbl[[name("effective_value")]][rows] <- effective_value
+  # No design effect is estimable on a backfilled 0: its figure is the raw
+  # 0 of a rate or the untouched denominator of a share, divided by 1, and
+  # without a denominator it stands empty like the figure.
+  if (name("design_effect") %in% names(tbl))
+    tbl[[name("design_effect")]][rows] <-
+      if (!isTRUE(denominator > 0)) NA_real_ else 1
   tbl
 }
 

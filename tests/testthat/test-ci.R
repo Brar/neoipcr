@@ -1455,3 +1455,85 @@ test_that("the wired engine refuses a figure whose basis it cannot read", {
                                             basis = "numerator"),
                "basis")
 })
+
+test_that("every wired figure stores the design effect its interval rests on", {
+  # The column names the divisor the row's interval was built over: the
+  # effective quantity times it gives the raw count or denominator back. It
+  # is 1 wherever a divisor of 1 was applied, and NA where the row holds no
+  # figure at all.
+  y <- c(5, 0, 12, 3, 8, 20)
+  w <- c(1000, 800, 1200, 600, 900, 1500)
+  ref <- neoipcr:::.wired_rate_figure(y, w, multiplier = 1000,
+                                      role = "reference", basis = "count")
+  de <- neoipcr:::.design_effect(y, w, "poisson")
+  expect_equal(ref$design_effect, de$effect)
+  expect_equal(ref$effective_value * ref$design_effect, sum(y))
+
+  # A share on its effective denominator divides that denominator by the
+  # same effect its interval rests on.
+  sy <- c(30, 10)
+  sw <- c(100, 90)
+  share <- neoipcr:::.wired_rate_figure(sy, sw, multiplier = 100,
+                                        role = "reference",
+                                        family = "binomial",
+                                        basis = "denominator")
+  de_s <- neoipcr:::.design_effect(sy, sw, "binomial")
+  expect_equal(share$design_effect, de_s$effect)
+  expect_equal(share$effective_value * share$design_effect, sum(sw))
+
+  # A pooled figure with no effect to estimate rests on the raw counts: the
+  # divisor applied was 1, both for a single cluster and for the spread that
+  # leaves `.design_effect` nothing to widen.
+  alone <- neoipcr:::.wired_rate_figure(5, 1000, multiplier = 1000,
+                                        role = "reference", basis = "count")
+  expect_equal(alone$design_effect, 1)
+  expect_equal(alone$effective_value, 5)
+  tiny <- neoipcr:::.wired_rate_figure(c(1, 2), c(1e-308, 2e-308),
+                                       multiplier = 100, role = "reference",
+                                       counts_days = TRUE, basis = "count")
+  expect_true(tiny$no_interval)
+  expect_equal(tiny$design_effect, 1)
+  # The row stands with its raw figure beside that divisor of 1: an
+  # over-small denominator sum leaves the pooled figure an IEEE infinity,
+  # which the no-interval flag marks; the design effect column names the
+  # divisor, not the figure, and the invariant reads on it unchanged.
+  expect_true(is.infinite(tiny$pooled))
+  expect_equal(tiny$effective_value, sum(c(1, 2)))
+
+  # A department's own row stores the divisor its interval actually used,
+  # the Kish fallback for a 0 among them.
+  w20 <- rep(25, 20)
+  kish <- neoipcr:::.kish_effective_number(w20)
+  own <- neoipcr:::.wired_rate_figure(rep(20, 20), w20, multiplier = 100,
+                                      role = "own", counts_days = TRUE,
+                                      kish = kish, family = "binomial",
+                                      basis = "count")
+  expect_equal(own$effective_value * own$design_effect, sum(rep(20, 20)))
+  own_zero <- neoipcr:::.wired_rate_figure(rep(0, 20), w20, multiplier = 100,
+                                           role = "own", counts_days = TRUE,
+                                           kish = kish, basis = "count")
+  expect_equal(own_zero$effective_value, 0)
+  expect_true(is.finite(own_zero$design_effect) && own_zero$design_effect >= 1)
+
+  # A row that comes to no figure carries no divisor either: the row with no
+  # denominator, the row whose numerator is unknown, and the row whose
+  # denominators overflow their sum.
+  no_figure <- list(
+    neoipcr:::.wired_rate_figure(0, 0, role = "own", basis = "count"),
+    neoipcr:::.wired_rate_figure(c(10, NA, 12, 8), c(100, 90, 80, 70),
+                                 role = "own", kish = 4, basis = "count"),
+    neoipcr:::.wired_rate_figure(c(1, 2), c(1.5e308, 1.5e308),
+                                 role = "reference", basis = "count"))
+  for (row in no_figure) {
+    expect_true(is.na(row$design_effect))
+  }
+})
+
+test_that("the wired column set carries the design effect beside the effective value", {
+  row <- neoipcr:::.wired_rate_figure(1, 1000, multiplier = 1000,
+                                      role = "reference", basis = "count")
+  ptype <- neoipcr:::.wired_figure_columns("department")
+  expect_equal(names(row), names(ptype)[-1])
+  expect_equal(which(names(row) == "design_effect"),
+               which(names(row) == "effective_value") - 1L)
+})

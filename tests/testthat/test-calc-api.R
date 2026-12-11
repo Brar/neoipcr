@@ -1087,7 +1087,8 @@ test_that("every ci_lower slot of both calculated datasets carries the engine's 
   # (§13.1.2, §13.1.4): the contract holds at column granularity, so the
   # reference table's type-suffixed figures and the benchmark's second share
   # answer to it under their own suffix and prefix.
-  engine_cols <- c("ci_upper", "effective_value", "ci_df", "no_interval",
+  engine_cols <- c("ci_upper", "design_effect", "effective_value", "ci_df",
+                   "no_interval",
                    "sparse_data", "df_low", "few_patients",
                    "n_contributing_patients")
   missing <- character()
@@ -1138,7 +1139,8 @@ test_that("the benchmark's reference side carries the reference builder's own en
   # it (§13.1.3). One table of each figure family: a density over days, a
   # share over detections, a density over device-days, and the mean days per
   # exposed patient.
-  engine_cols <- c("ci_upper", "effective_value", "ci_df", "no_interval",
+  engine_cols <- c("ci_upper", "design_effect", "effective_value", "ci_df",
+                   "no_interval",
                    "sparse_data", "df_low", "few_patients",
                    "n_contributing_patients")
   ds <- make_calc_test_ds()
