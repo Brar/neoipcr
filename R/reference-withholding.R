@@ -78,7 +78,8 @@
   }
   if (is.na(whole))
     rlang::abort(
-      gettextf("The edition bound `%s` must be a single whole number.", column),
+      gettextf("The edition bound `%s` must be a whole number between 0 and 2147483647.",
+               column),
       class = "neoipcr_invalid_edition", call = call)
   if (whole < 0L)
     rlang::abort(

@@ -28,6 +28,14 @@ test_that("a malformed edition aborts with neoipcr_invalid_edition", {
   )
   for (case in malformed)
     expect_error(neoipcr:::.edition_to_bounds(case), class = "neoipcr_invalid_edition")
+  # The refusal of a bound beyond R's integers names that range, whatever the
+  # bound is given as.
+  expect_error(neoipcr:::.edition_to_bounds(list(birth_weight_to = 2^31)),
+               "birth_weight_to.*must be a whole number between 0 and 2147483647",
+               class = "neoipcr_invalid_edition")
+  expect_error(neoipcr:::.edition_to_bounds(list(birth_weight_to = "2147483648")),
+               "birth_weight_to.*must be a whole number between 0 and 2147483647",
+               class = "neoipcr_invalid_edition")
 })
 
 test_that("equal bounds stand: one gram and one completed week", {

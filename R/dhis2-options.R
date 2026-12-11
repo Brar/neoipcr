@@ -363,11 +363,18 @@ dhis2_dataset_options <- function(
   # those strings, so both do. A string naming a whole number within what
   # `as.integer()` reads (exponent or hex notation included) becomes its
   # integer; R's integers end at -2147483647, since -2^31 is only
-  # `NA_integer_`. Any other string is refused where it is read, the option
-  # and the given string named.
+  # `NA_integer_`. A missing string is refused as missing, named as the numeric
+  # check names its NA kinds; any other string is refused where it is read, the
+  # option and the given string named.
   whole_bound <- function(value, name, call = rlang::caller_env()) {
     if (!is.character(value) || length(value) != 1L)
       return(value)
+    if (is.na(value))
+      rlang::abort(
+        gettextf("`%s` must be a whole number or `NULL`, not a character `NA`.",
+                 name),
+        class = "neoipcr_invalid_range_options",
+        call = call)
     parsed <- suppressWarnings(as.numeric(value))
     if (is.na(parsed) || !is.finite(parsed) || parsed != floor(parsed) ||
         parsed > .Machine$integer.max || parsed < -.Machine$integer.max)

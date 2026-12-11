@@ -2517,9 +2517,10 @@ The dataset options `birth_weight_from` and `birth_weight_to` of `dhis2_dataset_
 inclusively, in grams, and `gestational_age_from` and `gestational_age_to` the gestational age inclusively, in completed
 weeks, so that `gestational_age_to = 31` keeps 31+6; a patient without a recorded birth weight falls outside every
 birth-weight range, and one without a recorded gestational age outside every gestational-age range. A range narrows the
-whole dataset, so every table and figure of a report built from it counts only the patients within it, while the dataset
-states the whole-range import's effective analysis period, computed before the narrowing, so that every edition of one
-import states the same period; no report stratifies within itself, and none adjusts for birth weight, days of life, or
+whole dataset, so every table and figure of a report built from it counts only the patients within it. An edition states
+the effective analysis period of the whole-range import it narrows, computed before the narrowing, so that every edition
+of one import states the same period, where an import narrowed through the options states the period its own narrowing
+leaves it; no report stratifies within itself, and none adjusts for birth weight, days of life, or
 lengths of stay or calculates the NeoIPC Core Protocol's standardized infection rate (version 1.2, section 6.2.4), which
 the methods texts say. Beside the
 overall Reference Report stand those of 2 of the protocol's 4 birth-weight classes and of 2 ranges of gestational age,
