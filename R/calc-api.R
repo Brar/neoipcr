@@ -14,11 +14,13 @@
 #' numbers of patients it does not print — named by coordinate and never by
 #' value; a dataset as calculated carries it empty.
 #'
-#' The dataset must have been imported with `include_department`,
-#' `include_patient`, and `include_enrollment` not `"no"` and with
+#' The dataset must have been imported with `include_department` and
+#' `include_enrollment` not `"no"`, with `include_patient = "full"`, and with
 #' `include_event = "full"` (see [dhis2_dataset_options()]): the
 #' infectious-agent figures read the findings' `pathogen_key`, which the
-#' `"pseudo"` tier leaves out. Another dataset is refused with an error of
+#' `"pseudo"` tier leaves out, and the reference calculation reads the patient
+#' table's `birth_weight` and `total_gestation_days`, which only the `"full"`
+#' patient tier carries. Another dataset is refused with an error of
 #' class `neoipcr_unmet_import_options`.
 #'
 #' Where the findings hold codes the NeoIPC infectious-agent list lacks, a
@@ -59,7 +61,8 @@
 #' @param x The neoipcr_ds object containing the data
 #' @param edition A named list of range options (`birth_weight_from`,
 #'   `birth_weight_to`, `gestational_age_from`, `gestational_age_to`), each a
-#'   whole number given as an integer, a whole double, or a numeric string,
+#'   whole number given as an integer, a whole double, or a numeric string, or
+#'   `NULL` naming the side that stays unbounded,
 #'   naming the birth-weight class or gestational-age range to
 #'   report; `NULL` (the default) reports the whole import. A non-NULL `edition`
 #'   runs the reference calculation over `x` narrowed to those bounds on a fresh
@@ -82,10 +85,15 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
   # full tier, whose findings carry the infectious agents.
   assert_options_for(x, required = list(
     include_department = c("pseudo", "full"),
-    include_patient    = c("pseudo", "full"),
+    include_patient    = "full",
     include_enrollment = c("pseudo", "full"),
     include_event      = "full"
-  ), reasons = calculation_option_reasons(),
+  ), reasons = c(
+    calculation_option_reasons(),
+    include_patient = gettextf(
+      "The reference calculation reads %s and %s from the patient table of every dataset it builds, which the pseudonymized tiers do not carry.",
+      "`birth_weight`", "`total_gestation_days`")
+  ),
   fn_name = "calculate_reference_data")
   assert_validation_summary(x, fn_name = "calculate_reference_data")
   assert_reconciliation_summary(x, fn_name = "calculate_reference_data")
@@ -115,7 +123,9 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
   # The dataset's range decides what it stores (§13.2, at the overview slots):
   # a dataset narrowed to a class or range stores no distribution of the counts
   # over the departments, so its per-department risk population and the
-  # quantiles of the counts are computed for the whole range only.
+  # quantiles of the counts are computed for the whole range only. The slot
+  # `n_infections` is the departments' distribution of the infection counts
+  # itself, so a dataset with a range stores none of it.
   range_bound <- .import_has_range_bound(x)
 
   pd <- get_risk_time(x, use_cache = use_cache)$patient_days
@@ -199,35 +209,43 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
       q3 = quartiles[3])
   }
 
-  n_infections <- dplyr::bind_rows(
-    dplyr::bind_cols(
-      tibble::tibble(event_type_key = "overall"),
+  # A dataset with a range stores no `n_infections`: the slot's quartiles and
+  # pooled mean are the departments' distribution of the counts per infection
+  # type, and with the few departments a narrowing leaves they give those
+  # departments' infection counts back.
+  n_infections <- if (range_bound) {
+    NULL
+  } else {
+    dplyr::bind_rows(
+      dplyr::bind_cols(
+        tibble::tibble(event_type_key = "overall"),
+        x |>
+          get_infection_counts() |>
+          dplyr::bind_cols(
+            x |>
+              get_infection_counts(group_cols = "enrollment_department_key") |>
+              dplyr::summarise(
+                pooled_mean = as.integer(round(mean(.data$n))),
+                q = list(
+                  stats::quantile(.data$n, quartile_probs, names = FALSE))) |>
+              tidyr::unnest_wider(q, names_sep = "", transform = as.integer) |>
+              ensure_quartile_cols())),
       x |>
-        get_infection_counts() |>
-        dplyr::bind_cols(
+        get_infection_counts(group_cols = c("event_type_key")) |>
+        dplyr::inner_join(
           x |>
-            get_infection_counts(group_cols = "enrollment_department_key") |>
+            get_infection_counts(
+              group_cols = c("enrollment_department_key", "event_type_key")) |>
+            dplyr::group_by(.data$event_type_key) |>
             dplyr::summarise(
               pooled_mean = as.integer(round(mean(.data$n))),
               q = list(
                 stats::quantile(.data$n, quartile_probs, names = FALSE))) |>
             tidyr::unnest_wider(q, names_sep = "", transform = as.integer) |>
-            ensure_quartile_cols())),
-    x |>
-      get_infection_counts(group_cols = c("event_type_key")) |>
-      dplyr::inner_join(
-        x |>
-          get_infection_counts(
-            group_cols = c("enrollment_department_key", "event_type_key")) |>
-          dplyr::group_by(.data$event_type_key) |>
-          dplyr::summarise(
-            pooled_mean = as.integer(round(mean(.data$n))),
-            q = list(
-              stats::quantile(.data$n, quartile_probs, names = FALSE))) |>
-          tidyr::unnest_wider(q, names_sep = "", transform = as.integer) |>
-          ensure_quartile_cols(),
-        dplyr::join_by("event_type_key"))) |>
-    dplyr::rename(inf_type = "event_type_key", total = "n")
+            ensure_quartile_cols(),
+          dplyr::join_by("event_type_key"))) |>
+      dplyr::rename(inf_type = "event_type_key", total = "n")
+  }
 
   structure(
     list(

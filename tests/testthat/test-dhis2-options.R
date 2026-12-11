@@ -77,12 +77,35 @@ test_that("a range option refuses a negative bound and refuses an inverted pair"
   expect_error(
     dhis2_dataset_options(gestational_age_from = 30, gestational_age_to = 25),
     "gestational_age_from.*must not be above")
-  # The constructor keeps a numeric bound as entered, converting only a string.
+  # The constructor keeps a numeric bound as entered, converting only a
+  # string — `expect_identical` pins the very value: unlike `expect_equal`,
+  # it compares without tolerance and is exact about types.
   opts <- dhis2_dataset_options(
     birth_weight_from = 1000, birth_weight_to = 1000,
     gestational_age_from = 27, gestational_age_to = 27)
-  expect_equal(opts$birth_weight_from, 1000)
-  expect_equal(opts$birth_weight_to, 1000)
-  expect_equal(opts$gestational_age_from, 27)
-  expect_equal(opts$gestational_age_to, 27)
+  expect_identical(opts$birth_weight_from, 1000)
+  expect_identical(opts$birth_weight_to, 1000)
+  expect_identical(opts$gestational_age_from, 27)
+  expect_identical(opts$gestational_age_to, 27)
+  # A fractional string is refused, not truncated: "1000.7" must not enter as
+  # 1000 beside a "1000", and "-0.5" not as 0. The edition route refuses the
+  # same strings, so both routes do.
+  expect_error(dhis2_dataset_options(birth_weight_from = "1000.7"),
+               "birth_weight_from")
+  expect_error(dhis2_dataset_options(gestational_age_to = "26.5"),
+               "gestational_age_to")
+  expect_error(dhis2_dataset_options(birth_weight_to = "-0.5"),
+               "birth_weight_to")
+  # A string naming a whole number beyond the integer range is refused as a
+  # number, not through `as.integer()`'s coercion warning on the way to `NA`.
+  warns <- character()
+  expect_error(
+    withCallingHandlers(
+      dhis2_dataset_options(birth_weight_to = "-3000000000"),
+      warning = function(w) {
+        warns <<- c(warns, conditionMessage(w))
+        invokeRestart("muffleWarning")
+      }),
+    "birth_weight_to")
+  expect_equal(warns, character())
 })

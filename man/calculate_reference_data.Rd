@@ -11,7 +11,8 @@ calculate_reference_data(x, edition = NULL, use_cache = TRUE)
 
 \item{edition}{A named list of range options (\code{birth_weight_from},
 \code{birth_weight_to}, \code{gestational_age_from}, \code{gestational_age_to}), each a
-whole number given as an integer, a whole double, or a numeric string,
+whole number given as an integer, a whole double, or a numeric string, or
+\code{NULL} naming the side that stays unbounded,
 naming the birth-weight class or gestational-age range to
 report; \code{NULL} (the default) reports the whole import. A non-NULL \code{edition}
 runs the reference calculation over \code{x} narrowed to those bounds on a fresh
@@ -43,11 +44,13 @@ numbers of patients it does not print — named by coordinate and never by
 value; a dataset as calculated carries it empty.
 }
 \details{
-The dataset must have been imported with \code{include_department},
-\code{include_patient}, and \code{include_enrollment} not \code{"no"} and with
+The dataset must have been imported with \code{include_department} and
+\code{include_enrollment} not \code{"no"}, with \code{include_patient = "full"}, and with
 \code{include_event = "full"} (see \code{\link[=dhis2_dataset_options]{dhis2_dataset_options()}}): the
 infectious-agent figures read the findings' \code{pathogen_key}, which the
-\code{"pseudo"} tier leaves out. Another dataset is refused with an error of
+\code{"pseudo"} tier leaves out, and the reference calculation reads the patient
+table's \code{birth_weight} and \code{total_gestation_days}, which only the \code{"full"}
+patient tier carries. Another dataset is refused with an error of
 class \code{neoipcr_unmet_import_options}.
 
 Where the findings hold codes the NeoIPC infectious-agent list lacks, a

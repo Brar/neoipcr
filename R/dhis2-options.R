@@ -40,12 +40,17 @@
 #'  enrolments to include: an enrolment is included when its surveillance-end
 #'  form is dated on or before it.
 #' @param birth_weight_from The lowest birth weight (in grams) of patient
-#'  records to include into the dataset.
+#'  records to include into the dataset. A bound is a whole number and zero or
+#'  above; a negative one is refused, and so is a `birth_weight_from` above its
+#'  `birth_weight_to`.
 #' @param birth_weight_to The highest birth weight (in grams) of patient
-#'  records to include into the dataset.
+#'  records to include into the dataset, in the same form as
+#'  `birth_weight_from`.
 #' @param gestational_age_from The lowest gestational age (in completed weeks)
 #'  of patient records to include into the dataset, judged by the total
-#'  gestation days as `include_ineligible_patients` describes.
+#'  gestation days as `include_ineligible_patients` describes. A bound is a
+#'  whole number and zero or above; a negative one is refused, and so is a
+#'  `gestational_age_from` above its `gestational_age_to`.
 #' @param gestational_age_to The highest gestational age (in completed weeks) of
 #'  patient records to include into the dataset, judged by the total
 #'  gestation days as `include_ineligible_patients` describes. The bound
@@ -351,10 +356,27 @@ dhis2_dataset_options <- function(
     translate = TRUE,
     locale = NULL)
 {
-  if(is.character(birth_weight_from)) birth_weight_from <- as.integer(birth_weight_from)
-  if(is.character(birth_weight_to)) birth_weight_to <- as.integer(birth_weight_to)
-  if(is.character(gestational_age_from)) gestational_age_from <- as.integer(gestational_age_from)
-  if(is.character(gestational_age_to)) gestational_age_to <- as.integer(gestational_age_to)
+  # A string bound is read as a number, never truncated: `as.integer()` would
+  # turn "1000.7" into 1000 and "-0.5" into 0, and the edition route refuses
+  # those strings, so both do. A string naming a whole number within the
+  # integer range (through any form `as.numeric()` reads, exponent or hex
+  # included) becomes its integer; any other string becomes `NA_integer_`,
+  # which `check_number_whole()` refuses by its name.
+  whole_bound <- function(value) {
+    if (!is.character(value) || length(value) != 1L)
+      return(value)
+    parsed <- suppressWarnings(as.numeric(value))
+    # `as.integer()` covers -2147483648 through `integer.max`, so
+    # `-.Machine$integer.max - 1` is the lowest bound it can still represent.
+    if (is.na(parsed) || !is.finite(parsed) || parsed != floor(parsed) ||
+        parsed > .Machine$integer.max || parsed < -.Machine$integer.max - 1)
+      return(NA_integer_)
+    as.integer(parsed)
+  }
+  birth_weight_from <- whole_bound(birth_weight_from)
+  birth_weight_to <- whole_bound(birth_weight_to)
+  gestational_age_from <- whole_bound(gestational_age_from)
+  gestational_age_to <- whole_bound(gestational_age_to)
 
   check_number_whole(birth_weight_from, min = 0, allow_null = TRUE)
   check_number_whole(birth_weight_to, min = 0, allow_null = TRUE)
