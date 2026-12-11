@@ -3129,10 +3129,11 @@ get_abr_infection_rate_table <- function(
     # one patient in one department collapse to one (patient, department) pair
     # here - as `stay_days` groups them below.
     enr <- .enrollment_hierarchy_cols(x$enrollments) |>
-      dplyr::transmute(
+      dplyr::mutate(
         enrollment_key = .data$enrollment_key,
         patient_key = .data$patient_key,
-        department_key = .data$enrollment_department_key)
+        department_key = .data$enrollment_department_key,
+        .keep = "none")
     stay_total <- d_stay$total |>
       dplyr::rename(enrollment_key = "department_key") |>
       dplyr::inner_join(enr, by = "enrollment_key") |>
@@ -3160,10 +3161,11 @@ get_abr_infection_rate_table <- function(
     get_risk_time(
       x, group_cols = c("patient_key", "enrollment_department_key"),
       use_cache = use_cache) |>
-      dplyr::transmute(
+      dplyr::mutate(
         patient_key = .data$patient_key,
         department_key = .data$enrollment_department_key,
-        patient_days = .data$patient_days)
+        patient_days = .data$patient_days,
+        .keep = "none")
   # The leave-out of a row stands at the department that tested none of its
   # detections, never the patient: a department that tested any detection the
   # list applies to the row keeps all its patients' days there, and one that
