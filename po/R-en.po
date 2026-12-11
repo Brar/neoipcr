@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: neoipcr 0.1.0\n"
 "Report-Msgid-Bugs-To: https://github.com/NeoIPC/neoipcr/issues\n"
-"POT-Creation-Date: 2026-12-11 11:22+0100\n"
+"POT-Creation-Date: 2026-12-11 12:53+0100\n"
 "PO-Revision-Date: 2025-05-27 16:56+0200\n"
 "Last-Translator: Brar Piening <brar.piening@charite.de>\n"
 "Language-Team: NeoIPC-Support <NeoIPC-Support@charite.de>\n"
@@ -538,11 +538,11 @@ msgstr ""
 msgid "`%s` must be a whole number or `NULL`, not the string \"%s\"."
 msgstr ""
 
-#: R/dhis2-options.R:391
+#: R/dhis2-options.R:392
 msgid "`birth_weight_from` must not be above `birth_weight_to`."
 msgstr ""
 
-#: R/dhis2-options.R:394
+#: R/dhis2-options.R:396
 msgid "`gestational_age_from` must not be above `gestational_age_to`."
 msgstr ""
 

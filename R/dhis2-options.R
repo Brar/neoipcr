@@ -372,6 +372,7 @@ dhis2_dataset_options <- function(
       rlang::abort(
         gettextf("`%s` must be a whole number or `NULL`, not the string \"%s\".",
                  name, value),
+        class = "neoipcr_invalid_range_options",
         call = call)
     as.integer(parsed)
   }
@@ -388,10 +389,12 @@ dhis2_dataset_options <- function(
   # is refused; equal bounds stand, one gram or one completed week wide.
   if (!is.null(birth_weight_from) && !is.null(birth_weight_to) &&
       birth_weight_from > birth_weight_to)
-    rlang::abort(gettext("`birth_weight_from` must not be above `birth_weight_to`."))
+    rlang::abort(gettext("`birth_weight_from` must not be above `birth_weight_to`."),
+                 class = "neoipcr_invalid_range_options")
   if (!is.null(gestational_age_from) && !is.null(gestational_age_to) &&
       gestational_age_from > gestational_age_to)
-    rlang::abort(gettext("`gestational_age_from` must not be above `gestational_age_to`."))
+    rlang::abort(gettext("`gestational_age_from` must not be above `gestational_age_to`."),
+                 class = "neoipcr_invalid_range_options")
   check_character(country_filter, allow_null = TRUE)
   check_character(department_filter, allow_null = TRUE)
   # A missing code would match a trial group that carries no code.

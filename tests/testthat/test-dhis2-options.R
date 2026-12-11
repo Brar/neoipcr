@@ -61,8 +61,10 @@ test_that("a range option refuses a negative bound and refuses an inverted pair"
   # The ranges narrow the cohort by a lower and an upper bound; a negative gram
   # or week names nothing, and a `from` above its `to` would select no patient
   # while reading like a range. Equal bounds stand: one gram, one completed week.
-  # The matches pin the refusal reasons — the lower bound and the order of the
-  # pair — not just the argument any unrelated error naming it could carry.
+  # A negative bound is pinned by the refusal's lower-bound reason, not just the
+  # argument any unrelated error naming it could carry; the inverted pair and
+  # the refused strings are pinned both by the refusal's class, which a caller
+  # matches, and by the option the refusal names.
   expect_error(dhis2_dataset_options(birth_weight_from = -1),
                "birth_weight_from.*larger than or equal to 0")
   expect_error(dhis2_dataset_options(birth_weight_to = -2),
@@ -73,10 +75,12 @@ test_that("a range option refuses a negative bound and refuses an inverted pair"
                "gestational_age_to.*larger than or equal to 0")
   expect_error(
     dhis2_dataset_options(birth_weight_from = 1499, birth_weight_to = 1000),
-    "birth_weight_from.*must not be above")
+    "birth_weight_from.*must not be above",
+    class = "neoipcr_invalid_range_options")
   expect_error(
     dhis2_dataset_options(gestational_age_from = 30, gestational_age_to = 25),
-    "gestational_age_from.*must not be above")
+    "gestational_age_from.*must not be above",
+    class = "neoipcr_invalid_range_options")
   # The constructor keeps a numeric bound as entered, converting only a
   # string — `expect_identical` pins the very value: unlike `expect_equal`,
   # it compares without tolerance and is exact about types.
@@ -89,14 +93,18 @@ test_that("a range option refuses a negative bound and refuses an inverted pair"
   expect_identical(opts$gestational_age_to, 27)
   # A fractional string is refused, not truncated: "1000.7" must not enter as
   # 1000 beside a "1000", and "-0.5" not as 0. The edition route refuses the
-  # same strings, so both routes do. The refusal names the option and the
-  # string the caller gave.
-  expect_error(dhis2_dataset_options(birth_weight_from = "1000.7"),
-               "birth_weight_from.*1000\\.7")
+  # same strings, so both routes do. The refusal carries the class a caller
+  # matches, and its message names the option and the string the caller gave.
+  err <- expect_error(dhis2_dataset_options(birth_weight_from = "1000.7"),
+                      "birth_weight_from",
+                      class = "neoipcr_invalid_range_options")
+  expect_match(conditionMessage(err), "1000\\.7")
   expect_error(dhis2_dataset_options(gestational_age_to = "26.5"),
-               "gestational_age_to")
+               "gestational_age_to",
+               class = "neoipcr_invalid_range_options")
   expect_error(dhis2_dataset_options(birth_weight_to = "-0.5"),
-               "birth_weight_to")
+               "birth_weight_to",
+               class = "neoipcr_invalid_range_options")
   # A string naming a whole number beyond the integer range is refused as a
   # number, not through `as.integer()`'s coercion warning on the way to `NA`.
   warns <- character()
@@ -107,7 +115,8 @@ test_that("a range option refuses a negative bound and refuses an inverted pair"
         warns <<- c(warns, conditionMessage(w))
         invokeRestart("muffleWarning")
       }),
-    "birth_weight_to")
+    "birth_weight_to",
+    class = "neoipcr_invalid_range_options")
   expect_equal(warns, character())
   # R's `as.integer()` reads down to -2147483647, so "-2147483648" is beyond
   # the read as well: refused as a number, and again without a warning.
@@ -119,6 +128,7 @@ test_that("a range option refuses a negative bound and refuses an inverted pair"
         warns <<- c(warns, conditionMessage(w))
         invokeRestart("muffleWarning")
       }),
-    "birth_weight_to")
+    "birth_weight_to",
+    class = "neoipcr_invalid_range_options")
   expect_equal(warns, character())
 })
