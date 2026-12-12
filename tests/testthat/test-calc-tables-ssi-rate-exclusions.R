@@ -369,6 +369,28 @@ test_that("a voided present-at-surgery SSI leaves no peer and is not counted", {
   expect_identical(unname(stratum$n_present_at_surgery), 1L)
 })
 
+test_that("a voided present-at-surgery SSI attributed to a leaving procedure is not counted", {
+  # The eligibility filter of the present-at-surgery count is pinned here: a
+  # voided present-at-surgery SSI must place no count even when it is attributed
+  # to a procedure that left. Procedure A (day 5, grouped) carries the eligible
+  # present-at-surgery SSI X (day 10) and leaves; ungrouped procedure C (day 15)
+  # voids the later present-at-surgery SSI P (day 25), which the attribution
+  # attributes to A. A's leaving puts P's attributed procedure in the removed set,
+  # so only the eligible-or-death-procedure filter keeps the voided P out of the
+  # count. Replacing that filter with TRUE counts P too, taking the overall
+  # n_present_at_surgery to 2 (§13.10.1: a voided SSI is not one the rate counts).
+  ds <- attrib_ds(
+    procedures = list(
+      attrib_procedure(day = 5L, main = "PAK.FC.AA"),
+      attrib_procedure(day = 15L, main = "ZZZ.ZZ.ZZ")),
+    ssis = list(
+      attrib_ssi(day = 10L, type = "1", present = TRUE),
+      attrib_ssi(day = 25L, type = "1", present = TRUE)))
+  tbl <- get_ssi_rate_table(ds)
+  overall <- tbl[tbl$row_kind == "overall", ]
+  expect_identical(unname(overall$n_present_at_surgery), 1L)
+})
+
 test_that("a voided non-present SSI does not pull its co-holder into the leaving set", {
   # The leaving set closes only over the SSIs the rate counts. Implant procedure A
   # and plain procedure B are both abdominal on day 5, and an ungrouped procedure C
