@@ -27,9 +27,12 @@ section above it for the next changes.
   `NA`) counting each patient once across its rows, and an entry per row
   besides, counting that row's own contributors: a row whose figure pools over
   the table's whole denominator carries the table's counts under its row id,
-  and a row that pools over fewer — a device, an infection type, a resistance
-  node, a completeness test, the usage table's Access-share row, or a density
-  row of §13.8.5 over its leave-out — carries those fewer. The slot names no
+  and a row that pools over fewer — a device, an infection type, a
+  resistance-rate node, a completeness test, a per-agent node over its in-tree
+  detections, the usage table's Access-share row over the substance-days or its
+  patient-day rows over the day contributors its own entry joins with the
+  patients holding substance-days, or a density row of §13.8.5 over its
+  leave-out — carries those fewer. The slot names no
   department and neither number lists departments or patients; a
   `withhold_cells()` coordinate blanks an entry's whole pair or, with part
   `n_patients`, the number of patients alone, so a report can state its

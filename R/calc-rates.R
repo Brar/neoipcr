@@ -859,15 +859,17 @@ get_secondary_bsi_rates <- function(x, group_cols = NULL, use_cache = TRUE) {
 # `get_infectious_agent_detection_rates_per_inf_type()`,
 # `get_secondary_bsi_rates()`, `get_resistance_test_counts()`, and
 # `get_infectious_agent_resistance_rates()` — never a second denominator: the
-# resistance tables' contributors are the block members the builder pools
+# resistance-rate tables' contributors are the block members the builder pools
 # (`.resistance_block_members()`), and the leave-out below is the frame the
 # density table subtracts (`.routine_untested()`), not a second computation of
 # either rule. The departments that enter the quartiles are not here: the
 # tables carry them in their own `quartile_departments` columns. Every table
-# also gets an entry per data row (§13.1.6), keyed `row`, and `abr` besides for
-# the density and resistance tables: a row counts the departments and patients
-# with a positive denominator of that row's printed figures, its widest
-# denominator where the row prints several of them. The density and resistance
+# also gets an entry per data row (§13.1.6), keyed `row`; the density tables of
+# §13.8.5, the resistance-rate tables of §13.8.6, and the completeness table of
+# §13.8.7 key it with `abr` as well, the resistance category, the completeness
+# table's `row` holding the test condition. A row counts the departments and
+# patients with a positive denominator of that row's printed figures, its
+# widest denominator where the row prints several of them. Only the density
 # tables' rows subtract the leave-out their figures take, the frame the builder
 # pools it from; each table's own entry keeps the plain rule. The slot names no
 # department.
@@ -1050,12 +1052,16 @@ get_secondary_bsi_rates <- function(x, group_cols = NULL, use_cache = TRUE) {
     sec_by_patient$patient_key[sec_by_patient$total_n > 0L]))
 
   # Every row of a table whose rows all divide one frame carries that frame's
-  # contributors under its own row id (§13.1.6); only the rows whose figure
-  # pools over a narrower set — the usage table's Access-share row, the device
-  # table's per-device rows, the secondary-BSI and per-infection-type tables
-  # by type, the completeness and resistance tables by category — count over
-  # fewer. The row ids are read from the builders themselves, so the slot
-  # names exactly the row the table prints.
+  # contributors under its own row id (§13.1.6). A table's own entry takes the
+  # widest denominator its rows divide, so some rows count fewer than it: the
+  # usage table's patient-day rows hold the day contributors while its own entry
+  # joins them with the patients holding substance-days and its Access-share row
+  # divides substance-days; the per-agent tables' node rows divide the in-tree infections
+  # while the Total and the table's own entry divide every confirmed infection;
+  # the device table's per-device rows divide their device's days; the
+  # secondary-BSI and per-infection-type rows count by type, and the completeness
+  # and resistance-rate rows by category. The row ids are read from the builders
+  # themselves, so the slot names exactly the row the table prints.
   shared_rows <- function(table, row_ids, n_departments, n_patients)
     lapply(row_ids, \(r)
       entry(table, n_departments, n_patients, row = r))
@@ -1162,7 +1168,8 @@ get_secondary_bsi_rates <- function(x, group_cols = NULL, use_cache = TRUE) {
   # testing infection is reached through its event.
   inf_type_patients <- x$events |>
     dplyr::filter(.data$event_type_key %in% testing_infection_types) |>
-    dplyr::transmute(
+    dplyr::mutate(
+      .keep = "none",
       .data$patient_key,
       event_type_key = as.character(.data$event_type_key))
   inf_type_row_entries <- function() {

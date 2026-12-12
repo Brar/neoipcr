@@ -26,6 +26,42 @@ test_that("a reference dataset carries the contributors of its pooled tables", {
     if (identical(slot, "patients_exposed_table"))
       length(unique(tbl$factor)) else nrow(tbl)
   }
+  # The keys the table prints, in the vocabulary the slot keys its rows in: a
+  # single row-id column for most tables, an `abr` beside it for the density,
+  # resistance-rate and completeness tables, a blank row id standing for its
+  # display token (`"no_atc_group"` for the utilization table's codeless row,
+  # `"Total"` for the per-agent and density tables' total row), and the
+  # exposure table's one key per factor it prints twice. A keyed entry that
+  # drifts to a wrong suffix or drops one of these tokens goes red here.
+  printed_keys <- function(slot) {
+    tbl <- ref[[slot]]
+    row <- switch(slot,
+      usage_density_rate_table = as.character(tbl$factor),
+      dev_ass_incidence_density_rate_table = as.character(tbl$dev),
+      incidence_density_rate_table = as.character(tbl$inf),
+      infectious_agent_detection_rate_per_inf_type_table = as.character(tbl$inf),
+      secondary_bsi_rate_table = as.character(tbl$event_type_key),
+      surgery_rate_table = as.character(tbl$pro_cat),
+      patients_exposed_table = as.character(unique(tbl$factor)),
+      antibiotic_utilization_table = as.character(tbl$row_id),
+      resistance_test_rate_table = as.character(tbl$cond),
+      infectious_agent_detection_rate_per_agent_table = as.character(tbl$node_id),
+      infectious_agent_detection_rate_per_agent_ontology_table = as.character(tbl$node_id),
+      infectious_agent_resistance_rate_table = as.character(tbl$node_id),
+      infectious_agent_resistance_rate_ontology_table = as.character(tbl$node_id),
+      abr_infection_rate_table = as.character(tbl$node_id),
+      abr_infection_rate_ontology_table = as.character(tbl$node_id),
+      stop("printed_keys: no key column mapped for ", slot))
+    row <- if (identical(slot, "antibiotic_utilization_table"))
+      ifelse(is.na(row), "no_atc_group", row) else ifelse(is.na(row), "Total", row)
+    abr <- if (slot %in% c("infectious_agent_resistance_rate_table",
+                           "infectious_agent_resistance_rate_ontology_table",
+                           "abr_infection_rate_table",
+                           "abr_infection_rate_ontology_table",
+                           "resistance_test_rate_table"))
+      as.character(tbl$abr) else NA_character_
+    paste(abr, row, sep = "\t")
+  }
   for (slot in pooled) {
     expect_identical(nrow(keyed(slot)), rows(slot) |> as.integer(), info = slot)
     # The whole-table coordinate (`row` `NA`) stands exactly once per slot, so
@@ -33,6 +69,9 @@ test_that("a reference dataset carries the contributors of its pooled tables", {
     # `NA` row, or a slot that dropped its whole-table entry, goes red here.
     expect_identical(
       sum(is.na(contrib$row[contrib$table == slot])), 1L, info = slot)
+    # The keyed set is exactly the table's own printed keys.
+    k <- keyed(slot)
+    expect_setequal(printed_keys(slot), paste(k$abr, k$row, sep = "\t"))
   }
 })
 
@@ -413,16 +452,23 @@ test_that("a blank day count contributes to no table", {
   e <- level("dev_ass_incidence_density_rate_table")
   expect_identical(e$n_departments, 1L)
   expect_identical(e$n_patients, 1L)
-  # The day tables read this dataset without refusing it; the reference
-  # pipeline's department quartiles take a quantile over the totals the blank
-  # leaves `NA` and still refuse it. The utilization table reads the blank as
-  # the table that prints it does — a pooled patient-days that is not positive
-  # leaves no denominator, so every rate row prints no rate and states no
-  # interval rather than refusing.
+  # The day tables read this dataset whole. The reference pipeline computes its
+  # departmental patient-days quartile with `stats::quantile()` over the
+  # department totals the blank leaves `NA` and stops there with an unclassed
+  # base-R error, so the counts above are read from the builder. The department
+  # pipeline carries no such quartile and reads the blank as the table that
+  # prints it does: a pooled patient-days that is 0 or `NA` leaves no
+  # denominator, so every rate row prints no rate and states no interval rather
+  # than stopping.
   expect_no_error(get_usage_density_rate_table(ds, use_cache = FALSE))
   util <- get_antibiotic_utilization_table(ds, use_cache = FALSE)
   expect_gt(nrow(util), 0L)
   expect_true(all(is.na(util$ci_lower)) && all(is.na(util$ci_upper)))
+  # Through the department entry point, which carries no quartile of its own:
+  # the blank reads as no number, exactly as the printing table reads it, so it
+  # yields no rate and its effective-patients estimate is `NA`.
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  expect_true(is.na(own$metadata$kish_effective_patients))
 })
 
 test_that("a blank device count keeps the stay's days of the other devices", {
@@ -828,7 +874,8 @@ test_that("the per-agent node rows divide the in-tree infections, the Total ever
   # code the list lacks and no node holds, every node row counts department 1
   # and its patient once, while the whole-table entry and the Total count both.
   ds <- make_out_of_tree_agent_test_ds()
-  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  expect_warning(ref <- calculate_reference_data(ds, use_cache = FALSE),
+                 class = "neoipcr_unknown_infectious_agent_code")
   c <- ref$table_contributors
   for (slot in c("infectious_agent_detection_rate_per_agent_table",
                  "infectious_agent_detection_rate_per_agent_ontology_table")) {
@@ -869,4 +916,72 @@ test_that("the completeness row's mask and the completeness counts name the same
     expect_identical(rows$n_departments[i], length(depts),
                      info = paste(rows$abr[i], rows$row[i]))
   }
+})
+
+test_that("the usage table's Access-share row divides substance-days, not patient-days", {
+  # The Access-share row divides substance-days, so its contributors are the
+  # departments and patients holding any substance-days: neither the day family
+  # its device and milk rows divide, nor the day-or-receiving frame the whole
+  # entry pools. On `make_contributor_families_test_ds()` patient 6 alone holds a
+  # substance day and no counted day, so the Access-share row counts its one
+  # department and its one patient, the device rows count three departments and
+  # five patients, and the whole entry six patients. A row given the day family's
+  # counts would name five patients where the substance frame holds one.
+  ds <- make_contributor_families_test_ds()
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  c <- ref$table_contributors
+  row_entry <- function(row)
+    c[c$table == "usage_density_rate_table" & !is.na(c$row) & c$row == row, ]
+  access <- row_entry("access_share")
+  expect_identical(nrow(access), 1L)
+  expect_identical(c(access$n_departments, access$n_patients), c(1L, 1L))
+  day <- row_entry("cvc")
+  expect_identical(c(day$n_departments, day$n_patients), c(3L, 5L))
+  expect_lt(access$n_patients, day$n_patients)
+})
+
+test_that("each device row counts its own device's days, not the table's whole", {
+  # A device row divides the days of its own device, so a device standing in one
+  # department and patient counts one of each although the table's whole entry
+  # pools every device. On `make_multipatient_contributors_test_ds()` patient 1
+  # of department 1 holds five CVC days and patient 3 of department 2 four PVC
+  # days, so the CVC and PVC rows each count one department and one patient while
+  # the whole entry counts two of each. A device row given the table's whole
+  # device counts would name two patients where its own device's days hold one.
+  ds <- make_multipatient_contributors_test_ds()
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  c <- ref$table_contributors
+  slot <- "dev_ass_incidence_density_rate_table"
+  row_entry <- function(row)
+    c[c$table == slot & !is.na(c$row) & c$row == row, ]
+  whole <- c[c$table == slot & is.na(c$row), ]
+  expect_identical(c(whole$n_departments, whole$n_patients), c(2L, 2L))
+  for (d in c("cvc", "pvc"))
+    expect_identical(c(row_entry(d)$n_departments, row_entry(d)$n_patients),
+                     c(1L, 1L), info = d)
+  expect_lt(row_entry("cvc")$n_patients, whole$n_patients)
+})
+
+test_that("the completeness and per-infection-type rows count their patients, not their departments", {
+  # A completeness row's patients are those holding a detection its row divides,
+  # and a per-infection-type row's those of its type; where one department holds
+  # several infected patients each number exceeds the departments. On
+  # `make_multipatient_contributors_test_ds()` department 1's two patients and
+  # department 2's one each carry a bloodstream infection of Escherichia coli
+  # answered for 3GCR, so the 3GCR completeness row and the bloodstream-infection
+  # row each count two departments and three patients. A row's patients replaced
+  # by its departments would name two where three patients hold it.
+  ds <- make_multipatient_contributors_test_ds()
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  c <- ref$table_contributors
+  compl <- c[c$table == "resistance_test_rate_table" & !is.na(c$row) &
+               c$abr == "3gcr" & c$row == "routine", ]
+  expect_identical(nrow(compl), 1L)
+  expect_identical(c(compl$n_departments, compl$n_patients), c(2L, 3L))
+  inf <- c[c$table == "infectious_agent_detection_rate_per_inf_type_table" &
+             !is.na(c$row) & c$row == "bsi", ]
+  expect_identical(nrow(inf), 1L)
+  expect_identical(c(inf$n_departments, inf$n_patients), c(2L, 3L))
+  expect_gt(compl$n_patients, compl$n_departments)
+  expect_gt(inf$n_patients, inf$n_departments)
 })

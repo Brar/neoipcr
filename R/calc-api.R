@@ -16,9 +16,10 @@
 #' counts who fed the pooled tables' figures (API design §13.1.6), keyed
 #' `table`, the table's slot: a table's own entry leaves `abr` and `row`
 #' `NA`, every data row of a table carries its own `row`, and a row of the
-#' density and resistance tables of §13.8.5 carries `abr` too, the resistance
-#' category; the measures are `n_departments` and `n_patients`, and no entry
-#' names a department.
+#' density tables of §13.8.5, the resistance-rate tables of §13.8.6, and the
+#' completeness table of §13.8.7 carries `abr` too, the resistance category,
+#' the completeness table's `row` holding the test condition; the measures are
+#' `n_departments` and `n_patients`, and no entry names a department.
 #'
 #' The dataset must have been imported with `include_department`,
 #' `include_patient`, and `include_enrollment` not `"no"` and with
@@ -436,9 +437,11 @@ calculate_department_data <- function(x, use_cache = TRUE) {
   # Kish's effective number of the department's patients over their
   # patient-days, which a backfilled 0 of the antibiotic table's rows
   # takes as the dataset's own 0 does (§13.1.3, API design §13.1.4
-  # item 3); the benchmark reads it from the metadata. No patient-day
-  # leaves no number to estimate.
-  kish_effective_patients <- if (rt$patient_days > 0)
+  # item 3); the benchmark reads it from the metadata. A pooled patient-days
+  # that is 0 or, through a blank departmental day count, `NA` leaves no number
+  # to estimate, so it is no rate and no interval, as the utilization interval's
+  # own guard reads the blank.
+  kish_effective_patients <- if (isTRUE(rt$patient_days > 0))
     .kish_effective_number(get_risk_time(
       x, group_cols = "patient_key", use_cache = use_cache)$patient_days)
   else

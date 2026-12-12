@@ -31,9 +31,10 @@ value; a dataset as calculated carries it empty. \code{table_contributors}
 counts who fed the pooled tables' figures (API design §13.1.6), keyed
 \code{table}, the table's slot: a table's own entry leaves \code{abr} and \code{row}
 \code{NA}, every data row of a table carries its own \code{row}, and a row of the
-density and resistance tables of §13.8.5 carries \code{abr} too, the resistance
-category; the measures are \code{n_departments} and \code{n_patients}, and no entry
-names a department.
+density tables of §13.8.5, the resistance-rate tables of §13.8.6, and the
+completeness table of §13.8.7 carries \code{abr} too, the resistance category,
+the completeness table's \code{row} holding the test condition; the measures are
+\code{n_departments} and \code{n_patients}, and no entry names a department.
 }
 \details{
 The dataset must have been imported with \code{include_department},

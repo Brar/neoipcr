@@ -2037,6 +2037,84 @@ make_per_inf_type_untested_test_ds <- function() {
     patient_days = 100L)
 }
 
+# Contributor fixture separating a table's per-row entries from the counts that
+# would mask them, over three patients in two departments of two and one, every
+# stay 100 patient-days and a positive denominator:
+#   * devices on separate stays and departments — patient 1 (department 1) five
+#     CVC days, patient 3 (department 2) four PVC days, patient 2 none — so each
+#     device row counts one department and one patient while the table's whole
+#     entry counts both of each, and the day rows count three patients;
+#   * one bloodstream infection per patient, all three Escherichia coli (1807)
+#     answered for 3GCR, two of them in department 1 — so the 3GCR completeness
+#     row and the bloodstream-infection row each count two departments and three
+#     patients, the patients exceeding the departments.
+# The bloodstream-infection and 3GCR rows count three patients over two
+# departments, so an entry with their patients replaced by their departments goes
+# red; each device row counts one patient in one department, below the table's
+# whole entry, so there it is the whole device count that goes red, as the day
+# family does for the day rows. It holds no substance entry, so the
+# antibiotic-utilization table has no row.
+make_multipatient_contributors_test_ds <- function() {
+  md <- read_test_metadata(
+    dataset_options = dhis2_dataset_options(
+      include_department = "full",
+      include_country    = "full"))
+  md$departments      <- make_test_metadata_departments(2)
+  md$hospitals        <- make_test_metadata_hospitals(2)
+  md$countries        <- make_test_metadata_countries(2)
+  md$worldBankClasses <- make_test_metadata_wb_classes(2)
+  md$eventTypes       <- make_test_metadata_event_types()
+  md$dataset_options  <- dhis2_dataset_options(
+    include_department = "full",
+    include_country    = "full",
+    include_patient    = "full",
+    include_enrollment = "full",
+    include_event      = "full")
+
+  patients <- make_test_patients(3, department_key = c(1L, 1L, 2L))
+
+  enrollments <- make_test_enrollments(3,
+    patient_keys   = 1:3,
+    department_key = c(1L, 1L, 2L))
+
+  # Patient-major stays: patient k occupies events 3k-2 (admission), 3k-1
+  # (surveillance end) and 3k (the bloodstream infection). Every event of a
+  # stay stands in that stay's unit, as the import records it.
+  department_of <- rep(c(1L, 1L, 2L), each = 3L)
+  events <- make_test_events(
+    n                         = 9L,
+    enrollment_keys           = rep(1:3, each = 3L),
+    patient_keys              = rep(1:3, each = 3L),
+    event_type_keys           = rep(c("adm", "end", "bsi"), 3L),
+    enrollment_department_key = department_of,
+    event_department_key      = department_of,
+    include_department        = "full")
+
+  make_test_ds(
+    metadata                = md,
+    patients                = patients,
+    enrollments             = enrollments,
+    events                  = events,
+    admissionData           = make_test_admission_data(c(1L, 4L, 7L)),
+    surveillanceEndData     = make_test_surveillance_end_data(
+      c(2L, 5L, 8L),
+      patient_days = c(100L, 100L, 100L),
+      cvc_days     = c(5L, 0L, 0L),
+      pvc_days     = c(0L, 0L, 4L),
+      vs_days      = c(0L, 0L, 0L),
+      inv_days     = c(0L, 0L, 0L),
+      niv_days     = c(0L, 0L, 0L)),
+    sepsisData              = make_test_sepsis_data(c(3L, 6L, 9L)),
+    infectiousAgentFindings = make_test_iaf(
+      c(3L, 6L, 9L),
+      pathogen_key = 1807L,
+      `3gcr` = factor(rep("no", 3L), levels = c("no", "yes", "not_tested")),
+      car    = factor(rep(NA, 3L), levels = c("no", "yes", "not_tested")),
+      cor    = factor(rep(NA, 3L), levels = c("no", "yes", "not_tested")),
+      mrsa   = factor(rep(NA, 3L), levels = c("no", "yes", "not_tested")),
+      vre    = factor(rep(NA, 3L), levels = c("no", "yes", "not_tested"))))
+}
+
 # Exposure-days fixture: sixteen patients in three departments of six, six
 # and four patients, on seventeen completed stays — patient 1 of department 1
 # is readmitted, and its second stay carries no antibiotic entry. The days of

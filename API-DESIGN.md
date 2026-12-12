@@ -233,7 +233,7 @@ The four main classes span two shapes: dataset lists (`neoipcr_ds`, `neoipcr_rep
 - `infectious_agent_detection_rate_per_inf_type_table` also gains the departments' quartiles of the share tested, `tested_q1` / `tested_q2` / `tested_q3`, with their bootstrap intervals (`tested_q1_ci_lower` and so on) and `tested_quartile_departments`, all `NA` for `bsi`. Each share's quartiles follow the rule of §13.1.1 over the share's own denominator, a department entering with at least 5 infections in it, at 0 without the share's events.
 - The two case-mix figures differ from a department's (§4.2): a reference stores no `frequency` piece; its `density` is computed from the binned values and stored and drawn only between its 2 trim points, so it may hold no rows where no such span remains; its `location_parameters` marks round to their bin except where that bin holds records of at least 3 departments (§13.11.1); and its `scale` runs from the edges of its outermost bins, not from its exact extremes.
 - `metadata$dataset_options$department_filter` is the marker `"applied"` (or `NULL` for an empty filter), never the department codes; the emitted copy is asserted to name no department. `validationSummary` and `reconciliationSummary` are carried as in §4.2.
-- The reference dataset carries the slot `table_contributors`: one entry per pooled table with the number of its contributing departments (`n_departments`) and patients (`n_patients`); every pooled table also carries one entry per data row keyed `row`, and a row of the density and resistance tables of §13.8.5 is keyed `abr` (the resistance category) too — §13.1.6 gives the counting rules, and the slot names no department. `withhold_cells()` blanks an entry whole or its `n_patients` alone; `get_benchmark_data()` carries the reference's frame unjoined under the dataset's name.
+- The reference dataset carries the slot `table_contributors`: one entry per pooled table with the number of its contributing departments (`n_departments`) and patients (`n_patients`); every pooled table also carries one entry per data row keyed `row`, and a row of the density tables of §13.8.5, the resistance-rate tables of §13.8.6, and the completeness table of §13.8.7 is keyed `abr` (the resistance category) too, the completeness table's `row` holding the test condition — §13.1.6 gives the counting rules, and the slot names no department. `withhold_cells()` blanks an entry whole or its `n_patients` alone; `get_benchmark_data()` carries the reference's frame unjoined under the dataset's name.
 
 **Invariants** (in addition to §4.2):
 
@@ -1513,9 +1513,11 @@ keeps one whole-table entry, named by `table` alone (`abr` and `row` `NA`), coun
 contribute to its pooled rates, each patient record once across the table's rows. Beside it the slot carries one entry
 per row of every pooled table, each counting the departments and patients that contribute to that row's own pooled
 figure: a row that pools over the table's whole denominator carries the table's counts under its row id, and a row that
-pools over a narrower set — the usage table's Access-share row over the substance-days, a device row over the days of
-its device, a secondary-BSI or per-infection-type row over its own infection type, a resistance or completeness row over
-the detections it divides, a density row of §13.8.5 over its leave-out — carries those fewer. `row` holds the row's own
+pools over a narrower set — the usage table's Access-share row over the substance-days and its patient-day rows over the
+patient-day contributors, which the table's own entry joins with the patients holding substance-days, a device row over the days of
+its device, a per-agent node row over the in-tree detections beside the every-confirmed Total, a secondary-BSI or
+per-infection-type row over its own infection type, a resistance-rate or completeness row over the detections it divides,
+a density row of §13.8.5 over its leave-out — carries those fewer. `row` holds the row's own
 id in the vocabulary the table prints: the infection kind of the incidence-density and per-infection-type tables, the
 factor of the exposure and usage tables, the device of the device-associated table, the procedure category of the surgery
 table (its overall row `"overall"`), the infectious-agent node id of the per-agent, density, and resistance-rate tables,
