@@ -466,14 +466,18 @@ ssi_guard_ds <- function() {
 }
 
 test_that("get_ssi_rate_table refuses an import below each tier its cells read, naming it", {
-  # The cells read four tiers: the surgery form's wound class and closure (event
-  # tier full), the enrolment and patient keys the cells and the design-effect
-  # clustering key on, and the department the event stands in (§13.10.1). Each
-  # import below its tier must abort with the actionable import-options refusal
-  # naming the option, not a tidyselect error deep in the cells.
+  # The cells read four tiers: the full event tier for the events columns, whose
+  # `patient_key` and `enrollment_department_key` additionally need the patient
+  # and department tiers not `"no"`, and the full enrolment tier for the `status`
+  # the cancelled-stay exclusion reads (§13.10.1). Each import below its tier
+  # must abort with the actionable import-options refusal naming the option, not
+  # a tidyselect error deep in the cells or a miscounted cancelled stay. Enrolment
+  # lowers to "pseudo" rather than "no": the exclusion's `status` stands only at
+  # the full tier, so a pseudonymized import sits below it and must be refused,
+  # exactly as the below-"no" tiers are.
   lowered <- list(
     include_patient    = "no",
-    include_enrollment = "no",
+    include_enrollment = "pseudo",
     include_event      = "pseudo",
     include_department = "no")
   for (option in names(lowered)) {

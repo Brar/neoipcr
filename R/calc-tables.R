@@ -1894,10 +1894,12 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
 #' its gamma interval and the flag for an effective count of SSIs below 16. The
 #' procedures on the date of a surveillance end that records death and those to
 #' which an SSI present at surgery is attributed leave the rate with their SSI;
-#' the SSIs present at surgery the rows lose stand in `n_present_at_surgery`
-#' (§13.10.3). A surgical procedure on a cancelled stay leaves too, and a surgery
-#' form not yet completed stands in no cell, as the attribution reads only the
-#' completed forms of stays a cancellation did not end and so judges no SSI for
+#' the SSIs present at surgery that leave the rate with their procedure stand in
+#' `n_present_at_surgery`, the pair a death-date procedure takes included
+#' whatever its codes (§13.10.3). A surgical procedure on a cancelled stay leaves
+#' too, and a surgery form not yet completed stands in no cell, as the
+#' attribution reads only the completed forms of stays a cancellation did not
+#' end and so judges no SSI for
 #' either (§13.10.1). The table builds and stores the whole row
 #' set for the dataset:
 #' the overall row, its three depths, and every procedure group in fixed order,
@@ -1911,7 +1913,11 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
 #' clustering in the patients with a positive denominator of the row, falling
 #' back to a design effect of 1 (§13.1.4 item 4).
 #'
-#' @param x A `neoipcr_ds` dataset.
+#' @param x A `neoipcr_ds` imported with `include_enrollment = "full"` and
+#'  `include_event = "full"`, and with `include_patient` and
+#'  `include_department` not `"no"`: the events table's own columns, the stay's
+#'  department, the enrolment status the cancelled-stay exclusion reads and the
+#'  patient key the rows cluster on are what its cells read.
 #' @param use_cache Use the per-dataset cache to short-circuit recomputation.
 #'
 #' @returns A tibble with the columns `row_kind`, `level`, `parent_group`,
@@ -1923,14 +1929,22 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
 get_ssi_rate_table <- function(x, use_cache = TRUE) {
   check_neoipcr_ds(x)
 
-  # The cells read four import tiers: the surgery form's wound class and closure
-  # (event tier full), the enrolment and patient keys the cells and the design-
-  # effect clustering key on, and the department the event stands in. Refuse an
-  # import below any of them here, naming the tier, rather than crash in the
-  # cells on a missing column (an import without departments, say).
+  # The cells read columns gated across four import tiers. The surgery form's
+  # wound class, closure and codes reach the strata from the per-event-type
+  # payload, kept even under a pseudonymized import. The full event tier supplies
+  # the events table's own `event_type_key` and `occurredAt` (the SSIs and their
+  # dates); the events `patient_key` the cells carry and the design effect
+  # clusters on additionally needs `include_patient` not `"no"`, and the events
+  # `enrollment_department_key` the cells key on needs `include_department` not
+  # `"no"`. The full enrolment tier supplies the `status` the cancelled-stay
+  # exclusion reads; below it that column is absent, so a cancelled stay an
+  # import kept under `include_incomplete` reads completed and its procedures are
+  # counted into the denominator. Refuse an import below any tier here, naming
+  # it, rather than fail in the cells on a missing column or miscount a cancelled
+  # stay.
   assert_options_for(x, required = list(
     include_patient    = c("pseudo", "full"),
-    include_enrollment = c("pseudo", "full"),
+    include_enrollment = "full",
     include_event      = "full",
     include_department = c("pseudo", "full")
   ), fn_name = "get_ssi_rate_table")

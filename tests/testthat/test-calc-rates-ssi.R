@@ -204,3 +204,95 @@ test_that("an SSI with no infection type counts in the overall row and in no dep
   expect_identical(unname(depth("deep_incisional")$n_ssi), 0L)
   expect_identical(unname(depth("organ_space")$n_ssi), 0L)
 })
+
+# The direct tests of `.ssi_unpaired_death_procedure_keys()`, the helper that
+# decides which unpaired procedures on a death date leave the denominator.
+
+test_that(".ssi_unpaired_death_procedure_keys takes the earliest death date and skips paired procedures", {
+  # Procedures placed on the patient's earliest death-form date that carry no SSI
+  # the attribution paired to them leave the denominator (§13.10.1). Two completed
+  # death forms give an earliest and a later date: keys 1 and 2 stand on the
+  # earliest, key 3 on the later. Reading only the earliest, key 3 must stay; and
+  # of the two earliest-date procedures, key 1 is already paired (it stands in the
+  # death_paired set) and only the unpaired key 2 leaves.
+  ds <- attrib_ds(
+    procedures = list(
+      attrib_procedure(day = 20L, main = "PAK.FC.AA"),
+      attrib_procedure(day = 20L, main = "PAK.FC.AA"),
+      attrib_procedure(day = 30L, main = "PAK.FC.AA")),
+    death = c(20L, 30L), end_enrollment = c(1L, 1L))
+
+  expect_identical(
+    neoipcr:::.ssi_unpaired_death_procedure_keys(ds, death_paired = 1L), 2L)
+})
+
+test_that(".ssi_unpaired_death_procedure_keys leaves a procedure whose end form records no death", {
+  # A completed surveillance-end form recording a reason other than Death
+  # establishes no death date, so the procedure on its date stays in the
+  # denominator (§13.10.1: a procedure leaves only on the date of an end form that
+  # records death). An end form of reason "1" on the procedure's day leaves nothing;
+  # the same fixture with the death reason takes it, so the empty result is the
+  # death-reason filter at work and not the fixture's shape. Counting any completed
+  # end form as a death, not only the reason-Death one, pulls a discharged patient's
+  # procedure into the removal.
+  discharged <- attrib_ds(
+    procedures = list(attrib_procedure(day = 20L, main = "PAK.FC.AA")),
+    death = 20L, end_enrollment = 1L, end_reason = "1")
+  expect_identical(
+    neoipcr:::.ssi_unpaired_death_procedure_keys(
+      discharged, death_paired = integer(0)),
+    integer(0))
+
+  dead <- attrib_ds(
+    procedures = list(attrib_procedure(day = 20L, main = "PAK.FC.AA")),
+    death = 20L, end_enrollment = 1L)
+  expect_identical(
+    neoipcr:::.ssi_unpaired_death_procedure_keys(dead, death_paired = integer(0)),
+    1L)
+})
+
+test_that(".ssi_unpaired_death_procedure_keys reads only completed death forms", {
+  # A death form not yet completed is no death form: it establishes no date, so the
+  # procedure on its date stays in the denominator and nothing leaves. The completed
+  # control proves the fixture yields the procedure when the form is complete, so
+  # the ACTIVE form's empty result is the completion filter at work, not the shape.
+  live <- attrib_ds(
+    procedures = list(attrib_procedure(day = 20L, main = "PAK.FC.AA")),
+    death = 20L, end_enrollment = 1L)
+  expect_identical(
+    neoipcr:::.ssi_unpaired_death_procedure_keys(live, death_paired = integer(0)),
+    1L)
+
+  active <- attrib_ds(
+    procedures = list(attrib_procedure(day = 20L, main = "PAK.FC.AA")),
+    death = 20L, end_enrollment = 1L,
+    event_st = c("COMPLETED", "ACTIVE"))
+  expect_identical(
+    neoipcr:::.ssi_unpaired_death_procedure_keys(active, death_paired = integer(0)),
+    integer(0))
+})
+
+test_that(".ssi_unpaired_death_procedure_keys ignores a death form on a cancelled stay", {
+  # A death form standing on a cancelled stay is no window (the attribution reads no
+  # cancelled stay): the procedure on a live stay keeps its date and no death date is
+  # established for it. The live-stay control proves the procedure leaves when the
+  # death form's stay is not cancelled, so the cancelled stay's empty result is the
+  # stay filter at work.
+  live <- attrib_ds(
+    procedures = list(attrib_procedure(
+      day = 20L, main = "PAK.FC.AA", enrollment = 1L)),
+    death = 20L, n_enrollments = 2L, end_enrollment = 2L,
+    enrollment_st = c("COMPLETED", "COMPLETED"))
+  expect_identical(
+    neoipcr:::.ssi_unpaired_death_procedure_keys(live, death_paired = integer(0)),
+    1L)
+
+  cancelled <- attrib_ds(
+    procedures = list(attrib_procedure(
+      day = 20L, main = "PAK.FC.AA", enrollment = 1L)),
+    death = 20L, n_enrollments = 2L, end_enrollment = 2L,
+    enrollment_st = c("COMPLETED", "CANCELLED"))
+  expect_identical(
+    neoipcr:::.ssi_unpaired_death_procedure_keys(cancelled, death_paired = integer(0)),
+    integer(0))
+})
