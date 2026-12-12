@@ -24,7 +24,9 @@ section above it for the next changes.
   procedures in no stratum beneath it. The
   procedure on the date a surveillance end records the patient's death, and the
   one to which an SSI present at surgery is attributed, leave the rate with their
-  SSI; what the rows lose this way stands in `n_present_at_surgery`, and the
+  SSI, as does a procedure on a stay a cancellation ended and a surgery form not
+  yet completed, neither of which the attribution reads; what the rows lose this
+  way stands in `n_present_at_surgery`, and the
   interval rests on the design effect of the row's SSIs clustering in the patients
   with a positive denominator of the row, falling back to a design effect of 1.
 * The upper bound of a gestational-age range now filters as the day count it is,

@@ -98,21 +98,17 @@ get_surgery_counts <- function(x, group_cols = NULL, use_cache = TRUE) {
     cache(x, cache_key)
 }
 
-# Every surgical procedure of a dataset as the SSI rate table sees it: one
-# row per completed surgical procedure — those whose codes no group takes left
-# out as in
-# get_surgery_counts() — each placed in its group and its infection-risk
-# stratum, and on the stay leg whose department counts it. The SSI rate
-# divides the SSIs attributed to a procedure by these procedures, so a
+# Every surgical procedure of a dataset as the SSI rate table sees it: one row
+# per completed surgical procedure — those whose codes no group takes are left
+# out as in get_surgery_counts() — each placed in its group and its
+# infection-risk stratum, and on the stay leg whose department counts it. The
+# SSI rate divides the SSIs attributed to a procedure by these procedures, so a
 # procedure and the SSI attributed to it must fall in the same cell, in the
 # department of the stay holding the procedure (§13.10.1); the stratum and the
-# class I procedures that fall in none, the group's remainder, decide which
-# rows the rate prints (§13.10.2). The department is the stay leg holding the
-# procedure, so the cell sits on the department that owns it (§13.10.1). A
-# procedure
-# on the date of a death form and one to which an SSI present at surgery is
-# attributed still stand here: the rate builder removes them with the SSI, so
-# they leave no empty cell behind.
+# class I procedures that fall in none, the group's remainder, decide which rows
+# the rate prints (§13.10.2). A procedure on the date of a death form and one to
+# which an SSI present at surgery is attributed still stand here: the rate
+# builder removes them with the SSI, so they leave no empty cell behind.
 .surgery_procedure_cells <- function(x, use_cache = TRUE) {
   v <- paste0(".v", .surgical_definitions_version())
   cache_key <- paste0("surgery_procedure_cells", v)

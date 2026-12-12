@@ -1997,9 +1997,10 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
 #' procedures on the date of a surveillance end that records death and those to
 #' which an SSI present at surgery is attributed leave the rate with their SSI;
 #' the SSIs present at surgery the rows lose stand in `n_present_at_surgery`
-#' (§13.10.3). A surgical procedure on a cancelled stay leaves too, as the
-#' attribution reads only the completed forms of stays that are not cancelled and
-#' so judges no SSI for one (§13.1.5). The table builds and stores the whole row
+#' (§13.10.3). A surgical procedure on a cancelled stay leaves too, and a surgery
+#' form not yet completed stands in no cell, as the attribution reads only the
+#' completed forms of stays a cancellation did not end and so judges no SSI for
+#' either (§13.10.1). The table builds and stores the whole row
 #' set for the dataset:
 #' the overall row, its three depths, and every procedure group in fixed order,
 #' an empty group at 0 procedures and no rate (§13.10.4), with the strata and
@@ -2023,6 +2024,13 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
 #' @export
 get_ssi_rate_table <- function(x, use_cache = TRUE) {
   check_neoipcr_ds(x)
+
+  # The procedure and numerator cells key their cells on the department the event
+  # stands in, so the table cannot build without it: refuse a pseudonymized-
+  # department import here rather than crash in the cells.
+  assert_options_for(
+    x, required = list(include_department = c("pseudo", "full")),
+    fn_name = "get_ssi_rate_table")
 
   cache_key <- paste0("ssi_rate_table.v", .surgical_definitions_version())
   if (use_cache && !is.null(r <- get_cached(x, cache_key)))

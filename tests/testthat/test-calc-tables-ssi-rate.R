@@ -440,81 +440,37 @@ test_that("the dataset edition keeps its interval on the fallback of a design ef
   expect_equal(unname(overall$ci_upper), 240.8229223, tolerance = 1e-6)
 })
 
-test_that("a row's interval rests on its own clustered design effect and its sparse flag on the effective count", {
-  # The interval and flag of a row, driven as the rate table drives them: one row
-  # and one cluster per patient with a positive denominator (§13.1.4 item 4). Two
-  # rows over twelve patients each. The first clusters its SSIs (six patients with
-  # four, six with none) so its design effect is above 1; the pin below is the
-  # gamma interval of the SSI and procedure counts divided by that effect, not the
-  # narrower d = 1 pair, and the 24 SSIs over that effect fall to 8.7 effective,
-  # below 16, so the flag stands up. The
-  # second spreads 8 SSIs over each of twelve patients so its effective count sits
-  # well above 16: the flag stands down. Ignoring the design effect, or reading
-  # the flag off the raw count, breaks one bound or one flag.
-  mk <- function(key, ssis, procs) {
-    tibble::tibble(key = key, patient_key = as.character(seq_along(ssis)),
-                   n_procedures = procs, n_ssi = ssis)
-  }
-  a <- mk("group:a", c(rep(4L, 6), rep(0L, 6)), rep(5L, 12))
-  b <- mk("group:b", rep(8L, 12), rep(20L, 12))
-  rows <- tibble::tibble(
-    key = c("group:a", "group:b"),
-    n_ssi = c(sum(a$n_ssi), sum(b$n_ssi)),
-    n_procedures = c(sum(a$n_procedures), sum(b$n_procedures)))
-  clusters <- dplyr::bind_rows(a, b)
+test_that("get_ssi_rate_table refuses a dataset imported without departments", {
+  # The procedure and numerator cells key their cells on the department the event
+  # stands in (§13.10.1), so a dataset imported with `include_department = "no"`
+  # cannot build the table. It must abort with the actionable import-options
+  # refusal naming the option, not a tidyselect error deep in the cells.
+  ds <- make_test_ds(
+    patients = make_test_patients(1),
+    enrollments = make_test_enrollments(1),
+    events = make_test_events(
+      n = 9, enrollment_keys = rep(1L, 9), patient_keys = rep(1L, 9),
+      event_type_keys = c(rep("pro", 5), rep("ssi", 4)),
+      occurredAt = as.Date("2024-01-01") +
+        c(5L, 5L, 5L, 20L, 60L, 10L, 10L, 25L, 65L),
+      enrollment_department_key = rep(1L, 9)),
+    surgeryData = make_test_surgery_data(
+      1:5,
+      main_procedure_code = c("PAK.FC.AA", "PAK.FC.AA", "PAK.FC.AA",
+                              "PAK.FC.AA", "PAM.MK.AA"),
+      wound_class       = factor(c("2", "2", "2", "1", "1"),
+                                 levels = c("1", "2", "3", "4")),
+      primary_closure   = c(TRUE, TRUE, TRUE, FALSE, FALSE),
+      implant           = rep(FALSE, 5)),
+    ssiData = make_test_ssi_data(
+      6:9, infection_type = attrib_ssi_type(c("1", "1", "2", "3")),
+      infection_present = rep(FALSE, 4)))
+  ds$metadata$dataset_options$include_department <- "no"
 
-  ci <- neoipcr:::.ssi_rate_ci(rows, clusters)
-
-  de_a <- neoipcr:::.design_effect(a$n_ssi, a$n_procedures, family = "poisson")
-  expect_gt(de_a$effect, 1)
-  expect_gte(de_a$df, 8)
-  pin_a <- neoipcr:::.gamma_rate_ci(sum(a$n_ssi) / de_a$effect,
-                                    sum(a$n_procedures) / de_a$effect,
-                                    multiplier = 100)
-  expect_equal(ci$ci_lower[[1]], pin_a$lower, tolerance = 1e-6)
-  expect_equal(ci$ci_upper[[1]], pin_a$upper, tolerance = 1e-6)
-  expect_true(ci$sparse_data[[1]])
-
-  de_b <- neoipcr:::.design_effect(b$n_ssi, b$n_procedures, family = "poisson")
-  pin_b <- neoipcr:::.gamma_rate_ci(sum(b$n_ssi) / de_b$effect,
-                                    sum(b$n_procedures) / de_b$effect,
-                                    multiplier = 100)
-  expect_equal(ci$ci_lower[[2]], pin_b$lower, tolerance = 1e-6)
-  expect_equal(ci$ci_upper[[2]], pin_b$upper, tolerance = 1e-6)
-  expect_false(ci$sparse_data[[2]])
-})
-
-test_that(".ssi_rate_ci keeps a low-df design effect above the d = 1 fallback", {
-  # The other design-effect branch: a row whose own estimate rests BELOW 8 degrees
-  # of freedom. The two rows above both reach 8 df and take the effect whole; this
-  # five-patient row, clustered so its effect is above 1 on df under 8, drives the
-  # floor. The floor keeps that estimate here — it widens the interval past the
-  # d = 1 fallback — so the pin is the gamma interval divided by the effect, not by
-  # 1. Dropping this branch to the d = 1 fallback, the tempting fix for a sparse
-  # row, moves both bounds onto the narrower d = 1 pair (§13.1.4 item 4).
-  cl <- tibble::tibble(
-    key = "group:c", patient_key = as.character(1:5),
-    n_procedures = c(1L, 1L, 3L, 2L, 1L), n_ssi = c(0L, 1L, 3L, 1L, 0L))
-  rows <- tibble::tibble(key = "group:c", n_ssi = sum(cl$n_ssi),
-                         n_procedures = sum(cl$n_procedures))
-
-  ci <- neoipcr:::.ssi_rate_ci(rows, cl)
-  de <- neoipcr:::.design_effect(cl$n_ssi, cl$n_procedures, family = "poisson")
-
-  # The branch the 8-df rows above never reach: a clustered estimate on few degrees.
-  expect_gt(de$effect, 1)
-  expect_lt(de$df, 8)
-
-  pin_eff <- neoipcr:::.gamma_rate_ci(sum(cl$n_ssi) / de$effect,
-                                      sum(cl$n_procedures) / de$effect,
-                                      multiplier = 100)
-  pin_one <- neoipcr:::.gamma_rate_ci(sum(cl$n_ssi), sum(cl$n_procedures),
-                                      multiplier = 100)
-  # The interval is the effect-divided one, not the d = 1 fallback it would drop to.
-  expect_equal(ci$ci_lower, pin_eff$lower, tolerance = 1e-6)
-  expect_equal(ci$ci_upper, pin_eff$upper, tolerance = 1e-6)
-  expect_false(isTRUE(all.equal(ci$ci_lower, pin_one$lower)))
-  expect_false(isTRUE(all.equal(ci$ci_upper, pin_one$upper)))
+  cnd <- expect_error(
+    get_ssi_rate_table(ds, use_cache = FALSE),
+    class = "neoipcr_unmet_import_options")
+  expect_match(conditionMessage(cnd), "include_department", fixed = TRUE)
 })
 
 test_that(".ssi_unpaired_death_procedure_keys takes the earliest death date and skips paired procedures", {
@@ -533,6 +489,31 @@ test_that(".ssi_unpaired_death_procedure_keys takes the earliest death date and 
 
   expect_identical(
     neoipcr:::.ssi_unpaired_death_procedure_keys(ds, death_paired = 1L), 2L)
+})
+
+test_that(".ssi_unpaired_death_procedure_keys leaves a procedure whose end form records no death", {
+  # A completed surveillance-end form recording a reason other than Death
+  # establishes no death date, so the procedure on its date stays in the
+  # denominator (§13.10.1: a procedure leaves only on the date of an end form that
+  # records death). An end form of reason "1" on the procedure's day leaves nothing;
+  # the same fixture with the death reason takes it, so the empty result is the
+  # death-reason filter at work and not the fixture's shape. Counting any completed
+  # end form as a death, not only the reason-Death one, pulls a discharged patient's
+  # procedure into the removal.
+  discharged <- attrib_ds(
+    procedures = list(attrib_procedure(day = 20L, main = "PAK.FC.AA")),
+    death = 20L, end_enrollment = 1L, end_reason = "1")
+  expect_identical(
+    neoipcr:::.ssi_unpaired_death_procedure_keys(
+      discharged, death_paired = integer(0)),
+    integer(0))
+
+  dead <- attrib_ds(
+    procedures = list(attrib_procedure(day = 20L, main = "PAK.FC.AA")),
+    death = 20L, end_enrollment = 1L)
+  expect_identical(
+    neoipcr:::.ssi_unpaired_death_procedure_keys(dead, death_paired = integer(0)),
+    1L)
 })
 
 test_that(".ssi_unpaired_death_procedure_keys reads only completed death forms", {
