@@ -139,11 +139,15 @@ test_that("a range option refuses a negative bound and refuses an inverted pair"
   expect_error(dhis2_dataset_options(gestational_age_from = TRUE),
                "gestational_age_from.*not `TRUE`",
                class = "neoipcr_invalid_range_options")
-  # A missing string is named as missing, as the numeric check names its NA
-   # kinds: no caller hands in the two-letter string "NA" as a bound.
-  expect_error(dhis2_dataset_options(gestational_age_to = NA_character_),
-               "gestational_age_to.*not a character `NA`",
-               class = "neoipcr_invalid_range_options")
+   # A missing string is named as missing, as the numeric check names its NA
+   # kinds: no caller hands in the two-letter string "NA" as a bound, which
+   # stays a string refusal.
+   expect_error(dhis2_dataset_options(gestational_age_to = NA_character_),
+                "gestational_age_to.*not a character `NA`",
+                class = "neoipcr_invalid_range_options")
+   expect_error(dhis2_dataset_options(birth_weight_from = "NA"),
+                "birth_weight_from.*not the string \"NA\"",
+                class = "neoipcr_invalid_range_options")
   # A string naming a whole number beyond the integer range is refused as a
   # number, not through `as.integer()`'s coercion warning on the way to `NA`.
   warns <- character()
