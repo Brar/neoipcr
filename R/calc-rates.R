@@ -1590,14 +1590,21 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
 # found from the death form's date, not from the attribution, which names no
 # SSI for it.
 .ssi_leaving_procedures <- function(x) {
-  attribution <- .ssi_attribution(x)
+  attribution <- .ssi_attribution_source(x)
   # The candidates of every eligible SSI recorded present at surgery. The removal
   # seeds from each such SSI's whole same-date set, so the procedures of one date
   # that take the SSI leave together. Several SSIs can share one attributed
   # procedure; seeding from each SSI's own set, not one set looked up by that
   # procedure's key, counts every SSI's candidates whatever the keys' order.
+  # A stored slot carries the form's own `infection_present` on its row, which
+  # is also what a carried SSI has: its form left the dataset with its stay.
   present_keys <- integer(0)
-  if ("infection_present" %in% names(x$ssiData)) {
+  if ("infection_present" %in% names(attribution)) {
+    present_keys <- attribution |>
+      dplyr::filter(.data$infection_present %in% TRUE, .data$eligible) |>
+      dplyr::pull("same_date_keys") |>
+      unlist()
+  } else if ("infection_present" %in% names(x$ssiData)) {
     present <- attribution |>
       dplyr::left_join(
         x$ssiData |> dplyr::select("event_key", "infection_present"),

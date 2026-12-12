@@ -635,3 +635,17 @@ test_that(".ssi_unpaired_death_procedure_keys ignores a death form on a cancelle
     neoipcr:::.ssi_unpaired_death_procedure_keys(cancelled, death_paired = integer(0)),
     integer(0))
 })
+
+test_that(".ssi_leaving_procedures removes a present-at-surgery procedure only the slot carries", {
+  # A present-at-surgery SSI whose form left the dataset with its stay is known
+  # only to the stored slot, which carries the form's own infection_present on its
+  # row. Its attributed procedure leaves the rate with the SSI (§13.10.1); a
+  # present-at-surgery read that looked only in x$ssiData, where that form no
+  # longer stands, would keep the procedure and count its SSI in the rate.
+  ds <- attrib_ds(procedures = list(
+    attrib_procedure(day = 10L, main = "PAK.FC.AA")))
+  ds$ssiAttribution <- attrib_slot_row(
+    event_key = 2L, day = 12L, attributed_key = 1L, present = TRUE)
+
+  expect_identical(neoipcr:::.ssi_leaving_procedures(ds), 1L)
+})
