@@ -1615,18 +1615,21 @@ pretty_names.neoipcr_tbl_sr_ref <- function(x, ...) {
 #' coordinate (empty `part`) blanks the named row's every measure; a part
 #' coordinate blanks the one measure it names. A figure keeps its x column: the
 #' report draws the axes under the withheld curve. A mark blanks exactly the
-#' coordinate it is given and widens nothing to the wider row that would hide
-#' it: a whole-row coordinate (empty `part`) blanks the row's every measure, a
-#' part coordinate only the one measure it names, so a part mark leaves the
-#' figure recoverable from the row's other columns wherever those carry it — a
-#' part mark on a count hides nothing on its own, and the caller marks the whole
-#' row when a reader could otherwise recover the part from the rest. A
-#' contributors entry of §13.1.6 holds nothing else to recover from, so §13.11.2
-#' marks `n_patients` alone there: it gives a Partner Report the reference's
-#' departments without its patients, the paired `n_departments` naming no
-#' patient's number. `get_benchmark_data()` keeps a withheld reference row
-#' figureless, so its count is never read as the zero of a row the reference
-#' lacks.
+#' coordinate it is given and widens nothing to the wider row that would hide it,
+#' except that a whole-row or whole-table mark of a pooled table reaches that
+#' table's contributors entries in `table_contributors` too (§13.11.2): §13.1.6's
+#' statement of who stands behind a figure withholds with the row whose figure it
+#' describes. A part coordinate widens nothing at all — it names one figure, which
+#' is no withheld row, so it carries no contributors mark and leaves the figure
+#' recoverable from the row's other columns wherever those carry it: a part mark on
+#' a count hides nothing on its own, and the caller marks the whole row when a
+#' reader could otherwise recover the part from the rest. To state a reference's
+#' departments without its patients (§13.11.2) a report marks `n_patients` with
+#' the coordinate naming `table` alone, which blanks the whole-table entry and
+#' every row entry of the table at once — a mark on one row's `n_patients` leaves
+#' the number standing in its siblings. `get_benchmark_data()`
+#' keeps a withheld reference row figureless, so its count is never read as the zero
+#' of a row the reference lacks.
 #'
 #' @param ds A calculated dataset, a report or a reference dataset.
 #' @param table A single string naming the slot: a result table, a figure, or a
@@ -2837,6 +2840,37 @@ withheld_is_withheld <- function(index, table, part = "",
   table_contributors = c("table", "abr", "row")
 )
 
+# How a matched row of a pooled table names its entry in the `table_contributors`
+# slot, so a withheld row carries its mark across to that entry: the column whose
+# value the slot keeps in `row`, the token a blank row id takes (`na_row`), and
+# whether the entry carries `abr` beside `row` (`abr`). A whole-table mark needs
+# none of this and reaches every entry of its table; a row mark reads its entry
+# from the row's own values, since a coordinate may name only part of the table's
+# key. A table the slot keeps no per-row entries for is absent here.
+.contributors_row_of <- list(
+  incidence_density_rate_table = list(row = "inf"),
+  infectious_agent_detection_rate_per_inf_type_table = list(row = "inf"),
+  usage_density_rate_table = list(row = "factor"),
+  patients_exposed_table = list(row = "factor"),
+  surgery_rate_table = list(row = "pro_cat"),
+  dev_ass_incidence_density_rate_table = list(row = "dev"),
+  secondary_bsi_rate_table = list(row = "event_type_key"),
+  resistance_test_rate_table = list(row = "cond", abr = TRUE),
+  infectious_agent_detection_rate_per_agent_table =
+    list(row = "node_id", na_row = "Total"),
+  infectious_agent_detection_rate_per_agent_ontology_table =
+    list(row = "node_id", na_row = "Total"),
+  abr_infection_rate_table =
+    list(row = "node_id", abr = TRUE, na_row = "Total"),
+  abr_infection_rate_ontology_table =
+    list(row = "node_id", abr = TRUE, na_row = "Total"),
+  infectious_agent_resistance_rate_table =
+    list(row = "node_id", abr = TRUE, na_row = "Total"),
+  infectious_agent_resistance_rate_ontology_table =
+    list(row = "node_id", abr = TRUE, na_row = "Total"),
+  antibiotic_utilization_table = list(row = "row_id", na_row = "no_atc_group")
+)
+
 # The logical vector of the rows of `tbl` the key coordinate `keys` names: a
 # row whose every key column holds the key's value, an `NA` key value matching
 # an `NA` cell.
@@ -2941,6 +2975,15 @@ withheld_is_withheld <- function(index, table, part = "",
     if (any(blank))
       slot[rows, blank] <- NA
     ds[[table]] <- slot
+    # §13.11.2: a withheld row or table withholds its contributors entry too. A
+    # whole-row or whole-table mark carries across to `table_contributors`; a part
+    # mark names one figure and withholds no whole row, so it carries nothing.
+    marked <- .contributors_rows_marked(ds, table, part, keys)
+    if (length(marked)) {
+      contrib <- ds[["table_contributors"]]
+      contrib[marked, c("n_departments", "n_patients")] <- NA
+      ds[["table_contributors"]] <- contrib
+    }
     return(ds)
   }
   # A summary count: a named list blanks the named element or all of them, a
@@ -2956,6 +2999,62 @@ withheld_is_withheld <- function(index, table, part = "",
     ds[[table]] <- NA_integer_
   }
   ds
+}
+
+# Whether a `table_contributors` key column (`row` or `abr`), which the slot stores
+# as character with `NA` for the tables that carry no marker, names the value
+# `value`: an `NA` value names the blank cell, as elsewhere in the withheld keys.
+.withheld_key_eq <- function(column, value) {
+  column <- as.character(column)
+  if (is.na(value))
+    is.na(column)
+  else
+    !is.na(column) & column == value
+}
+
+# The (`abr`, `row`) a single matched row of pooled table `table` names in the
+# `table_contributors` slot, read from that row's own columns: `node_id` or the
+# table's simple key column to `row`, `cond` to `row` with `abr`, and the antibiotic
+# table's blank `row_id` to `no_atc_group`, as the slot names them. `NULL` for a
+# table the slot keeps no per-row entries for.
+.contributors_key_for_row <- function(table, row) {
+  spec <- .contributors_row_of[[table]]
+  if (is.null(spec))
+    return(NULL)
+  value <- row[[spec$row]]
+  value <- if (is.na(value) && !is.null(spec$na_row)) spec$na_row else as.character(value)
+  abr <- if (isTRUE(spec$abr)) row[["abr"]] else NA
+  list(abr = abr, row = value)
+}
+
+# The `table_contributors` rows a mark of pooled table `table` covers: every entry
+# of the table for a whole-table mark, and the entry each data row the coordinate
+# matches names for a row mark. `NULL` when the mark names a single figure (`part`,
+# which withholds no whole row), the dataset carries no contributors slot, or the
+# table is the slot itself. The blanking and the check share it, so they agree on
+# exactly which entries a withheld row carries its mark to.
+.contributors_rows_marked <- function(ds, table, part, keys) {
+  if (part != "" || identical(table, "table_contributors"))
+    return(NULL)
+  contrib <- ds[["table_contributors"]]
+  if (is.null(contrib) || !is.data.frame(contrib) || nrow(contrib) == 0L)
+    return(NULL)
+  if (length(keys) == 0L)
+    return(which(contrib$table == table))
+  slot <- ds[[table]]
+  if (is.null(slot) || !is.data.frame(slot) || nrow(slot) == 0L)
+    return(NULL)
+  hit <- .withheld_row_matches(slot, keys)
+  sel <- rep(FALSE, nrow(contrib))
+  for (i in which(hit)) {
+    key <- .contributors_key_for_row(table, slot[i, , drop = FALSE])
+    if (is.null(key))
+      next
+    sel <- sel | (contrib$table == table &
+                    .withheld_key_eq(contrib$row, key$row) &
+                    .withheld_key_eq(contrib$abr, key$abr))
+  }
+  which(sel)
 }
 
 # `index`, with the coordinate `table`, `part`, `keys` marked and, in `ds`, its
@@ -3070,6 +3169,24 @@ withheld_is_withheld <- function(index, table, part = "",
             paste0("`", cell$table, "`")),
           "i" = gettext("Drop the stale coordinate from the dataset's `withheld` index, or recalculate the dataset and blank the cell with `withhold_cells()`.")),
         class = "neoipcr_withheld_value", call = call)
+    # The carried check: a whole-row or whole-table mark must not leave the matched
+    # contributors entry holding a number. `withhold_cells()` blanks the row and its
+    # entry together; a coordinate on a dataset whose data cell was blanked by other
+    # means (an index built by hand) still has to find the entry blank, so this
+    # refuses the mark when the entry holds a number.
+    marked <- .contributors_rows_marked(ds, cell$table, cell$part, cell$keys)
+    if (length(marked)) {
+      held <- unlist(
+        ds[["table_contributors"]][marked, c("n_departments", "n_patients")],
+        use.names = FALSE)
+      if (any(!is.na(held)))
+        rlang::abort(
+          c(gettextf(
+              "The withheld coordinate of %s leaves its contributors entry holding a number.",
+              paste0("`", cell$table, "`")),
+            "i" = gettext("A whole-row or whole-table mark reaches the dataset's `table_contributors` entries; drop the stale coordinate, or withhold the row and its entry together with `withhold_cells()`.")),
+          class = "neoipcr_withheld_value", call = call)
+    }
   }
   invisible(NULL)
 }

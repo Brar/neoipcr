@@ -1526,13 +1526,15 @@ its one row of no ATC5 code; `"Total"` stands wherever the table has a total row
 the two resistance-rate tables set `abr` beside `row` to the row's resistance category, and the completeness table to
 the antibiotic-resistance marker its row tests, that row holding the test condition (`routine`, `if_3gcr`, or
 `if_3gcr&car`); elsewhere `abr` is `NA`. The entry named by `table` alone keeps the plain, once-across-rows rule. The
-number of departments entering a row's quartiles stands nowhere here: the tables carry it in their own quartile-count
+exposed-patients table prints one row per factor and measure but keys its contributors entries by the factor alone, so
+one entry serves both the share's row and the mean-days row; withholding either measure's row blanks that shared entry,
+which errs towards withholding. The number of departments entering a row's quartiles stands nowhere here: the tables carry it in their own quartile-count
 columns — `quartile_departments_share` and `quartile_departments_operations` in the surgery table,
 `share_quartile_departments` in the antibiotic-utilization table, and `tested_quartile_departments` in the
 per-infection-type table. The slot names no department, and a report that states the departments but not the patients
-(§13.11.2) marks the row with a coordinate whose part is `n_patients`, which blanks that number alone; a coordinate
-naming `table` alone reaches every entry of that table, whole-table and per-row alike, and one naming `abr` and `row`
-with it narrows to the single entry.
+(§13.11.2) marks `n_patients` with the coordinate naming `table` alone (its `part` `n_patients`), which blanks every
+entry of that table — whole-table and per-row alike — at once, since a mark on a single entry leaves the number standing
+in its siblings. A coordinate naming `abr` and `row` narrows the mark to one entry.
 The slot takes no row of `metadata$rate_definitions` (§13.1.7): its counts describe the tables beside it, and
 `get_benchmark_data()` joins them into no table — it carries the reference's frame as it stands, under the dataset's
 name and after the withheld blanking, so a Partner Report can state the reference's contributors beside the compared

@@ -899,6 +899,10 @@ get_secondary_bsi_rates <- function(x, group_cols = NULL, use_cache = TRUE) {
     x, group_cols = "enrollment_department_key", use_cache = use_cache)
   days_departments <-
     time_dept$enrollment_department_key[which(time_dept$patient_days > 0L)]
+  # The denominator the usage table's patient-day rows divide, pooled table-wide as
+  # the builder sums it: a blank department total leaves it `NA`, and a day row over
+  # a blank denominator prints no figure.
+  pooled_patient_days <- sum(time_dept$patient_days)
   # The patient-and-department frame of the same risk time gives the
   # patients: those with days of their own within the counted departments.
   # A group whose sum the blank leaves `NA` has no positive day total and
@@ -1092,7 +1096,11 @@ get_secondary_bsi_rates <- function(x, group_cols = NULL, use_cache = TRUE) {
   # The usage table's rows: a device, milk, or antibiotic row divides patient-
   # days, so it carries the day family's contributors; the Access-share row
   # divides substance-days and carries the departments and patients that hold
-  # any substance-days.
+  # any substance-days. These rows are §13.1.6's mixed-denominator per-row case
+  # (the table has no single whole denominator), so a day row over a blank — the
+  # pooled patient-days denominator, or its own day column, as a device row's —
+  # prints no figure and counts no contributors. A table whose rows pool over one
+  # whole denominator keeps carrying the table's counts under each row id.
   usage_row_entries <- function() {
     tbl <- get_usage_density_rate_table(
       x, use_cache = use_cache, include_quartiles = FALSE)
@@ -1101,6 +1109,9 @@ get_secondary_bsi_rates <- function(x, group_cols = NULL, use_cache = TRUE) {
         entry("usage_density_rate_table",
               length(unique(time$enrollment_department_key[which(substance)])),
               length(unique(time$patient_key[which(substance)])), row = f)
+      else if (is.na(pooled_patient_days) ||
+               is.na(sum(time[[paste0(f, "_days")]])))
+        entry("usage_density_rate_table", 0L, 0L, row = f)
       else
         entry("usage_density_rate_table", length(days_departments),
               patients_in(days_departments), row = f)

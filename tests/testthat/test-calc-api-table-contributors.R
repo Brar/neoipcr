@@ -75,6 +75,105 @@ test_that("a reference dataset carries the contributors of its pooled tables", {
   }
 })
 
+test_that("the per-row entries of the shared-frame tables carry the counted numbers", {
+  # The incidence-density, exposed-patients, and surgery tables divide one
+  # table-wide denominator (patient-days, the population, and total operations), so
+  # every row counts the whole table's contributors — hand-counted here on
+  # `make_calc_test_ds()` (two departments, three patients). The resistance-rate
+  # node rows divide a category's own detections, so a node among a strict subset
+  # counts fewer than the whole table. A row entry carrying the wrong count — the
+  # table's copied whole, or a padded value — goes red here, which the keys alone
+  # did not catch.
+  contrib <- calculate_reference_data(make_calc_test_ds(), use_cache = FALSE)$table_contributors
+  whole_of <- function(slot) {
+    w <- contrib[contrib$table == slot & is.na(contrib$row), ]
+    c(w$n_departments, w$n_patients)
+  }
+  for (slot in c("incidence_density_rate_table", "patients_exposed_table",
+                 "surgery_rate_table")) {
+    keyed_rows <- contrib[contrib$table == slot & !is.na(contrib$row), ]
+    expect_true(nrow(keyed_rows) > 0L, info = slot)
+    expect_true(all(keyed_rows$n_departments == 2L), info = slot)
+    expect_true(all(keyed_rows$n_patients == 3L), info = slot)
+    expect_identical(whole_of(slot), c(2L, 3L), info = slot)
+  }
+  for (slot in c("infectious_agent_resistance_rate_table",
+                 "infectious_agent_resistance_rate_ontology_table")) {
+    res <- contrib[contrib$table == slot, ]
+    whole_patients <- res$n_patients[is.na(res$row)]
+    node <- res[!is.na(res$row), ]
+    expect_true(nrow(node) > 0L, info = slot)
+    expect_true(any(node$n_patients < whole_patients), info = slot)
+  }
+})
+
+test_that("a coordinate naming part of a row's key blanks every row it matches", {
+  # The completeness table is keyed `cond` and `abr`, so a coordinate naming
+  # only the condition names part of a row's key and reaches every resistance
+  # category's row under that condition. Each matched row's own contributors
+  # entry (its `abr` beside the condition) blanks; a row of another condition,
+  # and the table's own entry, stand. `make_resistance_calc_test_ds()` answers
+  # several resistance categories under one condition, so one condition spans
+  # more than one entry.
+  tbl <- "resistance_test_rate_table"
+  cols <- c("n_departments", "n_patients")
+  ref <- calculate_reference_data(make_resistance_calc_test_ds(), use_cache = FALSE)
+  keyed_of <- function(x) {
+    e <- x$table_contributors
+    e[e$table == tbl & !is.na(e$row), ]
+  }
+  keyed <- keyed_of(ref)
+  shared <- names(which(table(keyed$row) > 1L))
+  expect_gte(length(shared), 1L)
+  cond <- shared[[1]]
+  expect_gte(sum(keyed$row == cond), 2L)
+  other <- keyed$row != cond
+  expect_gte(sum(other), 1L)
+  expect_false(any(is.na(unlist(keyed[keyed$row == cond, cols]))))
+  ref <- withhold_cells(ref, tbl, keys = c(cond = cond))
+  keyed <- keyed_of(ref)
+  expect_true(all(is.na(unlist(keyed[keyed$row == cond, cols]))))
+  expect_false(any(is.na(unlist(keyed[keyed$row != cond, cols]))))
+  # A whole-table entry the row mark does not reach stands.
+  whole <- ref$table_contributors[ref$table_contributors$table == tbl &
+                                    is.na(ref$table_contributors$row), ]
+  expect_false(any(is.na(unlist(whole[cols]))))
+})
+
+test_that("withholding one exposed measure withholds the shared contributors entry", {
+  # The exposed-patients table keys its contributors entries by the factor
+  # alone, one entry serving the share row and the mean-days row alike
+  # (§13.1.6). A whole-row mark of one measure withholds that row and carries
+  # its mark to the entry the two measures share, so the count the other
+  # measure would state beneath it goes too — the mark errs towards withholding.
+  # A second factor's entry and the table's own entry stand.
+  slot <- "patients_exposed_table"
+  cols <- c("n_departments", "n_patients")
+  ref <- calculate_reference_data(make_calc_test_ds(), use_cache = FALSE)
+  factors <- as.character(unique(ref[[slot]]$factor))
+  fac <- factors[[1]]
+  other <- factors[factors != fac][[1]]
+  keyed_of <- function(x) {
+    e <- x$table_contributors
+    e[e$table == slot & !is.na(e$row), ]
+  }
+  keyed <- keyed_of(ref)
+  before <- keyed[keyed$row == fac, ]
+  expect_length(before$n_patients, 1L)
+  expect_false(any(is.na(unlist(before[cols]))))
+  own <- withhold_cells(
+    ref, slot, keys = c(factor = fac, measure = "patients_exposed"))
+  after <- keyed_of(own)
+  hit <- after[after$row == fac, ]
+  expect_length(hit$n_patients, 1L)
+  expect_true(all(is.na(hit[[cols[1]]])) && all(is.na(hit[[cols[2]]])))
+  kept <- after[after$row == other, ]
+  expect_false(any(is.na(unlist(kept[cols]))))
+  whole <- own$table_contributors[own$table_contributors$table == slot &
+                                    is.na(own$table_contributors$row), ]
+  expect_false(any(is.na(unlist(whole[cols]))))
+})
+
 test_that("a table's whole contributors are the departments and patients its pooled figure sums over", {
   # Hand-counted sweep of the four whole-contributor frames a pooled table can
   # divide, on a fixture built so each takes a DIFFERENT count (§13.1.6): the
@@ -419,6 +518,34 @@ test_that("a blank day count contributes to no table", {
                                 is.na(ref$table_contributors$row), ]
   expect_identical(e$n_departments, 1L)
   expect_identical(e$n_patients, 1L)
+  # The same blank in a device's own day column takes that device's usage day
+  # rows' figure with it: the niv and vs rows print no figure and count no
+  # contributors, while patient-days stand and the other day rows keep the day
+  # family (§13.1.6, as a device row's own blank does).
+  u <- ref$table_contributors[ref$table_contributors$table ==
+                                "usage_density_rate_table", ]
+  u <- u[!is.na(u$row), ]
+  for (blanked in c("niv", "vs")) {
+    hit <- u[u$row == blanked, ]
+    expect_length(hit$n_patients, 1L)
+    expect_identical(c(hit$n_departments, hit$n_patients), c(0L, 0L),
+                     info = blanked)
+  }
+  whole <- ref$table_contributors[ref$table_contributors$table ==
+                                    "usage_density_rate_table" &
+                                    is.na(ref$table_contributors$row), ]
+  expect_length(whole$n_patients, 1L)
+  # The day family patient-days stand here, so the whole entry the day rows are
+  # pinned to must hold numbers, or the equality below could pass with both sides
+  # blank.
+  expect_false(any(is.na(unlist(whole[c("n_departments", "n_patients")]))))
+  other_day <- u[!(u$row %in% c("niv", "vs", "access_share")), ]
+  expect_gt(nrow(other_day), 0L)
+  for (i in seq_len(nrow(other_day))) {
+    expect_identical(c(other_day$n_departments[i], other_day$n_patients[i]),
+                     c(whole$n_departments, whole$n_patients),
+                     info = other_day$row[i])
+  }
   # Patient 2's stay loses its patient-days to a blank, and department 2's
   # total with it: the builders of the day family sum the risk time by
   # department, so a department whose total the blank leaves `NA` is no
@@ -452,6 +579,17 @@ test_that("a blank day count contributes to no table", {
   e <- level("dev_ass_incidence_density_rate_table")
   expect_identical(e$n_departments, 1L)
   expect_identical(e$n_patients, 1L)
+  # The usage table's patient-day rows print no figure over the blank pooled
+  # denominator, so — as the device rows' blank rule — they count no contributors.
+  urows <- contrib[contrib$table == "usage_density_rate_table" & !is.na(contrib$row), ]
+  day_rows <- urows$row != "access_share"
+  expect_gt(sum(day_rows), 0L)
+  expect_true(all(urows$n_departments[day_rows] == 0L))
+  expect_true(all(urows$n_patients[day_rows] == 0L))
+  # The Access-share row divides substance-days, a denominator the blank leaves
+  # untouched, so it still counts its substance-day contributors.
+  access <- urows[urows$row == "access_share", ]
+  expect_gt(access$n_patients, 0L)
   # The day tables read this dataset whole. The reference pipeline computes its
   # departmental patient-days quartile with `stats::quantile()` over the
   # department totals the blank leaves `NA` and stops there with an unclassed
