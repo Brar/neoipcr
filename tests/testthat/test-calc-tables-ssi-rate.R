@@ -537,6 +537,67 @@ test_that(".ssi_unpaired_death_procedure_keys reads only completed death forms",
     integer(0))
 })
 
+test_that(".ssi_unpaired_death_procedure_keys reads the stored death date where a slot stands", {
+  # The patient's death form stood on a stay the period dropped, so the dataset
+  # holds no death form and the recompute sees no death, keeping the day-30
+  # procedure. The slot row carries the patient's earliest death date as the wide
+  # read found it, and the unpaired procedure that shares it leaves (§13.10.1).
+  # The day-30 procedure carries no SSI, so it is unpaired; the SSI stands on the
+  # earlier procedure. A patient with no SSI at all holds no slot row and so no
+  # stored death date — that boundary is named in the slot's schema comment.
+  ds <- attrib_ds(procedures = list(
+    attrib_procedure(day = 0L, main = "PAK.FC.AA"),
+    attrib_procedure(day = 30L, main = "PAK.FC.AA")))
+  ds$ssiAttribution <- attrib_slot_row(
+      event_key = 3L, day = 5L, attributed_key = 1L) |>
+    dplyr::mutate(patient_death_date = as.Date("2024-01-01") + 30L)
+
+  expect_identical(
+    neoipcr:::.ssi_unpaired_death_procedure_keys(ds, death_paired = integer(0)),
+    2L)
+})
+
+test_that(".ssi_unpaired_death_procedure_keys recomputes a death date the slot holds no row for", {
+  # A patient who died with no SSI holds no slot row, so no stored death date:
+  # their death form stands on a stay the period kept, and their unpaired
+  # procedure on that date still leaves the denominator, found from the death
+  # form's own date and not from the attribution. The foreign patient's slot row
+  # here keeps the stored path taken, so the slot's narrower verdict must not
+  # hide this patient's recomputed death date (§13.10.1, the schema comment).
+  ds <- attrib_ds(
+    procedures = list(attrib_procedure(day = 20L, main = "PAK.FC.AA")),
+    death = 20L, end_enrollment = 1L)
+  ds$ssiAttribution <- attrib_slot_row(
+      event_key = 99L, day = 5L, attributed_key = 1L, patient_key = 99L) |>
+    dplyr::mutate(patient_death_date = as.Date("2024-01-01") + 3L)
+
+  expect_identical(
+    neoipcr:::.ssi_unpaired_death_procedure_keys(ds, death_paired = integer(0)),
+    1L)
+})
+
+test_that(".ssi_unpaired_death_procedure_keys takes the stored death date over a contradictory kept form", {
+  # A second, contradictory death form survived on a kept stay at a later date,
+  # while the wide read's earliest death date (a dropped earlier form) is the
+  # earlier one the slot stores. The recompute would exclude the procedure on the
+  # kept later date; the stored wide verdict excludes the procedure on the earlier
+  # date instead, and the SSI with its procedure stays in the rate.
+  ds <- attrib_ds(
+    procedures = list(
+      attrib_procedure(day = 10L, main = "PAK.FC.AA"),
+      attrib_procedure(day = 20L, main = "PAK.FC.AA")),
+    death = 20L, end_enrollment = 1L)
+  # The SSI is paired to the day-20 procedure; the day-10 procedure is the
+  # unpaired one on the wide earliest death date the slot stores.
+  ds$ssiAttribution <- attrib_slot_row(
+      event_key = 3L, day = 25L, attributed_key = 2L) |>
+    dplyr::mutate(patient_death_date = as.Date("2024-01-01") + 10L)
+
+  expect_identical(
+    neoipcr:::.ssi_unpaired_death_procedure_keys(ds, death_paired = 2L),
+    1L)
+})
+
 test_that(".ssi_unpaired_death_procedure_keys ignores a death form on a cancelled stay", {
   # A death form standing on a cancelled stay is no window (the attribution reads no
   # cancelled stay): the procedure on a live stay keeps its date and no death date is

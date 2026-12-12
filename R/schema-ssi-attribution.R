@@ -18,7 +18,19 @@ NULL
 #                    codes the form's findings named with the slot side each
 #                    stood in — nothing of their susceptibility testing, so a
 #                    carried finding reads as untested; a flagged row counts
-#                    in no figure. A dataset whose slot is stored answers
+#                    in no figure. Beside the attribution it stores the wide
+#                    read's verdicts a narrowed read could otherwise re-derive
+#                    differently: the shared group, stratum, and remainder of
+#                    the SSI's same-date candidates, so the rate table places
+#                    the SSI in the row the import chose even where a candidate
+#                    stood on a stay the period dropped; and the patient's
+#                    earliest death date, which the unpaired-death exclusion
+#                    reads where the slot stands. A patient with no SSI holds
+#                    no row here and so no stored death date: that patient's
+#                    surgery on a kept stay, dated a death the wide read found
+#                    on a dropped stay, is left to the recompute — the slot
+#                    freezes the attribution of SSIs, not a death fact about a
+#                    procedure no SSI stands on. A dataset whose slot is stored answers
 #                    every SSI reader from it; a persisted dataset without it
 #                    is attributed as it always was, over what it holds.
 #
@@ -72,6 +84,14 @@ ssiAttribution_cols <- with_entity_gate(
     schema_col("voided_by_key", integer()),
     schema_col("eligible", logical()),
     schema_col("attributed_is_death_procedure", logical()),
+    schema_col("patient_death_date", as.Date(character())),
+    schema_col(
+      "shared_group", factor(),
+      factor_levels = .procedure_group_levels),
+    schema_col(
+      "shared_stratum", factor(),
+      factor_levels = .ssi_stratum_levels),
+    schema_col("all_in_remainder", logical()),
     schema_col("flagged_rule_ids", list()),
     schema_col("from_other_period", logical())
   ),

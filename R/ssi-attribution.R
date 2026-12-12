@@ -403,6 +403,22 @@
       .data$from_other_period |
         .data$event_key %in% final$events$event_key)
 
+  # The wide read's shared verdict and the patient's earliest death date, frozen so
+  # a narrowed read cannot re-derive them differently (§13.10.1). Both are the wide
+  # ones: computed over `wide`, where every same-date candidate and every death
+  # form the import saw still stands, not over the dataset the period left. The
+  # death date is a patient fact stored on each row; a patient with no SSI row is
+  # the boundary named in the slot's schema comment.
+  wide_cells <- .surgery_procedure_cells(wide)
+  shared <- .ssi_shared_levels(
+    attribution,
+    stats::setNames(as.character(wide_cells$pro_cat), wide_cells$event_key),
+    stats::setNames(as.character(wide_cells$pro_stratum), wide_cells$event_key))
+  rows <- rows |>
+    dplyr::left_join(shared, by = "event_key") |>
+    dplyr::left_join(.patient_earliest_death_dates(wide), by = "patient_key") |>
+    dplyr::rename(patient_death_date = "death_date")
+
   finalize_to_schema(
     dplyr::select(rows, -"enrollment_key"), ssiAttribution_cols,
     final$metadata$dataset_options)
@@ -428,7 +444,10 @@
 # NEOIPC-PERMANENT(dataset-format): a persisted dataset from before the slot
 # carries no member and is attributed as it always was; the slot outlives
 # every deployment because the rows it stores stand on stays no later read
-# fetches.
+# fetches. Where the dataset narrows after the slot was written and drops an SSI's
+# attributed procedure, the stored rows leave that SSI out of the rate with the
+# procedure, while the recompute re-attributes it to a surviving one; freezing the
+# import's attribution is what the stored path buys with that asymmetry (§13.10.1).
 .ssi_attribution_source <- function(x) {
   rows <- .ssi_attrib_rows(x)
   if (is.null(rows)) .ssi_attribution(x) else rows

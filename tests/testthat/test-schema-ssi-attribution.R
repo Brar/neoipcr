@@ -9,8 +9,9 @@ ssi_attribution_cols <- c(
   "named_agent_keys", "named_agent_secondary", "held_by_form",
   "form_holder_keys", "holder_keys", "attributed_key", "attributed_date",
   "same_date_keys", "other_holder_keys", "voided", "voided_by_key",
-  "eligible", "attributed_is_death_procedure", "flagged_rule_ids",
-  "from_other_period")
+  "eligible", "attributed_is_death_procedure", "patient_death_date",
+  "shared_group", "shared_stratum", "all_in_remainder",
+  "flagged_rule_ids", "from_other_period")
 
 test_that("the SSI attribution slot exists exactly when the validation pass runs", {
   for (patient in c("no", "pseudo", "full")) {
@@ -26,6 +27,10 @@ test_that("the SSI attribution slot exists exactly when the validation pass runs
         expect_type(slot$attributed_key, "integer")
         expect_s3_class(slot$occurredAt, "Date")
         expect_s3_class(slot$attributed_date, "Date")
+        expect_s3_class(slot$patient_death_date, "Date")
+        expect_identical(levels(slot$shared_group), .procedure_group_levels)
+        expect_identical(levels(slot$shared_stratum), .ssi_stratum_levels)
+        expect_type(slot$all_in_remainder, "logical")
         expect_identical(levels(slot$infection_type), c("1", "2", "3"))
         expect_identical(levels(slot$sec_bsi), c("1", "0", "-1"))
         expect_type(slot$named_agent_keys, "list")

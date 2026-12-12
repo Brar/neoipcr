@@ -2356,7 +2356,16 @@ and the code does not yet hold.
   form's fields and the codes of the infectious agents its findings named, with the slot side each stood in, as the
   dataset's `ssiAttribution`: every SSI figure, the SSI rows of the per-infectious-agent tables (§13.8) among them,
   reads the stored rows, in which those codes fold in as findings without results, since the slot stores no
-  susceptibility testing. The rest of the validation pass judges the period's
+  susceptibility testing. It also stores the wide read's shared placement — the group, stratum, and remainder the SSI's
+  same-date candidates share — so a later narrowing that drops a candidate standing on another period's stay cannot
+  move the SSI out of the row the import placed it in, and the patient's earliest death date, which the unpaired-death
+  exclusion reads where the slot stands; a patient the slot holds no row for stores no date, so their procedure on a
+  date the wide read took as death from a form on a dropped stay is left to the recompute. Where a narrowing after the
+  import removes an SSI's attributed procedure while its form stays, the stored rows leave the SSI out of the rate,
+  since it counts with that procedure, though it stands among the stay's infections; the recomputation over what the
+  dataset holds re-attributes it to an earlier surviving procedure instead. The stored `same_date_keys` name the wide
+  read's candidates; the readers no longer re-resolve them against the narrowed data.
+  The rest of the validation pass judges the period's
   stays after the narrowing, on a copy from which every stay a cancellation ended is removed with its records, so that
   an error on a form of another period removes none of them.
   `validate()` judges these rules and warnings over the completed forms of the stays its dataset holds that no

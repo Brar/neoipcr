@@ -84,6 +84,37 @@ test_that("the SSI numerator counts the stored attribution's rows the events do 
                    "inguinal_umbilical_hernia_repair")
 })
 
+test_that("the SSI numerator reads the stored shared verdict, not a recompute over what the dataset holds", {
+  # The slot stores the shared group, stratum, and remainder the import computed
+  # over the wide read (§13.10.1). A same-date candidate that stood on a stay the
+  # period dropped is absent from the dataset's procedures, so recomputing
+  # .ssi_shared_levels() over those procedures reads the dropped candidate's group
+  # as NA and lets the SSI fall to the overall row alone. Reading the stored
+  # verdict keeps it in the group the import placed it in. The stored
+  # `same_date_keys` are candidate identifiers the reader no longer re-resolves
+  # against the narrowed data; the key 99 names a procedure the dataset does not
+  # hold.
+  ds <- attrib_ds(procedures = list(attrib_procedure(day = 10L)))
+  ds$ssiAttribution <- attrib_slot_row(
+      event_key = 2L, day = 15L, attributed_key = 1L) |>
+    dplyr::mutate(
+      same_date_keys = list(as.integer(c(1L, 99L))),
+      shared_group = factor("inguinal_umbilical_hernia_repair",
+                            levels = .procedure_group_levels),
+      shared_stratum = factor(
+        "clean",
+        levels = c("clean", "clean_with_implant", "clean_contaminated",
+                   "contaminated_or_dirty")),
+      all_in_remainder = FALSE)
+
+  num <- neoipcr:::.ssi_numerator_cells(ds)
+  # The recomputed group for the key 99 candidate is NA; the stored verdict is the
+  # group. Reading NA here would place the SSI in no group row.
+  expect_identical(as.character(num$shared_group),
+                   "inguinal_umbilical_hernia_repair")
+  expect_identical(as.character(num$shared_stratum), "clean")
+})
+
 test_that("the SSI numerator leaves out the stored attribution's ineligible and flagged rows", {
   ds <- attrib_ds(procedures = list(attrib_procedure(day = 10L)))
   ds$ssiAttribution <- dplyr::bind_rows(

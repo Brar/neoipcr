@@ -1958,14 +1958,13 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
   removed
 }
 
-# The surgical procedures placed on the patient's earliest death-form date that
-# carry no SSI the attribution paired to them, which therefore leave the
-# denominator without an attribution entry naming them. Read the same way as
-# the attribution's decision 5: completed end forms of uncancelled stays whose
-# reason is Death, the patient's earliest such date.
-.ssi_unpaired_death_procedure_keys <- function(x, death_paired) {
+# A dataset's patients with their earliest death date: completed surveillance-end
+# forms of uncancelled stays whose reason is Death, reduced to one date per
+# patient. No rows where the dataset holds no end-form reason column.
+.patient_earliest_death_dates <- function(x) {
   if (!("reason" %in% names(x$surveillanceEndData)))
-    return(integer(0))
+    return(tibble::tibble(patient_key = integer(),
+                          death_date = as.Date(character())))
   non_cancelled <- .non_cancelled_enrolment_keys(x)
   death_forms <- .completed_events(x) |>
     dplyr::filter(.data$event_type_key == "end", !is.na(.data$occurredAt),
@@ -1979,10 +1978,39 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
                   death_date = .data$occurredAt) |>
     dplyr::distinct()
   if (nrow(death_forms) == 0L)
-    return(integer(0))
-  death_date <- dplyr::summarise(
+    return(tibble::tibble(patient_key = integer(),
+                          death_date = as.Date(character())))
+  dplyr::summarise(
     dplyr::group_by(death_forms, .data$patient_key),
     death_date = min(.data$death_date), .groups = "drop")
+}
+
+# The surgical procedures placed on the patient's earliest death-form date that
+# carry no SSI the attribution paired to them, which therefore leave the
+# denominator without an attribution entry naming them. Each patient's earliest
+# death date is the recomputation over what the dataset holds, with the slot's
+# stored patient_death_date laid over every patient it holds a row for — the wide
+# read's verdict, frozen, since the form that fixed the date may have stood on a
+# stay the period dropped. A patient the slot holds no row for keeps the
+# recomputed date, the boundary named in the slot's schema comment, so their
+# procedure on a death date the dataset itself still holds leaves the denominator
+# as it always did. The slot is read whole, flagged rows included, since a death
+# date is a patient fact the attribution's flags do not touch.
+.ssi_unpaired_death_procedure_keys <- function(x, death_paired) {
+  death_date <- .patient_earliest_death_dates(x)
+  slot <- x$ssiAttribution
+  if (!is.null(slot) && ncol(slot) > 0L &&
+      "patient_death_date" %in% names(slot)) {
+    stored <- slot |>
+      dplyr::filter(!is.na(.data$patient_death_date)) |>
+      dplyr::mutate(.keep = "none", patient_key = .data$patient_key,
+                    death_date = .data$patient_death_date) |>
+      dplyr::distinct()
+    death_date <- dplyr::bind_rows(
+      stored, dplyr::anti_join(death_date, stored, by = "patient_key"))
+  }
+  if (nrow(death_date) == 0L)
+    return(integer(0))
   den <- .surgery_procedure_cells(x) |>
     dplyr::left_join(
       .completed_events(x) |>

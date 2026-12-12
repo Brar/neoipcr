@@ -1653,14 +1653,17 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
           by = "event_key")
     pres_att <- pres_att |>
       dplyr::filter(.data$infection_present %in% TRUE)
-    # The shared levels read from every candidate; the join also names the two
-    # columns on an empty selection, so the reads below never touch a missing one.
-    pres_att <- pres_att |> dplyr::left_join(
-      .ssi_shared_levels(
-        pres_att,
-        stats::setNames(as.character(den_pre$pro_cat), den_pre$event_key),
-        stats::setNames(as.character(den_pre$pro_stratum), den_pre$event_key)),
-      by = "event_key")
+    # The placement comes from the shared verdict the slot stored where it stands;
+    # a recomputed attribution carries no such column and reads the levels from
+    # every candidate of the dataset's cells. The join also names the three columns
+    # on an empty selection, so the reads below never touch a missing one.
+    if (!("shared_group" %in% names(pres_att)))
+      pres_att <- pres_att |> dplyr::left_join(
+        .ssi_shared_levels(
+          pres_att,
+          stats::setNames(as.character(den_pre$pro_cat), den_pre$event_key),
+          stats::setNames(as.character(den_pre$pro_stratum), den_pre$event_key)),
+        by = "event_key")
     pres_t <- as.character(pres_att$infection_type)
     pres_g <- as.character(pres_att$shared_group)
     pres_s <- as.character(pres_att$shared_stratum)
@@ -1847,10 +1850,7 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
   tibble::tibble(
     event_key = attribution$event_key,
     shared_group = factor(shared_group_chr, levels = .procedure_group_levels),
-    shared_stratum = factor(
-      shared_stratum_chr,
-      levels = c("clean", "clean_with_implant", "clean_contaminated",
-                 "contaminated_or_dirty")),
+    shared_stratum = factor(shared_stratum_chr, levels = .ssi_stratum_levels),
     all_in_remainder = all_in_remainder)
 }
 
@@ -1876,6 +1876,19 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
   cat_of <- stats::setNames(as.character(cells$pro_cat), cells$event_key)
   stratum_of <- stats::setNames(as.character(cells$pro_stratum), cells$event_key)
 
+  # The row an SSI can reach: the shared verdict the slot stored — the wide read's,
+  # which places a carried SSI where the import put it even where a same-date
+  # candidate stood on a stay the period dropped — or, for an attribution
+  # recomputed over the dataset, the levels derived from these cells. A stored slot
+  # carries `shared_group`; a recomputed attribution does not.
+  shared <- if ("shared_group" %in% names(attribution)) {
+    attribution |>
+      dplyr::select("event_key", "shared_group", "shared_stratum",
+                    "all_in_remainder")
+  } else {
+    .ssi_shared_levels(attribution, cat_of, stratum_of)
+  }
+
   attributed <- cells |>
     dplyr::select("event_key", "department_key")
   dplyr::left_join(
@@ -1884,7 +1897,7 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
       patient_key = attribution$patient_key,
       attributed_key = attribution$attributed_key,
       infection_type = attribution$infection_type),
-    .ssi_shared_levels(attribution, cat_of, stratum_of),
+    shared,
     by = "event_key") |>
     dplyr::left_join(attributed, by = c("attributed_key" = "event_key")) |>
     dplyr::select(

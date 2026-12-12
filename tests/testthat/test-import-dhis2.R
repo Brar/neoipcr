@@ -3519,6 +3519,14 @@ test_that("import_dhis2 stores the SSI set with the SSI a readmission outside th
   # fields and the verdicts the tables decide with: the SSI of the
   # readmission keeps its depth and its case-definition pass.
   expect_equal(as.character(slot$infection_type), c("1", "1"))
+  # The wide read's shared verdict and the patient's death date are stored on the
+  # rows, so a later narrowing cannot re-derive them differently. Both SSIs ride
+  # the one procedure's group; this fixture's patient never died, so no date.
+  expect_identical(as.character(slot$shared_group),
+                   rep("inguinal_umbilical_hernia_repair", 2L))
+  expect_identical(as.character(slot$shared_stratum), rep(NA_character_, 2L))
+  expect_s3_class(slot$patient_death_date, "Date")
+  expect_true(all(is.na(slot$patient_death_date)))
   # Nothing else moved: the validation report is what it was without the
   # slot — the dropped SSI form is still no finding's subject.
   expect_equal(nrow(ds$validationResults), 0L)
