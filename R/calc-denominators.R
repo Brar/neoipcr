@@ -75,11 +75,12 @@ get_surgery_counts <- function(x, group_cols = NULL, use_cache = TRUE) {
   surgeryData <- dplyr::filter(
     surgeryData, as.character(.data$pro_cat) %in% .procedure_group_levels)
 
-  # The events table already carries the stay-leg hierarchy columns under
-  # the very names the denominators group by, so the enrolments join brings
-  # only the columns the events table lacks — the patient key among them —
-  # under the exclusion the other denominators use, rather than a second
-  # copy of the chain.
+  # On the full event tier, once the department and patient links stand, the
+  # events table carries, under these very names, the stay-leg hierarchy
+  # columns the denominators group by and the patient key they count. The
+  # !any_of(names(stays)) exclusion drops the enrolments' own copies of those
+  # columns, so the events' copy wins rather than a suffixed second one, and the
+  # inner join holds each event to an existing enrolment.
   stays <- x$events |>
     dplyr::inner_join(surgeryData, dplyr::join_by("event_key"))
   enrollments <- .enrollment_hierarchy_cols(x$enrollments)
@@ -131,13 +132,16 @@ get_surgery_counts <- function(x, group_cols = NULL, use_cache = TRUE) {
       "main_procedure_code", "side_procedure_code_1",
       "side_procedure_code_2", "wound_class", "implant", "primary_closure")
 
-  # As get_surgery_counts(): the events table already carries the stay-leg
-  # department, and the enrolments join brings the patient key it lacks. Unlike
-  # get_surgery_counts(), this reads only the completed forms on the stays a
-  # cancellation did not end: §13.10.1 holds a period's numerator and
-  # denominator to the same procedures, and the attribution the numerator rests
-  # on skips a cancelled stay's procedure and a form not yet completed, so the
-  # denominator must count neither.
+  # The rate table is imported at the full event tier with the patient and
+  # department links, so the events table here carries both the patient key and
+  # the stay-leg department the cells keep. As in get_surgery_counts(), the
+  # !any_of(names(stays)) exclusion drops the enrolments' own copies of those
+  # hierarchy columns, so the events' copy wins, and the inner join adds none of
+  # the columns the cells keep. Unlike get_surgery_counts(), this reads only the
+  # completed forms on the stays a cancellation did not end: §13.10.1 holds a
+  # period's numerator and denominator to the same procedures, and the
+  # attribution the numerator rests on skips a cancelled stay's procedure and a
+  # form not yet completed, so the denominator must count neither.
   stays <- .completed_events(x) |>
     dplyr::filter(.data$enrollment_key %in% .non_cancelled_enrolment_keys(x)) |>
     dplyr::inner_join(surgeryData, dplyr::join_by("event_key"))
