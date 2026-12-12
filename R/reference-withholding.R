@@ -237,7 +237,7 @@
 .publication_department_floor <- 5L
 
 # An import carrying no department column holds one department, as the
-# dataset's own n_departments falls back at R/calc-api.R:491.
+# dataset's own `n_departments` counts one when `department_key` is `NULL`.
 .department_count <- function(x) {
   if (is.null(x$enrollments$department_key))
     return(1L)
