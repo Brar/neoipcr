@@ -175,7 +175,7 @@ test_that("a remainder's interval rests on its own patients, not its group's", {
     patients = make_test_patients(9),
     enrollments = make_test_enrollments(9, patient_keys = 1:9),
     events = make_test_events(
-      n = length(pk), enrollment_keys = rep(1L, length(pk)),
+      n = length(pk), enrollment_keys = pk,
       patient_keys = pk, event_type_keys = et,
       occurredAt = as.Date("2024-01-01") + day,
       enrollment_department_key = rep(1L, length(pk))),
@@ -440,12 +440,10 @@ test_that("the dataset edition keeps its interval on the fallback of a design ef
   expect_equal(unname(overall$ci_upper), 240.8229223, tolerance = 1e-6)
 })
 
-test_that("get_ssi_rate_table refuses a dataset imported without departments", {
-  # The procedure and numerator cells key their cells on the department the event
-  # stands in (§13.10.1), so a dataset imported with `include_department = "no"`
-  # cannot build the table. It must abort with the actionable import-options
-  # refusal naming the option, not a tidyselect error deep in the cells.
-  ds <- make_test_ds(
+# A full-tier dataset the cells build, so that only a lowered import option can
+# refuse it: the guard sits ahead of the cache and the hierarchy check.
+ssi_guard_ds <- function() {
+  make_test_ds(
     patients = make_test_patients(1),
     enrollments = make_test_enrollments(1),
     events = make_test_events(
@@ -465,12 +463,27 @@ test_that("get_ssi_rate_table refuses a dataset imported without departments", {
     ssiData = make_test_ssi_data(
       6:9, infection_type = attrib_ssi_type(c("1", "1", "2", "3")),
       infection_present = rep(FALSE, 4)))
-  ds$metadata$dataset_options$include_department <- "no"
+}
 
-  cnd <- expect_error(
-    get_ssi_rate_table(ds, use_cache = FALSE),
-    class = "neoipcr_unmet_import_options")
-  expect_match(conditionMessage(cnd), "include_department", fixed = TRUE)
+test_that("get_ssi_rate_table refuses an import below each tier its cells read, naming it", {
+  # The cells read four tiers: the surgery form's wound class and closure (event
+  # tier full), the enrolment and patient keys the cells and the design-effect
+  # clustering key on, and the department the event stands in (§13.10.1). Each
+  # import below its tier must abort with the actionable import-options refusal
+  # naming the option, not a tidyselect error deep in the cells.
+  lowered <- list(
+    include_patient    = "no",
+    include_enrollment = "no",
+    include_event      = "pseudo",
+    include_department = "no")
+  for (option in names(lowered)) {
+    ds <- ssi_guard_ds()
+    ds$metadata$dataset_options[[option]] <- lowered[[option]]
+    cnd <- expect_error(
+      get_ssi_rate_table(ds, use_cache = FALSE),
+      class = "neoipcr_unmet_import_options")
+    expect_match(conditionMessage(cnd), option, fixed = TRUE)
+  }
 })
 
 test_that(".ssi_unpaired_death_procedure_keys takes the earliest death date and skips paired procedures", {

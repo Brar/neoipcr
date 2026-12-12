@@ -1886,143 +1886,6 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
     cache(ref, cache_key)
 }
 
-# The three depths of §13.10.2 row 2, in the SSI form's infection-type order:
-# superficial incisional, deep incisional, and organ/space.
-.ssi_depth_levels <- c("superficial_incisional", "deep_incisional",
-                       "organ_space")
-.ssi_infection_type_level <- c("1", "2", "3")
-# The four infection-risk strata of §13.10.2 row 4, the order a group's
-# strata print in; `.procedure_risk_stratum()` gives a procedure's own.
-.ssi_stratum_levels <- c("clean", "clean_with_implant", "clean_contaminated",
-                         "contaminated_or_dirty")
-
-# The event keys of the surgical procedures that leave the SSI rate with their
-# SSI (§13.10.1): a procedure on the date a surveillance-end form records the
-# patient's death, and one to which an SSI recorded present at surgery is
-# attributed. The candidates of one date that take a present-at-surgery SSI
-# leave together, so a same-date group is removed whole; the closure repeats
-# because a removed candidate can itself be a present-at-surgery or death
-# procedure. A death-date procedure without such an SSI still leaves: it is
-# found from the death form's date, not from the attribution, which names no
-# SSI for it.
-.ssi_leaving_procedures <- function(x) {
-  attribution <- .ssi_attribution_source(x)
-  # The candidates of every eligible SSI recorded present at surgery. The removal
-  # seeds from each such SSI's whole same-date set, so the procedures of one date
-  # that take the SSI leave together. Several SSIs can share one attributed
-  # procedure; seeding from each SSI's own set, not one set looked up by that
-  # procedure's key, counts every SSI's candidates whatever the keys' order.
-  # A stored slot carries the form's own `infection_present` on its row, which
-  # is also what a carried SSI has: its form left the dataset with its stay.
-  present_keys <- integer(0)
-  if ("infection_present" %in% names(attribution)) {
-    present_keys <- attribution |>
-      dplyr::filter(.data$infection_present %in% TRUE, .data$eligible) |>
-      dplyr::pull("same_date_keys") |>
-      unlist()
-  } else if ("infection_present" %in% names(x$ssiData)) {
-    present <- attribution |>
-      dplyr::left_join(
-        x$ssiData |> dplyr::select("event_key", "infection_present"),
-        by = "event_key") |>
-      dplyr::filter(.data$infection_present %in% TRUE, .data$eligible)
-    present_keys <- unlist(present$same_date_keys)
-  }
-  death_paired <- unlist(
-    attribution$attributed_key[attribution$attributed_is_death_procedure])
-  unpaired_death <- .ssi_unpaired_death_procedure_keys(x, death_paired)
-
-  removed <- unique(stats::na.omit(as.integer(c(
-    present_keys, death_paired, unpaired_death))))
-  # A removed procedure's same-date candidates leave with it: every SSI the rate
-  # counts that takes a removed procedure among its candidates lets its whole
-  # same-date set into the removal, and the set is grown until it stops changing.
-  # The closure runs over the same domain as the seed: an SSI the rate counts is an
-  # eligible one or the one paired to a death-form procedure, and a voided SSI is in
-  # neither, so the loop never grows over one. Matching on candidate membership (does
-  # an SSI's same-date set hold a removed procedure), not on the attributed key,
-  # keeps several SSIs sharing one attributed procedure from letting only one
-  # SSI's set decide. A same-date set lies on one date, so a leaving candidate
-  # pulls in only that date's candidates; the set grows once more when one it adds
-  # is a candidate of another SSI on that date.
-  can_grow <- attribution$eligible | attribution$attributed_is_death_procedure
-  changed <- TRUE
-  while (changed && length(removed) > 0L) {
-    takes <- vapply(attribution$same_date_keys, function(keys)
-      any(keys %in% removed), logical(1)) & can_grow
-    grown <- unique(c(removed, stats::na.omit(
-      as.integer(unlist(attribution$same_date_keys[takes])))))
-    changed <- !setequal(grown, removed)
-    removed <- grown
-  }
-  removed
-}
-
-# A dataset's patients with their earliest death date: completed surveillance-end
-# forms of uncancelled stays whose reason is Death, reduced to one date per
-# patient. No rows where the dataset holds no end-form reason column.
-.patient_earliest_death_dates <- function(x) {
-  if (!("reason" %in% names(x$surveillanceEndData)))
-    return(tibble::tibble(patient_key = integer(),
-                          death_date = as.Date(character())))
-  non_cancelled <- .non_cancelled_enrolment_keys(x)
-  death_forms <- .completed_events(x) |>
-    dplyr::filter(.data$event_type_key == "end", !is.na(.data$occurredAt),
-                  .data$enrollment_key %in% non_cancelled) |>
-    dplyr::inner_join(
-      x$surveillanceEndData |>
-        dplyr::filter(.data$reason == "2") |>
-        dplyr::select("event_key"),
-      dplyr::join_by("event_key")) |>
-    dplyr::mutate(.keep = "none", patient_key = .data$patient_key,
-                  death_date = .data$occurredAt) |>
-    dplyr::distinct()
-  if (nrow(death_forms) == 0L)
-    return(tibble::tibble(patient_key = integer(),
-                          death_date = as.Date(character())))
-  dplyr::summarise(
-    dplyr::group_by(death_forms, .data$patient_key),
-    death_date = min(.data$death_date), .groups = "drop")
-}
-
-# The surgical procedures placed on the patient's earliest death-form date that
-# carry no SSI the attribution paired to them, which therefore leave the
-# denominator without an attribution entry naming them. Each patient's earliest
-# death date is the recomputation over what the dataset holds, with the slot's
-# stored patient_death_date laid over every patient it holds a row for — the wide
-# read's verdict, frozen, since the form that fixed the date may have stood on a
-# stay the period dropped. A patient the slot holds no row for keeps the
-# recomputed date, the boundary named in the slot's schema comment, so their
-# procedure on a death date the dataset itself still holds leaves the denominator
-# as it always did. The slot is read whole, flagged rows included, since a death
-# date is a patient fact the attribution's flags do not touch.
-.ssi_unpaired_death_procedure_keys <- function(x, death_paired) {
-  death_date <- .patient_earliest_death_dates(x)
-  slot <- x$ssiAttribution
-  if (!is.null(slot) && ncol(slot) > 0L &&
-      "patient_death_date" %in% names(slot)) {
-    stored <- slot |>
-      dplyr::filter(!is.na(.data$patient_death_date)) |>
-      dplyr::mutate(.keep = "none", patient_key = .data$patient_key,
-                    death_date = .data$patient_death_date) |>
-      dplyr::distinct()
-    death_date <- dplyr::bind_rows(
-      stored, dplyr::anti_join(death_date, stored, by = "patient_key"))
-  }
-  if (nrow(death_date) == 0L)
-    return(integer(0))
-  den <- .surgery_procedure_cells(x) |>
-    dplyr::left_join(
-      .completed_events(x) |>
-        dplyr::mutate(.keep = "none", event_key = .data$event_key,
-                      procedure_date = .data$occurredAt),
-      by = "event_key") |>
-    dplyr::inner_join(death_date, by = "patient_key") |>
-    dplyr::filter(.data$procedure_date == .data$death_date) |>
-    dplyr::pull(.data$event_key)
-  setdiff(as.integer(den), as.integer(death_paired))
-}
-
 #' Get the table of surgical site infections per 100 surgical procedures
 #'
 #' The table of API design §13.10 for one dataset, unsuppressed: per
@@ -2060,12 +1923,17 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
 get_ssi_rate_table <- function(x, use_cache = TRUE) {
   check_neoipcr_ds(x)
 
-  # The procedure and numerator cells key their cells on the department the event
-  # stands in, so the table cannot build without it: refuse a pseudonymized-
-  # department import here rather than crash in the cells.
-  assert_options_for(
-    x, required = list(include_department = c("pseudo", "full")),
-    fn_name = "get_ssi_rate_table")
+  # The cells read four import tiers: the surgery form's wound class and closure
+  # (event tier full), the enrolment and patient keys the cells and the design-
+  # effect clustering key on, and the department the event stands in. Refuse an
+  # import below any of them here, naming the tier, rather than crash in the
+  # cells on a missing column (an import without departments, say).
+  assert_options_for(x, required = list(
+    include_patient    = c("pseudo", "full"),
+    include_enrollment = c("pseudo", "full"),
+    include_event      = "full",
+    include_department = c("pseudo", "full")
+  ), fn_name = "get_ssi_rate_table")
 
   cache_key <- paste0("ssi_rate_table.v", .surgical_definitions_version())
   if (use_cache && !is.null(r <- get_cached(x, cache_key)))
