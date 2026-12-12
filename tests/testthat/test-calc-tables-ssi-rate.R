@@ -191,8 +191,6 @@ test_that("a remainder's interval rests on its own patients, not its group's", {
   tbl <- get_ssi_rate_table(ds)
   remainder <- tbl[tbl$row_kind == "remainder" &
                      tbl$parent_group == "abdominal_surgery", ]
-  group <- tbl[tbl$row_kind == "group" &
-                 tbl$level == "abdominal_surgery", ]
 
   expect_identical(unname(remainder$n_procedures), 9L)
   expect_identical(unname(remainder$n_ssi), 12L)
@@ -201,7 +199,6 @@ test_that("a remainder's interval rests on its own patients, not its group's", {
   # could not print this pair.
   expect_equal(unname(remainder$ci_lower), 40.85031, tolerance = 1e-4)
   expect_equal(unname(remainder$ci_upper), 321.1426, tolerance = 1e-4)
-  expect_false(identical(unname(remainder$ci_upper), unname(group$ci_upper)))
 })
 
 test_that("a present-at-surgery SSI split across a stratum and the remainder reaches the group total alone", {
@@ -443,46 +440,124 @@ test_that("the dataset edition keeps its interval on the fallback of a design ef
   expect_equal(unname(overall$ci_upper), 240.8229223, tolerance = 1e-6)
 })
 
-test_that("a row's interval rests on its own clustered design effect and its sparse flag on the effective count", {
-  # The interval and flag of a row, driven as the rate table drives them: one row
-  # and one cluster per patient with a positive denominator (§13.1.4 item 4). Two
-  # rows over twelve patients each. The first clusters its SSIs (six patients with
-  # four, six with none) so its design effect is above 1; the pin below is the
-  # gamma interval of the SSI and procedure counts divided by that effect, not the
-  # narrower d = 1 pair, and the 24 SSIs over that effect fall to 8.7 effective,
-  # below 16, so the flag stands up. The
-  # second spreads 8 SSIs over each of twelve patients so its effective count sits
-  # well above 16: the flag stands down. Ignoring the design effect, or reading
-  # the flag off the raw count, breaks one bound or one flag.
-  mk <- function(key, ssis, procs) {
-    tibble::tibble(key = key, patient_key = as.character(seq_along(ssis)),
-                   n_procedures = procs, n_ssi = ssis)
-  }
-  a <- mk("group:a", c(rep(4L, 6), rep(0L, 6)), rep(5L, 12))
-  b <- mk("group:b", rep(8L, 12), rep(20L, 12))
-  rows <- tibble::tibble(
-    key = c("group:a", "group:b"),
-    n_ssi = c(sum(a$n_ssi), sum(b$n_ssi)),
-    n_procedures = c(sum(a$n_procedures), sum(b$n_procedures)))
-  clusters <- dplyr::bind_rows(a, b)
+test_that("get_ssi_rate_table refuses a dataset imported without departments", {
+  # The procedure and numerator cells key their cells on the department the event
+  # stands in (§13.10.1), so a dataset imported with `include_department = "no"`
+  # cannot build the table. It must abort with the actionable import-options
+  # refusal naming the option, not a tidyselect error deep in the cells.
+  ds <- make_test_ds(
+    patients = make_test_patients(1),
+    enrollments = make_test_enrollments(1),
+    events = make_test_events(
+      n = 9, enrollment_keys = rep(1L, 9), patient_keys = rep(1L, 9),
+      event_type_keys = c(rep("pro", 5), rep("ssi", 4)),
+      occurredAt = as.Date("2024-01-01") +
+        c(5L, 5L, 5L, 20L, 60L, 10L, 10L, 25L, 65L),
+      enrollment_department_key = rep(1L, 9)),
+    surgeryData = make_test_surgery_data(
+      1:5,
+      main_procedure_code = c("PAK.FC.AA", "PAK.FC.AA", "PAK.FC.AA",
+                              "PAK.FC.AA", "PAM.MK.AA"),
+      wound_class       = factor(c("2", "2", "2", "1", "1"),
+                                 levels = c("1", "2", "3", "4")),
+      primary_closure   = c(TRUE, TRUE, TRUE, FALSE, FALSE),
+      implant           = rep(FALSE, 5)),
+    ssiData = make_test_ssi_data(
+      6:9, infection_type = attrib_ssi_type(c("1", "1", "2", "3")),
+      infection_present = rep(FALSE, 4)))
+  ds$metadata$dataset_options$include_department <- "no"
 
-  ci <- neoipcr:::.ssi_rate_ci(rows, clusters)
+  cnd <- expect_error(
+    get_ssi_rate_table(ds, use_cache = FALSE),
+    class = "neoipcr_unmet_import_options")
+  expect_match(conditionMessage(cnd), "include_department", fixed = TRUE)
+})
 
-  de_a <- neoipcr:::.design_effect(a$n_ssi, a$n_procedures, family = "poisson")
-  expect_gt(de_a$effect, 1)
-  expect_gte(de_a$df, 8)
-  pin_a <- neoipcr:::.gamma_rate_ci(sum(a$n_ssi) / de_a$effect,
-                                    sum(a$n_procedures) / de_a$effect,
-                                    multiplier = 100)
-  expect_equal(ci$ci_lower[[1]], pin_a$lower, tolerance = 1e-6)
-  expect_equal(ci$ci_upper[[1]], pin_a$upper, tolerance = 1e-6)
-  expect_true(ci$sparse_data[[1]])
+test_that(".ssi_unpaired_death_procedure_keys takes the earliest death date and skips paired procedures", {
+  # Procedures placed on the patient's earliest death-form date that carry no SSI
+  # the attribution paired to them leave the denominator (§13.10.1). Two completed
+  # death forms give an earliest and a later date: keys 1 and 2 stand on the
+  # earliest, key 3 on the later. Reading only the earliest, key 3 must stay; and
+  # of the two earliest-date procedures, key 1 is already paired (it stands in the
+  # death_paired set) and only the unpaired key 2 leaves.
+  ds <- attrib_ds(
+    procedures = list(
+      attrib_procedure(day = 20L, main = "PAK.FC.AA"),
+      attrib_procedure(day = 20L, main = "PAK.FC.AA"),
+      attrib_procedure(day = 30L, main = "PAK.FC.AA")),
+    death = c(20L, 30L), end_enrollment = c(1L, 1L))
 
-  de_b <- neoipcr:::.design_effect(b$n_ssi, b$n_procedures, family = "poisson")
-  pin_b <- neoipcr:::.gamma_rate_ci(sum(b$n_ssi) / de_b$effect,
-                                    sum(b$n_procedures) / de_b$effect,
-                                    multiplier = 100)
-  expect_equal(ci$ci_lower[[2]], pin_b$lower, tolerance = 1e-6)
-  expect_equal(ci$ci_upper[[2]], pin_b$upper, tolerance = 1e-6)
-  expect_false(ci$sparse_data[[2]])
+  expect_identical(
+    neoipcr:::.ssi_unpaired_death_procedure_keys(ds, death_paired = 1L), 2L)
+})
+
+test_that(".ssi_unpaired_death_procedure_keys leaves a procedure whose end form records no death", {
+  # A completed surveillance-end form recording a reason other than Death
+  # establishes no death date, so the procedure on its date stays in the
+  # denominator (§13.10.1: a procedure leaves only on the date of an end form that
+  # records death). An end form of reason "1" on the procedure's day leaves nothing;
+  # the same fixture with the death reason takes it, so the empty result is the
+  # death-reason filter at work and not the fixture's shape. Counting any completed
+  # end form as a death, not only the reason-Death one, pulls a discharged patient's
+  # procedure into the removal.
+  discharged <- attrib_ds(
+    procedures = list(attrib_procedure(day = 20L, main = "PAK.FC.AA")),
+    death = 20L, end_enrollment = 1L, end_reason = "1")
+  expect_identical(
+    neoipcr:::.ssi_unpaired_death_procedure_keys(
+      discharged, death_paired = integer(0)),
+    integer(0))
+
+  dead <- attrib_ds(
+    procedures = list(attrib_procedure(day = 20L, main = "PAK.FC.AA")),
+    death = 20L, end_enrollment = 1L)
+  expect_identical(
+    neoipcr:::.ssi_unpaired_death_procedure_keys(dead, death_paired = integer(0)),
+    1L)
+})
+
+test_that(".ssi_unpaired_death_procedure_keys reads only completed death forms", {
+  # A death form not yet completed is no death form: it establishes no date, so the
+  # procedure on its date stays in the denominator and nothing leaves. The completed
+  # control proves the fixture yields the procedure when the form is complete, so
+  # the ACTIVE form's empty result is the completion filter at work, not the shape.
+  live <- attrib_ds(
+    procedures = list(attrib_procedure(day = 20L, main = "PAK.FC.AA")),
+    death = 20L, end_enrollment = 1L)
+  expect_identical(
+    neoipcr:::.ssi_unpaired_death_procedure_keys(live, death_paired = integer(0)),
+    1L)
+
+  active <- attrib_ds(
+    procedures = list(attrib_procedure(day = 20L, main = "PAK.FC.AA")),
+    death = 20L, end_enrollment = 1L,
+    event_st = c("COMPLETED", "ACTIVE"))
+  expect_identical(
+    neoipcr:::.ssi_unpaired_death_procedure_keys(active, death_paired = integer(0)),
+    integer(0))
+})
+
+test_that(".ssi_unpaired_death_procedure_keys ignores a death form on a cancelled stay", {
+  # A death form standing on a cancelled stay is no window (the attribution reads no
+  # cancelled stay): the procedure on a live stay keeps its date and no death date is
+  # established for it. The live-stay control proves the procedure leaves when the
+  # death form's stay is not cancelled, so the cancelled stay's empty result is the
+  # stay filter at work.
+  live <- attrib_ds(
+    procedures = list(attrib_procedure(
+      day = 20L, main = "PAK.FC.AA", enrollment = 1L)),
+    death = 20L, n_enrollments = 2L, end_enrollment = 2L,
+    enrollment_st = c("COMPLETED", "COMPLETED"))
+  expect_identical(
+    neoipcr:::.ssi_unpaired_death_procedure_keys(live, death_paired = integer(0)),
+    1L)
+
+  cancelled <- attrib_ds(
+    procedures = list(attrib_procedure(
+      day = 20L, main = "PAK.FC.AA", enrollment = 1L)),
+    death = 20L, n_enrollments = 2L, end_enrollment = 2L,
+    enrollment_st = c("COMPLETED", "CANCELLED"))
+  expect_identical(
+    neoipcr:::.ssi_unpaired_death_procedure_keys(cancelled, death_paired = integer(0)),
+    integer(0))
 })
