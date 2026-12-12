@@ -298,9 +298,9 @@ test_that("a reference curve keeps the 50 g bandwidth floor below bw.nrd0", {
   # spread over four departments passes the trim on both tails, so a curve is stored,
   # yet its binned weights are concentrated enough that Silverman's rule gives a
   # bandwidth of 40.86 g, below the 50 g floor. The floor then sets the bandwidth, and
-  # with it the curve's shape: a wider kernel makes a lower, broader peak. The peak
-  # density pins that bandwidth, and the trim points (set by the records, not the
-  # bandwidth) fix its place.
+  # with it the curve's shape. The stored curve is the whole curve divided by its
+  # whole total, so its greatest kept point pins the bandwidth the floor set; the
+  # trim points (set by the records, not the bandwidth) fix its place.
   floor_ds <- make_fig_trim_ds(
     c(650L, 900L, 900L, 1000L, 600L, 750L, 900L, 1000L, 850L, 1000L, 850L, 850L),
     dept = c(3L, 1L, 2L, 2L, 1L, 2L, 3L, 1L, 2L, 1L, 1L, 3L))
@@ -309,28 +309,36 @@ test_that("a reference curve keeps the 50 g bandwidth floor below bw.nrd0", {
   # rule: without the floor, the bandwidth of the weights at their bw50 bins is 40.86 g.
   weights <- c(650, 900, 900, 1000, 600, 750, 900, 1000, 850, 1000, 850, 850)
   expect_lt(stats::bw.nrd0(neoipcr:::bw50(weights, as_factor = FALSE)), 50)
-  # The stored curve peaks at the floor's 50 g bandwidth: the same binned weights
-  # under a wider kernel would stand lower and broader, so this peak holds the
-  # bandwidth the floor set.
-  expect_equal(max(curve$density), 0.012407, tolerance = 1e-3)
+  # The greatest kept point is the whole curve's at the floor's 50 g bandwidth,
+  # on the scale that divides it by its whole total; the same binned weights
+  # under the rule's narrower 40.86 g kernel stand higher over the kept span,
+  # well clear of this at the tolerance.
+  expect_equal(max(curve$density), 0.003592444, tolerance = 1e-3)
 })
 
 test_that("a reference gestational-age curve keeps the one-week floor below bw.nrd0", {
   # The gestational-age twin of the 50 g floor test above: the same records by bin,
   # one completed week per bin, so Silverman's rule is scale-invariant at 7/50 of the
   # birth-weight bandwidth, 5.72 days, below the one-week (7 day) floor. The floor
-  # then sets the curve's shape. A build that dropped the floor would draw the curve
-  # at the rule's 5.72-day bandwidth, whose stored peak is 0.01364 — well clear of
-  # the 0.012407 the floor's wider kernel gives, which this pins.
+  # then sets the curve's shape. The stored curve is the whole curve divided by its
+  # whole total, a unit-free scale on which a density per day and one per gram
+  # share numbers, so this twin's greatest kept point is the birth-weight
+  # floor's number. A build that dropped the floor would draw the curve at the
+  # rule's 5.72-day bandwidth,
+  # which stands higher over the kept span, well clear of the 0.003592444 this
+  # pins at the tolerance.
   days <- c(196L, 231L, 231L, 245L, 189L, 210L, 231L, 245L, 224L, 245L, 224L, 224L)
   dept <- c(3L, 1L, 2L, 2L, 1L, 2L, 3L, 1L, 2L, 1L, 1L, 3L)
   curve <- neoipcr:::get_gestational_age_figure_data(
     make_fig_trim_ds(days, dept, ga = days), reference = TRUE)$density
   expect_gt(nrow(curve), 0L)
   # The rule's bandwidth is below the floor, so the test exercises the floor: the
-  # completed weeks would otherwise sit at 5.72 days.
+  # completed weeks would otherwise sit at 5.72 days. The greatest kept point is
+  # the whole curve's at the floor's one-week bandwidth, on the scale that
+  # divides it by its whole total; the rule's narrower kernel stands higher over
+  # the kept span, well clear of this at the tolerance.
   expect_lt(stats::bw.nrd0(neoipcr:::ga7(days)), 7)
-  expect_equal(max(curve$density), 0.0124069, tolerance = 1e-3)
+  expect_equal(max(curve$density), 0.003592444, tolerance = 1e-3)
 })
 
 test_that("a reference gestational-age curve is drawn from completed weeks, not exact days", {
@@ -407,6 +415,55 @@ test_that("a reference gestational-age curve is stored only between its trim poi
   expect_lt(min(curve$gestational_age), 241.5)
   expect_lte(max(curve$gestational_age), 262.5)
   expect_gt(max(curve$gestational_age), 255.5)
+})
+
+test_that("a trimmed reference birth-weight curve keeps its share of the whole curve", {
+  # The trim dataset of the trim-point test: the kept span runs from 875 to
+  # 1225 g, and the 500 and 1500 g runs drop out. The stored curve keeps its
+  # share of the whole curve rather than rescaling to sum one over the kept
+  # span, so a report giving the curve the department's records draws it at the
+  # height the whole curve has there.
+  bw <- c(500L, 500L, 800L, 850L, 900L, 950L, 1000L, 1050L,
+          1100L, 1150L, 1200L, 1250L, 1300L, 1500L, 1500L)
+  dep <- c(1L, 1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L, 11L, 12L, 10L, 10L)
+  curve <- neoipcr:::get_birthweight_figure_data(
+    make_fig_trim_ds(bw, dep), reference = TRUE)$density
+  expect_gt(nrow(curve), 0L)
+  bw_binned <- bw |> neoipcr:::bw50(as_factor = FALSE)
+  whole <- stats::density(bw_binned,
+                          bw = max(stats::bw.nrd0(bw_binned), 50),
+                          from = min(bw_binned, na.rm = TRUE) - 25L,
+                          to = max(bw_binned, na.rm = TRUE) + 25L)
+  keep <- whole$x >= min(curve$birth_weight) &
+    whole$x <= max(curve$birth_weight)
+  # The span is genuinely trimmed: mass drops out beyond its trim points.
+  expect_lt(sum(whole$y[keep]), sum(whole$y))
+  # The kept values are the whole curve's over the kept grid — the same
+  # values an untrimmed reference run would store — and they sum to the share
+  # kept, clearly below one: the old rescaling to sum one would fail this.
+  expect_equal(curve$density, whole$y[keep] / sum(whole$y))
+  expect_lt(sum(curve$density), 1 - sqrt(.Machine$double.eps))
+})
+
+test_that("a trimmed reference gestational-age curve keeps its share of the whole curve", {
+  # The trim dataset of the gestational-age trim-point test: the curve keeps
+  # the core weeks and drops the 210- and 273-day runs. As for birth weight,
+  # the kept values keep their share of the whole curve.
+  ga <- c(210L, 210L, 224L, 231L, 238L, 245L, 252L, 259L, 266L, 273L, 273L)
+  dep <- c(1L, 1L, 2L, 3L, 4L, 5L, 6L, 7L, 2L, 1L, 1L)
+  curve <- neoipcr:::get_gestational_age_figure_data(
+    make_fig_trim_ds(ga, dep, ga = ga), reference = TRUE)$density
+  expect_gt(nrow(curve), 0L)
+  weeks <- ga |> neoipcr:::ga7()
+  whole <- stats::density(weeks,
+                          bw = max(stats::bw.nrd0(weeks), 7),
+                          from = neoipcr:::ga7(min(ga, na.rm = TRUE)) - 3.5,
+                          to = neoipcr:::ga7(max(ga, na.rm = TRUE)) + 3.5)
+  keep <- whole$x >= min(curve$gestational_age) &
+    whole$x <= max(curve$gestational_age)
+  expect_lt(sum(whole$y[keep]), sum(whole$y))
+  expect_equal(curve$density, whole$y[keep] / sum(whole$y))
+  expect_lt(sum(curve$density), 1 - sqrt(.Machine$double.eps))
 })
 
 test_that("a record sitting on a bin's edge counts in the upper tail, not the lower", {

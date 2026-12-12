@@ -14,9 +14,11 @@ get_birthweight_figure_data <- function(x, reference = FALSE) {
     mean() |>
     as.integer()
 
-  # A department's axis runs from its exact extremes. A reference axis runs from
-  # the edges of its outermost bins, never its exact extremes, so no figure singles
-  # out an infant closer than its bin: the lowest bin's first gram to the gram past
+  # A department's axis runs from the last multiple of 50 g at least 50 g below
+  # its lowest record to the first multiple of 50 g more than 50 g above its
+  # highest, so its outermost bars stand clear of both ends. A reference axis
+  # runs from the edges of its outermost bins, so no figure singles out an
+  # infant closer than its bin: the lowest bin's first gram to the gram past
   # the highest bin.
   if (reference) {
     if (length(birth_weight) == 0L) {
@@ -59,8 +61,14 @@ get_birthweight_figure_data <- function(x, reference = FALSE) {
       trimmed <- .density_in_trim(bw_density$x, bw_density$y,
                                   trim$lower, trim$upper)
       if (length(trimmed$x)) {
+        # Divided by the whole curve's sum, not the kept span's: a kept value
+        # is then the height of the whole curve, so a report giving the curve
+        # the department's records draws it at its true height over the kept
+        # span. Each tail beyond the trim points passes the department test,
+        # and that test reads exactly the records the kept share leaves out,
+        # so the share itself discloses nothing.
         density_bw <- trimmed$x
-        density_val <- trimmed$y / sum(trimmed$y)
+        density_val <- trimmed$y / sum(bw_density$y)
       }
     } else {
       bw_density <- birth_weight |>
@@ -140,10 +148,13 @@ get_gestational_age_figure_data <- function(x, reference = FALSE) {
     mean() |>
     as.integer()
 
-  # A department's axis runs from its exact extremes. A reference axis runs from
-  # the outermost week edges, not its exact extremes, the first day of the lowest
-  # week to the day past the highest, as the birth-weight axis takes its edges from
-  # bw50(); ga7 gives the week's middle, so the edges lie 3.5 days either side.
+  # A department's axis runs from the last multiple of 7 days at least 7 days
+  # below its lowest record to the first multiple of 7 days more than 7 days
+  # above its highest, so its outermost bars stand clear of both ends. A
+  # reference axis runs from the outermost week edges, the first day of the
+  # lowest week to the day past the highest, as the birth-weight axis takes its
+  # edges from bw50(); ga7 gives the week's middle, so the edges lie 3.5 days
+  # either side.
   if (reference) {
     if (length(total_gestation_days) == 0L) {
       ga_scale_min <- NA_real_
@@ -184,8 +195,12 @@ get_gestational_age_figure_data <- function(x, reference = FALSE) {
       trimmed <- .density_in_trim(ga_density$x, ga_density$y,
                                   trim$lower, trim$upper)
       if (length(trimmed$x)) {
+        # Divided by the whole curve's sum, as in get_birthweight_figure_data:
+        # a kept value is the height of the whole curve, and each tail beyond
+        # the trim points passes the department test, so the kept share
+        # discloses nothing.
         density_ga <- trimmed$x
-        density_val <- trimmed$y / sum(trimmed$y)
+        density_val <- trimmed$y / sum(ga_density$y)
       }
     } else {
       ga_density <- total_gestation_days |>

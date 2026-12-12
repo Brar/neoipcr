@@ -53,6 +53,13 @@ section above it for the next changes.
   records it reads and those left without the variable, so a thin tail is never read
   as a gap in the data. A record whose only gestational age is a text in the required
   form now counts in the figure as the filter already reads it.
+* The trimmed reference curve keeps its share of the whole curve: the kept density
+  values divide by the whole curve's sum, so a value over the kept span stands at
+  the height the reference records' distribution has there and a report giving
+  the curve the department's records draws it at its true height over the kept
+  span rather than one magnified by the inverse of the kept share. The disclosure rule
+  (§13.10.4) holds as before: each tail beyond the trim points passes the
+  department test, so the share the trim leaves out discloses nothing.
 * The import's validation pass now judges rules 19 and 49, and the attribution warnings 70 to 72, over the patient's
   every stay the import's org units hold:
   where the pass runs, the import fetches the enrolments and events that are not completed before the reporting period
