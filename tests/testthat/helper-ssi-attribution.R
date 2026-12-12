@@ -96,8 +96,11 @@ attrib_ds <- function(procedures = list(), ssis = list(), death = NULL,
         make_test_surveillance_end_data(integer(0)))
 }
 
-# One row of the stored SSI attribution slot, as the import writes it, for a
-# dataset assembled by hand. The slot is part of the persisted dataset format,
+# One row of the stored SSI attribution slot, for a dataset assembled by hand.
+# It carries the attribution columns the import writes, not the wide read's
+# shared verdict or the patient's stored death date: a test attaches those four
+# columns itself when it means to exercise the stored placement. The slot is
+# part of the persisted dataset format,
 # so a test may build it as an input the way it builds any other stored
 # member. `day` and `attributed_day` are the SSI's and the attributed
 # procedure's offsets from the same 2024-01-01 origin `attrib_ds()` uses;
