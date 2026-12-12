@@ -4,7 +4,9 @@
 # an edition, assert the import can carry the narrowing, report whether the
 # import carries a range bound of its own, narrow to the bounds, and read the
 # per-department denominators of the division the joint rule of §13.11.2
-# decides over.
+# decides over. They further count the departments contributing to an edition's
+# report against the publication floor, and decide the counts, case-mix
+# figures, rows, and unit figures the report withholds.
 
 # The four range bounds `edition` may name.
 .edition_range_columns <- c("birth_weight_from", "birth_weight_to",
@@ -226,22 +228,39 @@
 # whole the rests are cut from is filtered alike: a department the post-filter
 # drops stands in neither rest.
 .whole_range_import <- function(x) {
-  new_cache(filter_dataset(x, x$metadata$dataset_options))
+  # As in `.narrow_edition_import()`: the import applied `country_filter` when
+  # it read the countries, and under the pseudonymized country tier the
+  # countries table carries no `code` to filter on, so re-running the filter
+  # here would abort while filtering nothing.
+  opts <- x$metadata$dataset_options
+  opts$country_filter <- NULL
+  new_cache(filter_dataset(x, opts))
 }
 
 # No Reference Report publishes from fewer than 5 actively participating
-# departments (API-DESIGN.md §13.11.2), counted as the dataset it covers does:
+# departments (API-DESIGN.md §13.11.2), counted as those that contribute
+# patient records with a stay ending in the period to what the report covers:
 # over the whole reference for the overall report, over the narrowed import
 # for a per-class report. A department whose records the post-filter drops
-# contributes no record and stands in no count.
+# contributes no record and stands in no count, and so does one whose stays
+# all stand open at the cut-off: its records carry no stay ending in the
+# period, and its figures read as none wherever the report counts days.
 .publication_department_floor <- 5L
 
-# An import carrying no department column holds one department, as the
-# dataset's own `n_departments` counts one when `department_key` is `NULL`.
+# The departments contributing patient records with a stay ending in the
+# period: the enrollment's department for every surveillance end event the
+# import's own options kept. An import carrying no department column holds one
+# department, as the dataset's own `n_departments` counts one when
+# `department_key` is `NULL`.
 .department_count <- function(x) {
   if (is.null(x$enrollments$department_key))
     return(1L)
-  x$enrollments$department_key |> unique() |> length()
+  ends <- x$events |>
+    dplyr::filter(.data$event_type_key == "end") |>
+    dplyr::inner_join(
+      x$enrollments[, c("enrollment_key", "department_key")],
+      by = "enrollment_key")
+  ends$department_key |> unique() |> length()
 }
 
 # Whether a report over `bounds` publishes from `x`; `bounds` of `NULL` is
@@ -270,20 +289,24 @@
     division,
     birth_weight = c("birth_weight_from", "birth_weight_to"),
     gestational_age = c("gestational_age_from", "gestational_age_to"),
-    rlang::abort(gettextf(
-      "There is no reference division named %s.", paste0("`", division, "`"))))
+    rlang::abort(c(
+      "There is no reference division.",
+      x = sprintf("%s names no division of the reference.", division)),
+      .internal = TRUE))
   names(.reference_editions)[vapply(
     .reference_editions,
     function(part) setequal(names(part), columns), logical(1))]
 }
 
 # The risk-time day counts the withholding reads as denominators: the stay
-# days and the days of the eight exposure factors of the exposed-patients
-# table, R/calc-denominators.R, with the ventilatory support's days added —
-# the import derives them as the invasive plus the non-invasive days,
-# R/dhis2-events.R.
+# days, the days of the eight exposure factors of the exposed-patients
+# table, the days of the four AWaRe categories, which the risk time sums
+# from the substance entries, R/calc-denominators.R, and the ventilatory
+# support's days — the import derives them as the invasive plus the
+# non-invasive days, R/dhis2-events.R.
 day_denominator_columns <- c("patient_days", "vs_days",
-                             exposure_factor_day_columns)
+                             exposure_factor_day_columns,
+                             paste0(aware_levels, "_days"))
 
 # The per-department denominators of a dataset as the table builders read
 # them: `get_risk_population()` and `get_risk_time()` grouped by the
@@ -418,8 +441,10 @@ day_denominator_columns <- c("patient_days", "vs_days",
         .gestation_days_from_text(patients$gest_age)))
     else
       !is.na(patients$total_gestation_days),
-    rlang::abort(gettextf(
-      "There is no reference figure named %s.", paste0("`", figure, "`"))))
+    rlang::abort(c(
+      "There is no reference figure.",
+      x = sprintf("%s names no case-mix figure of the reference.", figure)),
+      .internal = TRUE))
   narrowed <- x
   narrowed$patients <- patients[recorded, ]
   .division_denominators(new_cache(narrowed), division)
@@ -470,8 +495,11 @@ day_denominator_columns <- c("patient_days", "vs_days",
 # day completes of itself.
 .row_withheld_decisions <- function(x, division, quantity, counts_withheld) {
   if (!identical(quantity, "patient_days"))
-    rlang::abort(gettextf(
-      "There is no row denominator named %s.", paste0("`", quantity, "`")))
+    rlang::abort(c(
+      "There is no row denominator.",
+      x = sprintf("`%s` is not the denominator the row rule decides over.",
+                  quantity)),
+      .internal = TRUE)
   parts <- .division_names(division)
   den <- .division_denominators(x, division)
   withheld <- !.division_publication(x, division) | counts_withheld[parts]
@@ -556,23 +584,25 @@ day_denominator_columns <- c("patient_days", "vs_days",
 }
 
 # The rule of API-DESIGN.md §13.11.2 for one device, the ventilatory support,
-# or an exposure factor, over one division: a report withholds every figure
-# of the unit where its departments with days of it, or its departments with
-# patients exposed to it, fall short of the pooled rule — the days as the
-# usage-density and device-associated tables read them, a blank leaving the
-# department out, and the exposed patients as the exposed-patients table
-# reads them, over known days. The choice runs once for the unit, by its
-# days: whole, its own test among the seeds; and its exposed-patients rows
-# apart, the reports with withheld counts among the seeds from the start,
-# since those counts carry into these rows. A part neither of whose
-# populations stands shows no figure of the unit, so it is no withheld part
-# and no candidate; §13.6.2 holds no rows of the support, whose two answers
-# then stand alike.
-.unit_withheld_decisions <- function(x, division, unit, counts_withheld) {
+# an exposure factor, or an AWaRe category, over one division: a report
+# withholds every figure of the unit where its departments with days of it,
+# or its departments with patients exposed to it, fall short of the pooled
+# rule — the days as the usage-density and device-associated tables read
+# them, a blank leaving the department out, and the exposed patients as the
+# exposed-patients table reads them, over known days. Two answers come of it.
+# `whole` covers the unit's figures beside its §13.6 rows, its own test among
+# the seeds. `exposure` covers the §13.6 block of the unit as one — the
+# exposure rates over patient-days and the exposed-patients rows, which give
+# one another back: the reports whose whole unit or overview counts stand
+# withheld are among the seeds from the start, since a withheld counts report
+# prints no row over patient-days or patients, and the joint rule chooses the
+# further reports for the whole block once — by the known days where the
+# exposed-patients table reads them, else by the unit's days. §13.6.2 holds no
+# rows of the support and none of a category, whose block is the §13.6.1 rows
+# alone. A part neither of whose populations stands shows no figure of the
+# unit, so it is no withheld part and no candidate.
+.unit_withheld_core <- function(x, division, unit, counts_withheld) {
   column <- paste0(unit, "_days")
-  if (!column %in% day_denominator_columns[-1L])
-    rlang::abort(gettextf(
-      "There is no unit denominator named %s.", paste0("`", unit, "`")))
   parts <- .division_names(division)
   den <- .division_denominators(x, division)
   exposed <- if (unit %in% sub("_days$", "", exposure_factor_day_columns))
@@ -621,21 +651,226 @@ day_denominator_columns <- c("patient_days", "vs_days",
         !(length(intersect(with_days, withheld_names)) == 1L &&
             length(with_days) > 1L && length(days_of("rest")) == 0L)
     })
-  if (is.null(exposed))
-    return(list(whole = whole, exposure = whole))
-  with_exposed <- parts[vapply(parts, function(part)
-    length(exposed_of(part)) > 0L, logical(1))]
+  with_exposed <- if (is.null(exposed))
+    character()
+  else
+    parts[vapply(parts, function(part)
+      length(exposed_of(part)) > 0L, logical(1))]
   exposure <- .joint_rule_choice(
     parts, whole | counts_withheld[parts],
-    known_days_of,
+    function(part) if (is.null(exposed)) sum(days_of(part)) else known_days_of(part),
     function(withheld_names) {
-      side <- unlist(c(lapply(c("rest", withheld_names), exposed_of)))
-      if (length(side) == 0L)
-        return(TRUE)
-      totals <- tapply(side, names(side), sum)
-      .passes_department_test(totals) &&
-        !(length(intersect(with_exposed, withheld_names)) == 1L &&
-            length(with_exposed) > 1L && length(exposed_of("rest")) == 0L)
+      # The side must stand on both populations the block prints: its days
+      # carry the §13.6.1 rates and the exposed patients the §13.6.2 rows.
+      side <- unlist(c(lapply(c("rest", withheld_names), days_of)))
+      if (length(side) > 0L) {
+        totals <- tapply(side, names(side), sum)
+        if (!.passes_department_test(totals))
+          return(FALSE)
+        if (length(intersect(with_days, withheld_names)) == 1L &&
+            length(with_days) > 1L && length(days_of("rest")) == 0L)
+          return(FALSE)
+      }
+      if (!is.null(exposed)) {
+        side <- unlist(c(lapply(c("rest", withheld_names), exposed_of)))
+        if (length(side) > 0L) {
+          totals <- tapply(side, names(side), sum)
+          if (!.passes_department_test(totals))
+            return(FALSE)
+          if (length(intersect(with_exposed, withheld_names)) == 1L &&
+              length(with_exposed) > 1L && length(exposed_of("rest")) == 0L)
+            return(FALSE)
+        }
+      }
+      TRUE
     })
   list(whole = whole, exposure = exposure)
+}
+
+# The rows of the ventilatory-support family, in the order of the table: the
+# import derives the support's days as the invasive plus the non-invasive
+# days, R/dhis2-events.R, so two of the three rows of a report give the third
+# back as their sum or difference. API-DESIGN.md §13.11.2 therefore withholds,
+# of the further rows that would give it back, the one with the fewest days —
+# here, while a report withholds one member of the family and still prints
+# two of it, the printed member with the fewest days of it is withheld too,
+# ties going by the order of the table, until the report prints at most one
+# member while it withholds any. A withheld member with no day of it in the
+# report prints no figures and so needs no further row. A member
+# the joint rule withholds as a whole takes the same further row in every
+# report: one report's row of it comes from the overall report's less the
+# others', so §13.11.2 gives each report withholding it "the same further
+# rows, so that no report prints part of it."
+.vs_support_family <- c("vs", "inv", "niv")
+
+# The further row §13.11.2 shares among the reports of a family member every
+# per-class report of the division withholds: the other member with the fewest
+# days over the whole the parts and the rest partition, since the reports share
+# no per-report fewest, ties going by the order of the table. A member already
+# withheld in every report needs no further choice: its absent row is the
+# further row each report already holds.
+.shared_family_row <- function(mat, family, den, u) {
+  candidates <- setdiff(
+    family,
+    c(u, family[vapply(family, function(v) all(mat[, v]), logical(1))]))
+  whole_days <- vapply(candidates, function(v)
+    sum(den[[paste0(v, "_days")]], na.rm = TRUE), numeric(1))
+  candidates <- candidates[whole_days > 0]
+  if (length(candidates) == 0L)
+    return(NULL)
+  candidates[which.min(whole_days[candidates])]
+}
+
+# Which of the family members withheld as a whole a part's further row answers
+# for, among those printed in the part: a shared row stands wherever the report
+# still prints the member it protects.
+.shared_row_for <- function(shared, mat, family, part) {
+  for (u in family)
+    if (all(mat[, u]) && mat[part, u] && !is.null(shared[[match(u, family)]]) &&
+        shared[[match(u, family)]] %in% colnames(mat)[!mat[part, ]])
+      return(shared[[match(u, family)]])
+  NULL
+}
+
+.vs_family_withheld_decisions <- function(x, division, counts_withheld) {
+  cores <- lapply(.vs_support_family,
+                  function(u) .unit_withheld_core(x, division, u, counts_withheld))
+  names(cores) <- .vs_support_family
+  parts <- .division_names(division)
+  den <- .division_denominators(x, division)
+  days_in_part <- function(units, part)
+    vapply(units, function(u)
+      sum(den[[paste0(u, "_days")]][den$part == part], na.rm = TRUE),
+      numeric(1))
+  # The family rule runs on each answer vector apart: a withheld member needs
+  # its further row of the whole-unit figures and of the §13.6 rows alike,
+  # since the member comes back from the rows beside it wherever two of the
+  # family print.
+  for (answer in c("whole", "exposure")) {
+    mat <- vapply(.vs_support_family, function(u)
+      as.logical(cores[[u]][[answer]]), logical(length(parts)),
+      USE.NAMES = FALSE)
+    dimnames(mat) <- list(parts, .vs_support_family)
+    shared <- lapply(.vs_support_family, function(u)
+      if (all(mat[, u])) .shared_family_row(mat, .vs_support_family, den, u))
+    for (part in parts) {
+      withheld <- colnames(mat)[mat[part, ]]
+      withheld <- withheld[days_in_part(withheld, part) > 0]
+      printed <- setdiff(colnames(mat), colnames(mat)[mat[part, ]])
+      printed <- printed[days_in_part(printed, part) > 0]
+      while (length(withheld) >= 1L && length(printed) >= 2L) {
+        victim <- .shared_row_for(shared, mat, .vs_support_family, part)
+        if (is.null(victim) || !victim %in% printed)
+          victim <- printed[which.min(days_in_part(printed, part))]
+        mat[part, victim] <- TRUE
+        withheld <- c(withheld, victim)
+        printed <- setdiff(printed, victim)
+      }
+    }
+    for (u in .vs_support_family)
+      cores[[u]][[answer]] <- mat[, u]
+  }
+  cores
+}
+
+# The rule of API-DESIGN.md §13.11.2 for the four AWaRe categories over one
+# division: a category's figures fall to the core rule as a device's do, its
+# rows of §13.6.1 go with the report's withheld counts as rates over
+# patient-days, and §13.6.2 holds none of a category. An AWaRe category comes
+# back as all substance-days, which the Access share gives, less the other 3
+# categories, so within a report whose Access share prints, the further row of
+# a withheld category is the printed category with the fewest days, ties by the
+# order of the table, and further ones follow while the withheld categories
+# meet the rule together over their days combined no shorter. The share's
+# printed count is the Access row's own substance-days, so a report that
+# withholds the row withholds the share too, whether or not it prints
+# patient-days; its other categories then print without a further row, since
+# without the total no sum of substance-days gives a withheld category back.
+# The categories withheld as a whole share their further rows among the
+# reports as the ventilatory-support members do. Each category answer further
+# holds the `access_share`: the share's decision, withheld wherever a report
+# withholds the Access row.
+.aware_family_withheld_decisions <- function(x, division, counts_withheld) {
+  cores <- lapply(aware_levels,
+                  function(u) .unit_withheld_core(x, division, u, counts_withheld))
+  names(cores) <- aware_levels
+  parts <- .division_names(division)
+  den <- .division_denominators(x, division)
+  days_in_part <- function(units, part)
+    vapply(units, function(u)
+      sum(den[[paste0(u, "_days")]][den$part == part], na.rm = TRUE),
+      numeric(1))
+  # The days of the withheld categories combined, per department: §13.11.2
+  # withholds further categories while the withheld ones meet the rule no
+  # shorter together, and a side with no day shows no figures.
+  side_meets <- function(units, part) {
+    side <- unlist(lapply(units, function(u) {
+      column <- den[[paste0(u, "_days")]]
+      rows <- den$part == part & !is.na(column) & column > 0L
+      stats::setNames(as.numeric(column[rows]),
+                      den$enrollment_department_key[rows])
+    }))
+    if (length(side) == 0L)
+      return(TRUE)
+    .passes_department_test(tapply(side, names(side), sum))
+  }
+  # The exposure vector runs first: whether the share prints in a report
+  # follows the Access row's decision there, which its counts carry moves in
+  # that vector alone, and both vectors' cascades stop where the share stops.
+  share_printed <- NULL
+  for (answer in c("exposure", "whole")) {
+    mat <- vapply(aware_levels, function(u)
+      as.logical(cores[[u]][[answer]]), logical(length(parts)),
+      USE.NAMES = FALSE)
+    dimnames(mat) <- list(parts, aware_levels)
+    shared <- lapply(aware_levels, function(u)
+      if (!identical(u, "a") && all(mat[, u]))
+        .shared_family_row(mat, aware_levels, den, u))
+    for (part in parts) {
+      printed_here <- if (is.null(share_printed))
+        !mat[part, "a"]
+      else
+        share_printed[part] && !mat[part, "a"]
+      withheld <- colnames(mat)[mat[part, ]]
+      withheld <- withheld[days_in_part(withheld, part) > 0]
+      printed <- setdiff(colnames(mat), colnames(mat)[mat[part, ]])
+      printed <- printed[days_in_part(printed, part) > 0]
+      while (printed_here && !mat[part, "a"] && length(withheld) >= 1L &&
+             length(printed) >= 1L && !side_meets(withheld, part)) {
+        victim <- .shared_row_for(shared, mat, aware_levels, part)
+        if (is.null(victim) || !victim %in% printed)
+          victim <- printed[which.min(days_in_part(printed, part))]
+        mat[part, victim] <- TRUE
+        withheld <- c(withheld, victim)
+        printed <- setdiff(printed, victim)
+      }
+    }
+    if (answer == "exposure")
+      share_printed <- !mat[, "a"]
+    for (u in aware_levels)
+      cores[[u]][[answer]] <- mat[, u]
+  }
+  share_printed <- share_printed & !as.logical(cores[["a"]]$whole)
+  for (u in aware_levels)
+    cores[[u]]$access_share <- !share_printed
+  cores
+}
+
+# The rule of API-DESIGN.md §13.11.2 for one device, the ventilatory support,
+# an exposure factor, or an AWaRe category: the unit's own decision, carried
+# by its family where one withholds a member the report could give back from
+# the rows beside it. A family of three ventilatory-support rows, and of the
+# four AWaRe categories with the Access share; the other units stand alone.
+.unit_withheld_decisions <- function(x, division, unit, counts_withheld) {
+  column <- paste0(unit, "_days")
+  if (!column %in% day_denominator_columns[-1L])
+    rlang::abort(c(
+      "There is no unit denominator.",
+      x = sprintf("`%s` names no unit the rule decides over.", unit)),
+      .internal = TRUE)
+  if (unit %in% .vs_support_family)
+    return(.vs_family_withheld_decisions(x, division, counts_withheld)[[unit]])
+  if (unit %in% aware_levels)
+    return(.aware_family_withheld_decisions(x, division, counts_withheld)[[unit]])
+  .unit_withheld_core(x, division, unit, counts_withheld)
 }

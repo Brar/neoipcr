@@ -306,6 +306,24 @@ test_that("a part without a single department does not publish", {
                c(FALSE, TRUE))
 })
 
+test_that("the floor counts only departments with a stay that ended", {
+  # §13.11.2: the floor counts the departments "that
+  # contribute patient records with a stay ending in the period". Here 4
+  # departments hold a stay that ended and the 5th's stay stands open, so it
+  # carries no record with a stay ending: 4, not 5, contribute. Without the
+  # surveillance period narrowing, the enrollment of every stay stands, so the
+  # old count over enrollments alone reaches 5 and publishes — the leak.
+  x <- make_row_test_ds(1:5, birth_weights = rep(700L, 5),
+                        open_departments = 5L)
+  expect_false(neoipcr:::.edition_is_published(
+    x, neoipcr:::.reference_editions[["500–999 g"]]))
+  expect_false(neoipcr:::.edition_is_published(x, NULL))
+  # Close the 5th stay and the floor reaches 5.
+  closed <- make_row_test_ds(1:5, birth_weights = rep(700L, 5))
+  expect_true(neoipcr:::.edition_is_published(
+    closed, neoipcr:::.reference_editions[["500–999 g"]]))
+})
+
 # The counts' joint rule of API-DESIGN.md §13.11.2: the overall report's
 # counts less the printed parts' give back the parts that do not print them,
 # the rest always among them, and with an empty rest a withheld report's, so
@@ -1083,4 +1101,77 @@ test_that("the withheld side meets the rule, shows no department's figures, or t
                 neoipcr:::.passes_department_test(side) ||
                 !any(printing))
   }
+})
+
+test_that("the counts' side counts a department in the rest and a withheld part once", {
+  # Department 2 holds both the only 1000–1499 g patient and an unrecorded
+  # one, so it stands in the rest and in the withheld part at once; the rest
+  # of department 3 makes two departments in all on the withheld side, short
+  # of the three the counts' rule needs. Counting department 2 twice would
+  # read the side as complete and leave the 500–999 g report printing.
+  x <- make_row_test_ds(1:7,
+                        birth_weights = c(700L, 1200L, NA_integer_, NA_integer_,
+                                          700L, 700L, 700L, 700L),
+                        patients_per_department = c(1L, 2L, 1L, 1L, 1L, 1L, 1L))
+  counts <- neoipcr:::.counts_withheld_decisions(x, "birth_weight")
+  expect_equal(unname(as.logical(counts)), c(TRUE, TRUE))
+})
+
+test_that("the figure's side counts a department in the rest and a withheld part once", {
+  # The same shape over the birth-weight figure's own denominators: a 1000–
+  # 1499 g department also holds a 1900 g patient, which carries the figure
+  # and falls into the rest; with department 3 the withheld side stands at
+  # two departments again, and the 500–999 g figure must fall with them.
+  x <- make_row_test_ds(1:7,
+                        birth_weights = c(700L, 1200L, 1900L, 1900L,
+                                          700L, 700L, 700L, 700L),
+                        patients_per_department = c(1L, 2L, 1L, 1L, 1L, 1L, 1L))
+  decisions <- neoipcr:::.figure_withheld_decisions(
+    x, "birth_weight", "birth_weight",
+    c("500–999 g" = FALSE, "1000–1499 g" = FALSE))
+  expect_equal(unname(as.logical(decisions)), c(TRUE, TRUE))
+})
+
+test_that("a withheld report whose side meets the rule is never the only part not printing", {
+  # The 1000–1499 g part holds three departments with CVC days and meets the
+  # pooled rule on its own, but the report is unpublished and the rest holds
+  # no day: it would be the only part not printing while the 500–999 g report
+  # still has a denominator, and the overall row less that one gives these
+  # days back — so the joint rule draws the 500–999 g report in and both
+  # withhold, although the single part alone already met the rule.
+  x <- make_row_test_ds(1:11,
+                        birth_weights = c(rep(700L, 5), rep(1200L, 3), rep(300L, 3)),
+                        end_data_overrides = list(
+                          cvc_days = c(10L, 10L, 10L, 10L, 10L,
+                                       20L, 20L, 20L, 0L, 0L, 0L)))
+  counts <- neoipcr:::.counts_withheld_decisions(x, "birth_weight")
+  decisions <- neoipcr:::.unit_withheld_decisions(
+    x, "birth_weight", "cvc", counts)
+  expect_equal(unname(as.logical(decisions$whole)), c(TRUE, TRUE))
+  expect_equal(unname(as.logical(decisions$exposure)), c(TRUE, TRUE))
+})
+
+test_that("the exposure choice ranks the reports by the known days the table reads", {
+  # A standing property of the exposure choice: it ranks the candidate reports
+  # by the exposed-patients table's known days, not the plain day sums.
+  # Department 1's stay carries a blank day, so its 70 antibiotics days leave
+  # the plain sum while the exposed-patients table counts them as known days —
+  # 135 here against the 1000–1499 g report's 75. The rest's days meet the
+  # pooled rule, but its exposed patients stand short, so only the exposure
+  # choice runs, and over the known days it draws in the 1000–1499 g report.
+  x <- make_row_test_ds(1:14,
+                        birth_weights = c(rep(700L, 6), rep(1200L, 7),
+                                          rep(300L, 77)),
+                        patients_per_department =
+                          c(2L, rep(1L, 4), 2L, 2L, rep(1L, 3),
+                            40L, 35L, 1L, 1L),
+                        end_data_overrides = list(ab_days = c(
+                          70L, NA_integer_, 25L, 20L, 20L, 0L,
+                          15L, 15L, 15L, 10L, 20L, 0L, 0L,
+                          rep(1L, 40), rep(1L, 35), 10L, 10L)))
+  counts <- neoipcr:::.counts_withheld_decisions(x, "birth_weight")
+  decisions <- neoipcr:::.unit_withheld_decisions(
+    x, "birth_weight", "ab", counts)
+  expect_equal(unname(as.logical(decisions$whole)), c(FALSE, FALSE))
+  expect_equal(unname(as.logical(decisions$exposure)), c(FALSE, TRUE))
 })

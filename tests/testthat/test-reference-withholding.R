@@ -747,6 +747,28 @@ test_that("an edition run carries the import's country filter under the pseudo t
   expect_identical(part$metadata$dataset_options$country_filter, "C1")
 })
 
+test_that("the withholding decides over a pseudonymized-country import", {
+  # Each edition's decisions read the whole-range import as its options serve
+  # it, the same import `calculate_reference_data()` accepts on this fixture;
+  # the pseudo tier's countries carry no `code`, so no decision function may
+  # re-apply the import's own `country_filter` (API-DESIGN.md §13.11.2). The
+  # fixture holds three patients, below the floor of 5 departments, so every
+  # edition withholds its counts and the run decides from the parts alone.
+  x <- make_calc_test_ds()
+  x$metadata$dataset_options$include_country <- "pseudo"
+  x$metadata$dataset_options$country_filter <- c("C1")
+  x$metadata$countries <- make_test_metadata_countries(
+    include_country = "pseudo", include_world_bank_class = "pseudo")
+  den <- neoipcr:::.division_denominators(x, "birth_weight")
+  expect_setequal(unique(den$part),
+                  c("500–999 g", "1000–1499 g", "rest"))
+  counts <- neoipcr:::.counts_withheld_decisions(x, "birth_weight")
+  expect_equal(unname(as.logical(counts)), c(TRUE, TRUE))
+  rows <- neoipcr:::.row_withheld_decisions(
+    x, "birth_weight", "patient_days", counts)
+  expect_equal(unname(as.logical(rows)), c(TRUE, TRUE))
+})
+
 test_that("an edition run over a warm cache reads the part, not the whole range", {
   # The whole range's risk time and denominators stand in the import's cache
   # once a whole-range run has filled it; the narrowing runs over a fresh

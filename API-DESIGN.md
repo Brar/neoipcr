@@ -1594,8 +1594,9 @@ The mean surveillance time per admission is the mean length of stay over which e
 department show how far the largest departments carry the pooled rates. Two universes enumerate the departments here:
 `n_departments`, `n_patients`, and `n_enrollments` count from the population, while `n_patient_days` and the
 distribution of its `quartile_departments` count only the stays whose surveillance ended, so a department with nothing
-but open stays stands in the counts and holds no day to place in the distribution; the withholding of §13.11.2
-enumerates from the population and reads the absent stay days as 0, as the rate tables join them.
+but open stays stands in the counts and holds no day to place in the distribution; the withholding of §13.11.2 counts
+its departments for the publication floor as this table counts Departments, a stay ending in the period, while its
+joint rules enumerate from the population and read the absent stay days as 0, as the rate tables join them.
 
 ### §13.3. Incidence Density Rates of Nosocomial Infections
 
@@ -1785,11 +1786,7 @@ its Thirteenth General Programme of Work), and that of the political declaration
 United Nations General Assembly adopted on 7 October 2024, at least 70% of human antibiotic use globally by 2030
 (resolution 79/2, paragraph 64), concern antibiotic use in human health as a whole, not the care of high-risk neonates,
 for which no realistic benchmark is known, so the departments' quartiles are the reference. A department whose policy
-excludes a factor, such as probiotics or donor milk, has a true 0, which enters the pooled rate and the quartiles. The
-grid of the Access share enumerates its departments from the risk time: every department of a completed stay holding
-substance-days enters each of its rows at a share of 0 where none of its patients received the row's substance or
-group, and a department whose patients received no antibiotic holds no denominator of substance-days and stands out
-of the grid.
+excludes a factor, such as probiotics or donor milk, has a true 0, which enters the pooled rate and the quartiles.
 
 #### §13.6.2. Patients Exposed and Their Days of Exposure
 
@@ -2578,8 +2575,8 @@ it, fail this rule, the report withholds every figure of it, its associated infe
 further rows that would give it back, the one with the fewest days, such as INV or any ventilatory support beside NIV;
 an AWaRe category comes back as all substance-days, which the Access share gives, less the other 3 categories, so its
 further row is the other category with the fewest days, the withheld categories meeting the rule together and further
-ones following where they do not, and the Access share keeps printing, but a report that withholds the Access row itself
-while it prints its patient-days, by this rule or by the joint rule below, withholds the Access share too, whose count
+ones following where they do not, and the Access share keeps printing, but a report that withholds the Access row itself,
+by this rule or by the joint rule below, withholds the Access share too, whose count
 is that row's substance-days, the other categories then printing without a further row, since without the Access share
 no total of substance-days gives a withheld category back. A withheld row withholds every figure it prints, its counts,
 rate, interval, and quartiles with the note on their zeros, and its numbers in the contributors' statement (§13.1.6),
@@ -2623,10 +2620,11 @@ them, and for a device or factor whose rows of §13.6 it withholds so, the joint
 those rows once, by its days, each withholding all of them, as for a device or factor withheld as a whole, since they
 give one another back.
 
-`calculate_reference_data()` over the whole range decides from its import, which holds each department's part of each
-row's denominator in every class and range, which rows each per-class report withholds, and whether it withholds its
-overview's counts and each case-mix figure, and stores the list, by table, row, and report and naming no department, in
-the overall reference dataset, from which each per-class run takes it. Each per-class run stores the rows its report
+Each edition of `calculate_reference_data()` decides from its own whole-range import, which holds each department's
+part of each row's denominator in every class and range: a per-class run narrows the same whole range and judges the
+same rules itself, which rows its report withholds and whether it withholds its overview's counts and each case-mix
+figure, so no list of decisions passes from one run to another and the overall reference dataset holds none. Each
+per-class run stores the rows its report
 withholds as withheld, and only the tables its report prints, with its own counts of §13.2, its case-mix figures
 (§13.11.1), and the numbers of patients of its contributors' statements (§13.1.6), stored as withheld where its report
 withholds them, and its `n_patients_with_severe_infection`, stored as withheld where its report withholds the

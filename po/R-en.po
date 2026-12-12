@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: neoipcr 0.1.0\n"
 "Report-Msgid-Bugs-To: https://github.com/NeoIPC/neoipcr/issues\n"
-"POT-Creation-Date: 2026-12-12 10:01+0100\n"
+"POT-Creation-Date: 2026-12-12 19:25+0100\n"
 "PO-Revision-Date: 2025-05-27 16:56+0200\n"
 "Last-Translator: Brar Piening <brar.piening@charite.de>\n"
 "Language-Team: NeoIPC-Support <NeoIPC-Support@charite.de>\n"
@@ -16,202 +16,202 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-#: R/calc-api.R:104
+#: R/calc-api.R:107
 msgid ""
 "The reference calculation reads %s and %s from the patient table of every "
 "dataset it builds, which the pseudonymized tiers do not carry."
 msgstr ""
 
-#: R/calc-api.R:713
+#: R/calc-api.R:716
 msgid "No dataset to benchmark: pass at least one calculated dataset."
 msgstr ""
 
-#: R/calc-api.R:1507
+#: R/calc-api.R:1510
 msgid "The benchmark still holds a value for the withheld coordinate %s."
 msgstr ""
 
-#: R/calc-api.R:1509
+#: R/calc-api.R:1512
 msgid "The join filled a blanked withheld cell; it must stay missing."
 msgstr ""
 
-#: R/calc-api.R:1534
+#: R/calc-api.R:1537
 msgid "Procedure category"
 msgstr ""
 
-#: R/calc-api.R:1534
+#: R/calc-api.R:1537
 msgid "Patients"
 msgstr ""
 
-#: R/calc-api.R:1534
+#: R/calc-api.R:1537
 msgid "Patients operated on"
 msgstr ""
 
-#: R/calc-api.R:1535
+#: R/calc-api.R:1538
 msgid "Operations"
 msgstr ""
 
-#: R/calc-api.R:1535
+#: R/calc-api.R:1538
 msgid "Patients operated on (%)"
 msgstr ""
 
-#: R/calc-api.R:1536
+#: R/calc-api.R:1539
 msgid "Operations per patient operated on"
 msgstr ""
 
-#: R/calc-api.R:1537
+#: R/calc-api.R:1540
 msgid "Q1 patients operated on (%)"
 msgstr ""
 
-#: R/calc-api.R:1537
+#: R/calc-api.R:1540
 msgid "Q2 patients operated on (%)"
 msgstr ""
 
-#: R/calc-api.R:1538
+#: R/calc-api.R:1541
 msgid "Q3 patients operated on (%)"
 msgstr ""
 
-#: R/calc-api.R:1539
+#: R/calc-api.R:1542
 msgid "Q1 operations per patient operated on"
 msgstr ""
 
-#: R/calc-api.R:1540
+#: R/calc-api.R:1543
 msgid "Q2 operations per patient operated on"
 msgstr ""
 
-#: R/calc-api.R:1541
+#: R/calc-api.R:1544
 msgid "Q3 operations per patient operated on"
 msgstr ""
 
-#: R/calc-api.R:1622
+#: R/calc-api.R:1625
 msgid "%s is not a figure, table, or count and cannot be withheld."
 msgstr ""
 
-#: R/calc-api.R:1625
+#: R/calc-api.R:1628
 msgid "The calculated dataset has no slot %s."
 msgstr ""
 
-#: R/calc-api.R:1637
+#: R/calc-api.R:1640
 msgid "%s has no measure %s."
 msgstr ""
 
-#: R/calc-api.R:1643
+#: R/calc-api.R:1646
 msgid "A withheld coordinate of %s must name its row by key columns among %s."
 msgstr ""
 
-#: R/calc-api.R:1651
+#: R/calc-api.R:1654
 msgid "The withheld coordinate of %s names no row of that slot."
 msgstr ""
 
-#: R/calc-api.R:1657
+#: R/calc-api.R:1660
 msgid "%s has no part %s."
 msgstr ""
 
-#: R/calc-api.R:1663
+#: R/calc-api.R:1666
 msgid "A withheld coordinate of %s names its rows by key columns among %s."
 msgstr ""
 
-#: R/calc-api.R:1671
+#: R/calc-api.R:1674
 msgid "The withheld coordinate of %s names no row of that figure."
 msgstr ""
 
-#: R/calc-api.R:1677
+#: R/calc-api.R:1680
 msgid "%s has no rows to key a withheld cell by."
 msgstr ""
 
-#: R/calc-api.R:1682
+#: R/calc-api.R:1685
 msgid "%s holds a single count; it has no part %s."
 msgstr ""
 
-#: R/calc-api.R:2045 R/infectious-agents.R:43
+#: R/calc-api.R:2048 R/infectious-agents.R:43
 msgid "Not in the list: %s."
 msgstr ""
 
-#: R/calc-api.R:2046
+#: R/calc-api.R:2049
 msgid ""
 "The infectious-agent tables count such a code in their Totals only, and no "
 "resistance category applies to it."
 msgstr ""
 
-#: R/calc-api.R:2179
+#: R/calc-api.R:2182
 msgid "the unnamed dataset"
 msgstr ""
 
-#: R/calc-api.R:2182
+#: R/calc-api.R:2185
 msgid "Left empty for %s: %s."
 msgstr ""
 
-#: R/calc-api.R:2190
+#: R/calc-api.R:2193
 msgid ""
 "%s was calculated before calculated datasets carried the versions of their "
 "rate definitions; calculate it again from its raw dataset to compare it."
 msgstr ""
 
-#: R/calc-api.R:2201
+#: R/calc-api.R:2204
 msgid ""
 "Each such table keeps the rows of the datasets joined into it; a figure "
 "takes no rows from a dataset for which it is left empty, and any other such "
 "table leaves that dataset's columns empty."
 msgstr ""
 
-#: R/calc-api.R:2695
+#: R/calc-api.R:2698
 msgid "A withheld coordinate's `%s` must be one string, not nothing."
 msgstr ""
 
-#: R/calc-api.R:2697
+#: R/calc-api.R:2700
 msgid "A withheld coordinate's `%s` must be one string, not a vector."
 msgstr ""
 
-#: R/calc-api.R:2712
+#: R/calc-api.R:2715
 msgid "Every `keys` element must name its key column, or `keys` must be empty."
 msgstr ""
 
-#: R/calc-api.R:2716
+#: R/calc-api.R:2719
 msgid "Each key column may be named once in `keys`."
 msgstr ""
 
-#: R/calc-api.R:2741
+#: R/calc-api.R:2744
 msgid "A withheld key value must be character, not %s."
 msgstr ""
 
-#: R/calc-api.R:2949
+#: R/calc-api.R:2952
 msgid ""
 "The withheld index is malformed: it is not the index the package writes."
 msgstr ""
 
-#: R/calc-api.R:2951
+#: R/calc-api.R:2954
 msgid "It is not a data frame."
 msgstr ""
 
-#: R/calc-api.R:2953
+#: R/calc-api.R:2956
 msgid "It has the columns %s."
 msgstr ""
 
-#: R/calc-api.R:2955
+#: R/calc-api.R:2958
 msgid "A withheld index has %s."
 msgstr ""
 
-#: R/calc-api.R:2960
+#: R/calc-api.R:2963
 msgid ""
 "The withheld index is malformed: a marked cell has no coordinate, table, or "
 "part."
 msgstr ""
 
-#: R/calc-api.R:2961
+#: R/calc-api.R:2964
 msgid "A row is missing `cell`, `table`, or `part`."
 msgstr ""
 
-#: R/calc-api.R:2962
+#: R/calc-api.R:2965
 msgid ""
 "`withheld_mark()` records all three, so a stored index that lost one was "
 "edited or damaged after it was written."
 msgstr ""
 
-#: R/calc-api.R:3030
+#: R/calc-api.R:3033
 msgid ""
 "The calculated dataset still holds a value under the withheld coordinate %s."
 msgstr ""
 
-#: R/calc-api.R:3032
+#: R/calc-api.R:3035
 msgid ""
 "Drop the stale coordinate from the dataset's `withheld` index, or "
 "recalculate the dataset and blank the cell with `withhold_cells()`."
@@ -768,66 +768,50 @@ msgid ""
 "patient, enrolment, and event tiers, and %s among %s."
 msgstr ""
 
-#: R/reference-withholding.R:42
+#: R/reference-withholding.R:44
 msgid ""
 "The edition must be NULL, a named list of the range options %s, or one of "
 "the published edition names %s."
 msgstr ""
 
-#: R/reference-withholding.R:49
+#: R/reference-withholding.R:51
 msgid ""
 "An edition bound must be named by one of the range options %s, once each."
 msgstr ""
 
-#: R/reference-withholding.R:67
+#: R/reference-withholding.R:69
 msgid "The edition bound `%s` must not be above `%s`."
 msgstr ""
 
-#: R/reference-withholding.R:88
+#: R/reference-withholding.R:90
 msgid "The edition bound `%s` must be a single whole number."
 msgstr ""
 
-#: R/reference-withholding.R:98
+#: R/reference-withholding.R:100
 msgid "The edition bound `%s` must be a whole number between 0 and 2147483647."
 msgstr ""
 
-#: R/reference-withholding.R:103
+#: R/reference-withholding.R:105
 msgid "The edition bound `%s` must be a single whole number, not negative."
 msgstr ""
 
-#: R/reference-withholding.R:157
+#: R/reference-withholding.R:159
 msgid ""
 "%s cannot run a class or range report over an import already bound by %s."
 msgstr ""
 
-#: R/reference-withholding.R:160
+#: R/reference-withholding.R:162
 msgid ""
 "Pass a whole-range import; the engine narrows it to the part the edition "
 "names."
 msgstr ""
 
-#: R/reference-withholding.R:191
+#: R/reference-withholding.R:193
 msgid "%s needs %s, which the import does not carry."
 msgstr ""
 
-#: R/reference-withholding.R:194
+#: R/reference-withholding.R:196
 msgid "Re-import with %s and %s in %s."
-msgstr ""
-
-#: R/reference-withholding.R:274
-msgid "There is no reference division named %s."
-msgstr ""
-
-#: R/reference-withholding.R:422
-msgid "There is no reference figure named %s."
-msgstr ""
-
-#: R/reference-withholding.R:474
-msgid "There is no row denominator named %s."
-msgstr ""
-
-#: R/reference-withholding.R:575
-msgid "There is no unit denominator named %s."
 msgstr ""
 
 #: R/types-check.R:132

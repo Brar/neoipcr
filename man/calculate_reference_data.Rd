@@ -24,10 +24,13 @@ whole-range import (one that carries no range bound of its own), so an
 already-bound import aborts with the same class; an edition that bounds
 nothing runs the plain calculation over \code{x} whatever bounds \code{x} carries.
 Of these, only the bounds of the four published reports — a name's, or a
-list matching one of them, whichever order it names its options in —
-enter the joint rules of API-DESIGN.md §13.11.2, which withhold rows,
-counts, and figures in the per-class reports; any other bounds calculate
-a report that withholds nothing.
+list matching one of them, whichever order it names its options in — are
+a part of their division as API-DESIGN.md §13.11.2 names it, the part the
+joint withholding rules of that section judge; any other bounds name no
+such part. The narrowing itself applies to every bounds, published or
+not, and this calculation stores no withholding either way: the joint
+rules of §13.11.2 stand beside it, in code that judges the part a
+published edition names.
 Every run, \code{edition} or none, aborts with class
 \code{neoipcr_unmet_import_options} when the patient table lacks \code{birth_weight}
 or \code{total_gestation_days}, which the reference calculation reads for every
