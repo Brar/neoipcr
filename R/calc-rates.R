@@ -1596,22 +1596,13 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
   # that take the SSI leave together. Several SSIs can share one attributed
   # procedure; seeding from each SSI's own set, not one set looked up by that
   # procedure's key, counts every SSI's candidates whatever the keys' order.
-  # A stored slot carries the form's own `infection_present` on its row, which
-  # is also what a carried SSI has: its form left the dataset with its stay.
-  present_keys <- integer(0)
-  if ("infection_present" %in% names(attribution)) {
-    present_keys <- attribution |>
-      dplyr::filter(.data$infection_present %in% TRUE, .data$eligible) |>
-      dplyr::pull("same_date_keys") |>
-      unlist()
-  } else if ("infection_present" %in% names(x$ssiData)) {
-    present <- attribution |>
-      dplyr::left_join(
-        x$ssiData |> dplyr::select("event_key", "infection_present"),
-        by = "event_key") |>
-      dplyr::filter(.data$infection_present %in% TRUE, .data$eligible)
-    present_keys <- unlist(present$same_date_keys)
-  }
+  # Read `infection_present` through the same resolution the present-at-surgery
+  # placement reads (see `.ssi_attribution_with_infection_present`), so the two cannot
+  # disagree about which procedures a present-at-surgery SSI removes.
+  present_keys <- .ssi_attribution_with_infection_present(attribution, x) |>
+    dplyr::filter(.data$infection_present %in% TRUE, .data$eligible) |>
+    dplyr::pull("same_date_keys") |>
+    unlist()
   death_paired <- unlist(
     attribution$attributed_key[attribution$attributed_is_death_procedure])
   unpaired_death <- .ssi_unpaired_death_procedure_keys(x, death_paired)
@@ -1640,6 +1631,25 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
     removed <- grown
   }
   removed
+}
+
+# The attribution with an `infection_present` column resolved. A stored SSI slot
+# carries the form's own value on its row, which is what a carried SSI has because
+# its form left the dataset with its stay; a recomputed attribution joins it from the
+# dataset's SSI forms; where neither source holds the column, no SSI stands present at
+# surgery. `.ssi_leaving_procedures` and `.ssi_rate_measures` read this one resolution
+# so the procedures a present-at-surgery SSI removes and the ones it places a count in
+# cannot drift apart.
+.ssi_attribution_with_infection_present <- function(attribution, x) {
+  if ("infection_present" %in% names(attribution))
+    attribution
+  else if ("infection_present" %in% names(x$ssiData))
+    dplyr::left_join(
+      attribution,
+      x$ssiData |> dplyr::select("event_key", "infection_present"),
+      by = "event_key")
+  else
+    attribution |> dplyr::mutate(infection_present = FALSE)
 }
 
 # A dataset's patients with their earliest death date: completed surveillance-end
@@ -1771,41 +1781,28 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
   # as its candidates share no group. Keep only those whose attributed procedure
   # left, and read the levels from every candidate so the count names no row that a
   # mere candidate's key would decide.
-  pres_t <- character(0)
-  pres_g <- character(0)
-  pres_s <- character(0)
-  pres_rem <- logical(0)
-  if ("infection_present" %in% names(attribution) ||
-      "infection_present" %in% names(x$ssiData)) {
-    # A stored slot carries the form's own `infection_present` on its row, so
-    # a carried SSI keeps the value of a form the dataset does not hold; a
-    # recomputed attribution joins it from the forms.
-    pres_att <- attribution |>
-      dplyr::filter(.data$eligible | .data$attributed_is_death_procedure,
-                    .data$attributed_key %in% removed)
-    if (!("infection_present" %in% names(pres_att)))
-      pres_att <- pres_att |>
-        dplyr::left_join(
-          x$ssiData |> dplyr::select("event_key", "infection_present"),
-          by = "event_key")
-    pres_att <- pres_att |>
-      dplyr::filter(.data$infection_present %in% TRUE)
-    # The placement comes from the shared verdict the slot stored where it stands;
-    # a recomputed attribution carries no such column and reads the levels from
-    # every candidate of the dataset's cells. The join also names the three columns
-    # on an empty selection, so the reads below never touch a missing one.
-    if (!("shared_group" %in% names(pres_att)))
-      pres_att <- pres_att |> dplyr::left_join(
-        .ssi_shared_levels(
-          pres_att,
-          stats::setNames(as.character(den_pre$pro_cat), den_pre$event_key),
-          stats::setNames(as.character(den_pre$pro_stratum), den_pre$event_key)),
-        by = "event_key")
-    pres_t <- as.character(pres_att$infection_type)
-    pres_g <- as.character(pres_att$shared_group)
-    pres_s <- as.character(pres_att$shared_stratum)
-    pres_rem <- pres_att$all_in_remainder
-  }
+  # Read `infection_present` through the same resolution the leaving set reads (see
+  # `.ssi_attribution_with_infection_present`), so an SSI neither the slot nor the
+  # forms mark present places no count.
+  pres_att <- .ssi_attribution_with_infection_present(attribution, x) |>
+    dplyr::filter(.data$eligible | .data$attributed_is_death_procedure,
+                  .data$attributed_key %in% removed,
+                  .data$infection_present %in% TRUE)
+  # The placement comes from the shared verdict the slot stored where it stands;
+  # a recomputed attribution carries no such column and reads the levels from
+  # every candidate of the dataset's cells. The join also names the three columns
+  # on an empty selection, so the reads below never touch a missing one.
+  if (!("shared_group" %in% names(pres_att)))
+    pres_att <- pres_att |> dplyr::left_join(
+      .ssi_shared_levels(
+        pres_att,
+        stats::setNames(as.character(den_pre$pro_cat), den_pre$event_key),
+        stats::setNames(as.character(den_pre$pro_stratum), den_pre$event_key)),
+      by = "event_key")
+  pres_t <- as.character(pres_att$infection_type)
+  pres_g <- as.character(pres_att$shared_group)
+  pres_s <- as.character(pres_att$shared_stratum)
+  pres_rem <- pres_att$all_in_remainder
 
   # The overall row and its three depths stand in every dataset (§13.10.2),
   # the depths over the overall row's procedures. The depths split the overall
