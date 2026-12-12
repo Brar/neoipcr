@@ -2551,7 +2551,8 @@ make_clustered_calc_test_ds <- function(stays, forms = NULL, findings = NULL,
                                                  department_key = pat_dep),
     enrollments             = make_test_enrollments(
       n_stays, patient_keys = stays$patient_key,
-      department_key = stays$department_key),
+      department_key = stays$department_key,
+      country_key = stays$department_key),
     events                  = events,
     admissionData           = make_test_admission_data(adm_keys),
     surveillanceEndData     = do.call(
