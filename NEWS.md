@@ -58,9 +58,10 @@ section above it for the next changes.
   patients holding substance-days, or a density row of §13.8.5 over its
   leave-out — carries those fewer. A usage patient-day row, the
   table's mixed-denominator case with no single whole denominator, counts no
-  contributors (`0` departments and `0` patients) where the denominator it
-  divides is blank — the pooled patient-days, or the day column of its own
-  device, no patient of the pooled departments having had it. The slot names no
+  contributors (`0` departments and `0` patients) where the day column that is
+  its numerator holds a blank day count or the pooled patient-days it divides is
+  blank; a device no stay entered sums to `0`, not a blank, so its row prints
+  `0` and keeps its contributors. The slot names no
   department and neither number lists departments or patients; a
   `withhold_cells()` coordinate blanks an entry's whole pair or, with part
   `n_patients`, the number of patients alone, so a report can state its

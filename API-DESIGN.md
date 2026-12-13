@@ -1523,11 +1523,13 @@ per-infection-type row over its own infection type, a resistance-rate or complet
 a density row of §13.8.5 over its leave-out — carries those fewer.
 
 The usage table is the one mixed-denominator case, the pooled table with no single whole denominator all its rows
-divide: a patient-day row prints no figure and counts no contributors — `0` departments and `0` patients — wherever the
-denominator it divides is blank, whether the pooled patient-days count of the whole table or the day column of its own
-device (no patient of the pooled departments had that device), which is the device rows' rule for a device no stay
-entered. A table whose rows each divide one whole denominator keeps every row's entry on the table's counts, even where
-that row's own printed figure is blank.
+divide: a patient-day row — every row but the Access-share row, a device no less than an antibiotic, an AWaRe category,
+human milk, probiotics, or kangaroo care — prints no figure and counts no contributors, `0` departments and `0` patients,
+wherever the day column that is its numerator holds a blank day count, or the pooled patient-days that is its
+denominator is blank. A device no stay entered sums its day column to `0`, not a blank, so its usage row prints `0` and
+keeps the patient-day contributors; only the device table, which divides that device's own days, gives it `0` and `0`. A
+table whose rows each divide one whole denominator keeps every row's entry on the table's counts, even where that row's
+own printed figure is blank.
 
 `row` holds the row's own id in the vocabulary the table prints: the infection kind of the incidence-density and per-infection-type tables, the
 factor of the exposure and usage tables, the device of the device-associated table, the procedure category of the surgery

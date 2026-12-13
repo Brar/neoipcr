@@ -2867,9 +2867,9 @@ withheld_is_withheld <- function(index, table, part = "",
   abr_infection_rate_ontology_table =
     list(row = "node_id", abr = TRUE, na_row = "Total"),
   infectious_agent_resistance_rate_table =
-    list(row = "node_id", abr = TRUE, na_row = "Total"),
+    list(row = "node_id", abr = TRUE),
   infectious_agent_resistance_rate_ontology_table =
-    list(row = "node_id", abr = TRUE, na_row = "Total"),
+    list(row = "node_id", abr = TRUE),
   antibiotic_utilization_table = list(row = "row_id", na_row = "no_atc_group")
 )
 

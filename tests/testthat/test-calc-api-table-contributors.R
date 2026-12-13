@@ -1161,8 +1161,6 @@ test_that("the completeness and per-infection-type rows count their patients, no
     infectious_agent_detection_rate_per_agent_ontology_table = "Total",
     abr_infection_rate_table = "Total",
     abr_infection_rate_ontology_table = "Total",
-    infectious_agent_resistance_rate_table = "Total",
-    infectious_agent_resistance_rate_ontology_table = "Total",
     antibiotic_utilization_table = "no_atc_group",
     NA_character_)
   carries_abr <- slot %in% c(
@@ -1246,6 +1244,15 @@ test_that("a withheld row carries to the entry its own row names, in every poole
     token_i <- which(blank_i_raw & held_row)
     if (length(token_i) > 0L)
       check_target(slot, tbl, token_i[[1]])
+    # A token a table's map declares must stand for a real blank row id the table
+    # holds, keyed by the token and carrying an entry (a `token_i` row); a table
+    # that declares a token but holds no such row never runs the token branch, so
+    # map and helper would agree on a substitution nothing exercises. The map's
+    # declaration is read here for its presence alone; the token's value stays the
+    # helper's, so this pins coverage without re-deriving the key from the map.
+    if (!is.null(neoipcr:::.contributors_row_of[[slot]]$na_row))
+      expect_true(length(token_i) > 0L,
+                  info = paste(slot, "declares a token but holds no blank row keyed by it"))
   }
 })
 
@@ -1255,12 +1262,12 @@ test_that("every pooled table the contributors slot keys by row has a row mappin
   # shared-helper backstop agrees with the omission. Every table the slot keys by
   # a row is named in the map, read off two fixtures so a table one of them lacks
   # (the antibiotic table appears in neither resistance-only set) cannot slip past.
-  # `make_calc_test_ds` is warning-free (the per-row carry test leaves its
-  # calculate call unwrapped and the suite reports WARN 0), so an unexpected
-  # warning from it surfaces as a failure; `make_resistance_calc_test_ds` holds a
-  # code the list lacks and is wrapped in that expectation. Neither call hides a
-  # warning behind `suppressWarnings`.
-  ref_calc <- calculate_reference_data(make_calc_test_ds(), use_cache = FALSE)
+  # `make_calc_test_ds` is warning-free, so this test wraps its call in
+  # `expect_no_warning`, which fails the test if that call emits a warning;
+  # `make_resistance_calc_test_ds` holds a code the list lacks and is wrapped in
+  # that expectation. Neither call hides a warning behind `suppressWarnings`.
+  ref_calc <- expect_no_warning(
+    calculate_reference_data(make_calc_test_ds(), use_cache = FALSE))
   expect_warning(
     ref_res <- calculate_reference_data(make_resistance_calc_test_ds(),
                                         use_cache = FALSE),
