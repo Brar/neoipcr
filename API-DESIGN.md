@@ -1598,8 +1598,10 @@ department show how far the largest departments carry the pooled rates. Two univ
 `n_departments`, `n_patients`, and `n_enrollments` count from the population, while `n_patient_days` and the
 distribution of its `quartile_departments` count only the stays whose surveillance ended, so a department with nothing
 but open stays stands in the counts and holds no day to place in the distribution; the withholding of §13.11.2 counts
-its departments for the publication floor as this table counts Departments, a stay ending in the period, while its
-joint rules enumerate from the population and read the absent stay days as 0, as the rate tables join them.
+its departments for the publication floor by this table's Departments row, a stay whose surveillance ended in the
+period, which `n_departments` does not follow: a department with nothing but open stays stands in `n_departments` and
+in no floor; the joint rules of that section enumerate from the population and read the absent stay days as 0, as the
+rate tables join them.
 
 ### §13.3. Incidence Density Rates of Nosocomial Infections
 
@@ -2602,15 +2604,23 @@ pooled figure from 1 or 2 departments shows their own rates, and so that neither
 others' events to 1 department. Where the departments with days of a device or factor, or those with patients exposed to
 it, fail this rule, the report withholds every figure of it, its associated infection rate (§13.4), its exposure rate
 (§13.6.1), and its share of patients exposed and mean days (§13.6.2), since these give one another back, and, of the
-further rows that would give it back, the one with the fewest days, such as INV or any ventilatory support beside NIV;
+further rows that would give it back, the one with the fewest days of those printing a day in the report, such as INV
+or any ventilatory support beside NIV — a member showing no day there counts among those printing, since its none row
+gives nothing back, and is never itself the further row;
 an AWaRe category comes back as all substance-days, which the Access share gives, less the other 3 categories, so its
 further row is the other category with the fewest days, the withheld categories meeting the rule together and further
 ones following where they do not, and the Access share keeps printing, but a report that withholds the Access row itself,
-by this rule or by the joint rule below, withholds the Access share too, whose count
+by this rule, by its withheld counts, or by the joint rule below, withholds the Access share too, whose count
 is that row's substance-days, the other categories then printing without a further row, since without the Access share
-no total of substance-days gives a withheld category back. A withheld row withholds every figure it prints, its counts,
-rate, interval, and quartiles with the note on their zeros, and its numbers in the contributors' statement (§13.1.6),
-and a text that quotes it follows it, as the opening of §13.3 does.
+no total of substance-days gives a withheld category back; and a report that withholds every category holding a day,
+and theirs together meet the rule nowhere, withholds the share as well wherever it prints the Access row, since the
+share's count then stands on exactly those withheld days and the none rows of the categories beside them protect
+nothing. A withheld row withholds every figure it prints, its counts, rate, interval, and quartiles with the note on
+their zeros, and its numbers in the contributors' statement (§13.1.6), and a text that quotes it follows it, as the
+opening of §13.3 does. The support family decides its §13.6.1 exposure answer from the whole answer's decisions too,
+since its rows give one another back and a member a report withholds shows no figure of it there; the AWaRe categories
+stand in no rows of §13.6.2, their two answers are decided apart, and the Access share prints only where both answers
+print the Access row and neither gives the withheld categories back.
 
 The birth-weight classes divide the overall report's patients into the 2 published classes and the rest, below 500 g, of
 1500 g or more, or without a recorded birth weight, and the gestational-age ranges into the 2 published ranges and the
@@ -2623,13 +2633,15 @@ withholds it, the one with the smallest denominator among those with which they 
 one with the smallest denominator, ties going by the order in the table above, until they meet it or every per-class
 report of the division with a denominator withholds it; for a device or factor withheld as a whole, the further reports
 are chosen once, by its days, and each withholds every figure of it and the same further rows, so that no report prints
-part of it. A row whose denominator is 0 in a part counts as no withheld row and makes no other part withhold it, since
-it shows no department's figures, so a part that alone has a denominator of a row withholds it alone. Each division is
-decided on its own, since the reports of the one are no sums or differences of the other's. The overall report holds its
-own rows to no such rule: it prints a row that every per-class report of a division withholds, flagged where small,
-keeping the rule of flagging small cells rather than suppressing them that its rates follow, the SSI rate's minimum cell
-(§13.10.4) aside, so the withholding protects only the split among the parts that have a denominator of the row, a part
-without one showing that it holds none of it, which the methods texts say.
+part of it. The cascade that withholds a family member's further row and this joint rule run on from what either draws
+in, until neither changes a decision, so a further row of a family stands held to the joint rule across the reports as
+a withheld row does. A row whose denominator is 0 in a part counts as no withheld row and makes no other part withhold
+it, since it shows no department's figures, so a part that alone has a denominator of a row withholds it alone. Each
+division is decided on its own, since the reports of the one are no sums or differences of the other's. The overall
+report holds its own rows to no such rule: it prints a row that every per-class report of a division withholds, flagged
+where small, keeping the rule of flagging small cells rather than suppressing them that its rates follow, the SSI rate's
+minimum cell (§13.10.4) aside, so the withholding protects only the split among the parts that have a denominator of
+the row, a part without one showing that it holds none of it, which the methods texts say.
 
 The overview's counts, with the mean surveillance time per admission, and each case-mix figure take the same joint rule:
 the overall report, which prints them in every case, less the printed parts' gives back those of the parts that do not
@@ -2638,15 +2650,16 @@ least 3 departments contributing patient records, to a figure those with its var
 further per-class report of the division withholds them, chosen as for a row, its patient records, or the figure's,
 standing for the denominator, so that the rest is protected in all that a per-class report prints. A per-class report
 that withholds its overview's counts, which a published report does only by this rule, also withholds both case-mix
-figures and every row over patient-days or patients, those of §13.3, the exposure rates of §13.6.1 over patient-days,
-and all of §13.6.2, since its figures' legends count its patient records with the variable recorded and a row's count
-and rate give back its denominator wherever events occurred, a mean days per exposed patient thus giving back the
-factor's exposed patients, who come close to all its patients where nearly every infant has the factor, as with
-peripheral catheters, while the joint rule chooses a row's further report by the row's own denominator; the
-device-associated rates (§13.4) and the Access share, over device-days and substance-days, give back no number of
-patients and keep their own tests, and the contributors' statement beneath each table it keeps gives its departments but
-not its patients (§13.1.6). The joint rules of the rows and the figures then count it among the parts that do not print
-them, and for a device or factor whose rows of §13.6 it withholds so, the joint rule chooses the further reports for
+figures and every row over patient-days or patients, those of §13.3, the exposure rates of §13.6.1 over patient-days and
+substance-days, the Access share among them, and all of §13.6.2, since its figures' legends count its patient records
+with the variable recorded and a row's count and rate give back its denominator wherever events occurred, a mean days
+per exposed patient thus giving back the factor's exposed patients, who come close to all its patients where nearly
+every infant has the factor, as with peripheral catheters, while the joint rule chooses a row's further report by the
+row's own denominator; the device-associated rates (§13.4), over device-days, give back no number of patients and keep
+their own tests, and the contributors' statement beneath each table it keeps gives its departments but not its patients
+(§13.1.6).
+The joint rules of the rows and the figures then count it among the parts that do not print them, and for a device or
+factor whose rows of §13.6 it withholds so, the joint rule chooses the further reports for
 those rows once, by its days, each withholding all of them, as for a device or factor withheld as a whole, since they
 give one another back.
 

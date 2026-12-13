@@ -310,9 +310,9 @@ test_that("the floor counts only departments with a stay that ended", {
   # §13.11.2: the floor counts the departments "that
   # contribute patient records with a stay ending in the period". Here 4
   # departments hold a stay that ended and the 5th's stay stands open, so it
-  # carries no record with a stay ending: 4, not 5, contribute. Without the
-  # surveillance period narrowing, the enrollment of every stay stands, so the
-  # old count over enrollments alone reaches 5 and publishes — the leak.
+  # carries no record with a stay ending: 4, not 5, contribute. A count over
+  # the import's enrollments would reach 5 here, since every stay keeps its
+  # enrollment whatever its events, and would publish below the floor.
   x <- make_row_test_ds(1:5, birth_weights = rep(700L, 5),
                         open_departments = 5L)
   expect_false(neoipcr:::.edition_is_published(

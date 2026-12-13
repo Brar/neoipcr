@@ -72,10 +72,11 @@ section above it for the next changes.
   records it reads and those left without the variable, so a thin tail is never read
   as a gap in the data. A record whose only gestational age is a text in the required
   form now counts in the figure as the filter already reads it.
-* `calculate_reference_data()` now takes the published edition names — "500–999 g",
-  "1000–1499 g", "24–27 weeks", and "28–31 weeks" — as its `edition`, so a per-class
-  report is asked for by name; anything else it took before still works, and an
-  unrecognized name is refused naming the four.
+* `calculate_reference_data()` gains an `edition` argument, which takes the published
+  edition names — "500–999 g", "1000–1499 g", "24–27 weeks", and "28–31 weeks" — or a
+  named list of the range options those names stand for, so a per-class report is asked
+  for by name; `NULL`, the default, reports the whole import, an unrecognized name is
+  refused naming the four, and a malformed edition is refused whatever its bounds.
 * The import's validation pass now judges rules 19 and 49, and the attribution warnings 70 to 72, over the patient's
   every stay the import's org units hold:
   where the pass runs, the import fetches the enrolments and events that are not completed before the reporting period

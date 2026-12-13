@@ -693,31 +693,42 @@ day_denominator_columns <- c("patient_days", "vs_days",
 # back as their sum or difference. API-DESIGN.md §13.11.2 therefore withholds,
 # of the further rows that would give it back, the one with the fewest days —
 # here, while a report withholds one member of the family and still prints
-# two of it, the printed member with the fewest days of it is withheld too,
-# ties going by the order of the table, until the report prints at most one
-# member while it withholds any. A withheld member with no day of it in the
-# report prints no figures and so needs no further row. A member
-# the joint rule withholds as a whole takes the same further row in every
-# report: one report's row of it comes from the overall report's less the
-# others', so §13.11.2 gives each report withholding it "the same further
-# rows, so that no report prints part of it."
+# two of it, the printed member with the fewest days of those holding a day
+# in it is withheld too, ties going by the order of the table, until the
+# report prints at most one member while it withholds any. A member shown as
+# none counts among the printed although it holds no day of the report: it
+# gives nothing back from beside a none, so it is never the further row
+# itself. A member the joint rule withholds as a whole takes the same further
+# row in every report: one report's row of it comes from the overall report's
+# less the others', so §13.11.2 gives each report withholding it "the same
+# further rows, so that no report prints part of it." That rule holds a
+# family's further rows across the reports too — the cascade and the joint
+# rule run on from what either drew in until neither changes a decision,
+# since a row comes back from the rows printed beside it wherever those
+# print.
 .vs_support_family <- c("vs", "inv", "niv")
 
 # The further row §13.11.2 shares among the reports of a family member every
-# per-class report of the division withholds: the other member with the fewest
-# days over the whole the parts and the rest partition, since the reports share
-# no per-report fewest, ties going by the order of the table. A member already
-# withheld in every report needs no further choice: its absent row is the
-# further row each report already holds.
+# per-class report of the division withholds: of the other members holding a
+# day in every one of those reports, the one with the fewest days over the
+# whole the parts and the rest partition, since the reports share no
+# per-report fewest, ties going by the order of the table. A member with no
+# day in one of the reports protects nothing there — it prints no figures to
+# carry the withheld member's back — and so is no shared further row. A member
+# already withheld in every report needs no further choice: its absent row is
+# the further row each report already holds.
 .shared_family_row <- function(mat, family, den, u) {
   candidates <- setdiff(
     family,
     c(u, family[vapply(family, function(v) all(mat[, v]), logical(1))]))
-  whole_days <- vapply(candidates, function(v)
-    sum(den[[paste0(v, "_days")]], na.rm = TRUE), numeric(1))
-  candidates <- candidates[whole_days > 0]
+  days_in <- function(v, part)
+    sum(den[[paste0(v, "_days")]][den$part == part], na.rm = TRUE)
+  candidates <- candidates[vapply(candidates, function(v)
+    all(vapply(rownames(mat), days_in, numeric(1), v = v) > 0), logical(1))]
   if (length(candidates) == 0L)
     return(NULL)
+  whole_days <- vapply(candidates, function(v)
+    sum(den[[paste0(v, "_days")]], na.rm = TRUE), numeric(1))
   candidates[which.min(whole_days[candidates])]
 }
 
@@ -732,6 +743,70 @@ day_denominator_columns <- c("patient_days", "vs_days",
   NULL
 }
 
+# The joint rule of API-DESIGN.md §13.11.2 over a family member's withheld
+# reports, the same the row rule holds a unit's own rows to: the side of the
+# rest and the withheld reports is complete where its days pass the pooled
+# test, or it holds no day at all, and never while one withheld report stands
+# the only one not printing the row, another part holds a denominator of it,
+# and the rest holds none of the row's days. The choice draws further reports
+# in until the side completes or reports with a denominator run out; a report
+# with no day of the member forces none and is no candidate. The exposure
+# answer stands on both populations it prints, the days and — for an exposure
+# factor — the exposed patients, alike in the unit rule.
+.family_joint_rule <- function(den, exposed, parts, withheld, u, answer) {
+  column <- paste0(u, "_days")
+  days_of <- function(part) {
+    rows <- den$part == part & !is.na(den[[column]]) & den[[column]] > 0L
+    stats::setNames(as.numeric(den[[column]][rows]),
+                    den$enrollment_department_key[rows])
+  }
+  with_days <- parts[vapply(parts, function(part)
+    sum(days_of(part)) > 0, numeric(1)) > 0]
+  exposed_col <- paste0("exposed_", u)
+  known_col <- paste0("known_days_", u)
+  exposed_of <- function(part) {
+    if (is.null(exposed))
+      return(NULL)
+    rows <- exposed$part == part & exposed[[exposed_col]] > 0L
+    stats::setNames(as.numeric(exposed[[exposed_col]][rows]),
+                    exposed$enrollment_department_key[rows])
+  }
+  with_exposed <- if (is.null(exposed))
+    character()
+  else
+    parts[vapply(parts, function(part)
+      length(exposed_of(part)) > 0L, logical(1))]
+  .joint_rule_choice(
+    parts, withheld,
+    function(part) if (answer == "whole" || is.null(exposed))
+      sum(days_of(part))
+    else
+      sum(exposed[[known_col]][exposed$part == part]),
+    function(withheld_names) {
+      side <- unlist(c(lapply(c("rest", withheld_names), days_of)))
+      if (length(side) > 0L) {
+        totals <- tapply(side, names(side), sum)
+        if (!.passes_department_test(totals))
+          return(FALSE)
+        if (length(intersect(with_days, withheld_names)) == 1L &&
+              length(with_days) > 1L && length(days_of("rest")) == 0L)
+          return(FALSE)
+      }
+      if (answer == "exposure" && !is.null(exposed)) {
+        side <- unlist(c(lapply(c("rest", withheld_names), exposed_of)))
+        if (length(side) > 0L) {
+          totals <- tapply(side, names(side), sum)
+          if (!.passes_department_test(totals))
+            return(FALSE)
+          if (length(intersect(with_exposed, withheld_names)) == 1L &&
+                length(with_exposed) > 1L && length(exposed_of("rest")) == 0L)
+            return(FALSE)
+        }
+      }
+      TRUE
+    })
+}
+
 .vs_family_withheld_decisions <- function(x, division, counts_withheld) {
   cores <- lapply(.vs_support_family,
                   function(u) .unit_withheld_core(x, division, u, counts_withheld))
@@ -742,30 +817,53 @@ day_denominator_columns <- c("patient_days", "vs_days",
     vapply(units, function(u)
       sum(den[[paste0(u, "_days")]][den$part == part], na.rm = TRUE),
       numeric(1))
-  # The family rule runs on each answer vector apart: a withheld member needs
-  # its further row of the whole-unit figures and of the §13.6 rows alike,
-  # since the member comes back from the rows beside it wherever two of the
-  # family print.
+  exposure <- .exposure_by_department(x, division)
+  factors <- sub("_days$", "", exposure_factor_day_columns)
+  # The support family's rule runs on each answer vector apart: a withheld
+  # member needs its further row of the whole-unit figures and of the §13.6
+  # rows alike, since the member comes back from the rows beside it wherever
+  # two of the family print. The exposure answer starts from the whole one's
+  # decisions too — the two answers describe one division, so a member a
+  # report withholds shows no exposure figure of it there; the AWaRe
+  # categories, which hold no §13.6.2 rows, decide their two answers apart
+  # (API-DESIGN.md §13.11.2).
   for (answer in c("whole", "exposure")) {
-    mat <- vapply(.vs_support_family, function(u)
-      as.logical(cores[[u]][[answer]]), logical(length(parts)),
-      USE.NAMES = FALSE)
+    mat <- vapply(.vs_support_family, function(u) {
+      decided <- as.logical(cores[[u]][[answer]])
+      if (answer == "exposure")
+        decided | as.logical(cores[[u]]$whole)
+      else
+        decided
+    }, logical(length(parts)), USE.NAMES = FALSE)
     dimnames(mat) <- list(parts, .vs_support_family)
-    shared <- lapply(.vs_support_family, function(u)
-      if (all(mat[, u])) .shared_family_row(mat, .vs_support_family, den, u))
-    for (part in parts) {
-      withheld <- colnames(mat)[mat[part, ]]
-      withheld <- withheld[days_in_part(withheld, part) > 0]
-      printed <- setdiff(colnames(mat), colnames(mat)[mat[part, ]])
-      printed <- printed[days_in_part(printed, part) > 0]
-      while (length(withheld) >= 1L && length(printed) >= 2L) {
-        victim <- .shared_row_for(shared, mat, .vs_support_family, part)
-        if (is.null(victim) || !victim %in% printed)
-          victim <- printed[which.min(days_in_part(printed, part))]
-        mat[part, victim] <- TRUE
-        withheld <- c(withheld, victim)
-        printed <- setdiff(printed, victim)
+    repeat {
+      shared <- lapply(.vs_support_family, function(u)
+        if (all(mat[, u])) .shared_family_row(mat, .vs_support_family, den, u))
+      for (part in parts) {
+        withheld <- colnames(mat)[mat[part, ]]
+        withheld <- withheld[days_in_part(withheld, part) > 0]
+        printed <- setdiff(colnames(mat), colnames(mat)[mat[part, ]])
+        printed_days <- printed[days_in_part(printed, part) > 0]
+        while (length(withheld) >= 1L && length(printed) >= 2L) {
+          if (length(printed_days) == 0L)
+            break
+          victim <- .shared_row_for(shared, mat, .vs_support_family, part)
+          if (is.null(victim) || !victim %in% printed_days)
+            victim <- printed_days[which.min(days_in_part(printed_days, part))]
+          mat[part, victim] <- TRUE
+          withheld <- c(withheld, victim)
+          printed <- setdiff(printed, victim)
+          printed_days <- setdiff(printed_days, victim)
+        }
       }
+      before <- mat
+      for (u in .vs_support_family)
+        mat[, u] <- .family_joint_rule(
+          den,
+          if (u %in% factors) exposure else NULL,
+          parts, mat[, u], u, answer)
+      if (identical(before, mat))
+        break
     }
     for (u in .vs_support_family)
       cores[[u]][[answer]] <- mat[, u]
@@ -779,17 +877,22 @@ day_denominator_columns <- c("patient_days", "vs_days",
 # patient-days, and §13.6.2 holds none of a category. An AWaRe category comes
 # back as all substance-days, which the Access share gives, less the other 3
 # categories, so within a report whose Access share prints, the further row of
-# a withheld category is the printed category with the fewest days, ties by the
-# order of the table, and further ones follow while the withheld categories
-# meet the rule together over their days combined no shorter. The share's
-# printed count is the Access row's own substance-days, so a report that
-# withholds the row withholds the share too, whether or not it prints
-# patient-days; its other categories then print without a further row, since
-# without the total no sum of substance-days gives a withheld category back.
-# The categories withheld as a whole share their further rows among the
-# reports as the ventilatory-support members do. Each category answer further
-# holds the `access_share`: the share's decision, withheld wherever a report
-# withholds the Access row.
+# a withheld category is the printed category with the fewest days among those
+# holding a day there, ties by the order of the table, and further ones follow
+# while the withheld categories meet the rule together over their days
+# combined no shorter. The share's printed count is the Access row's own
+# substance-days, so a report that withholds the row withholds the share too,
+# whether or not it prints patient-days; its other categories then print
+# without a further row, since without the total no sum of substance-days
+# gives a withheld category back. A report that withholds every category
+# holding a day, and theirs together meet the rule nowhere, withholds the
+# share as well: the share's count then stands on exactly those withheld days,
+# and the none rows of the categories beside them protect nothing. The
+# categories withheld as a whole share their further rows among the reports as
+# the ventilatory-support members do, and the joint rule holds the categories
+# and the share across the reports to the point no rule changes a decision,
+# the share ranked by the report's denominator over all the categories' days.
+# Each category answer further holds the `access_share`: the share's decision.
 .aware_family_withheld_decisions <- function(x, division, counts_withheld) {
   cores <- lapply(aware_levels,
                   function(u) .unit_withheld_core(x, division, u, counts_withheld))
@@ -817,42 +920,95 @@ day_denominator_columns <- c("patient_days", "vs_days",
   # The exposure vector runs first: whether the share prints in a report
   # follows the Access row's decision there, which its counts carry moves in
   # that vector alone, and both vectors' cascades stop where the share stops.
+  # The share's count is the Access row's substance-days, the categories' days
+  # beside it: where a report withholds every category holding a day and
+  # theirs together meet the rule nowhere, its share stands on exactly those
+  # withheld days and falls with them, the categories' none rows protecting
+  # nothing (API-DESIGN.md §13.11.2).
+  gives_back <- function(mat, part) {
+    holding <- aware_levels[days_in_part(aware_levels, part) > 0]
+    length(holding) > 0L && all(mat[part, holding]) &&
+      !side_meets(holding, part)
+  }
+  all_days <- Reduce(`+`, lapply(aware_levels, function(u) {
+    column <- den[[paste0(u, "_days")]]
+    ifelse(is.na(column), 0, column)
+  }))
+  all_days_of <- function(part) {
+    rows <- den$part == part & all_days > 0L
+    stats::setNames(as.numeric(all_days[rows]),
+                    den$enrollment_department_key[rows])
+  }
   share_printed <- NULL
   for (answer in c("exposure", "whole")) {
     mat <- vapply(aware_levels, function(u)
       as.logical(cores[[u]][[answer]]), logical(length(parts)),
       USE.NAMES = FALSE)
     dimnames(mat) <- list(parts, aware_levels)
-    shared <- lapply(aware_levels, function(u)
-      if (!identical(u, "a") && all(mat[, u]))
-        .shared_family_row(mat, aware_levels, den, u))
-    for (part in parts) {
-      printed_here <- if (is.null(share_printed))
-        !mat[part, "a"]
-      else
-        share_printed[part] && !mat[part, "a"]
-      withheld <- colnames(mat)[mat[part, ]]
-      withheld <- withheld[days_in_part(withheld, part) > 0]
-      printed <- setdiff(colnames(mat), colnames(mat)[mat[part, ]])
-      printed <- printed[days_in_part(printed, part) > 0]
-      while (printed_here && !mat[part, "a"] && length(withheld) >= 1L &&
-             length(printed) >= 1L && !side_meets(withheld, part)) {
-        victim <- .shared_row_for(shared, mat, aware_levels, part)
-        if (is.null(victim) || !victim %in% printed)
-          victim <- printed[which.min(days_in_part(printed, part))]
-        mat[part, victim] <- TRUE
-        withheld <- c(withheld, victim)
-        printed <- setdiff(printed, victim)
+    repeat {
+      shared <- lapply(aware_levels, function(u)
+        if (!identical(u, "a") && all(mat[, u]))
+          .shared_family_row(mat, aware_levels, den, u))
+      for (part in parts) {
+        printed_here <- if (is.null(share_printed))
+          !mat[part, "a"]
+        else
+          share_printed[part] && !mat[part, "a"]
+        withheld <- colnames(mat)[mat[part, ]]
+        withheld <- withheld[days_in_part(withheld, part) > 0]
+        printed <- setdiff(colnames(mat), colnames(mat)[mat[part, ]])
+        printed <- printed[days_in_part(printed, part) > 0]
+        while (printed_here && !mat[part, "a"] && length(withheld) >= 1L &&
+               length(printed) >= 1L && !side_meets(withheld, part)) {
+          victim <- .shared_row_for(shared, mat, aware_levels, part)
+          if (is.null(victim) || !victim %in% printed)
+            victim <- printed[which.min(days_in_part(printed, part))]
+          mat[part, victim] <- TRUE
+          withheld <- c(withheld, victim)
+          printed <- setdiff(printed, victim)
+        }
       }
+      before <- mat
+      # No AWaRe row prints a patients-exposed figure, so the rule's second
+      # denominator never applies to these members.
+      for (u in aware_levels)
+        mat[, u] <- .family_joint_rule(
+          den, NULL, parts, mat[, u], u, answer)
+      if (identical(before, mat))
+        break
     }
+    back <- vapply(parts, gives_back, logical(1), mat = mat, USE.NAMES = FALSE)
+    names(back) <- parts
     if (answer == "exposure")
-      share_printed <- !mat[, "a"]
+      share_printed <- !mat[, "a"] & !back
+    else
+      share_printed <- share_printed & !mat[, "a"] & !back
     for (u in aware_levels)
       cores[[u]][[answer]] <- mat[, u]
   }
-  share_printed <- share_printed & !as.logical(cores[["a"]]$whole)
+  # A report withholding the share is a withheld row over the categories'
+  # days as much as over the Access row's own: where the withheld reports'
+  # side of all the categories' days meets the rule nowhere, or stands a
+  # single report among several holding days with none in the rest, a further
+  # report joins by the joint rule, ranked by the report's denominator of
+  # those days, a report holding none forcing none (§13.11.2).
+  with_days <- parts[vapply(parts, function(part)
+    sum(all_days_of(part)) > 0, logical(1))]
+  share <- .joint_rule_choice(
+    parts, !share_printed,
+    function(part) sum(all_days[den$part == part]),
+    function(withheld_names) {
+      side <- unlist(c(lapply(c("rest", withheld_names), all_days_of)))
+      if (length(side) == 0L)
+        return(TRUE)
+      if (!.passes_department_test(tapply(side, names(side), sum)))
+        return(FALSE)
+      length(intersect(with_days, withheld_names)) != 1L ||
+        length(with_days) == 1L ||
+        length(all_days_of("rest")) > 0L
+    })
   for (u in aware_levels)
-    cores[[u]]$access_share <- !share_printed
+    cores[[u]]$access_share <- share
   cores
 }
 
