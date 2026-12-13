@@ -61,14 +61,16 @@ get_birthweight_figure_data <- function(x, reference = FALSE) {
       trimmed <- .density_in_trim(bw_density$x, bw_density$y,
                                   trim$lower, trim$upper)
       if (length(trimmed$x)) {
-        # Divided by the whole curve's sum, not the kept span's: a kept value
-        # is then the height of the whole curve, so a report giving the curve
-        # the department's records draws it at its true height over the kept
-        # span. Each tail beyond the trim points passes the department test,
-        # and that test reads exactly the records the kept share leaves out,
-        # so the share itself discloses nothing.
+        # Stored as the mass on its grid point, the density times the grid
+        # step, over the whole curve's span: a kept value stands at the
+        # height the whole curve has there, and the kept values sum to the
+        # mass between the trim points. Drawn beside the department's
+        # records, the curve stands at its true height over the kept span.
+        # Each tail beyond the trim points passes the department test, and
+        # the kept mass is a smoothed function of all the records, so it
+        # discloses nothing the test withholds.
         density_bw <- trimmed$x
-        density_val <- trimmed$y / sum(bw_density$y)
+        density_val <- trimmed$y * (bw_density$x[2] - bw_density$x[1])
       }
     } else {
       bw_density <- birth_weight |>
@@ -195,12 +197,13 @@ get_gestational_age_figure_data <- function(x, reference = FALSE) {
       trimmed <- .density_in_trim(ga_density$x, ga_density$y,
                                   trim$lower, trim$upper)
       if (length(trimmed$x)) {
-        # Divided by the whole curve's sum, as in get_birthweight_figure_data:
-        # a kept value is the height of the whole curve, and each tail beyond
-        # the trim points passes the department test, so the kept share
-        # discloses nothing.
+        # The mass on its grid point, as in get_birthweight_figure_data: the
+        # kept values sum to the mass between the trim points, each tail
+        # beyond them passes the department test, and the kept mass is a
+        # smoothed function of all the records, so it discloses nothing the
+        # test withholds.
         density_ga <- trimmed$x
-        density_val <- trimmed$y / sum(ga_density$y)
+        density_val <- trimmed$y * (ga_density$x[2] - ga_density$x[1])
       }
     } else {
       ga_density <- total_gestation_days |>

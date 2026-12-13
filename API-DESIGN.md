@@ -231,7 +231,7 @@ The four main classes span two shapes: dataset lists (`neoipcr_ds`, `neoipcr_rep
 - Tables for which bootstrap CIs are computed gain `q1_ci_lower` / `q1_ci_upper` / `q2_ci_lower` / `q2_ci_upper` / `q3_ci_lower` / `q3_ci_upper`; the `mean_days` rows of `patients_exposed_table` keep those `NA`, as their pooled figure does.
 - `secondary_bsi_rate_table` gains `followup_q1` / `followup_q2` / `followup_q3`, the quartiles of the departments' shares of infections followed up, over the departments with at least 5 infections of the type, `NA` with fewer than 5 such departments.
 - `infectious_agent_detection_rate_per_inf_type_table` also gains the departments' quartiles of the share tested, `tested_q1` / `tested_q2` / `tested_q3`, with their bootstrap intervals (`tested_q1_ci_lower` and so on) and `tested_quartile_departments`, all `NA` for `bsi`. Each share's quartiles follow the rule of §13.1.1 over the share's own denominator, a department entering with at least 5 infections in it, at 0 without the share's events.
-- The two case-mix figures differ from a department's (§4.2): a reference stores no `frequency` piece; its `density` is computed from the binned values and stored and drawn only between its 2 trim points, so it may hold no rows where no such span remains; its `location_parameters` marks round to their bin except where that bin holds records of at least 3 departments (§13.11.1); and its `scale` runs from the edges of its outermost bins, not from its exact extremes.
+- The two case-mix figures differ from a department's (§4.2): a reference stores no `frequency` piece; its `density` is computed from the binned values and stored and drawn only between its 2 trim points, so it may hold no rows where no such span remains; its stored values are the curve's mass at each grid point and sum to the mass between the trim points, below 1 (§13.11.1); its `location_parameters` marks round to their bin except where that bin holds records of at least 3 departments (§13.11.1); and its `scale` runs from the edges of its outermost bins, not from its exact extremes.
 - `metadata$dataset_options$department_filter` is the marker `"applied"` (or `NULL` for an empty filter), never the department codes; the emitted copy is asserted to name no department. `validationSummary` and `reconciliationSummary` are carried as in §4.2.
 
 **Invariants** (in addition to §4.2):
@@ -2490,9 +2490,14 @@ ages in completed weeks, with a bandwidth of at least 1 bin, since a curve from 
 exact value. It is stored and drawn only between the 2 points nearest its ends beyond which each tail holds patient
 records of at least 3 departments, none more than half and those beyond the 2 largest together at least 10% of the
 largest one's part (§13.10.4), and not at all where no such span remains, since the curve serves to compare a
-department's patients with the reference's by eye, which individual extremes do not help. That rule concerns the tails
-alone: inside the drawn span, a run of bins can hold the infants of only 1 or 2 departments, and least squares gives
-back a curve's counts per bin there, a lone infant's count of 1 among them, which the edition accepts (§13.11.2). The
+department's patients with the reference's by eye, which individual extremes do not help. The stored curve stands on
+the scale of mass per grid point: each value is the estimate's density times the grid step, the difference of two
+adjacent stored `x`, so the values sum to the mass between the trim points, below 1. A report drawing the curve
+beside a department's bars of counts per bin turns a stored value into a count per bin by the figure's records times
+the bin width times the value, divided by the grid step, which sets the curve at its true height over the kept
+span. That rule concerns the tails alone: inside the drawn span, a run of bins can hold the infants of only 1 or 2
+departments, and least squares gives back a curve's counts per bin there, a lone infant's count of 1 among them,
+which the edition accepts (§13.11.2). The
 reference's axis runs from the edges of its outermost bins, not from its exact extremes, which would place the lightest
 or the heaviest infant within half a bin, so that no figure singles out an infant closer than its bin. A per-class
 report prints each figure only where at least 3 departments contribute records to it, its division's joint rule lets it,
