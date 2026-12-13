@@ -2,9 +2,9 @@
 # Uses make_calc_test_ds() from helper-fixtures.R.
 
 # The columns the wired engine adds to each of a table's figures.
-wired_engine_cols <- c("effective_value", "ci_df", "no_interval",
-                       "sparse_data", "df_low", "few_patients",
-                       "n_contributing_patients")
+wired_engine_cols <- c("design_effect", "effective_value", "ci_df",
+                       "no_interval", "sparse_data", "df_low",
+                       "few_patients", "n_contributing_patients")
 
 calc_ds <- make_calc_test_ds()
 
@@ -3783,8 +3783,8 @@ test_that("every figure stores its effective value, interval degrees of freedom 
   r <- get_usage_density_rate_table(ds, use_cache = FALSE,
                                     include_quartiles = TRUE)
 
-  expect_true(all(c("effective_value", "ci_df", "no_interval", "sparse_data",
-                    "df_low") %in% names(r)))
+  expect_true(all(c("design_effect", "effective_value", "ci_df", "no_interval",
+                    "sparse_data", "df_low") %in% names(r)))
   ab <- r[r$factor == "ab", ]
   expect_false(is.na(ab$effective_value))
   expect_false(ab$no_interval)
@@ -4029,8 +4029,8 @@ test_that("the substance table's reference figures come from the wired engine, d
   r <- get_antibiotic_utilization_table(ds, use_cache = FALSE,
                                         include_quartiles = TRUE)
   amx <- r[r$row_id == "J01CA04" & r$row_type == "substance", ]
-  expect_true(all(c("effective_value", "ci_df", "no_interval", "sparse_data",
-                    "df_low", "few_patients") %in% names(r)))
+  expect_true(all(c("design_effect", "effective_value", "ci_df", "no_interval",
+                    "sparse_data", "df_low", "few_patients") %in% names(r)))
 
   # The row's reference figure is a pooled share: the CR2 design effect of
   # the departments as clusters corrects its counts and days, and the exact
@@ -4675,6 +4675,7 @@ test_that("a dataset of no risk time leaves every incidence-density row in the e
     expect_identical(row[["few_patients"]], FALSE, label = inf)
     expect_identical(row[["df_low"]], FALSE, label = inf)
     expect_true(all(is.na(unlist(row[c("pooled", "ci_lower", "ci_upper",
+                                       "design_effect",
                                        "n_contributing_patients")]))),
                 label = inf)
     expect_true(all(vapply(open_sides, \(side) isTRUE(row[[side]]),
@@ -4729,6 +4730,7 @@ test_that("devices no cluster used print rows in the engine's figure-less state"
     expect_identical(row$few_patients, FALSE, label = dev)
     expect_identical(row$df_low, FALSE, label = dev)
     expect_true(all(is.na(unlist(row[c("pooled", "ci_lower", "ci_upper",
+                                       "design_effect",
                                        "n_contributing_patients")]))),
                 label = dev)
     expect_true(all(vapply(open_sides, \(side) isTRUE(row[[side]]),
@@ -5732,7 +5734,8 @@ test_that("the share figure carries the engine's effective value, degrees of fre
   own <- get_antibiotic_utilization_table(ds, use_cache = FALSE,
                                           include_quartiles = FALSE)
   measure_share_cols <- c(
-    "effective_value_share", "ci_df_share", "no_interval_share",
+    "design_effect_share", "effective_value_share", "ci_df_share",
+    "no_interval_share",
     "sparse_data_share", "df_low_share", "few_patients_share",
     "n_contributing_patients_share")
   # The columns stand beside the share's interval in both editions.

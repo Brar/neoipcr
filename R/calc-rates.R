@@ -1304,7 +1304,9 @@ infectious_agent_residual_suffix <- "~n.o.s."
 # [.wired_rate_figure()] for the row's role - the reference's, pooled over
 # the departments, with `include_quartiles`, or a department's own, clustered
 # by its patients -, of the `interval`'s family: `pooled` (`NA` without a
-# denominator), its exact limits `ci_lower` and `ci_upper`, `effective_value`,
+# denominator), its exact limits `ci_lower` and `ci_upper`, `design_effect`
+# (the divisor the row's figure rests on, `NA` where it has no figure),
+# `effective_value`,
 # `ci_df`, and the flags; with `include_quartiles`, the quartiles of
 # `.department_quartiles()`, whose `denominator` is the kind of `total`; and
 # for each infection type, the same columns suffixed `_<type>` over the

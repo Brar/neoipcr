@@ -1109,7 +1109,8 @@ bootstrap_quantile_ci <- function(events, exposure,
          agents_per_infection = 100)
 }
 
-#' The figure, interval, effective value and flags of one wired table row
+#' The figure, interval, design effect, effective value and flags of one
+#' wired table row
 #'
 #' One row's figure from the cluster vectors that make it up: the design
 #' effect of [.department_design_effect()] over the clusters - the
@@ -1154,9 +1155,12 @@ bootstrap_quantile_ci <- function(events, exposure,
 #'   denominator for an "any other share".
 #'
 #' @returns A one-row tibble: `pooled`, `ci_lower`, `ci_upper`,
-#'   `effective_value`, `ci_df`, `no_interval`, `sparse_data`, `df_low`,
-#'   `few_patients` and `n_contributing_patients` (`NA` for a pooled
-#'   figure).
+#'   `design_effect`, `effective_value`, `ci_df`, `no_interval`,
+#'   `sparse_data`, `df_low`, `few_patients` and `n_contributing_patients`
+#'   (`NA` for a pooled figure). The design effect is the divisor the row's
+#'   interval rests on: `NA` where the row holds no figure, 1 where a divisor
+#'   of 1 stands behind the figure - a dataset's own count taken once or no
+#'   effect estimable.
 #'
 #' @noRd
 .wired_rate_figure <- function(y, w,
@@ -1182,6 +1186,7 @@ bootstrap_quantile_ci <- function(events, exposure,
     # than dividing by zero.
     return(tibble::tibble(
       pooled = NA_real_, ci_lower = NA_real_, ci_upper = NA_real_,
+      design_effect = NA_real_,
       effective_value = NA_real_, ci_df = NA_real_,
       no_interval = TRUE, sparse_data = TRUE, df_low = FALSE,
       few_patients = identical(role, "own"),
@@ -1201,6 +1206,7 @@ bootstrap_quantile_ci <- function(events, exposure,
       threshold = threshold)
     return(tibble::tibble(
       pooled = NA_real_, ci_lower = NA_real_, ci_upper = NA_real_,
+      design_effect = NA_real_,
       effective_value = NA_real_, ci_df = NA_real_,
       no_interval = TRUE, sparse_data = flags$sparse_data,
       df_low = flags$df_low, few_patients = flags$few_patients,
@@ -1216,6 +1222,7 @@ bootstrap_quantile_ci <- function(events, exposure,
       threshold = threshold)
     return(tibble::tibble(
       pooled = NA_real_, ci_lower = NA_real_, ci_upper = NA_real_,
+      design_effect = NA_real_,
       effective_value = NA_real_, ci_df = NA_real_,
       no_interval = TRUE, sparse_data = flags$sparse_data,
       df_low = flags$df_low, few_patients = flags$few_patients,
@@ -1288,6 +1295,7 @@ bootstrap_quantile_ci <- function(events, exposure,
     pooled = pooled,
     ci_lower = lower,
     ci_upper = upper,
+    design_effect = effect,
     effective_value = effective,
     ci_df = ci_df,
     no_interval = no_interval,
@@ -1314,6 +1322,7 @@ bootstrap_quantile_ci <- function(events, exposure,
     pooled = double(),
     ci_lower = double(),
     ci_upper = double(),
+    design_effect = double(),
     effective_value = double(),
     ci_df = double(),
     no_interval = logical(),

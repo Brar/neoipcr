@@ -22,7 +22,9 @@ columns. FALSE is what a department-level report asks for.}
 \value{
 A table with \code{factor}, \code{measure}, the row's count \code{n}, its
 pooled figure \code{pooled} with its interval \code{ci_lower} and \code{ci_upper} and the
-engine's columns of §13.1.4 beside them. In a reference table a share's
+engine's columns of §13.1.4 beside them, \code{design_effect} among them - the
+divisor each measure's effective value rests on, \code{NA} where it carries no
+figure. In a reference table a share's
 interval is the exact Clopper-Pearson interval on the effective
 denominator, the patients' clustering across the departments (§13.1.2)
 dividing the counts before it is taken, and it prints no interval where the

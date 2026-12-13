@@ -30,7 +30,8 @@ A table with a row for each of \code{"bsi"}, \code{"hap"}, and \code{"ssi"}
 \item the positive share: \code{n}, the positive infections; \code{tested}, its
 denominator, the tested infections, every episode for \code{"bsi"};
 \code{pooled}, the wired share, \code{NA} without a denominator; its exact
-Clopper-Pearson interval \code{ci_lower} and \code{ci_upper}, \code{effective_value},
+Clopper-Pearson interval \code{ci_lower} and \code{ci_upper}, \code{design_effect},
+\code{effective_value},
 \code{ci_df}, and the flags \code{no_interval}, \code{sparse_data}, and \code{df_low},
 with \code{few_patients} and \code{n_contributing_patients} only meaningful in a
 department's own table; and with \code{include_quartiles} the departments'

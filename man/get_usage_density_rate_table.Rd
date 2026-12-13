@@ -36,7 +36,10 @@ the exact gamma bounds for the AWaRe rows, \code{NA} with \code{no_interval} TRU
 where the figure carries none - there a reference's pooled 0 and pooled
 share of 100 per cent stand without bounds, which leave no variance to
 estimate a design effect from, while a department's own row keeps its
-interval; \code{effective_value}, the days divided by the row's design effect,
+interval; \code{design_effect}, the divisor the row's figure rests on (\code{NA}
+where the row carries no figure, 1 where a divisor of 1 stands behind the
+figure - a dataset's own count taken once or no effect estimable); \code{effective_value}, the days divided by the
+row's design effect,
 the quantity the flags test; \code{ci_df}; and the flags \code{sparse_data} and
 \code{df_low}, and \code{few_patients} and \code{n_contributing_patients}, which are
 only meaningful in a department's own table - \code{FALSE} and \code{NA} in a

@@ -17,7 +17,10 @@ A tibble with the columns \code{pro_cat}, \code{n_patients},
 \code{ci_upper_share}, \code{pooled_operations}, \code{ci_lower_operations}, and
 \code{ci_upper_operations}; and, for each measure and suffixed \verb{_share} or
 \verb{_operations}, the effective number its flag tests
-(\code{effective_value_share}, \code{effective_value_operations}), the degrees of
+(\code{effective_value_share}, \code{effective_value_operations}), the divisor that
+figure rests on (\code{design_effect_share}, \code{design_effect_operations}, \code{NA}
+where the measure carries no figure, 1 where a divisor of 1 stands behind
+it - the dataset's own share counted once or no effect estimable), the degrees of
 freedom behind its interval (\code{ci_df_share}, \code{ci_df_operations}, \code{NA} where
 no design effect lies behind it), whether it prints none
 (\code{no_interval_share}, \code{no_interval_operations}), and the §13.1.2 flags

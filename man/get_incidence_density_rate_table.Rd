@@ -32,6 +32,9 @@ cultures whose infectious agent the infectious-agent list cannot classify,
 \code{NA} on the other rows; and the wired figure for the chosen clustering -
 \code{pooled}, the density per 1000 patient-days; its exact interval \code{ci_lower}
 and \code{ci_upper}, \code{NA} with \code{no_interval} TRUE where the figure carries none;
+\code{design_effect}, the divisor the row's figure rests on (\code{NA}
+where the row carries no figure, 1 where a divisor of 1 stands behind the
+figure - a dataset's own count taken once or no effect estimable);
 \code{effective_value}, the infections divided by the row's design effect, the
 quantity the flags test; \code{ci_df}; and the flags \code{sparse_data} and \code{df_low},
 with \code{few_patients} and \code{n_contributing_patients} only meaningful in a

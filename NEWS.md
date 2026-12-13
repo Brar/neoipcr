@@ -14,6 +14,16 @@ section above it for the next changes.
 
 # neoipcr (development version)
 
+* Every figure the wired cluster-interval tables carry now stands beside the
+  design effect behind it, in a new `design_effect` column (and a
+  `design_effect_share` or `design_effect_operations` column beside the
+  share and operations figures, `tested_design_effect` beside the
+  benchmark's tested figures). The column holds the divisor of the
+  effective value, so multiplying `effective_value` by `design_effect`
+  recovers the raw count or denominator, row by row: it is `NA` wherever
+  the effective value is `NA`, 1 where a divisor of 1 stands behind the
+  figure — a not-estimable reference, a cluster counted once, or a repaired
+  zero-event row — and a Kish fallback holds the fallback's own divisor.
 * The upper bound of a gestational-age range now filters as the day count it is,
   even for an absurd week: the completed week is multiplied by seven in double,
   whose day count never overflows to the `NA` that integer arithmetic produced

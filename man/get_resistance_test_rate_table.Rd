@@ -25,7 +25,8 @@ with the levels above; \code{cond}, the row, a factor with the levels
 \code{"routine"}, \code{"if_3gcr"}, and \code{"if_3gcr&car"}; \code{n}, the detections with a
 result; \code{total}, the detections the row holds; \code{pooled}, their wired
 share in percent, \code{NA} without a detection; its exact Clopper-Pearson
-interval \code{ci_lower} and \code{ci_upper}, \code{effective_value}, \code{ci_df}, and the
+interval \code{ci_lower} and \code{ci_upper}, \code{design_effect}, \code{effective_value},
+\code{ci_df}, and the
 flags \code{no_interval}, \code{sparse_data}, and \code{df_low}, with \code{few_patients}
 and \code{n_contributing_patients} only meaningful in a department's own
 table; and with \code{include_quartiles} the departments' quartiles \code{q1},

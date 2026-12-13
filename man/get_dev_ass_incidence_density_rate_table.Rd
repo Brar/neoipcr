@@ -29,7 +29,8 @@ A table containing device associated incidence density rates of the
 infections with device associated risks: \code{n}, the device-associated
 infections counted, and the wired figure for the row's role - \code{pooled},
 the infections per 1000 device-days, its exact interval \code{ci_lower} and
-\code{ci_upper}, \code{effective_value}, \code{ci_df}, and the flags \code{no_interval},
+\code{ci_upper}, \code{design_effect}, \code{effective_value}, \code{ci_df}, and the flags
+\code{no_interval},
 \code{sparse_data}, and \code{df_low}, with \code{few_patients} and
 \code{n_contributing_patients} only
 meaningful in a department's own table - \code{FALSE} and \code{NA} in a

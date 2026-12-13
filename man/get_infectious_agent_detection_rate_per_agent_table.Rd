@@ -38,7 +38,8 @@ that keep it; \code{parent_id}, the \code{node_id} of the row's parent, \code{NA
 top-level row; \code{group}, the row's label; \code{n}, the infectious agents (the
 Total) or the infections (every other row) counted; \code{total}, the
 denominator; \code{pooled}, the wired rate per 100, \code{NA} without a denominator;
-its exact interval \code{ci_lower} and \code{ci_upper}, \code{effective_value}, \code{ci_df},
+its exact interval \code{ci_lower} and \code{ci_upper}, \code{design_effect},
+\code{effective_value}, \code{ci_df},
 and the flags \code{no_interval}, \code{sparse_data}, and \code{df_low}, with
 \code{few_patients} and \code{n_contributing_patients} only meaningful in a
 department's own table;

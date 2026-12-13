@@ -528,7 +528,10 @@ usage_density_access_share_level <- "access_share"
 #'  where the figure carries none - there a reference's pooled 0 and pooled
 #'  share of 100 per cent stand without bounds, which leave no variance to
 #'  estimate a design effect from, while a department's own row keeps its
-#'  interval; `effective_value`, the days divided by the row's design effect,
+#'  interval; `design_effect`, the divisor the row's figure rests on (`NA`
+#'  where the row carries no figure, 1 where a divisor of 1 stands behind the
+#'  figure - a dataset's own count taken once or no effect estimable); `effective_value`, the days divided by the
+#'  row's design effect,
 #'  the quantity the flags test; `ci_df`; and the flags `sparse_data` and
 #'  `df_low`, and `few_patients` and `n_contributing_patients`, which are
 #'  only meaningful in a department's own table - `FALSE` and `NA` in a
@@ -691,7 +694,7 @@ get_usage_density_rate_table <- function(
           # wired engine's, already on the frame, and a same-named column
           # here would only suffix both.
           dplyr::select(-c(
-            "n", "total", "pooled", "ci_lower", "ci_upper",
+            "n", "total", "pooled", "ci_lower", "ci_upper", "design_effect",
             "effective_value", "ci_df", "no_interval", "sparse_data",
             "df_low", "few_patients", "n_contributing_patients")),
         by = "factor")
@@ -779,7 +782,9 @@ patients_exposed_factor_levels <- stringr::str_remove(
 #' @inheritParams get_usage_density_rate_table
 #' @returns A table with `factor`, `measure`, the row's count `n`, its
 #'  pooled figure `pooled` with its interval `ci_lower` and `ci_upper` and the
-#'  engine's columns of §13.1.4 beside them. In a reference table a share's
+#'  engine's columns of §13.1.4 beside them, `design_effect` among them - the
+#'  divisor each measure's effective value rests on, `NA` where it carries no
+#'  figure. In a reference table a share's
 #'  interval is the exact Clopper-Pearson interval on the effective
 #'  denominator, the patients' clustering across the departments (§13.1.2)
 #'  dividing the counts before it is taken, and it prints no interval where the
@@ -876,6 +881,7 @@ get_patients_exposed_table <- function(
   figure_ptype <- tibble::tibble(
     factor = character(), measure = character(), n = integer(),
     pooled = numeric(), ci_lower = numeric(), ci_upper = numeric(),
+    design_effect = numeric(),
     effective_value = numeric(), ci_df = numeric(), no_interval = logical(),
     sparse_data = logical(), df_low = logical(), few_patients = logical(),
     n_contributing_patients = integer())
@@ -920,6 +926,7 @@ get_patients_exposed_table <- function(
         measure = "patients_exposed", n = n_exposed,
         pooled = if (n_patients > 0L) n_exposed / n_patients * 100 else NA_real_,
         ci_lower = unname(ci[1]), ci_upper = unname(ci[2]),
+        design_effect = if (n_patients > 0L) divide else NA_real_,
         effective_value = ref_effective, ci_df = effect$df,
         no_interval = no_interval, sparse_data = share_flags$sparse_data,
         df_low = share_flags$df_low, few_patients = FALSE,
@@ -930,7 +937,9 @@ get_patients_exposed_table <- function(
       # its effective denominator (§13.1.2, the rule at `.figure_flags()`).
       share <- tibble::tibble(
         measure = "patients_exposed", n = n_exposed, pooled = NA_real_,
-        ci_lower = NA_real_, ci_upper = NA_real_, effective_value = NA_real_,
+        ci_lower = NA_real_, ci_upper = NA_real_,
+        design_effect = NA_real_,
+        effective_value = NA_real_,
         ci_df = NA_real_, no_interval = TRUE, sparse_data = TRUE,
         df_low = FALSE, few_patients = FALSE,
         n_contributing_patients = 0L)
@@ -943,7 +952,9 @@ get_patients_exposed_table <- function(
       share <- tibble::tibble(
         measure = "patients_exposed", n = n_exposed,
         pooled = n_exposed / n_patients * 100,
-        ci_lower = ci$lower, ci_upper = ci$upper, effective_value = n_patients,
+        ci_lower = ci$lower, ci_upper = ci$upper,
+        design_effect = 1,
+        effective_value = n_patients,
         ci_df = NA_real_, no_interval = FALSE,
         sparse_data = share_flags$sparse_data, df_low = share_flags$df_low,
         few_patients = share_flags$few_patients,
@@ -974,6 +985,7 @@ get_patients_exposed_table <- function(
       mean_days <- tibble::tibble(
         measure = "mean_days", n = days, pooled = pooled_mean,
         ci_lower = NA_real_, ci_upper = NA_real_,
+        design_effect = mean_divide,
         effective_value = mean_effective, ci_df = mean_effect$df,
         no_interval = TRUE, sparse_data = mean_flags$sparse_data,
         df_low = mean_flags$df_low, few_patients = mean_flags$few_patients,
@@ -985,6 +997,7 @@ get_patients_exposed_table <- function(
       mean_days <- tibble::tibble(
         measure = "mean_days", n = days, pooled = pooled_mean,
         ci_lower = NA_real_, ci_upper = NA_real_,
+        design_effect = 1,
         effective_value = n_exposed, ci_df = NA_real_, no_interval = TRUE,
         sparse_data = mean_flags$sparse_data, df_low = mean_flags$df_low,
         few_patients = mean_flags$few_patients,
@@ -1311,6 +1324,7 @@ get_patients_exposed_table <- function(
         # row carries no figure, flagged, and no contributing patients.
         return(tibble::tibble(
           ci_lower_share = NA_real_, ci_upper_share = NA_real_,
+          design_effect_share = NA_real_,
           effective_value_share = NA_real_, ci_df_share = NA_real_,
           no_interval_share = TRUE, sparse_data_share = TRUE,
           df_low_share = FALSE, few_patients_share = !reference,
@@ -1325,6 +1339,7 @@ get_patients_exposed_table <- function(
                                threshold = thr)
         return(tibble::tibble(
           ci_lower_share = ci$lower, ci_upper_share = ci$upper,
+          design_effect_share = 1,
           effective_value_share = n_any_antibiotic, ci_df_share = NA_real_,
           no_interval_share = FALSE, sparse_data_share = flags$sparse_data,
           df_low_share = flags$df_low, few_patients_share = flags$few_patients,
@@ -1337,6 +1352,7 @@ get_patients_exposed_table <- function(
                                threshold = thr)
         return(tibble::tibble(
           ci_lower_share = NA_real_, ci_upper_share = NA_real_,
+          design_effect_share = 1,
           effective_value_share = n_any_antibiotic, ci_df_share = NA_real_,
           no_interval_share = TRUE, sparse_data_share = flags$sparse_data,
           df_low_share = flags$df_low, few_patients_share = flags$few_patients,
@@ -1350,6 +1366,7 @@ get_patients_exposed_table <- function(
                              threshold = thr)
       tibble::tibble(
         ci_lower_share = ci$lower, ci_upper_share = ci$upper,
+        design_effect_share = share_effect,
         effective_value_share = n_any_antibiotic / share_effect,
         ci_df_share = share_df, no_interval_share = FALSE,
         sparse_data_share = flags$sparse_data, df_low_share = flags$df_low,
@@ -1359,6 +1376,7 @@ get_patients_exposed_table <- function(
     purrr::list_rbind(
       ptype = tibble::tibble(
         ci_lower_share = numeric(), ci_upper_share = numeric(),
+        design_effect_share = numeric(),
         effective_value_share = numeric(), ci_df_share = numeric(),
         no_interval_share = logical(), sparse_data_share = logical(),
         df_low_share = logical(), few_patients_share = logical(),
@@ -1471,6 +1489,9 @@ get_patients_exposed_table <- function(
 #'  both standing on Kish's effective number of the dataset's patients;
 #'  both editions leave the bounds empty where a substance's days exceed
 #'  the patient-days, and where the pooled patient-days are 0;
+#'  `design_effect`, the divisor the row's figure rests on (`NA`
+#'  where the row carries no figure, 1 where a divisor of 1 stands behind the
+#'  figure - a dataset's own count taken once or no effect estimable);
 #'  `effective_value`, the days divided by the row's design effect, the
 #'  quantity the flags test; `ci_df`; and the flags `sparse_data` and
 #'  `df_low`, and `few_patients` and `n_contributing_patients`, which are
@@ -1484,7 +1505,11 @@ get_patients_exposed_table <- function(
 #'  on the counts divided by the CR2 design effect of the patients
 #'  clustering in the departments in a reference's, empty there wherever
 #'  that effect is not estimable. Beside the interval the share carries the
-#'  engine's measures under the same suffix - `effective_value_share`, the
+#'  engine's measures under the same suffix - `design_effect_share`, the
+#'  divisor the share's figure rests on (`NA` where it carries no figure, 1
+#'  where a divisor of 1 stands behind it - the dataset's own share counted
+#'  once or no effect estimable),
+#'  `effective_value_share`, the
 #'  patients given any antibiotic over the design effect the interval takes
 #'  (the effective denominator its sparse flag tests, that count itself at the
 #'  own edition's effect of 1), `ci_df_share`, and the flags
@@ -1644,7 +1669,7 @@ get_antibiotic_utilization_table <- function(
   # entering count stand only where the quartiles are asked for, as the
   # rate quartiles beside them do.
   share_columns <- c("n_receiving", "n_any_antibiotic", "pooled_share",
-    "ci_lower_share", "ci_upper_share",
+    "ci_lower_share", "ci_upper_share", "design_effect_share",
     "effective_value_share", "ci_df_share", "no_interval_share",
     "sparse_data_share", "df_low_share", "few_patients_share",
     "n_contributing_patients_share",
@@ -1716,7 +1741,7 @@ get_antibiotic_utilization_table <- function(
           # wired engine's, already on the frame, and a same-named column
           # here would only suffix both.
           dplyr::select(-c(
-            "n", "total", "pooled", "ci_lower", "ci_upper",
+            "n", "total", "pooled", "ci_lower", "ci_upper", "design_effect",
             "effective_value", "ci_df", "no_interval", "sparse_data",
             "df_low", "few_patients", "n_contributing_patients")),
         by = "row_id", na_matches = "na")
@@ -1726,7 +1751,8 @@ get_antibiotic_utilization_table <- function(
   r |>
     dplyr::arrange(.data$atc5_group, .data$row_type, .data$row_id) |>
     dplyr::select("row_id", "atc5_group", "row_type", "display_name", "aware",
-                  "n", "pooled", "ci_lower", "ci_upper", "effective_value",
+                  "n", "pooled", "ci_lower", "ci_upper", "design_effect",
+                  "effective_value",
                   "ci_df", "no_interval", "sparse_data", "df_low",
                   "few_patients", "n_contributing_patients",
                   tidyselect::any_of(c(share_columns, "q1", "q2", "q3",
@@ -1937,6 +1963,7 @@ get_antibiotic_utilization_table <- function(
         threshold = thr)
       tibble::tibble(
         ci_lower_share = ci_lower, ci_upper_share = ci_upper,
+        design_effect_share = if (n_pat == 0L) NA_real_ else divide,
         no_interval_share = no_interval,
         effective_value_share = effective_value,
         ci_df_share = if (reference) df else NA_real_,
@@ -1963,6 +1990,7 @@ get_antibiotic_utilization_table <- function(
       if (n_op == 0L)
         return(tibble::tibble(
           ci_lower_operations = NA_real_, ci_upper_operations = NA_real_,
+          design_effect_operations = NA_real_,
           no_interval_operations = TRUE,
           effective_value_operations = NA_real_,
           ci_df_operations = NA_real_,
@@ -1985,6 +2013,7 @@ get_antibiotic_utilization_table <- function(
                                  threshold = thr)
           return(tibble::tibble(
             ci_lower_operations = NA_real_, ci_upper_operations = NA_real_,
+            design_effect_operations = 1,
             no_interval_operations = TRUE,
             effective_value_operations = as.numeric(n_ops),
             ci_df_operations = effect_df,
@@ -2024,6 +2053,7 @@ get_antibiotic_utilization_table <- function(
         threshold = thr)
       tibble::tibble(
         ci_lower_operations = ci$lower, ci_upper_operations = ci$upper,
+        design_effect_operations = d,
         no_interval_operations = FALSE,
         effective_value_operations = effective_value,
         ci_df_operations = ci_df,
@@ -2137,7 +2167,10 @@ get_antibiotic_utilization_table <- function(
 #'  `ci_upper_share`, `pooled_operations`, `ci_lower_operations`, and
 #'  `ci_upper_operations`; and, for each measure and suffixed `_share` or
 #'  `_operations`, the effective number its flag tests
-#'  (`effective_value_share`, `effective_value_operations`), the degrees of
+#'  (`effective_value_share`, `effective_value_operations`), the divisor that
+#'  figure rests on (`design_effect_share`, `design_effect_operations`, `NA`
+#'  where the measure carries no figure, 1 where a divisor of 1 stands behind
+#'  it - the dataset's own share counted once or no effect estimable), the degrees of
 #'  freedom behind its interval (`ci_df_share`, `ci_df_operations`, `NA` where
 #'  no design effect lies behind it), whether it prints none
 #'  (`no_interval_share`, `no_interval_operations`), and the §13.1.2 flags
@@ -2193,7 +2226,10 @@ get_surgery_rate_table <- function(x, use_cache = TRUE) {
 #'  flag and effective-number columns of both - the pooled figure's degrees of
 #'  freedom (`ci_df_share`, `ci_df_operations`, `NA` where no design effect lies
 #'  behind it), its effective number (`effective_value_share`,
-#'  `effective_value_operations`), whether it prints no interval, and the flags
+#'  `effective_value_operations`) and the divisor each of those figures rests
+#'  on (`design_effect_share`, `design_effect_operations`, `NA` where the
+#'  measure carries no figure, 1 where a divisor of 1 stands behind it - the
+#'  dataset's own share counted once or no effect estimable), whether it prints no interval, and the flags
 #'  `sparse_data`, `df_low`, `few_patients` (never for a reference), and
 #'  `n_contributing_patients` (which a pooled figure does not store) - and, per
 #'  measure, the departments' quartiles `q1_share` to `q3_share` and
@@ -2329,6 +2365,9 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
 #'  `NA` on the other rows; and the wired figure for the chosen clustering -
 #'  `pooled`, the density per 1000 patient-days; its exact interval `ci_lower`
 #'  and `ci_upper`, `NA` with `no_interval` TRUE where the figure carries none;
+#'  `design_effect`, the divisor the row's figure rests on (`NA`
+#'  where the row carries no figure, 1 where a divisor of 1 stands behind the
+#'  figure - a dataset's own count taken once or no effect estimable);
 #'  `effective_value`, the infections divided by the row's design effect, the
 #'  quantity the flags test; `ci_df`; and the flags `sparse_data` and `df_low`,
 #'  with `few_patients` and `n_contributing_patients` only meaningful in a
@@ -2437,7 +2476,8 @@ get_incidence_density_rate_table <- function(
 #'  infections with device associated risks: `n`, the device-associated
 #'  infections counted, and the wired figure for the row's role - `pooled`,
 #'  the infections per 1000 device-days, its exact interval `ci_lower` and
-#'  `ci_upper`, `effective_value`, `ci_df`, and the flags `no_interval`,
+#'  `ci_upper`, `design_effect`, `effective_value`, `ci_df`, and the flags
+#'  `no_interval`,
 #'  `sparse_data`, and `df_low`, with `few_patients` and
 #'  `n_contributing_patients` only
 #'  meaningful in a department's own table - `FALSE` and `NA` in a
@@ -2545,7 +2585,7 @@ get_dev_ass_incidence_density_rate_table <- function(
           # wired engine's, already on the frame, and a same-named column
           # here would only suffix both.
           dplyr::select(-c(
-            "n", "total", "pooled", "ci_lower", "ci_upper",
+            "n", "total", "pooled", "ci_lower", "ci_upper", "design_effect",
             "effective_value", "ci_df", "no_interval", "sparse_data",
             "df_low", "few_patients", "n_contributing_patients")),
         by = "dev")
@@ -2759,7 +2799,8 @@ get_cumulative_incidence_table <- function(
 #'  * the positive share: `n`, the positive infections; `tested`, its
 #'    denominator, the tested infections, every episode for `"bsi"`;
 #'    `pooled`, the wired share, `NA` without a denominator; its exact
-#'    Clopper-Pearson interval `ci_lower` and `ci_upper`, `effective_value`,
+#'    Clopper-Pearson interval `ci_lower` and `ci_upper`, `design_effect`,
+#'    `effective_value`,
 #'    `ci_df`, and the flags `no_interval`, `sparse_data`, and `df_low`,
 #'    with `few_patients` and `n_contributing_patients` only meaningful in a
 #'    department's own table; and with `include_quartiles` the departments'
@@ -2827,13 +2868,14 @@ get_infectious_agent_detection_rate_per_inf_type_table <- function(
       inf = factor(.data$event_type_key, levels = types),
       total = dplyr::coalesce(.data$total, 0L)) |>
     dplyr::select(tidyselect::any_of(c(
-      "inf", "n", "tested", "pooled", "ci_lower", "ci_upper",
+      "inf", "n", "tested", "pooled", "ci_lower", "ci_upper", "design_effect",
       "effective_value", "ci_df", "no_interval", "sparse_data", "df_low",
       "few_patients", "n_contributing_patients",
       department_quartile_cols, "total", "tested_pooled", "tested_ci_lower",
       "tested_ci_upper",
       paste0("tested_",
-             c("effective_value", "ci_df", "no_interval", "sparse_data",
+             c("design_effect", "effective_value", "ci_df", "no_interval",
+               "sparse_data",
                "df_low", "few_patients", "n_contributing_patients")),
       paste0("tested_", department_quartile_cols)))) |>
     add_class("neoipcr_tbl_iadrpit")
@@ -2914,7 +2956,8 @@ get_infectious_agent_detection_rate_per_inf_type_table <- function(
 #'  top-level row; `group`, the row's label; `n`, the infectious agents (the
 #'  Total) or the infections (every other row) counted; `total`, the
 #'  denominator; `pooled`, the wired rate per 100, `NA` without a denominator;
-#'  its exact interval `ci_lower` and `ci_upper`, `effective_value`, `ci_df`,
+#'  its exact interval `ci_lower` and `ci_upper`, `design_effect`,
+#'  `effective_value`, `ci_df`,
 #'  and the flags `no_interval`, `sparse_data`, and `df_low`, with
 #'  `few_patients` and `n_contributing_patients` only meaningful in a
 #'  department's own table;
@@ -3088,7 +3131,8 @@ infectious_agent_detection_table_names <- c(
 #'  top-level row; `group`, the row's label; `n`, the infections counted;
 #'  `total`, the patient-days; `pooled`, the wired density per 1000
 #'  patient-days, `NA` without patient-days; its exact gamma interval
-#'  `ci_lower` and `ci_upper`, `effective_value`, `ci_df`, and the flags
+#'  `ci_lower` and `ci_upper`, `design_effect`, `effective_value`, `ci_df`,
+#'  and the flags
 #'  `no_interval`, `sparse_data`, and `df_low`, with `few_patients` and
 #'  `n_contributing_patients` only meaningful in a department's own table;
 #'  with `include_quartiles`, the departments' quartiles `q1`, `q2`, and `q3`,
@@ -3413,7 +3457,8 @@ abr_infection_rate_table_names <- c(
 #'  infections with a resistant infectious agent; `total`, those with a
 #'  result; `pooled`, the wired rate in percent, `NA` without a result; its
 #'  exact Clopper-Pearson interval `ci_lower` and `ci_upper`,
-#'  `effective_value`, `ci_df`, and the flags `no_interval`, `sparse_data`,
+#'  `design_effect`, `effective_value`, `ci_df`, and the flags
+#'  `no_interval`, `sparse_data`,
 #'  and `df_low`, with `few_patients` and `n_contributing_patients` only
 #'  meaningful in a department's own table; with `include_quartiles`, the departments'
 #'  quartiles `q1`, `q2`, and `q3`, their order-statistic intervals
@@ -3551,7 +3596,8 @@ infectious_agent_resistance_rate_table_names <- c(
 #'  `"routine"`, `"if_3gcr"`, and `"if_3gcr&car"`; `n`, the detections with a
 #'  result; `total`, the detections the row holds; `pooled`, their wired
 #'  share in percent, `NA` without a detection; its exact Clopper-Pearson
-#'  interval `ci_lower` and `ci_upper`, `effective_value`, `ci_df`, and the
+#'  interval `ci_lower` and `ci_upper`, `design_effect`, `effective_value`,
+#'  `ci_df`, and the
 #'  flags `no_interval`, `sparse_data`, and `df_low`, with `few_patients`
 #'  and `n_contributing_patients` only meaningful in a department's own
 #'  table; and with `include_quartiles` the departments' quartiles `q1`,
@@ -3624,7 +3670,8 @@ get_resistance_test_rate_table <- function(
 #'  Clopper-Pearson interval `ci_lower` and `ci_upper` (a pooled share that
 #'  reaches its whole stores no limits and says so with `no_interval`, while
 #'  a department's own full share keeps its limits),
-#'  `effective_value`, `ci_df`, and the flags `no_interval`, `sparse_data`
+#'  `design_effect`, `effective_value`, `ci_df`, and the flags
+#'  `no_interval`, `sparse_data`
 #'  and `df_low`,
 #'  with `few_patients` and `n_contributing_patients` only meaningful in a
 #'  department's own table; with `include_quartiles` the quartiles of the
@@ -3719,7 +3766,7 @@ get_secondary_bsi_rate_table <- function(
           # wired engine's, already on the frame, and a same-named column
           # here would only suffix both.
           dplyr::select(-c(
-            "n", "total", "pooled", "ci_lower", "ci_upper",
+            "n", "total", "pooled", "ci_lower", "ci_upper", "design_effect",
             "effective_value", "ci_df", "no_interval", "sparse_data",
             "df_low", "few_patients", "n_contributing_patients")),
         by = "event_type_key")
