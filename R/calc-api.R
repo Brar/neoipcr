@@ -776,8 +776,10 @@ get_benchmark_data <- function(...) {
     # frame — one computed before the marks were set — is blanked by the
     # blanking above, which reads the slot at the carry; the masking and the
     # check over the merged tables below reach this carried frame under the
-    # dataset's name as a guard against a miss of that blanking, not as the
-    # handler of a stale frame.
+    # dataset's name as a guard against a miss of that blanking only, not as the
+    # handler of a stale frame. The row-to-entry mapping itself rests on
+    # `.contributors_row_of`, which no pass here checks — the per-row carry test
+    # pins it.
     contributors <- ds[["table_contributors"]]
     if (!is.null(contributors) && nrow(contributors) > 0L)
       output$table_contributors[[ds_name]] <- contributors
@@ -3031,8 +3033,11 @@ withheld_is_withheld <- function(index, table, part = "",
 # of the table for a whole-table mark, and the entry each data row the coordinate
 # matches names for a row mark. `NULL` when the mark names a single figure (`part`,
 # which withholds no whole row), the dataset carries no contributors slot, or the
-# table is the slot itself. The blanking and the check share it, so they agree on
-# exactly which entries a withheld row carries its mark to.
+# table is the slot itself. The blanking and the check both resolve the entries
+# through this one route, so they never name different ones — which keeps a mark
+# from being checked against other entries than it blanks, but also means neither
+# can tell a right entry from a wrong one: a wrong `.contributors_row_of` moves
+# both together. The per-row carry test is what pins that mapping.
 .contributors_rows_marked <- function(ds, table, part, keys) {
   if (part != "" || identical(table, "table_contributors"))
     return(NULL)
@@ -3184,7 +3189,7 @@ withheld_is_withheld <- function(index, table, part = "",
           c(gettextf(
               "The withheld coordinate of %s leaves its contributors entry holding a number.",
               paste0("`", cell$table, "`")),
-            "i" = gettext("A whole-row or whole-table mark reaches the dataset's `table_contributors` entries; drop the stale coordinate, or withhold the row and its entry together with `withhold_cells()`.")),
+            "i" = gettext("A whole-row or whole-table mark reaches the dataset's `table_contributors` entries; drop the stale coordinate from the dataset's `withheld` index, or recalculate the dataset.")),
           class = "neoipcr_withheld_value", call = call)
     }
   }

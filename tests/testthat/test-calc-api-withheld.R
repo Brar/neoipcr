@@ -1244,6 +1244,31 @@ test_that("the stale withheld mark's refusal names a repair that works", {
   expect_false(grepl("Blank the cell with `withhold_cells()`", advice, fixed = TRUE))
   expect_true(grepl("recalculate", advice, fixed = TRUE) ||
                 grepl("drop", advice, fixed = TRUE))
+  # The carried (contributors) refusal advises the same way. On the dataset that
+  # raises it the row's data cell is already blank, so the circular advice to
+  # withhold the row and its entry with `withhold_cells()` would check that same
+  # dataset and raise the refusal again — the repair must name dropping the
+  # coordinate or recalculating, never re-running `withhold_cells()`.
+  dev <- "dev_ass_incidence_density_rate_table"
+  good <- calculate_reference_data(make_two_department_patient_ds(), use_cache = FALSE)
+  # Recreate the stale index faithfully: the withheld entry holds the counts the
+  # same entry held before the mark, so no fixture number is hard-coded.
+  gi <- which(good$table_contributors$table == dev & good$table_contributors$row == "cvc")
+  keep <- unlist(good$table_contributors[gi, c("n_departments", "n_patients")])
+  expect_true(all(!is.na(keep)))
+  bad <- withhold_cells(good, dev, keys = c(dev = "cvc"))
+  bi <- which(bad$table_contributors$table == dev & bad$table_contributors$row == "cvc")
+  # The mark alone blanks the entry; only a stale index that outlived the
+  # blanking leaves it holding a number, which the two lines below recreate.
+  expect_true(all(is.na(bad$table_contributors$n_departments[bi])))
+  bad$table_contributors$n_departments[bi] <- keep[[1]]
+  bad$table_contributors$n_patients[bi] <- keep[[2]]
+  carried <- expect_error(
+    neoipcr:::check_neoipcr_rep_ds(bad), class = "neoipcr_withheld_value")
+  carried_advice <- conditionMessage(carried)
+  expect_false(grepl("withhold_cells()", carried_advice, fixed = TRUE))
+  expect_true(grepl("recalculate", carried_advice, fixed = TRUE) ||
+                grepl("drop", carried_advice, fixed = TRUE))
 })
 
 test_that("a damaged withheld index is refused, not read as marking nothing", {

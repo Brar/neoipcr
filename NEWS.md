@@ -37,11 +37,19 @@ section above it for the next changes.
   detections, the usage table's Access-share row over the substance-days or its
   patient-day rows over the day contributors its own entry joins with the
   patients holding substance-days, or a density row of §13.8.5 over its
-  leave-out — carries those fewer. The slot names no
+  leave-out — carries those fewer. A usage patient-day row, the
+  table's mixed-denominator case with no single whole denominator, counts no
+  contributors (`0` departments and `0` patients) where the denominator it
+  divides is blank — the pooled patient-days, or the day column of its own
+  device, no patient of the pooled departments having had it. The slot names no
   department and neither number lists departments or patients; a
   `withhold_cells()` coordinate blanks an entry's whole pair or, with part
   `n_patients`, the number of patients alone, so a report can state its
-  departments while withholding its patients. No benchmark joins the counts
+  departments while withholding its patients. A whole-row or whole-table mark of
+  a pooled table carries to its contributors entries beside the row's figures, so
+  a withheld row never leaves its entry standing, and a mark that leaves one
+  holding a number is refused (`neoipcr_withheld_value`). No benchmark joins the
+  counts
   into a compared table; `get_benchmark_data()` carries the reference's frame
   unjoined under its name, withheld marks included, and now refuses a dataset
   passed without a name where it carries a withheld index or these

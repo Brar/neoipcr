@@ -101,8 +101,14 @@ test_that("the per-row entries of the shared-frame tables carry the counted numb
                  "infectious_agent_resistance_rate_ontology_table")) {
     res <- contrib[contrib$table == slot, ]
     whole_patients <- res$n_patients[is.na(res$row)]
+    whole_departments <- res$n_departments[is.na(res$row)]
     node <- res[!is.na(res$row), ]
     expect_true(nrow(node) > 0L, info = slot)
+    # No node pools over more than the whole table it divides, so a node row may
+    # not exceed the whole in either count; the `<=` checks reject an over-counting
+    # node row, and the `any(<)` below keeps at least one node strictly below it.
+    expect_true(all(node$n_patients <= whole_patients), info = slot)
+    expect_true(all(node$n_departments <= whole_departments), info = slot)
     expect_true(any(node$n_patients < whole_patients), info = slot)
   }
 })
@@ -117,7 +123,10 @@ test_that("a coordinate naming part of a row's key blanks every row it matches",
   # more than one entry.
   tbl <- "resistance_test_rate_table"
   cols <- c("n_departments", "n_patients")
-  ref <- calculate_reference_data(make_resistance_calc_test_ds(), use_cache = FALSE)
+  # The fixture's findings hold a code the list lacks.
+  expect_warning(
+    ref <- calculate_reference_data(make_resistance_calc_test_ds(), use_cache = FALSE),
+    class = "neoipcr_unknown_infectious_agent_code")
   keyed_of <- function(x) {
     e <- x$table_contributors
     e[e$table == tbl & !is.na(e$row), ]
@@ -1122,4 +1131,143 @@ test_that("the completeness and per-infection-type rows count their patients, no
   expect_identical(c(inf$n_departments, inf$n_patients), c(2L, 3L))
   expect_gt(compl$n_patients, compl$n_departments)
   expect_gt(inf$n_patients, inf$n_departments)
+})
+
+# The entry a row of pooled table `slot` names in `table_contributors`, read off
+# §13.1.6's own key vocabulary: the row-id column, the token a blank row id takes,
+# and whether the resistance category rides beside it. Stated here apart from
+# `.contributors_row_of`, so a withheld row whose map reads the wrong column or
+# drops a token cannot agree with this and leave its entry standing unnoticed.
+.contrib_key_of_test <- function(slot, r) {
+  row_col <- switch(slot,
+    incidence_density_rate_table = "inf",
+    infectious_agent_detection_rate_per_inf_type_table = "inf",
+    usage_density_rate_table = "factor",
+    patients_exposed_table = "factor",
+    surgery_rate_table = "pro_cat",
+    dev_ass_incidence_density_rate_table = "dev",
+    secondary_bsi_rate_table = "event_type_key",
+    resistance_test_rate_table = "cond",
+    infectious_agent_detection_rate_per_agent_table = "node_id",
+    infectious_agent_detection_rate_per_agent_ontology_table = "node_id",
+    abr_infection_rate_table = "node_id",
+    abr_infection_rate_ontology_table = "node_id",
+    infectious_agent_resistance_rate_table = "node_id",
+    infectious_agent_resistance_rate_ontology_table = "node_id",
+    antibiotic_utilization_table = "row_id",
+    stop(".contrib_key_of_test: no row column stated for ", slot))
+  na_row <- switch(slot,
+    infectious_agent_detection_rate_per_agent_table = "Total",
+    infectious_agent_detection_rate_per_agent_ontology_table = "Total",
+    abr_infection_rate_table = "Total",
+    abr_infection_rate_ontology_table = "Total",
+    infectious_agent_resistance_rate_table = "Total",
+    infectious_agent_resistance_rate_ontology_table = "Total",
+    antibiotic_utilization_table = "no_atc_group",
+    NA_character_)
+  carries_abr <- slot %in% c(
+    "resistance_test_rate_table",
+    "abr_infection_rate_table", "abr_infection_rate_ontology_table",
+    "infectious_agent_resistance_rate_table",
+    "infectious_agent_resistance_rate_ontology_table")
+  v <- r[[row_col]]
+  row <- if (is.na(v)) na_row else as.character(v)
+  abr <- if (carries_abr) as.character(r[["abr"]]) else NA_character_
+  list(row = row, abr = abr, blank = is.na(v))
+}
+
+test_that("a withheld row carries to the entry its own row names, in every pooled table", {
+  # `.contributors_rows_marked()` resolves the entry through the same helper the
+  # backstop check uses, so a table the map omits or maps to the wrong column is
+  # left standing by both and no benchmark mask catches it. This pins each table
+  # of `.contributors_row_of` against the key vocabulary §13.1.6 states, deriving
+  # the expected entry independently of the map (`.contrib_key_of_test`). For each
+  # table it withholds one ordinary data row — whose own entry blanks while its
+  # siblings and the whole-table entry stand — pinning the row-id column and, for
+  # the `abr` tables, the resistance category paired beside it; and where the table
+  # has a blank row id standing for a token (a per-agent total, a codeless
+  # antibiotic row), it withholds that row too, pinning the token substitution. A
+  # map that reads `cond` without `abr`, or the antibiotic codeless row without its
+  # `no_atc_group` token, matches no keyed entry and leaves the target standing.
+  ref <- calculate_reference_data(make_calc_test_ds(), use_cache = FALSE)
+  cc <- ref$table_contributors
+  cols <- c("n_departments", "n_patients")
+  held <- function(e) !any(is.na(unlist(e[cols])))
+  key_str <- function(e) paste(e$table, e$abr, e$row, sep = "\t")
+  entry_of <- function(tbl, key) {
+    hit_row <- if (is.na(key$row)) is.na(cc$row) else !is.na(cc$row) & cc$row == key$row
+    hit_abr <- if (is.na(key$abr)) is.na(cc$abr) else !is.na(cc$abr) & cc$abr == key$abr
+    cc[cc$table == tbl & hit_row & hit_abr, ]
+  }
+  # Withhold the data row `target` of `slot` whole: its own entry blanks, every
+  # keyed entry that held numbers before still does (the target apart), and the
+  # whole-table entry stands.
+  check_target <- function(slot, tbl, target) {
+    keys_cols <- neoipcr:::.withheld_slot_keys(slot)
+    key <- .contrib_key_of_test(slot, tbl[target, , drop = FALSE])
+    tgt_str <- key_str(list(table = slot, abr = key$abr, row = key$row))
+    keyed_before <- cc[cc$table == slot & !is.na(cc$row), ]
+    held_str <- key_str(keyed_before[vapply(seq_len(nrow(keyed_before)),
+      function(j) held(keyed_before[j, ]), logical(1)), ])
+    # A sibling that held numbers must survive, or a whole-table blanking would
+    # pass for a per-row carry.
+    expect_true(length(setdiff(held_str, tgt_str)) > 0L, info = slot)
+    keys <- vapply(keys_cols,
+      function(cn) as.character(tbl[[cn]][target]), character(1))
+    after <- withhold_cells(ref, slot, keys = keys)$table_contributors
+    keyed_after <- after[after$table == slot & !is.na(after$row), ]
+    tgt <- keyed_after[key_str(keyed_after) == tgt_str, ]
+    expect_true(nrow(tgt) == 1L && all(is.na(unlist(tgt[cols]))), info = slot)
+    survivors <- setdiff(held_str, tgt_str)
+    survivor_rows <- keyed_after[key_str(keyed_after) %in% survivors, ]
+    # Each survivor is a distinct keyed entry, so a missing or blanked one fails:
+    # the row count pins that none were dropped, and `held` that none were blanked.
+    expect_true(nrow(survivor_rows) == length(survivors) &&
+                  all(vapply(seq_len(nrow(survivor_rows)),
+                    function(j) held(survivor_rows[j, ]), logical(1))), info = slot)
+    whole <- after[after$table == slot & is.na(after$row), ]
+    expect_true(nrow(whole) == 1L && held(whole), info = slot)
+  }
+  for (slot in names(neoipcr:::.contributors_row_of)) {
+    tbl <- ref[[slot]]
+    # The whole-table entry and the target rows must hold numbers before the mark,
+    # or a blank below proves nothing.
+    whole_before <- entry_of(slot, list(row = NA, abr = NA))
+    expect_true(nrow(whole_before) == 1L && held(whole_before), info = slot)
+    blank_i_raw <- vapply(seq_len(nrow(tbl)),
+      function(i) .contrib_key_of_test(slot, tbl[i, , drop = FALSE])$blank, logical(1))
+    held_row <- vapply(seq_len(nrow(tbl)), function(i) {
+      e <- entry_of(slot, .contrib_key_of_test(slot, tbl[i, , drop = FALSE]))
+      nrow(e) == 1L && held(e)
+    }, logical(1))
+    data_i <- which(!blank_i_raw & held_row)
+    expect_true(length(data_i) > 0L, info = slot)
+    check_target(slot, tbl, data_i[[1]])
+    token_i <- which(blank_i_raw & held_row)
+    if (length(token_i) > 0L)
+      check_target(slot, tbl, token_i[[1]])
+  }
+})
+
+test_that("every pooled table the contributors slot keys by row has a row mapping", {
+  # A new pooled table that gains per-row contributors entries must also gain a
+  # `.contributors_row_of` entry, or a withheld row of it carries nothing and the
+  # shared-helper backstop agrees with the omission. Every table the slot keys by
+  # a row is named in the map, read off two fixtures so a table one of them lacks
+  # (the antibiotic table appears in neither resistance-only set) cannot slip past.
+  # `make_calc_test_ds` is warning-free (the per-row carry test leaves its
+  # calculate call unwrapped and the suite reports WARN 0), so an unexpected
+  # warning from it surfaces as a failure; `make_resistance_calc_test_ds` holds a
+  # code the list lacks and is wrapped in that expectation. Neither call hides a
+  # warning behind `suppressWarnings`.
+  ref_calc <- calculate_reference_data(make_calc_test_ds(), use_cache = FALSE)
+  expect_warning(
+    ref_res <- calculate_reference_data(make_resistance_calc_test_ds(),
+                                        use_cache = FALSE),
+    class = "neoipcr_unknown_infectious_agent_code")
+  keyed_of <- function(ref)
+    unique(ref$table_contributors$table[!is.na(ref$table_contributors$row)])
+  keyed_tables <- union(keyed_of(ref_calc), keyed_of(ref_res))
+  expect_gt(length(keyed_tables), 0L)
+  expect_true(all(keyed_tables %in% names(neoipcr:::.contributors_row_of)))
 })
