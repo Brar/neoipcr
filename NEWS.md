@@ -66,20 +66,19 @@ section above it for the next changes.
   A reference mark keeps its exact value only where the bin it falls in holds infants
   of at least 3 departments and otherwise prints at its bin, and the axis runs from
   the edges of the outermost bins, never from the exact extremes, which would place
-  an infant within half a bin. A department's own figure keeps its curve from exact
+  an infant within half a bin. Both the department's and the reference curve stand
+  on one scale, the mass on each grid point: a stored value is the density times the
+  grid step, the difference of the two stored `x` next to it, so a report turns a
+  value into a count per bin by the department's records times the bin width over
+  the grid step, and each curve stands at its true height beside the department's
+  counts, its values summing, below one, to the mass of the interval its grid
+  points cover.
+  A department's own figure keeps its curve from exact
   values, its marks at their exact quartiles and its counts per bin, but it too now
   reads gestational age as its completed week and stores, beside its marks, the
   records it reads and those left without the variable, so a thin tail is never read
   as a gap in the data. A record whose only gestational age is a text in the required
   form now counts in the figure as the filter already reads it.
-* The trimmed reference curve stores its mass per grid point: each kept value is
-  the curve's density times the grid step, and the kept values sum to the mass
-  between the trim points. Drawn beside the department's records, the curve
-  stands at its true height over the kept span rather than one magnified by the
-  inverse of the kept share. The disclosure rule (§13.10.4) holds as before:
-  each tail beyond the trim points passes the department test, and the kept
-  mass is a smoothed function of all the records, so it discloses nothing the
-  test withholds.
 * The import's validation pass now judges rules 19 and 49, and the attribution warnings 70 to 72, over the patient's
   every stay the import's org units hold:
   where the pass runs, the import fetches the enrolments and events that are not completed before the reporting period

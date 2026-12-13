@@ -32,6 +32,19 @@ make_fig_trim_ds <- function(bw, dept = seq_along(bw), ga = NULL) {
       enrolledAt = rep(as.Date("2024-01-01"), n)))
 }
 
+# The mass a Gaussian-kernel curve of the records holds between lo and hi:
+# the mean over the records of the share of each record's kernel that falls
+# between them. A curve stored as the mass on each grid point approximates
+# this mass over the interval its grid points cover: the value at a grid
+# point is the height of the midpoint-rule rectangle around it, accurate
+# to the rule's second order on a curve this smooth. The scale pin of the
+# figure tests derives from this, with lo and hi the outer grid points
+# extended by half the grid step each.
+ref_interval_mass <- function(records, bandwidth, lo, hi) {
+  mean(stats::pnorm((hi - records) / bandwidth) -
+         stats::pnorm((lo - records) / bandwidth))
+}
+
 # --- Figure data builders ---
 
 test_that("get_birthweight_figure_data returns expected structure", {
@@ -426,8 +439,12 @@ test_that("a trimmed reference birth-weight curve keeps its values where trim po
   # those points carry the same records' kernel mass in either run, so the
   # curves agree on all of them. A curve rescaled to sum one over its own
   # kept span would store one grid point at two heights, one per run, by the
-  # ratio of the runs' kept sums. Each run's kept values sum to the mass
-  # between its trim points, below one.
+  # ratio of the runs' kept sums. The equality on the shared grid points
+  # holds for any scale that reads the record set as a whole, so each run's
+  # kept values are further pinned to the mass of the records' kernel
+  # mixture over the interval the kept grid points cover: a rescaling to any
+  # share, of the kept span, the whole axis, or the dataset, moves the sum
+  # off that mass.
   bw <- c(500L, 500L, 800L, 850L, 900L, 950L, 1000L, 1050L,
           1100L, 1150L, 1200L, 1250L, 1300L, 1500L, 1500L)
   dep_narrow <- c(1L, 1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L, 11L, 12L, 10L, 10L)
@@ -446,8 +463,19 @@ test_that("a trimmed reference birth-weight curve keeps its values where trim po
   expect_equal(
     narrow$density[match(shared, narrow$birth_weight)],
     wide$density[match(shared, wide$birth_weight)])
+  binned <- neoipcr:::bw50(bw, as_factor = FALSE)
+  bandwidth <- if (length(unique(binned)) > 1L) max(stats::bw.nrd0(binned), 50) else 50
   expect_lt(sum(narrow$density), 1 - sqrt(.Machine$double.eps))
   expect_lt(sum(wide$density), 1 - sqrt(.Machine$double.eps))
+  for (curve in list(narrow, wide)) {
+    step <- curve$birth_weight[2] - curve$birth_weight[1]
+    expect_equal(
+      sum(curve$density),
+      ref_interval_mass(binned, bandwidth,
+                        min(curve$birth_weight) - step / 2,
+                        max(curve$birth_weight) + step / 2),
+      tolerance = 1e-3)
+  }
 })
 
 test_that("a trimmed reference gestational-age curve keeps its values where trim points differ", {
@@ -455,7 +483,8 @@ test_that("a trimmed reference gestational-age curve keeps its values where trim
   # narrow assignment trims to the core weeks; the wide assignment spreads
   # the runs near each end over more departments and trims wider, into both.
   # The curves agree on every grid point of the narrower span, and each
-  # run's kept values sum below one.
+  # run's kept values are pinned to the kernel mixture's mass over the
+  # interval they cover, as in the test above.
   ga <- c(210L, 210L, 224L, 231L, 238L, 245L, 252L, 259L, 266L, 273L, 273L)
   dep_narrow <- c(1L, 1L, 2L, 3L, 4L, 5L, 6L, 7L, 2L, 1L, 1L)
   dep_wide <- c(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 1L, 2L)
@@ -472,8 +501,55 @@ test_that("a trimmed reference gestational-age curve keeps its values where trim
   expect_equal(
     narrow$density[match(shared, narrow$gestational_age)],
     wide$density[match(shared, wide$gestational_age)])
+  binned <- neoipcr:::ga7(ga)
+  bandwidth <- if (length(unique(binned)) > 1L) max(stats::bw.nrd0(binned), 7) else 7
   expect_lt(sum(narrow$density), 1 - sqrt(.Machine$double.eps))
   expect_lt(sum(wide$density), 1 - sqrt(.Machine$double.eps))
+  for (curve in list(narrow, wide)) {
+    step <- curve$gestational_age[2] - curve$gestational_age[1]
+    expect_equal(
+      sum(curve$density),
+      ref_interval_mass(binned, bandwidth,
+                        min(curve$gestational_age) - step / 2,
+                        max(curve$gestational_age) + step / 2),
+      tolerance = 1e-3)
+  }
+})
+
+test_that("a department's case-mix curves store their mass per grid point", {
+  # The Gaussian kernel reaches several bandwidths past the records, beyond
+  # the axis's clearance of 50 to 100 g or 7 to 14 days, so the axis holds
+  # only part of the kernel mass: over the records below it keeps 0.92 of
+  # the birth-weight mass of the fifteen and 0.91 of the gestational-age
+  # mass of the eleven (observed on this dataset). Stored as the mass on
+  # its grid point, as the reference curve is, the department's curve sums
+  # to that part, below one, stands beside the reference curve on the same
+  # scale, and is pinned to the kernel mixture's mass over the interval its
+  # grid points cover, as the reference tests pin the trimmed curve.
+  bw <- c(500L, 500L, 800L, 850L, 900L, 950L, 1000L, 1050L,
+          1100L, 1150L, 1200L, 1250L, 1300L, 1500L, 1500L)
+  curve_bw <- neoipcr:::get_birthweight_figure_data(
+    make_fig_trim_ds(bw))$density
+  step_bw <- curve_bw$birth_weight[2] - curve_bw$birth_weight[1]
+  expect_lt(sum(curve_bw$density), 1 - sqrt(.Machine$double.eps))
+  expect_equal(
+    sum(curve_bw$density),
+    ref_interval_mass(bw, stats::bw.nrd0(bw),
+                      min(curve_bw$birth_weight) - step_bw / 2,
+                      max(curve_bw$birth_weight) + step_bw / 2),
+    tolerance = 1e-3)
+
+  ga <- c(210L, 210L, 224L, 231L, 238L, 245L, 252L, 259L, 266L, 273L, 273L)
+  curve_ga <- neoipcr:::get_gestational_age_figure_data(
+    make_fig_trim_ds(ga, ga = ga))$density
+  step_ga <- curve_ga$gestational_age[2] - curve_ga$gestational_age[1]
+  expect_lt(sum(curve_ga$density), 1 - sqrt(.Machine$double.eps))
+  expect_equal(
+    sum(curve_ga$density),
+    ref_interval_mass(ga, stats::bw.nrd0(ga),
+                      min(curve_ga$gestational_age) - step_ga / 2,
+                      max(curve_ga$gestational_age) + step_ga / 2),
+    tolerance = 1e-3)
 })
 
 test_that("a record sitting on a bin's edge counts in the upper tail, not the lower", {

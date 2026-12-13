@@ -64,7 +64,7 @@ get_birthweight_figure_data <- function(x, reference = FALSE) {
         # Stored as the mass on its grid point, the density times the grid
         # step, over the whole curve's span: a kept value stands at the
         # height the whole curve has there, and the kept values sum to the
-        # mass between the trim points. Drawn beside the department's
+        # mass their grid points cover. Drawn beside the department's
         # records, the curve stands at its true height over the kept span.
         # Each tail beyond the trim points passes the department test, and
         # the kept mass is a smoothed function of all the records, so it
@@ -76,7 +76,13 @@ get_birthweight_figure_data <- function(x, reference = FALSE) {
       bw_density <- birth_weight |>
         stats::density(from = bw_scale_min, to = bw_scale_max)
       density_bw <- bw_density$x
-      density_val <-  bw_density$y / sum(bw_density$y)
+      # The mass on its grid point, as on the reference side. The Gaussian
+      # kernel reaches several bandwidths past the records, beyond the
+      # axis's clearance of 50 to 100 g, so the axis holds only part of the
+      # kernel mass: the stored values sum to the mass their grid points
+      # cover, below one, and the curve stands beside the reference's at
+      # its true height.
+      density_val <- bw_density$y * (bw_density$x[2] - bw_density$x[1])
     }
   }
 
@@ -198,7 +204,7 @@ get_gestational_age_figure_data <- function(x, reference = FALSE) {
                                   trim$lower, trim$upper)
       if (length(trimmed$x)) {
         # The mass on its grid point, as in get_birthweight_figure_data: the
-        # kept values sum to the mass between the trim points, each tail
+        # kept values sum to the mass their grid points cover, each tail
         # beyond them passes the department test, and the kept mass is a
         # smoothed function of all the records, so it discloses nothing the
         # test withholds.
@@ -209,7 +215,11 @@ get_gestational_age_figure_data <- function(x, reference = FALSE) {
       ga_density <- total_gestation_days |>
         stats::density(from = ga_scale_min, to = ga_scale_max)
       density_ga <- ga_density$x
-      density_val <-  ga_density$y / sum(ga_density$y)
+      # The mass on its grid point, as in the reference branch and the
+      # birth-weight twin: the kernel reaches several bandwidths past the
+      # records, beyond the axis's clearance of 7 to 14 days, so the values
+      # sum to the mass their grid points cover, below one.
+      density_val <- ga_density$y * (ga_density$x[2] - ga_density$x[1])
     }
   }
 
