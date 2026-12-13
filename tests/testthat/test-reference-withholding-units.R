@@ -628,3 +628,43 @@ test_that("the share withheld in one report alone draws the other report's share
   expect_equal(unname(as.logical(watch$exposure)), c(TRUE, TRUE))
   expect_equal(unname(as.logical(access$access_share)), c(TRUE, TRUE))
 })
+
+test_that("the further row in one report is the printed member with a day, not the one shown as none", {
+  # Where a member falls to its own rule in one report alone, that report
+  # picks its further row itself, with no shared row to take it from, and
+  # the pick is among the printed members holding a day: a member shown as
+  # none gives nothing of the withheld row back. The non-invasive rows are
+  # short of exposed patients in 1000–1499 g, three in one department and
+  # one in each of two others, while their days of 10, 10, and 5 stand, and
+  # the shortfall withholds both answers there; the rest and the other
+  # report hold no non-invasive day, so the row stands withheld in that
+  # report alone. The invasive rows show no day there, the support prints
+  # days of its own — the import derives them from the members' days —
+  # and the cascade takes the support as the further row. The support and
+  # the invasive rows print in 500–999 g: the taking is local to the
+  # report that made it.
+  x <- make_row_test_ds(1:13,
+                        birth_weights = c(rep(700L, 5), rep(1200L, 5), rep(300L, 3)),
+                        patients_per_department = c(1L, 1L, 1L, 1L, 1L, 3L,
+                                                    1L, 1L, 1L, 1L, 1L, 1L, 1L),
+                        end_data_overrides = list(
+                          inv_days = c(10L, 10L, 10L, 0L, 0L,
+                                       0L, 0L, 0L, 0L, 0L, 0L, 0L,
+                                       5L, 5L, 5L),
+                          niv_days = c(0L, 0L, 0L, 0L, 0L,
+                                       4L, 3L, 3L, 10L, 5L, 0L, 0L,
+                                       0L, 0L, 0L),
+                          vs_days = c(10L, 10L, 10L, 0L, 0L,
+                                      4L, 3L, 3L, 10L, 5L, 0L, 0L,
+                                      5L, 5L, 5L)))
+  counts <- c("500–999 g" = FALSE, "1000–1499 g" = FALSE)
+  vs <- neoipcr:::.unit_withheld_decisions(x, "birth_weight", "vs", counts)
+  inv <- neoipcr:::.unit_withheld_decisions(x, "birth_weight", "inv", counts)
+  niv <- neoipcr:::.unit_withheld_decisions(x, "birth_weight", "niv", counts)
+  expect_equal(unname(as.logical(vs$whole)), c(FALSE, TRUE))
+  expect_equal(unname(as.logical(vs$exposure)), c(FALSE, TRUE))
+  expect_equal(unname(as.logical(inv$whole)), c(FALSE, FALSE))
+  expect_equal(unname(as.logical(inv$exposure)), c(FALSE, FALSE))
+  expect_equal(unname(as.logical(niv$whole)), c(FALSE, TRUE))
+  expect_equal(unname(as.logical(niv$exposure)), c(FALSE, TRUE))
+})
