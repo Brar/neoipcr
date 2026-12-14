@@ -101,7 +101,7 @@ test_that("the figure counts the records it reads, and reads the text when the t
   expect_equal(ga$location_parameters$n_unrecorded, 0L)
 })
 
-test_that("the reference axis runs from the outermost bin edges; the department axis stays exact", {
+test_that("the reference axis runs from the outermost bin edges; the department axis stands clear of its records", {
   # birth_weight = c(800, 1200, 2500); total_gestation_days = c(175, 210, 252).
   # Reference birth weight: lowest bin's first gram (800 - 25) to the gram past
   # the highest bin (2500 + 25); a 50 g bin holds centre - 25 to centre + 24.
@@ -264,7 +264,9 @@ test_that("a reference curve is stored only between its trim points, where each 
   expect_gt(max(curve$birth_weight), 1175)
   expect_true(any(curve$birth_weight >= 950 & curve$birth_weight <= 1150))
 
-  # The department's own curve is untrimmed, reaching its exact extremes.
+  # The department's own curve is untrimmed, its axis a bin's width below the
+  # last 50 g multiple at or below its lowest record and two past that of its
+  # highest, clear of both ends.
   dept_curve <- neoipcr:::get_birthweight_figure_data(trim_ds)$density
   expect_lt(min(dept_curve$birth_weight), 525)
   expect_gt(max(dept_curve$birth_weight), 1475)
@@ -550,6 +552,27 @@ test_that("a department's case-mix curves store their mass per grid point", {
                       min(curve_ga$gestational_age) - step_ga / 2,
                       max(curve_ga$gestational_age) + step_ga / 2),
     tolerance = 1e-3)
+})
+
+test_that("a department whose records share one value keeps one bin's bandwidth", {
+  # Where every record of the department holds the same value, the default
+  # bandwidth falls back to 0.9 times that value times n^-0.2 — 783 g for two
+  # infants of 1000 g, 141 days for two of 180 days — and the curve flattens
+  # to a few hundredths beside its bar. The department branch takes one bin's
+  # width there, as the reference branch does where its records fall into one
+  # bin; smoothing two equal records over one bin peaks at 2 times
+  # dnorm(0), 0.8 records per bin, beside the bar of two.
+  ds <- make_fig_trim_ds(c(1000L, 1000L), dept = c(1L, 1L),
+                         ga = c(180L, 180L))
+  curve_bw <- neoipcr:::get_birthweight_figure_data(ds)$density
+  step_bw <- curve_bw$birth_weight[2] - curve_bw$birth_weight[1]
+  peak_bw <- max(curve_bw$density) / step_bw * 50 * 2
+  expect_equal(peak_bw, 2 * stats::dnorm(0), tolerance = 1e-2)
+
+  curve_ga <- neoipcr:::get_gestational_age_figure_data(ds)$density
+  step_ga <- curve_ga$gestational_age[2] - curve_ga$gestational_age[1]
+  peak_ga <- max(curve_ga$density) / step_ga * 7 * 2
+  expect_equal(peak_ga, 2 * stats::dnorm(0), tolerance = 1e-2)
 })
 
 test_that("a record sitting on a bin's edge counts in the upper tail, not the lower", {

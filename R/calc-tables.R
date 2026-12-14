@@ -73,8 +73,15 @@ get_birthweight_figure_data <- function(x, reference = FALSE) {
         density_val <- trimmed$y * (bw_density$x[2] - bw_density$x[1])
       }
     } else {
+      # Where every record holds the same value, the default bandwidth falls
+      # back to 0.9 times that value times n^-0.2, hundreds of grams here,
+      # and the curve flattens far below its bar. As the reference branch
+      # takes one bin's width where its records fall into one bin, the
+      # department takes 50 g over a single distinct value.
       bw_density <- birth_weight |>
-        stats::density(from = bw_scale_min, to = bw_scale_max)
+        stats::density(
+          bw = if (length(unique(birth_weight)) == 1L) 50 else "nrd0",
+          from = bw_scale_min, to = bw_scale_max)
       density_bw <- bw_density$x
       # The mass on its grid point, as on the reference side. The Gaussian
       # kernel reaches several bandwidths past the records, beyond the
@@ -212,8 +219,13 @@ get_gestational_age_figure_data <- function(x, reference = FALSE) {
         density_val <- trimmed$y * (ga_density$x[2] - ga_density$x[1])
       }
     } else {
+      # The single-value guard of the birth-weight twin: 7 days over a single
+      # distinct gestational age, where the default fallback would spread the
+      # curve over months.
       ga_density <- total_gestation_days |>
-        stats::density(from = ga_scale_min, to = ga_scale_max)
+        stats::density(
+          bw = if (length(unique(total_gestation_days)) == 1L) 7 else "nrd0",
+          from = ga_scale_min, to = ga_scale_max)
       density_ga <- ga_density$x
       # The mass on its grid point, as in the reference branch and the
       # birth-weight twin: the kernel reaches several bandwidths past the

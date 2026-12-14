@@ -102,11 +102,11 @@ test_that("the incidence-density table is stamped at rate definitions version 1"
 })
 
 test_that("both case-mix figures are stamped at rate definitions version 2", {
-  # The figures' definitions stand at version 2, raised where the change
-  # trimmed the reference curve's span and put both curves on the mass of
-  # their grid points: a dataset calculated on either scale must not join
-  # for a report to draw the two curves side by side. A later bump must be
-  # decided here.
+  # The figures' definitions stand at version 2: the counts are in
+  # `location_parameters`, the reference dataset holds no `frequency` piece,
+  # and both curves stand on the mass of their grid points; a dataset
+  # calculated on either side of these must not join for a report to draw the
+  # two curves side by side. A later bump must be decided here.
   ds <- make_calc_test_ds()
   own <- calculate_department_data(ds, use_cache = FALSE)
   for (figure in c("birth_weight_figure", "gestational_age_figure"))
