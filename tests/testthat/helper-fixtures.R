@@ -1659,6 +1659,34 @@ make_resistance_calc_test_ds <- function() {
   make_infection_calc_test_ds(forms, findings, patient_days = 200L)
 }
 
+# Calc fixture of the SSI cascade: ten infections in two departments whose
+# stays hold 100 and 120 patient-days — four sepsis, two NEC, and two
+# pneumonias tested positive, and two SSIs, superficial and deep, whose forms
+# answer the follow-up for a secondary BSI and name an infectious agent. Some
+# findings hold a resistance category, so every table the withholding of the
+# SSI cell reaches holds a figure to withhold.
+make_ssi_cascade_calc_ds <- function() {
+  forms <- tibble::tibble(
+    event_type_key = c("bsi", "bsi", "bsi", "bsi", "nec", "nec",
+                       "hap", "hap", "ssi", "ssi"),
+    department_key = c(1L, 2L, 1L, 2L, 1L, 2L, 1L, 2L, 1L, 2L),
+    sec_bsi = c(NA, NA, NA, NA, "0", "0", "1", "1", "0", "0"),
+    microbiological_test_result = c(NA, NA, NA, NA, NA, NA, "1", "1", NA, NA),
+    infection_type = c(rep(NA, 8), "1", "2"),
+    organisms_superf = c(rep(NA, 8), "1", "-1"),
+    organisms_deep = c(rep(NA, 8), "-1", "1"),
+    organisms_organ = NA_character_,
+    no_pos_culture = c(FALSE, FALSE, FALSE, FALSE, NA, NA, NA, NA, FALSE, FALSE))
+  findings <- tibble::tibble(
+    form = 1:10,
+    pathogen_key = c(1807L, 810L, 934L, 934L, 2345L, 1865L,
+                     390L, 390L, 934L, 1807L),
+    `3gcr` = c("yes", "no", "no", "yes", "not_tested", NA,
+               "no", "yes", "yes", "no"),
+    mrsa = c(NA, NA, "yes", NA, NA, NA, NA, NA, "yes", NA))
+  make_infection_calc_test_ds(forms, findings, patient_days = c(100L, 120L))
+}
+
 # A sepsis per form of `findings` (columns `form`, numbered from 1,
 # `pathogen_key`, and any of the resistance categories), of the department
 # `department_key` gives it, by form, with a stay of `patient_days` per

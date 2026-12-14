@@ -1543,6 +1543,15 @@ pretty_names.neoipcr_tbl_sr_ref <- function(x, ...) {
 #' reference row figureless, so its count is never read as the zero of a row the
 #' reference lacks.
 #'
+#' A mark of the SSI rate table's overall row, or of the whole table, carries
+#' the edition's other SSI figures with it (§13.10.4): the SSI rows of the
+#' tables of microbiological testing, secondary BSI, and infection counts are
+#' marked and blanked beside it, as are the SSI columns of both tables of the
+#' infectious agents detected. A mark of another row of the table, or of one
+#' measure of the overall cell, starts no cascade; a slot the dataset lacks
+#' gains no coordinate, and a coordinate the index already covers stays
+#' single, so marking the overall cell twice leaves one set of cascade marks.
+#'
 #' @param ds A calculated dataset, a report or a reference dataset.
 #' @param table A single string naming the slot: a result table, a figure, or a
 #'   summary count. `validationSummary` and `reconciliationSummary` are refused.
@@ -2898,12 +2907,68 @@ withheld_is_withheld <- function(index, table, part = "",
   ds
 }
 
+# `ds`, with the figures the withholding of the SSI rate table's overall cell
+# carries with it (§13.10.4) marked and blanked beside that mark: the SSI rows
+# of the tables of microbiological testing, secondary BSI, and infection
+# counts, and the SSI columns of the tables of the infectious agents detected,
+# which would else leave the suppressed cell readable through them. Called
+# after the mark that triggered it, so it only adds. A row is marked only
+# where the dataset holds one the keys name and a column only where the slot
+# holds it, so a dataset written without a table gains no coordinate for it;
+# a coordinate the index already covers is left single, so marking the overall
+# cell twice leaves one set of cascade marks. A part mark of the SSI table
+# withholds one measure, not a cell, and sets the cascade off nowhere.
+.withheld_ssi_cascade <- function(ds, table, part, keys) {
+  if (!identical(table, "ssi_rate_table") || part != "")
+    return(ds)
+  ssi <- ds[["ssi_rate_table"]]
+  if (is.null(ssi) || !is.data.frame(ssi))
+    return(ds)
+  hit <- if (length(keys) == 0L) rep(TRUE, nrow(ssi))
+         else .withheld_row_matches(ssi, keys)
+  if (!any(hit & as.character(ssi$row_kind) == "overall"))
+    return(ds)
+  targets <- list(
+    list(table = "infectious_agent_detection_rate_per_inf_type_table",
+         part = "", keys = c(inf = "ssi")),
+    list(table = "secondary_bsi_rate_table",
+         part = "", keys = c(event_type_key = "ssi")),
+    list(table = "n_infections", part = "", keys = c(inf_type = "ssi")))
+  for (slot in c("infectious_agent_detection_rate_per_agent_table",
+                 "infectious_agent_detection_rate_per_agent_ontology_table"))
+    for (column in c("n_ssi", "total_ssi", "pooled_ssi",
+                     "ci_lower_ssi", "ci_upper_ssi"))
+      targets[[length(targets) + 1L]] <-
+        list(table = slot, part = column, keys = character())
+  for (target in targets) {
+    slot <- ds[[target$table]]
+    if (is.null(slot) || !is.data.frame(slot))
+      next
+    if (length(target$keys) > 0L) {
+      if (!all(names(target$keys) %in% names(slot)) ||
+          !any(.withheld_row_matches(slot, target$keys)))
+        next
+    } else if (!target$part %in% names(slot) ||
+               !is.numeric(slot[[target$part]]))
+      next
+    if (withheld_is_withheld(ds$withheld, target$table,
+                             part = target$part, keys = target$keys))
+      next
+    ds <- .withheld_blank_mark(ds, target$table, part = target$part,
+                               keys = target$keys)
+  }
+  ds
+}
+
 # `index`, with the coordinate `table`, `part`, `keys` marked and, in `ds`, its
-# figures blanked: the operation behind `withhold_cells()`, usable on a
-# dataset-like list in the tests without the checks.
+# figures blanked and, where the coordinate is the overall cell of the SSI rate
+# table, the figures the minimum cell carries with it: the operation behind
+# `withhold_cells()`, usable on a dataset-like list in the tests without the
+# checks.
 .withheld_blank_mark <- function(ds, table, part = "", keys = character()) {
   ds$withheld <- withheld_mark(ds$withheld, table, part = part, keys = keys)
-  .withheld_blank_cell(ds, table, part, keys)
+  ds <- .withheld_blank_cell(ds, table, part, keys)
+  .withheld_ssi_cascade(ds, table, part, keys)
 }
 
 # The cells `index` marks in `ds`, as the coordinate triples a blanking pass

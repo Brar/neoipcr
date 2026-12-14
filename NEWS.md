@@ -146,6 +146,16 @@ section above it for the next changes.
   keeps a withheld reference row figureless, so its absent count is never read as the
   zero of a row the reference lacks. A dataset serialized before the slot existed
   carries no index and is accepted without one.
+* A withheld SSI cell of the SSI rate table now carries the edition's other SSI
+  figures with it (§13.10.4): a table-level or an overall-row mark of
+  `ssi_rate_table` through `withhold_cells()` marks and blanks the SSI rows of
+  `infectious_agent_detection_rate_per_inf_type_table`, `secondary_bsi_rate_table`,
+  and `n_infections` beside it, and the SSI columns `n_ssi`, `total_ssi`,
+  `pooled_ssi`, `ci_lower_ssi`, and `ci_upper_ssi` of both versions of the table
+  of the infectious agents detected, since those figures count the SSIs apart or
+  give them back by subtraction. A mark of another row, or of one measure of the
+  overall cell, starts no cascade; a slot the dataset lacks gains no coordinate,
+  and a repeated overall-cell mark leaves one set of cascade marks.
 * The import's validation pass gains 2 department warnings: an event recorded under a department other than its
   stay's (rule 64), and a patient whose record sits in a department none of the patient's stays stands under (65).
   The counts already answer to the stay's department wherever a record was recorded, so both query the record and

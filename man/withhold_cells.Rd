@@ -41,3 +41,13 @@ this recovery is not a leak. \code{get_benchmark_data()} keeps a withheld
 reference row figureless, so its count is never read as the zero of a row the
 reference lacks.
 }
+\details{
+A mark of the SSI rate table's overall row, or of the whole table, carries
+the edition's other SSI figures with it (§13.10.4): the SSI rows of the
+tables of microbiological testing, secondary BSI, and infection counts are
+marked and blanked beside it, as are the SSI columns of both tables of the
+infectious agents detected. A mark of another row of the table, or of one
+measure of the overall cell, starts no cascade; a slot the dataset lacks
+gains no coordinate, and a coordinate the index already covers stays
+single, so marking the overall cell twice leaves one set of cascade marks.
+}
