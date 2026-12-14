@@ -1,6 +1,8 @@
-# Fixture builders for the SSI attribution core (R/ssi-attribution.R) and
-# the validation rules that rest on it: used by test-ssi-attribution.R and
-# by the tests of warnings 70 to 72 in test-validation-rules-surgical.R.
+# Fixture builders for the SSI attribution core (R/ssi-attribution.R), the
+# validation rules that rest on it, and the SSI rate table: used by
+# test-ssi-attribution.R, the tests of warnings 70 to 72 in
+# test-validation-rules-surgical.R, and the SSI rate table's numerator,
+# exclusions, and cancelled-stay tests (test-calc-*-ssi*.R).
 
 attrib_ssi_type <- function(x)
   factor(x, levels = c("1", "2", "3"))
@@ -17,7 +19,8 @@ attrib_enrollment_status <- function(x)
 # flags, description, and the enrolment it stands on), `ssis` one list per
 # SSI form (its day, infection type, infection-present flag, and
 # enrolment), and `death` is a vector of days of completed surveillance-end
-# forms recording death, each form standing on the stay `end_enrollment`
+# forms recording death (or the reason `end_reason` names), each form standing on
+# the stay `end_enrollment`
 # names for it — so where `death` names several days, `end_enrollment`
 # names one stay per form, as the stage holds no more than one end form
 # per stay. Event keys run over
@@ -38,7 +41,7 @@ attrib_ssi <- function(day = 10L, type = "1", present = FALSE,
 
 attrib_ds <- function(procedures = list(), ssis = list(), death = NULL,
                       n_enrollments = 1L, enrollment_st = NULL,
-                      event_st = NULL, end_enrollment = 1L) {
+                      event_st = NULL, end_enrollment = 1L, end_reason = "2") {
   pro <- lapply(procedures, function(p)
     modifyList(list(day = 0L, main = "PAM.MK.AA", side1 = NA_character_,
                     side2 = NA_character_, revision = FALSE, implant = FALSE,
@@ -88,7 +91,33 @@ attrib_ds <- function(procedures = list(), ssis = list(), death = NULL,
     surveillanceEndData = if (n_end)
       make_test_surveillance_end_data(
         n_pro + n_ssi + seq_len(n_end),
-        reason = factor(rep("2", n_end), levels = c("1", "2")))
+        reason = factor(rep(end_reason, n_end), levels = c("1", "2")))
       else
         make_test_surveillance_end_data(integer(0)))
+}
+
+# A full-tier dataset the cells build, so that only a lowered import option can
+# refuse it: the guard sits ahead of the cache and the hierarchy check. Both SSI
+# rate editions test their tier guard by lowering one option of this dataset.
+ssi_guard_ds <- function() {
+  make_test_ds(
+    patients = make_test_patients(1),
+    enrollments = make_test_enrollments(1),
+    events = make_test_events(
+      n = 9, enrollment_keys = rep(1L, 9), patient_keys = rep(1L, 9),
+      event_type_keys = c(rep("pro", 5), rep("ssi", 4)),
+      occurredAt = as.Date("2024-01-01") +
+        c(5L, 5L, 5L, 20L, 60L, 10L, 10L, 25L, 65L),
+      enrollment_department_key = rep(1L, 9)),
+    surgeryData = make_test_surgery_data(
+      1:5,
+      main_procedure_code = c("PAK.FC.AA", "PAK.FC.AA", "PAK.FC.AA",
+                              "PAK.FC.AA", "PAM.MK.AA"),
+      wound_class       = factor(c("2", "2", "2", "1", "1"),
+                                 levels = c("1", "2", "3", "4")),
+      primary_closure   = c(TRUE, TRUE, TRUE, FALSE, FALSE),
+      implant           = rep(FALSE, 5)),
+    ssiData = make_test_ssi_data(
+      6:9, infection_type = attrib_ssi_type(c("1", "1", "2", "3")),
+      infection_present = rep(FALSE, 4)))
 }
