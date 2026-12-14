@@ -19,7 +19,12 @@ report; \code{NULL} (the default) reports the whole import. A malformed
 \code{edition} aborts with class \code{neoipcr_invalid_edition} whatever its bounds.
 An edition that bounds at least one side runs the reference calculation
 over \code{x} narrowed to those bounds on a fresh cache, states the
-whole-range import's effective analysis period, and requires a
+whole-range import's effective analysis period, records beside it in
+\code{metadata$effective_analysis_period_is_whole_range_import} that this
+period is the whole-range import's — the result's stamped options, being
+the narrowed ones, cannot tell the edition's narrowing from one applied
+at the import, and a dataset without the record states its own span —
+and requires a
 whole-range import (one that carries no range bound of its own), so an
 already-bound import aborts with the same class; an edition that bounds
 nothing runs the plain calculation over \code{x} whatever bounds \code{x} carries.

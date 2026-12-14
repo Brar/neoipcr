@@ -14,6 +14,14 @@ section above it for the next changes.
 
 # neoipcr (development version)
 
+* A dataset narrowed by an edition now states whose period it carries: where
+  `edition` bounds at least one side, `calculate_reference_data()` records
+  `effective_analysis_period_is_whole_range_import` in `metadata` beside the
+  effective analysis period, because the narrowed options the result stamps
+  are exactly what an import bound at the import carries, and a reader of the
+  dataset alone cannot otherwise tell the edition's whole-range period from
+  one the part's own narrowing left. A dataset without the record states its
+  own span.
 * `get_ssi_rate_table()` adds the surgical site infection rate of API design
   §13.10 for one dataset, unsuppressed: the SSIs attributed to a row's procedures
   per 100 of the row's surgical procedures, with its gamma interval and the flag

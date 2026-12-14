@@ -69,7 +69,12 @@
 #'   `edition` aborts with class `neoipcr_invalid_edition` whatever its bounds.
 #'   An edition that bounds at least one side runs the reference calculation
 #'   over `x` narrowed to those bounds on a fresh cache, states the
-#'   whole-range import's effective analysis period, and requires a
+#'   whole-range import's effective analysis period, records beside it in
+#'   `metadata$effective_analysis_period_is_whole_range_import` that this
+#'   period is the whole-range import's — the result's stamped options, being
+#'   the narrowed ones, cannot tell the edition's narrowing from one applied
+#'   at the import, and a dataset without the record states its own span —
+#'   and requires a
 #'   whole-range import (one that carries no range bound of its own), so an
 #'   already-bound import aborts with the same class; an edition that bounds
 #'   nothing runs the plain calculation over `x` whatever bounds `x` carries.
@@ -334,17 +339,25 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
   structure(
     c(
       list(
-        metadata = list(
-          calculated = lubridate::now("UTC"),
-          neoipcr_version = .neoipcr_version(),
-          rate_definitions = .rate_definitions(
-            substances = x$metadata$antimicrobialSubstances,
-            carried = .carried_tables(tables)),
-          infectious_agent_tables = .infectious_agent_tables(),
-          dataset_options = ds_opts,
-          data_up_to = x$metadata$system$date,
-          effective_analysis_period = effective_analysis_period,
-          countries = get_countries_with_wb_class(x))),
+        metadata = c(
+          list(
+            calculated = lubridate::now("UTC"),
+            neoipcr_version = .neoipcr_version(),
+            rate_definitions = .rate_definitions(
+              substances = x$metadata$antimicrobialSubstances,
+              carried = .carried_tables(tables)),
+            infectious_agent_tables = .infectious_agent_tables(),
+            dataset_options = ds_opts,
+            data_up_to = x$metadata$system$date,
+            effective_analysis_period = effective_analysis_period),
+          # An edition's stamped options are indistinguishable from an import
+          # bound at the import; where the edition bounded at least one side,
+          # this record is what tells the two apart, and the period above is
+          # then the whole-range import's, computed before the narrowing. A
+          # dataset without the record states its own span.
+          if (!is.null(edition_bounds))
+            list(effective_analysis_period_is_whole_range_import = TRUE),
+          list(countries = get_countries_with_wb_class(x)))),
       tables),
     class = c("neoipcr_ref_ds", "neoipcr_rep_ds", "list"))
 }
