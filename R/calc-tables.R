@@ -2310,7 +2310,12 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
 #' The table of API design §13.10 for one dataset, unsuppressed: per
 #' procedure group and infection-risk stratum and overall, the SSIs attributed
 #' to the row's procedures over the row's surgical procedures, per 100, with
-#' its gamma interval and the flag for an effective count of SSIs below 16. The
+#' its gamma interval and the wired figure columns of API design §13.1.2:
+#'  `effective_value`, the effective count of SSIs the flags test; `ci_df` and
+#'  `no_interval` for the design effect the interval rests on; `sparse_data`
+#'  for an effective count below the dataset's sparse-data threshold, 16 by
+#'  default; `df_low` and `few_patients`; and `n_contributing_patients`, the
+#'  row's patients with a positive denominator. The
 #' procedures on the date of a surveillance end that records death and those to
 #' which an SSI present at surgery is attributed leave the rate with their SSI;
 #' the SSIs present at surgery that leave the rate with their procedure stand in
@@ -2341,9 +2346,11 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
 #'
 #' @returns A tibble with the columns `row_kind`, `level`, `parent_group`,
 #'  `n_ssi`, `n_procedures`, `n_present_at_surgery`, `pooled`, `ci_lower`,
-#'  `ci_upper` and `sparse_data`. `row_kind`, `level`, and `parent_group` are
-#'  the keys, the remainder keyed by its `parent_group`; the internal `key`
-#'  joins the measures and is dropped on return.
+#'  `ci_upper`, `effective_value`, `ci_df`, `no_interval`, `sparse_data`,
+#'  `df_low`, `few_patients` and `n_contributing_patients`. `row_kind`,
+#'  `level`, and `parent_group` are the keys, the remainder keyed by its
+#'  `parent_group`; the internal `key` joins the measures and is dropped on
+#'  return.
 #' @export
 get_ssi_rate_table <- function(x, use_cache = TRUE) {
   check_neoipcr_ds(x)
@@ -2414,7 +2421,12 @@ get_ssi_rate_table <- function(x, use_cache = TRUE) {
 #'  `design_effect`. `design_effect` is the CR2 design effect of the row's SSIs
 #'  clustering in the network's patients — the effect a department's own figure
 #'  takes as its fallback (§13.1.4 item 4), not the department-clustered effect
-#'  the row's own pooled interval rests on (item 2). The table carries the
+#'  the row's own pooled interval rests on (item 2). On this edition the
+#'  wired columns follow the pooled figure: `effective_value` divides the
+#'  row's SSIs by the department-clustered effect its interval rests on and
+#'  `ci_df` carries that effect's degrees of freedom, while `few_patients`
+#'  and `n_contributing_patients` stand at `FALSE` and `NA` as in every
+#'  other reference table. The table carries the
 #'  classes `neoipcr_tbl_ssi_ref` and `neoipcr_tbl_ssi`: a consumer that wants
 #'  the reference edition selects `neoipcr_tbl_ssi_ref`, and every reader of
 #'  the rate table's own class sees this edition too.

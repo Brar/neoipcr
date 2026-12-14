@@ -16,8 +16,13 @@ section above it for the next changes.
 
 * `get_ssi_rate_table()` adds the surgical site infection rate of API design
   §13.10 for one dataset, unsuppressed: the SSIs attributed to a row's procedures
-  per 100 of the row's surgical procedures, with its gamma interval and the flag
-  for an effective count of SSIs below 16. It builds the whole row set for the
+  per 100 of the row's surgical procedures, with its gamma interval and the
+  wired figure columns of §13.1.2: `effective_value`, the effective count of
+  SSIs the flags test; `ci_df` and `no_interval` for the design effect the
+  interval rests on; `sparse_data` for an effective count below the dataset's
+  sparse-data threshold, 16 by default; `df_low` and `few_patients`; and
+  `n_contributing_patients`, the row's patients with a positive denominator.
+  It builds the whole row set for the
   dataset — the overall row, its three infection-type depths, and every procedure
   group in fixed order, an empty group at 0 procedures and no rate; a group that
   held a procedure before the exclusions carries the strata it held and the
@@ -37,7 +42,10 @@ section above it for the next changes.
   rows and measures of the whole network, every row intervalled as a pooled
   figure on the CR2 design effect of its counts' clustering in the departments
   — no interval where fewer than two departments contribute to the row or none
-  can be estimated (§13.1.4 item 2) — with the patient-clustering design effect
+  can be estimated (§13.1.4 item 2), its effective count and degrees of
+  freedom following that departments' effect while the few-patients flag and
+  the contributing-patient count stand at FALSE and NA as in every other
+  reference table — with the patient-clustering design effect
   a department's own figure takes as its fallback added in `design_effect`
   (§13.1.4 item 4): `NA` wherever that estimate does not stand — a row
   holds no procedures, or nothing can be estimated — the estimated effect

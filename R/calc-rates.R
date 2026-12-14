@@ -1508,27 +1508,42 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
 # row per (row key, patient): the
 # row's SSIs attributed to that patient and the patient's procedures in the
 # row, zero-filled where a patient holds none; `dept` the same per
-# (row key, department), read only by the reference edition.
-.ssi_rate_ci <- function(rows, clusters, dept = NULL) {
+# (row key, department), read only by the reference edition. The wired
+# columns of §13.1.2 ride every row: `effective_value`, the count the flags
+# test, `ci_df` and `no_interval` for the design effect the row's interval
+# rests on, `df_low` and `few_patients` beside the sparse flag, and
+# `n_contributing_patients` on the dataset edition alone — the patients with
+# a positive denominator of the row, where the figure's clustering is read.
+# `threshold` is the dataset's sparse-data cut, read from its metadata by
+# [.dataset_threshold()].
+.ssi_rate_ci <- function(rows, clusters, dept = NULL, threshold = 16) {
   if (nrow(rows) == 0L)
     return(tibble::tibble(ci_lower = numeric(), ci_upper = numeric(),
-                          sparse_data = logical(), design_effect = numeric()))
+                          effective_value = numeric(), ci_df = numeric(),
+                          no_interval = logical(), sparse_data = logical(),
+                          df_low = logical(), few_patients = logical(),
+                          n_contributing_patients = integer(),
+                          design_effect = numeric()))
   # A patient with no procedure of the row enters no design effect; the filter
   # runs before the grouping, so every row that reaches the estimation has a
   # patient behind it.
   entered <- clusters |> dplyr::filter(.data$n_procedures > 0L)
   design <- if (nrow(entered) == 0L) tibble::tibble(
-    key = character(), ok = logical(), effect = numeric())
+    key = character(), ok = logical(), effect = numeric(), df = numeric(),
+    n_pat = integer())
   else entered |>
     dplyr::summarise(
       de = list(.design_effect(.data$n_ssi, .data$n_procedures,
                                family = "poisson")),
+      n_pat = dplyr::n(),
       .by = "key") |>
     dplyr::mutate(
       .keep = "none",
       key = .data$key,
       ok = purrr::map_lgl(.data$de, ~ identical(.x$status, "ok")),
-      effect = purrr::map_dbl(.data$de, ~ .x$effect))
+      effect = purrr::map_dbl(.data$de, ~ .x$effect),
+      df = purrr::map_dbl(.data$de, ~ .x$df),
+      n_pat = .data$n_pat)
   # The reference edition's second estimation, over the departments (item 2);
   # the same zero filter and the same status read as the patients'. A dataset
   # edition passes no `dept` and joins the empty table, so every `dok` reads
@@ -1536,9 +1551,11 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
   dept_entered <- if (is.null(dept)) NULL else
     dept |> dplyr::filter(.data$n_procedures > 0L)
   dept_design <- if (is.null(dept)) tibble::tibble(
-    key = character(), dok = logical(), deffect = numeric())
+    key = character(), dok = logical(), deffect = numeric(),
+    ddf = numeric())
   else if (nrow(dept_entered) == 0L) tibble::tibble(
-    key = character(), dok = logical(), deffect = numeric())
+    key = character(), dok = logical(), deffect = numeric(),
+    ddf = numeric())
   else dept_entered |>
     dplyr::summarise(
       de = list(.design_effect(.data$n_ssi, .data$n_procedures,
@@ -1548,18 +1565,25 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
       .keep = "none",
       key = .data$key,
       dok = purrr::map_lgl(.data$de, ~ identical(.x$status, "ok")),
-      deffect = purrr::map_dbl(.data$de, ~ .x$effect))
+      deffect = purrr::map_dbl(.data$de, ~ .x$effect),
+      ddf = purrr::map_dbl(.data$de, ~ .x$df))
   joined <- rows |>
     dplyr::select("key", "n_ssi", "n_procedures") |>
     dplyr::left_join(design, by = "key", na_matches = "na") |>
     dplyr::left_join(dept_design, by = "key", na_matches = "na") |>
-    dplyr::select("n_ssi", "n_procedures", "ok", "effect", "dok", "deffect")
+    dplyr::select("n_ssi", "n_procedures", "ok", "effect", "df", "n_pat",
+                  "dok", "deffect", "ddf")
   reference <- !is.null(dept)
   purrr::pmap(joined,
-    function(n_ssi, n_procedures, ok, effect, dok, deffect) {
+    function(n_ssi, n_procedures, ok, effect, df, n_pat, dok, deffect, ddf) {
       if (is.na(n_procedures) || n_procedures == 0L || is.na(n_ssi))
-        return(tibble::tibble(ci_lower = NA_real_, ci_upper = NA_real_,
-                              sparse_data = TRUE, design_effect = NA_real_))
+        return(tibble::tibble(
+          ci_lower = NA_real_, ci_upper = NA_real_,
+          effective_value = NA_real_, ci_df = NA_real_, no_interval = TRUE,
+          sparse_data = TRUE, df_low = FALSE,
+          few_patients = !reference,
+          n_contributing_patients = if (reference) NA_integer_ else 0L,
+          design_effect = NA_real_))
       # Below 8 degrees of freedom §13.1.4 item 4 asks, for a figure of two or
       # more patients, for the larger of the d = 1 fallback and the row's own
       # effect. The engine (.cr2_effect) floors every effect at 1 and widens it,
@@ -1568,8 +1592,11 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
       # The reference edition keeps its own design effect for the stored column
       # and intervals over the departments instead.
       d <- 1
-      if (isTRUE(ok))
+      own_df <- NA_real_
+      if (isTRUE(ok)) {
         d <- effect
+        own_df <- df
+      }
       bounds <- if (reference) {
         if (!isTRUE(dok))
           list(lower = NA_real_, upper = NA_real_)
@@ -1584,15 +1611,34 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
       # non-estimable effect leaves the count `NA` and flags the row — the
       # always-flagged outcome §13.1.4 item 2 gives the figures it leaves
       # without an interval. The dataset edition divides by its patients'
-      # effect, the one its interval rests on.
+      # effect, the one its interval rests on. The degrees of freedom the
+      # low-degrees flag reads are those of that same effect — the
+      # departments' pooled estimate for a reference row, the patients' own
+      # for a dataset row, `NA` wherever none was estimated.
+      effective <- n_ssi / if (reference) deffect else d
+      ci_df <- if (reference) ddf else own_df
+      no_interval <- reference && !isTRUE(dok)
       flags <- .figure_flags(
-        effective_value = n_ssi / if (reference) deffect else d)
+        effective_value = effective,
+        df = ci_df,
+        n_patients = if (reference) NULL else n_pat,
+        no_interval = no_interval,
+        threshold = threshold)
       # The stored fallback of item 4 is the patients' estimate or none: the
       # dataset edition's interval silently divides by 1 where that estimate
       # does not stand, but a stored 1 would tell a department "the whole
-      # network estimated no clustering", which is not what happened.
+      # network estimated no clustering", which is not what happened. The
+      # contributing-patient count belongs to the department's own figure,
+      # as in every other wired table: the patients of the row's own
+      # denominator, `NA` on the pooled edition.
       tibble::tibble(ci_lower = bounds$lower, ci_upper = bounds$upper,
+                     effective_value = effective, ci_df = ci_df,
+                     no_interval = no_interval,
                      sparse_data = flags$sparse_data,
+                     df_low = flags$df_low,
+                     few_patients = flags$few_patients,
+                     n_contributing_patients =
+                       if (reference) NA_integer_ else as.integer(n_pat),
                      design_effect = if (isTRUE(ok)) effect else NA_real_)
     }) |>
     purrr::list_rbind()
@@ -1716,7 +1762,9 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
 # count (§13.10.3). The interval rests on the patients as clusters in the
 # dataset edition (§13.1.4 item 4); the `reference` edition intervals its
 # pooled figures over the departments as clusters (item 2) and adds the
-# stored patient-clustering effect as `design_effect` (item 4).
+# stored patient-clustering effect as `design_effect` (item 4). Both
+# editions carry the wired figure columns of §13.1.2, and the sparse flag
+# tests the effective count against the dataset's own threshold.
 .ssi_rate_measures <- function(x, use_cache = TRUE, reference = FALSE) {
   # Attribution is a pure function of `x` and four uses below read it; it is
   # computed here once and passed to each.
@@ -1959,9 +2007,13 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
   }
 
   ci <- rows[c("key", "n_ssi", "n_procedures")] |>
-    dplyr::bind_cols(.ssi_rate_ci(rows, patient_grid, dept = dept_grid)) |>
-    dplyr::select(dplyr::all_of(c("key", "ci_lower", "ci_upper", "sparse_data",
-                                  if (reference) "design_effect")))
+    dplyr::bind_cols(.ssi_rate_ci(rows, patient_grid, dept = dept_grid,
+                                  threshold = .dataset_threshold(x))) |>
+    dplyr::select(dplyr::all_of(c(
+      "key", "ci_lower", "ci_upper", "effective_value", "ci_df",
+      "no_interval", "sparse_data", "df_low", "few_patients",
+      "n_contributing_patients",
+      if (reference) "design_effect")))
 
   out <- rows |>
     dplyr::left_join(ci, by = "key", na_matches = "na") |>

@@ -28,7 +28,7 @@
 #' # Zero events: returns valid CI with lower = 0
 #' neoipc_poisson_ci(0, 5000, multiplier = 1000)
 #'
-#' # Utilisation density (per 100 patient-days)
+#' # Usage density (per 100 patient-days)
 #' neoipc_poisson_ci(350, 5000, multiplier = 100)
 #'
 #' @export
