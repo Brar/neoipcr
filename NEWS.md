@@ -14,6 +14,39 @@ section above it for the next changes.
 
 # neoipcr (development version)
 
+* `get_ssi_rate_table()` adds the surgical site infection rate of API design
+  §13.10 for one dataset, unsuppressed: the SSIs attributed to a row's procedures
+  per 100 of the row's surgical procedures, with its gamma interval and the flag
+  for an effective count of SSIs below 16. It builds the whole row set for the
+  dataset — the overall row, its three infection-type depths, and every procedure
+  group in fixed order, an empty group at 0 procedures and no rate; a group that
+  held a procedure before the exclusions carries the strata it held and the
+  procedures in no stratum beneath it. The
+  procedure on the date a surveillance end records the patient's death, and the
+  one to which an SSI present at surgery is attributed, leave the rate with
+  their SSI; a procedure on a stay a cancellation ended leaves too, and a
+  surgery form not yet completed stands in no cell, as the attribution reads
+  only the completed forms of stays a cancellation did not end. The SSIs present
+  at surgery that leave the rate with their procedure stand in
+  `n_present_at_surgery`, the pair a death-date procedure takes included
+  whatever its codes; an SSI not present at surgery that leaves with its
+  procedure, and a procedure that leaves with no SSI, stand in no column. The
+  interval rests on the design effect of the row's SSIs clustering in the patients
+  with a positive denominator of the row, falling back to a design effect of 1.
+* `get_ref_ssi_rate_table()` adds the reference edition of that table: the same
+  rows and measures of the whole network, every row intervalled as a pooled
+  figure on the CR2 design effect of its counts' clustering in the departments
+  — no interval where fewer than two departments contribute to the row or none
+  can be estimated (§13.1.4 item 2) — with the patient-clustering design effect
+  a department's own figure takes as its fallback added in `design_effect`
+  (§13.1.4 item 4): `NA` wherever that estimate does not stand — a row
+  holds no procedures, or nothing can be estimated — the estimated effect
+  elsewhere. Its table carries the class
+  `neoipcr_tbl_ssi_ref` stacked on `neoipcr_tbl_ssi`, so consumers can select
+  the edition alone while every reader of the rate table's class sees it too.
+  An import below one of the tiers its cells read is refused as for the dataset
+  edition, naming `get_ref_ssi_rate_table()`. `calculate_reference_data()` now
+  carries it as the `ssi_rate_table` slot of the reference dataset.
 * The upper bound of a gestational-age range now filters as the day count it is,
   even for an absurd week: the completed week is multiplied by seven in double,
   whose day count never overflows to the `NA` that integer arithmetic produced
