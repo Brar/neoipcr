@@ -2287,6 +2287,7 @@ and the code does not yet hold.
 | The reference edition, `get_ref_ssi_rate_table()` | Built; its rows, measures, and `design_effect` alone, the quartiles and the minimum-cell suppression above not yet built |
 | The carriage through `calculate_reference_data()` | Built, unsuppressed as calculated; the carriage through `calculate_department_data()` is not built |
 | The slot registered in `.withheld_key_columns` for the data protection | Registered; nothing blanked yet, the §13.10.4 suppression not yet run |
+| The cascade by which a withheld overall cell withholds the edition's other SSI figures (§13.10.4) | Built into `withhold_cells()`: a table-level or overall-row mark of `ssi_rate_table` marks and blanks the figures §13.10.4 names on the stored dataset; the table's own suppression, which sets the cascade off, is not built |
 | The per-department edition, on the network's design effect and a design effect of 1 without a reference (§13.1.4 item 4) | Not built |
 | The reports' print parameter for the groups and strata (§13.10.2) | The reports' to add, not this table's code |
 | The §13.1.2 per-figure columns beside the measure — the effective count, its design effect's degrees of freedom, the contributing patients, and the flags for few degrees of freedom and few patients | Not built but the effective-count flag: `get_ssi_rate_table()` emits `sparse_data` (effective count below 16) alone; the figures and the two remaining flags are the reporting package's to wire (§13.1.2) |
