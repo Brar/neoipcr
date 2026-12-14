@@ -1944,22 +1944,36 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
 }
 
 # The interval and the sparse-data flag of one SSI rate row. The rate is a
-# ratio of SSIs to procedures on the effective counts of §13.1.4. Its own
-# design effect is computed over the patients with a positive denominator of
-# the row as the clusters, each patient standing with its SSIs of the row over
-# the one denominator (item 4). Where that rests on 8 degrees of freedom or
-# more, the row keeps it; below 8, the row takes the larger of it and the
-# fallback; and where none can be estimated, the fallback alone. The SSI rate
-# counts procedures, so the fallback is a design effect of 1 (§13.1.4 item 4:
-# "any other", not a figure that counts days, for which Kish's effective
-# number stands). The flag tests the effective count of the SSIs (the measure
-# §13.10.3: not the procedures), so a row with no SSI carries it. `clusters` is
-# one row per (row key, patient): the row's SSIs attributed to that patient and
-# the patient's procedures in the row, zero-filled where a patient holds none.
-.ssi_rate_ci <- function(rows, clusters) {
+# ratio of SSIs to procedures on the effective counts of §13.1.4. The dataset
+# edition's row rests on its own design effect, computed over the patients with
+# a positive denominator of the row as the clusters, each patient standing with
+# its SSIs of the row over the one denominator, falling back to a design effect
+# of 1 where none can be estimated (item 4); the SSI rate counts procedures, so
+# the fallback is 1, not the Kish's effective number a figure that counts days
+# takes ("any other" in item 4). The `reference` edition instead
+# intervals every row as a pooled figure: `dept` holds the same grid by
+# (row key, department), and the row's counts are divided by the CR2 design
+# effect of their clustering in the departments, with no interval at all where
+# none can be estimated — fewer than two contributing departments, a pooled 0,
+# and a degenerate estimate all leave no variance to divide by (item 2). The
+# returned `design_effect` is the patient-clustering estimate where it stands
+# and `NA_real_` where it does not (item 4): the reference edition stores it as
+# the fallback a department's own figure takes, which item 4 says stores none
+# where no effect can be estimated — not the interval's silent fallback of 1,
+# which no stored value could tell apart from an estimated 1. It is not the
+# effect the reference's own interval rests on. The flag tests the
+# effective count of the SSIs (the measure §13.10.3: not the procedures),
+# divided by the design effect the row's own interval rests on — so a
+# reference row §13.1.4 item 2 leaves without an interval is flagged
+# (§13.1.2) and a row with no SSI carries it either way. `clusters` is one
+# row per (row key, patient): the
+# row's SSIs attributed to that patient and the patient's procedures in the
+# row, zero-filled where a patient holds none; `dept` the same per
+# (row key, department), read only by the reference edition.
+.ssi_rate_ci <- function(rows, clusters, dept = NULL) {
   if (nrow(rows) == 0L)
     return(tibble::tibble(ci_lower = numeric(), ci_upper = numeric(),
-                          sparse_data = logical()))
+                          sparse_data = logical(), design_effect = numeric()))
   # A patient with no procedure of the row enters no design effect; the filter
   # runs before the grouping, so every row that reaches the estimation has a
   # patient behind it.
@@ -1976,27 +1990,71 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
       key = .data$key,
       ok = purrr::map_lgl(.data$de, ~ identical(.x$status, "ok")),
       effect = purrr::map_dbl(.data$de, ~ .x$effect))
+  # The reference edition's second estimation, over the departments (item 2);
+  # the same zero filter and the same status read as the patients'. A dataset
+  # edition passes no `dept` and joins the empty table, so every `dok` reads
+  # missing and the pooled branch stays out of its way.
+  dept_entered <- if (is.null(dept)) NULL else
+    dept |> dplyr::filter(.data$n_procedures > 0L)
+  dept_design <- if (is.null(dept)) tibble::tibble(
+    key = character(), dok = logical(), deffect = numeric())
+  else if (nrow(dept_entered) == 0L) tibble::tibble(
+    key = character(), dok = logical(), deffect = numeric())
+  else dept_entered |>
+    dplyr::summarise(
+      de = list(.design_effect(.data$n_ssi, .data$n_procedures,
+                               family = "poisson")),
+      .by = "key") |>
+    dplyr::mutate(
+      .keep = "none",
+      key = .data$key,
+      dok = purrr::map_lgl(.data$de, ~ identical(.x$status, "ok")),
+      deffect = purrr::map_dbl(.data$de, ~ .x$effect))
   joined <- rows |>
     dplyr::select("key", "n_ssi", "n_procedures") |>
     dplyr::left_join(design, by = "key", na_matches = "na") |>
-    dplyr::select("n_ssi", "n_procedures", "ok", "effect")
+    dplyr::left_join(dept_design, by = "key", na_matches = "na") |>
+    dplyr::select("n_ssi", "n_procedures", "ok", "effect", "dok", "deffect")
+  reference <- !is.null(dept)
   purrr::pmap(joined,
-    function(n_ssi, n_procedures, ok, effect) {
+    function(n_ssi, n_procedures, ok, effect, dok, deffect) {
       if (is.na(n_procedures) || n_procedures == 0L || is.na(n_ssi))
         return(tibble::tibble(ci_lower = NA_real_, ci_upper = NA_real_,
-                              sparse_data = TRUE))
+                              sparse_data = TRUE, design_effect = NA_real_))
       # Below 8 degrees of freedom §13.1.4 item 4 asks, for a figure of two or
       # more patients, for the larger of the d = 1 fallback and the row's own
       # effect. The engine (.cr2_effect) floors every effect at 1 and widens it,
       # so the row's own is always the larger: the interval divides by the effect
       # whole at any degrees of freedom, and by 1 only where none is estimable.
+      # The reference edition keeps its own design effect for the stored column
+      # and intervals over the departments instead.
       d <- 1
       if (isTRUE(ok))
         d <- effect
-      bounds <- .gamma_rate_ci(n_ssi / d, n_procedures / d, multiplier = 100)
-      flags <- .figure_flags(effective_value = n_ssi / d)
+      bounds <- if (reference) {
+        if (!isTRUE(dok))
+          list(lower = NA_real_, upper = NA_real_)
+        else
+          .gamma_rate_ci(n_ssi / deffect, n_procedures / deffect,
+                         multiplier = 100)
+      } else {
+        .gamma_rate_ci(n_ssi / d, n_procedures / d, multiplier = 100)
+      }
+      # §13.1.2 tests the effective count, the count divided by the figure's
+      # own design effect: the departments' for the reference row, whose
+      # non-estimable effect leaves the count `NA` and flags the row — the
+      # always-flagged outcome §13.1.4 item 2 gives the figures it leaves
+      # without an interval. The dataset edition divides by its patients'
+      # effect, the one its interval rests on.
+      flags <- .figure_flags(
+        effective_value = n_ssi / if (reference) deffect else d)
+      # The stored fallback of item 4 is the patients' estimate or none: the
+      # dataset edition's interval silently divides by 1 where that estimate
+      # does not stand, but a stored 1 would tell a department "the whole
+      # network estimated no clustering", which is not what happened.
       tibble::tibble(ci_lower = bounds$lower, ci_upper = bounds$upper,
-                     sparse_data = flags$sparse_data)
+                     sparse_data = flags$sparse_data,
+                     design_effect = if (isTRUE(ok)) effect else NA_real_)
     }) |>
     purrr::list_rbind()
 }
@@ -2020,8 +2078,7 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
 # procedure. A death-date procedure without such an SSI still leaves: it is
 # found from the death form's date, not from the attribution, which names no
 # SSI for it.
-.ssi_leaving_procedures <- function(x) {
-  attribution <- .ssi_attribution(x)
+.ssi_leaving_procedures <- function(x, attribution) {
   # The candidates of every eligible SSI recorded present at surgery. The removal
   # seeds from each such SSI's whole same-date set, so the procedures of one date
   # that take the SSI leave together. Several SSIs can share one attributed
@@ -2117,10 +2174,17 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
 # The procedures of .surgery_procedure_cells
 # give the denominators, less the death-date and present-at-surgery ones that
 # leave with their SSI; the SSIs present at surgery that leave stand in their own
-# count (§13.10.3). The interval rests on the patients as clusters (§13.1.4 item 4).
-.ssi_rate_measures <- function(x, use_cache = TRUE) {
+# count (§13.10.3). The interval rests on the patients as clusters in the
+# dataset edition (§13.1.4 item 4); the `reference` edition intervals its
+# pooled figures over the departments as clusters (item 2) and adds the
+# stored patient-clustering effect as `design_effect` (item 4).
+.ssi_rate_measures <- function(x, use_cache = TRUE, reference = FALSE) {
+  # Attribution is a pure function of `x` and four uses below read it; it is
+  # computed here once and passed to each.
+  attribution <- .ssi_attribution(x)
   den <- .surgery_procedure_cells(x, use_cache = use_cache)
-  num <- .ssi_numerator_cells(x, use_cache = use_cache)
+  num <- .ssi_numerator_cells(x, use_cache = use_cache,
+                              attribution = attribution)
 
   # The procedures that leave the rate with their SSI (§13.10.1): one on the
   # date of a death form, and one to which an SSI present at surgery is
@@ -2128,14 +2192,14 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
   # surgery SSI, all of them leave, with their same-date candidates and every
   # SSI attributed to any of them. The procedures leave `den`; the SSIs are
   # dropped from `num` by the attributed procedure they name.
-  removed <- .ssi_leaving_procedures(x)
+  removed <- .ssi_leaving_procedures(x, attribution)
   # The cells as the dataset holds them, before the leaving procedures are
   # taken out. The rows are decided from these (§13.10.4): a
   # cell is empty only where it had no procedure before the exclusions, so a
   # stratum or remainder whose procedures all left keeps its row, at 0
   # procedures, no rate, and its own present-at-surgery count.
   den_pre <- den
-  num_by_key <- .ssi_attribution(x) |>
+  num_by_key <- attribution |>
     dplyr::select("event_key", "attributed_key")
   num <- num |>
     dplyr::left_join(num_by_key, by = "event_key") |>
@@ -2169,7 +2233,7 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
   pres_s <- character(0)
   pres_rem <- logical(0)
   if ("infection_present" %in% names(x$ssiData)) {
-    pres_att <- .ssi_attribution(x) |>
+    pres_att <- attribution |>
       dplyr::left_join(
         x$ssiData |> dplyr::select("event_key", "infection_present"),
         by = "event_key") |>
@@ -2307,11 +2371,14 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
   if (nrow(patient_grid) == 0L)
     patient_grid <- tibble::tibble(key = character(), patient_key = character(),
                                    n_procedures = integer())
-  # Each SSI reaches the rows its shared level names; count them per patient.
+  # Each SSI reaches the rows its shared level names; count them per patient
+  # and, for the reference edition, per the department of its attributed
+  # procedure.
   num_long <- dplyr::bind_rows(lapply(seq_len(nrow(num)), function(i) {
     ks <- row_keys[vapply(row_keys, function(k) num_reach(k)[[i]], logical(1))]
     if (length(ks) == 0L) return(NULL)
-    tibble::tibble(key = ks, patient_key = as.character(num$patient_key[[i]]))
+    tibble::tibble(key = ks, patient_key = as.character(num$patient_key[[i]]),
+                   department_key = as.character(num$department_key[[i]]))
   }))
   num_kp <- if (nrow(num_long) == 0L)
     tibble::tibble(key = character(), patient_key = character(0),
@@ -2322,18 +2389,53 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
                                    by = c("key", "patient_key"),
                                    na_matches = "na") |>
     dplyr::mutate(n_ssi = dplyr::coalesce(.data$n_ssi, 0L))
+  # The reference edition's second grid, one row per (row key, department)
+  # whose procedures reach the row (§13.1.4 item 2): the department's
+  # procedures in the row's scope and the SSIs reaching the row at the
+  # department of their attributed procedure.
+  dept_grid <- NULL
+  if (reference) {
+    dept_grid <- dplyr::bind_rows(lapply(row_keys, function(k) {
+      den_k <- den_scope(k)
+      if (nrow(den_k) == 0L) return(NULL)
+      den_k |>
+        dplyr::count(.data$department_key, name = "n_procedures") |>
+        dplyr::mutate(key = k,
+                      department_key = as.character(.data$department_key))
+    }))
+    if (nrow(dept_grid) == 0L)
+      dept_grid <- tibble::tibble(key = character(),
+                                  department_key = character(),
+                                  n_procedures = integer())
+    num_kd <- if (nrow(num_long) == 0L)
+      tibble::tibble(key = character(), department_key = character(0),
+                     n_ssi = integer(0))
+    else
+      num_long |> dplyr::count(.data$key, .data$department_key,
+                               name = "n_ssi")
+    dept_grid <- dplyr::left_join(dept_grid, num_kd,
+                                  by = c("key", "department_key"),
+                                  na_matches = "na") |>
+      dplyr::mutate(n_ssi = dplyr::coalesce(.data$n_ssi, 0L))
+  }
 
   ci <- rows[c("key", "n_ssi", "n_procedures")] |>
-    dplyr::bind_cols(.ssi_rate_ci(rows, patient_grid)) |>
-    dplyr::select("key", "ci_lower", "ci_upper", "sparse_data")
+    dplyr::bind_cols(.ssi_rate_ci(rows, patient_grid, dept = dept_grid)) |>
+    dplyr::select(dplyr::all_of(c("key", "ci_lower", "ci_upper", "sparse_data",
+                                  if (reference) "design_effect")))
 
-  rows |>
+  out <- rows |>
     dplyr::left_join(ci, by = "key", na_matches = "na") |>
-    dplyr::select(-"key") |>
+    dplyr::select(-"key")
+  # `design_effect` is in `out` only for the reference edition, where `ci`
+  # carried it; the dataset edition never brought it in, so it is not dropped.
+  strip <- c("n_ssi", "n_procedures", "n_present_at_surgery", "pooled",
+             "ci_lower", "ci_upper")
+  if (reference)
+    strip <- c(strip, "design_effect")
+  out |>
     dplyr::mutate(dplyr::across(
-      c("n_ssi", "n_procedures", "n_present_at_surgery", "pooled",
-        "ci_lower", "ci_upper"),
-      ~ stats::setNames(.x, NULL)))
+      dplyr::all_of(strip), ~ stats::setNames(.x, NULL)))
 }
 
 # For each SSI of `attribution` (a subset of `.ssi_attribution()`'s output), the
@@ -2383,13 +2485,18 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
 # attribution) leaves with its procedure too, so it stands in no `n_ssi`; the
 # rate still counts it in `n_present_at_surgery`, which `.ssi_rate_measures()`
 # fills (§13.10.1, §13.10.3).
-.ssi_numerator_cells <- function(x, use_cache = TRUE) {
-  cache_key <- paste0(".v", .surgical_definitions_version())
-  cache_key <- paste0("ssi_numerator_cells", cache_key)
+.ssi_numerator_cells <- function(x, use_cache = TRUE, attribution = NULL) {
+  # The cells read the SSI rate definitions on top of the surgical placement,
+  # so the version rides their key beside the surgical tag: an SSI-only version
+  # change retires the cells with the table, which would otherwise rebuild
+  # both editions from cells counted under the old definitions.
+  cache_key <- paste0("ssi_numerator_cells.v", .surgical_definitions_version(),
+                      ".", rate_definition_versions[["ssi_rate_table"]])
   if (use_cache && !is.null(r <- get_cached(x, cache_key)))
     return(r)
 
-  attribution <- .ssi_attribution(x) |>
+  if (is.null(attribution)) attribution <- .ssi_attribution(x)
+  attribution <- attribution |>
     dplyr::filter(.data$eligible)
   cells <- .surgery_procedure_cells(x, use_cache = use_cache)
   cat_of <- stats::setNames(as.character(cells$pro_cat), cells$event_key)
