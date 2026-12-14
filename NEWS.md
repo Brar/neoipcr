@@ -24,9 +24,15 @@ section above it for the next changes.
   slot side each stood in; no susceptibility result is stored, so a carried
   finding reads as untested. A row also holds the wide read's shared placement and
   the patient's earliest death date, so a narrowing after the import cannot
-  re-derive them differently. A row flagged by rule 19, 49, or 61 counts in no
-  figure, and `from_other_period` marks the rows whose own form stands on a stay
-  the period dropped. Every SSI figure — the rate and its leaving procedures
+  re-derive them differently. A row flagged by a rule that judges the SSI form —
+  19 and 49 of the wide pass, its error rules 20, 41, 42, 55, and 61, and, for a
+  carried form, the narrow pass's own errors on it — counts in no figure, and
+  `from_other_period` marks the rows whose own form stands on a stay the period
+  dropped. A carried row counts only where the stay its form stands on would
+  itself survive that pass, the eligibility filter and the orphan removal
+  included, so an SSI on a stay the surveillance does not admit — an admission
+  past the day-of-life window, for one — counts in no period. Every SSI figure —
+  the rate and its leaving procedures
   and present-at-surgery counts, the infection counts, the secondary-BSI rates,
   the detection rates per infection type, and the infectious-agent tables —
   reads the stored rows where the dataset carries them, so a period's SSI

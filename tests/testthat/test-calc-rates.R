@@ -618,6 +618,36 @@ test_that("the infection counts hold the stored attribution's carried SSI", {
     by_dept$event_type_key == "ssi"], 1L)
 })
 
+test_that("the cumulative incidence counts a stored carried SSI on its attributed admission", {
+  # The SSI's own event left with its readmission stay, so it is not in the
+  # dataset's events; its slot row stands on the procedure it was attributed
+  # to. Every other SSI figure counts that carried SSI (§13.1.5), so the
+  # cumulative incidence must too: the attributed admission is infected.
+  ds <- attrib_ds(procedures = list(attrib_procedure(day = 10L)))
+  ds$ssiAttribution <- attrib_slot_row(event_key = 2L, day = 15L,
+                                       attributed_key = 1L)
+  windows <- tibble::tibble(
+    department_key = 1L, window = "January",
+    start = as.Date("2024-01-01"), end = as.Date("2024-01-31"))
+  result <- neoipcr:::get_cumulative_incidence(ds, windows, event_types = "ssi")
+  expect_equal(result$n_infected_enrollments, 1L)
+  expect_equal(result$n_infected_patients, 1L)
+})
+
+test_that("the cumulative incidence leaves a carried SSI out of a window the attributed procedure falls outside", {
+  # The attributed procedure is on 2024-01-11; a window that ends before it
+  # holds neither the procedure's admission's infection. A carried SSI counts
+  # only where its attributed procedure stands, exactly like the procedure.
+  ds <- attrib_ds(procedures = list(attrib_procedure(day = 10L)))
+  ds$ssiAttribution <- attrib_slot_row(event_key = 2L, day = 15L,
+                                       attributed_key = 1L)
+  windows <- tibble::tibble(
+    department_key = 1L, window = "Early January",
+    start = as.Date("2024-01-01"), end = as.Date("2024-01-05"))
+  result <- neoipcr:::get_cumulative_incidence(ds, windows, event_types = "ssi")
+  expect_equal(result$n_infected_enrollments, 0L)
+})
+
 test_that("the secondary-BSI answers and the infectious-agent reading follow the stored attribution", {
   # The carried SSI answers the follow-up Yes and its form recorded a
   # positive culture and an agent in its own slot. The secondary-BSI slot's

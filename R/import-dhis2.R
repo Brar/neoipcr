@@ -82,12 +82,15 @@
 #'  codes of those findings and the slot side each stood in
 #'  (`named_agent_keys` with `named_agent_secondary`), which left with them;
 #'  no susceptibility result is stored, so a carried finding reads as
-#'  untested: `flagged_rule_ids` lists
-#'  the rules that judged the form on the wide read — 19 and 49 of the pass,
-#'  61 of a run of its own — and a flagged row counts in no figure, like a
-#'  flagged infection everywhere else; `from_other_period` stands where the
-#'  form's own stay is no stay of the period. A row stands where the dataset
-#'  keeps its attributed procedure and its patient. The slot is 0×0 when the
+#'  untested: `flagged_rule_ids` lists the rules that judged the form — 19 and
+#'  49 of the wide pass, 20, 41, 42, 55, and 61 of a run of its own, and, for a
+#'  carried form, the narrow pass's own errors on it — and a flagged row counts
+#'  in no figure, like a flagged infection everywhere else; `from_other_period`
+#'  stands where the form's own stay is no stay of the period. A row stands where
+#'  the dataset keeps its attributed procedure and its patient, and where its own
+#'  stay — a stay of the period, or, for a carried row, the stay it rode in on —
+#'  survives the validation pass, so an SSI on a stay the pass or the eligibility
+#'  filter removes counts in no period. The slot is 0×0 when the
 #'  pass does not run, and a dataset persisted before the slot carries no
 #'  member; both are attributed over the records they hold, as they always
 #'  were.
@@ -645,6 +648,14 @@ import_dhis2 <- function(
     # 14 days, follow-up window, or attribution the wide read settles on
     # thus does not depend on where the period begins.
     wide <- r
+    # `wide` shares the dataset's cache environment by reference. Give it a cache
+    # of its own: the surgery-procedure cells and anything else this pass caches
+    # are computed over every stay of the patient regardless of the period, and
+    # must not be read back as the period dataset's own, whose denominator is the
+    # stays the period keeps. Without this the wide read's procedure cells leak
+    # into the returned dataset and the SSI rate table counts a stay the period
+    # dropped among the denominator.
+    wide <- new_cache(wide)
     wide$enrollments <- r$enrollments |>
       dplyr::filter(is.na(.data$status) | .data$status != "CANCELLED")
     wide$events <- r$events |>
@@ -675,14 +686,15 @@ import_dhis2 <- function(
     .assert_no_rule_skipped(v_wide)
     exempted_wide <- attr(v_wide, "findings_exempted")
 
-    # Rule 61's case definition belongs to the forms the narrow pass below
+    # The SSI forms' error rules belong to the forms the narrow pass below
     # judges, where an SSI of a readmission outside the period is already
-    # gone. Run it over the wide copy for the stored SSI attribution alone:
-    # its findings decide which attribution rows count, they remove no
+    # gone. Run them over the wide copy for the stored SSI attribution alone:
+    # their findings decide which attribution rows count, they remove no
     # record, and the dataset's validation report stays what the narrow pass
     # answers for the forms it holds.
-    v_61_wide <- wide |> validate(rules = 61L, exceptions = exceptions)
-    .assert_no_rule_skipped(v_61_wide)
+    v_ssi_wide <- wide |>
+      validate(rules = .ssi_attribution_error_rules, exceptions = exceptions)
+    .assert_no_rule_skipped(v_ssi_wide)
     # The wide verdicts on SSI forms, read before the filter below narrows
     # the findings to the returned dataset's events: a carried SSI's verdict
     # names a form the dataset does not hold.
@@ -781,6 +793,11 @@ import_dhis2 <- function(
     rules <- setdiff(validation_rule_ids(), .wide_pass_rules)
     if (isTRUE(dataset_options$include_ineligible_patients))
       rules <- setdiff(rules, .eligibility_rules)
+    # The attribution the wide read yields, computed once here over every stay
+    # and handed to the gate and the slot below. A row of it whose own event the
+    # period dropped is a carried row: an SSI the wide read attributed to a
+    # procedure the period keeps, from a stay the period dropped.
+    wide_attribution <- .ssi_attribution(wide)
     # No rule of this pass judges a cancelled stay or builds on one,
     # whatever `include_incomplete` let the returned dataset keep: the copy
     # the pass runs on drops the cancelled stays with their events, forms,
@@ -833,18 +850,33 @@ import_dhis2 <- function(
     # the outcome. Every other error still removes its patient.
     warned <- v$rule_id %in% .warning_rule_ids()
     errors <- v[!warned, ]
-    infection_errors <- errors[
-      errors$rule_id %in% .infection_removal_rules, ]
-    patient_errors <- errors[
-      !(errors$rule_id %in% .infection_removal_rules), ]
     r$validationResults <- v
     r$validationSummary <- .validation_summary(
       errors, exempted, v[warned, ],
       patient_rules = setdiff(validation_rule_ids(), .infection_removal_rules))
-    r$events <- r$events |>
-      dplyr::anti_join(infection_errors, dplyr::join_by("event_key"))
-    r$patients <- r$patients |>
-      dplyr::anti_join(patient_errors, dplyr::join_by("patient_key"))
+    r <- .apply_error_removals(r, errors)
+
+    # Each carried row stands in the slot only where its stay would survive the
+    # very pass an in-period stay answers for, so the narrow set and the orphan
+    # removal judge a carried stay just as they judge an in-period one — an SSI
+    # on an ineligible readmission counts nowhere, not with the procedure it
+    # rode in on (§13.10.1). The gate runs the same pass over the period's stays
+    # together with each carried stay, and the carried form's own narrow errors
+    # become flags rather than removals. Where the pass does not run the slot is
+    # not written and neither runs.
+    carry_surviving <- integer(0)
+    carry_flags <- v_narrow[0L, c("event_key", "rule_id")]
+    if (.validation_pass_runs(dataset_options)) {
+      candidate_events <- wide_attribution$event_key[
+        !(wide_attribution$event_key %in% period_event_keys)]
+      if (length(candidate_events)) {
+        carry <- .ssi_carry_survival(
+          wide, narrow$enrollments$enrollment_key, candidate_events,
+          rules, exceptions)
+        carry_surviving <- carry$surviving
+        carry_flags <- carry$flags
+      }
+    }
   }
 
   # The patients read wider for the pass narrow to the requested shape (see
@@ -889,16 +921,114 @@ import_dhis2 <- function(
 
   # The wide read's attribution, stored after the post-filter so that a row
   # stands exactly where the returned dataset keeps its attributed procedure
-  # and patient. The verdicts come from `wide_ssi_flags` and `v_61_wide`,
-  # which hold the forms the period dropped — `v_wide` no longer does, having
-  # been narrowed to the returned dataset's events.
+  # and patient, and — for a carried row — where its own stay would have
+  # survived the pass (`carry_surviving`). The verdicts come from
+  # `wide_ssi_flags` and `v_ssi_wide`, which hold the forms the period dropped —
+  # `v_wide` no longer does, having been narrowed to the returned dataset's
+  # events — with the carried form's own narrow errors, `carry_flags`, folded in.
   if (.validation_pass_runs(dataset_options))
     r$ssiAttribution <- .ssi_attribution_slot(
-      wide, .ssi_attribution(wide), period_event_keys, r,
-      wide_ssi_flags, v_61_wide)
+      wide, wide_attribution, period_event_keys, r,
+      wide_ssi_flags, v_ssi_wide, carry_surviving, carry_flags)
 
   r |>
     assert_data_protection(dataset_options)
+}
+
+# Remove from the dataset `ds` the records the non-warning findings `errors`
+# judge invalid: an infection-removal rule's finding anti-joins the event it
+# names, every other error its patient, exactly as the import's pass applies
+# them. Where `exclude_events` names an event key, an error on that event is
+# left out of the removals: the caller flags such a record instead, so that a
+# carried SSI's own form never removes the stay it rode in on. The import's
+# pass and the carried-stay gate both call this, so neither can drift from the
+# other's removal rule.
+.apply_error_removals <- function(ds, errors, exclude_events = character(0))
+{
+  errors <- errors[!(errors$event_key %in% exclude_events), ]
+  infection_errors <- errors[
+    errors$rule_id %in% .infection_removal_rules, ]
+  patient_errors <- errors[
+    !(errors$rule_id %in% .infection_removal_rules), ]
+  ds$events <- ds$events |>
+    dplyr::anti_join(infection_errors, dplyr::join_by("event_key"))
+  ds$patients <- ds$patients |>
+    dplyr::anti_join(patient_errors, dplyr::join_by("patient_key"))
+  ds
+}
+
+# Whether each carried SSI — one the wide read attributed to a procedure the
+# period keeps, from a stay the period dropped — would stand were its stay a
+# stay of the period, so `.ssi_attribution_slot()` gates a carried row on that
+# instead of the bare `from_other_period` exemption. It runs the same `rules`,
+# `exceptions`, removals, and `apply_postfilter()` over a copy of `wide` (which
+# already excludes the cancelled stays and holds completed-only events, and
+# which `filter_admissions()` already thinned) restricted to the period's stays
+# together with the candidate stays' own records, with the carried form's own
+# errors held back as flags — the pass an in-period stay answers for. A carried
+# row's stay that the pass or the orphan removal takes (an ineligible admission
+# past the day-of-life window, for one) leaves its SSI with it, exactly as an
+# in-period form the pass removes leaves its row. Returns the surviving event
+# keys and the flags to fold in. Nothing of this copy reaches the returned
+# dataset.
+#
+# The copy takes its period stays from `wide`'s completed records rather than
+# the narrow pass's own input, which under `include_incomplete = "events"` also
+# keeps the period's not-yet-completed forms and judges them. It is still what
+# a carried stay's survival turns on: under the default options the two hold the
+# same completed period stays; a patient the narrow pass removes over such a
+# form leaves the slot anyway through its filter on the returned patients; and
+# the carried stays come from `wide` here, as the narrow slot reads them. What
+# the copy does not reproduce is a rule that relates a carried stay's records to
+# a period stay's not-yet-completed form, reachable only under
+# `include_incomplete = "events"`.
+.ssi_carry_survival <- function(
+    wide, period_enrollment_keys, candidate_events, rules, exceptions)
+{
+  had_stay <- unique(wide$enrollments$patient_key)
+  # The stays that carry the candidate SSI events: the enrolments of those
+  # events in the wide read.
+  carry_enrollments <- wide$events$enrollment_key[
+    wide$events$event_key %in% candidate_events]
+  keep_enrollments <- union(period_enrollment_keys, carry_enrollments)
+  copy <- new_cache(wide)
+  copy$enrollments <- wide$enrollments |>
+    dplyr::filter(.data$enrollment_key %in% keep_enrollments)
+  copy$events <- wide$events |>
+    dplyr::filter(.data$enrollment_key %in% keep_enrollments)
+  for (slot in c("admissionData", "surveillanceEndData", "sepsisData",
+                 "necData", "pneumoniaData", "surgeryData", "ssiData",
+                 "infectiousAgentFindings", "substanceDays", "eventNotes"))
+    if ("event_key" %in% names(copy[[slot]]) &&
+        "event_key" %in% names(copy$events))
+      copy[[slot]] <- copy[[slot]] |>
+        dplyr::semi_join(copy$events, dplyr::join_by("event_key"))
+  if ("agent_finding_key" %in% names(copy$unknownPathogenNames) &&
+      "agent_finding_key" %in% names(copy$infectiousAgentFindings))
+    copy$unknownPathogenNames <- copy$unknownPathogenNames |>
+      dplyr::semi_join(copy$infectiousAgentFindings,
+                       dplyr::join_by("agent_finding_key"))
+  if ("enrollment_key" %in% names(copy$enrollment_notes) &&
+      "enrollment_key" %in% names(copy$enrollments))
+    copy$enrollment_notes <- copy$enrollment_notes |>
+      dplyr::semi_join(copy$enrollments, dplyr::join_by("enrollment_key"))
+  copy$patients <- wide$patients |>
+    dplyr::filter(!(.data$patient_key %in% had_stay) |
+                  .data$patient_key %in%
+                    unique(copy$enrollments$patient_key))
+
+  v_copy <- copy |> validate(rules = rules, exceptions = exceptions)
+  .assert_no_rule_skipped(v_copy)
+  errors_copy <- v_copy[!(v_copy$rule_id %in% .warning_rule_ids()), ]
+  # The carried form's own error rules are flags, not removals here; the wide
+  # run already flagged the SSI-form rules it shares with this set, and the
+  # slot builder de-duplicates what arrives twice.
+  flags <- errors_copy[
+    errors_copy$event_key %in% candidate_events, c("event_key", "rule_id")]
+  copy <- .apply_error_removals(copy, errors_copy,
+                                exclude_events = candidate_events)
+  copy <- copy |> apply_postfilter()
+  list(surviving = copy$events$event_key, flags = flags)
 }
 
 #' Supported DHIS2, metadata-package, and infectious-agent list versions

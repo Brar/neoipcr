@@ -630,5 +630,7 @@ test_that(".ssi_leaving_procedures removes a present-at-surgery procedure only t
   ds$ssiAttribution <- attrib_slot_row(
     event_key = 2L, day = 12L, attributed_key = 1L, present = TRUE)
 
-  expect_identical(neoipcr:::.ssi_leaving_procedures(ds), 1L)
+  expect_identical(
+    neoipcr:::.ssi_leaving_procedures(ds, neoipcr:::.ssi_attribution_source(ds)),
+    1L)
 })

@@ -245,7 +245,21 @@ get_cumulative_incidence <- function(x, windows, event_types)
       .data$enrolledAt <= .data$end)
 
   infected <- x$events |>
-    dplyr::filter(.data$event_type_key %in% event_types) |>
+    dplyr::filter(.data$event_type_key %in% event_types)
+  if ("ssi" %in% event_types) {
+    # A carried SSI left with its readmission stay and lives only in the stored
+    # attribution (§13.1.5): it rides the row of the procedure it was
+    # attributed to, so it marks that stay's admission infected like an
+    # infection recorded within it. An SSI the import attributed to a procedure
+    # of another period is left out here, so two consecutive imports do not
+    # count it twice.
+    infected <- infected |>
+      dplyr::filter(!(.data$event_key %in% .ssi_attributed_outside_keys(x)))
+    carry <- .ssi_carry_events(x)
+    if (!is.null(carry) && nrow(carry))
+      infected <- dplyr::bind_rows(infected, carry)
+  }
+  infected <- infected |>
     dplyr::select("enrollment_key", "occurredAt") |>
     dplyr::inner_join(
       cohort |>
@@ -324,9 +338,11 @@ get_infectious_agent_detection_rates <- function(
 
   # The stored carried SSIs ride on the row of the procedure they are
   # attributed to (`.ssi_carry_events()`), so an agent of theirs counts in
-  # the stay's department like one found within it.
+  # the stay's department like one found within it. An SSI the import
+  # attributed to a procedure of another period is left out here (§13.1.5).
   inf <- x$events |>
-    dplyr::filter(.data$event_type_key %in% infectious_agent_infection_types)
+    dplyr::filter(.data$event_type_key %in% infectious_agent_infection_types) |>
+    dplyr::filter(!(.data$event_key %in% .ssi_attributed_outside_keys(x)))
   carry <- .ssi_carry_events(x)
   if (!is.null(carry) && nrow(carry))
     inf <- dplyr::bind_rows(inf, carry)
@@ -423,9 +439,11 @@ get_infection_counts <- function(x, group_cols = NULL, use_cache = TRUE) {
   # attributed to (`.ssi_carry_events()`), so their counts stand in that
   # procedure's stay and department like those of an infection recorded
   # within it. Their findings left with the form's stay, so the flag the slot
-  # stored answers for the infectious-agent join below.
+  # stored answers for the infectious-agent join below. An SSI the import
+  # attributed to a procedure of another period is left out here (§13.1.5).
   inf <- x$events |>
-    dplyr::filter(.data$event_type_key %in% inf_events)
+    dplyr::filter(.data$event_type_key %in% inf_events) |>
+    dplyr::filter(!(.data$event_key %in% .ssi_attributed_outside_keys(x)))
   carry <- .ssi_carry_events(x)
   if (!is.null(carry) && nrow(carry))
     inf <- dplyr::bind_rows(inf, carry)
@@ -566,6 +584,7 @@ get_infectious_agent_detection_rates_per_inf_type <- function(
 
   ev <- x$events |>
     dplyr::filter(.data$event_type_key %in% testing_infection_types) |>
+    dplyr::filter(!(.data$event_key %in% .ssi_attributed_outside_keys(x))) |>
     dplyr::select(
       "event_key", "event_type_key",
       department_key = "enrollment_department_key")
@@ -636,9 +655,11 @@ get_infectious_agent_detections <- function(x, use_cache = TRUE) {
 
   # The stored carried SSIs enter as in `.ssi_carry_events()`'s callers:
   # each on the row of the procedure it is attributed to, its detections
-  # counted in that stay's department.
+  # counted in that stay's department. An SSI the import attributed to a
+  # procedure of another period is left out here (§13.1.5).
   inf <- x$events |>
-    dplyr::filter(.data$event_type_key %in% infectious_agent_infection_types)
+    dplyr::filter(.data$event_type_key %in% infectious_agent_infection_types) |>
+    dplyr::filter(!(.data$event_key %in% .ssi_attributed_outside_keys(x)))
   carry <- .ssi_carry_events(x)
   if (!is.null(carry) && nrow(carry))
     inf <- dplyr::bind_rows(inf, carry)
@@ -820,6 +841,7 @@ get_secondary_bsi_rates <- function(x, group_cols = NULL, use_cache = TRUE) {
 
   r <- x$events |>
     dplyr::filter(.data$event_type_key %in% sec_bsi_events) |>
+    dplyr::filter(!(.data$event_key %in% .ssi_attributed_outside_keys(x))) |>
     dplyr::select(
       "event_key", "event_type_key", tidyselect::all_of(group_cols)) |>
     dplyr::left_join(.secondary_bsi_answers(x), dplyr::join_by("event_key")) |>
@@ -2094,8 +2116,9 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
 # attributed procedure (§13.10.1), with the group and stratum its same-date
 # candidates share (`.ssi_shared_levels()`). The SSIs that leave this numerator
 # fall in two groups. The voided, punctured, and ungrouped ones are not in the
-# rate at all and count wherever else SSIs count. The death-date pair
-# (decision 5 of the attribution) leaves with its procedure too, so it stands
+# rate at all and count wherever else SSIs count. The death-date pair — the SSI
+# a procedure on the date of death takes as present at its own surgery — leaves
+# with that procedure too, so it stands
 # in no `n_ssi`; the
 # rate still counts it in `n_present_at_surgery`, which `.ssi_rate_measures()`
 # fills (§13.10.1, §13.10.3).
@@ -2111,7 +2134,6 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
 
   if (is.null(attribution)) attribution <- .ssi_attribution_source(x)
   attribution <- attribution |>
-    dplyr::filter(.data$eligible)
     dplyr::filter(.data$eligible)
   cells <- .surgery_procedure_cells(x, use_cache = use_cache)
   cat_of <- stats::setNames(as.character(cells$pro_cat), cells$event_key)

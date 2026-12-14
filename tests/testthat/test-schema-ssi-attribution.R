@@ -11,7 +11,7 @@ ssi_attribution_cols <- c(
   "same_date_keys", "other_holder_keys", "voided", "voided_by_key",
   "eligible", "attributed_is_death_procedure", "patient_death_date",
   "shared_group", "shared_stratum", "all_in_remainder",
-  "flagged_rule_ids", "from_other_period")
+  "flagged_rule_ids", "from_other_period", "attributed_outside_period")
 
 test_that("the SSI attribution slot exists exactly when the validation pass runs", {
   for (patient in c("no", "pseudo", "full")) {

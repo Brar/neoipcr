@@ -94,12 +94,15 @@ flags of the infectious agents the form's findings named, beside the
 codes of those findings and the slot side each stood in
 (\code{named_agent_keys} with \code{named_agent_secondary}), which left with them;
 no susceptibility result is stored, so a carried finding reads as
-untested: \code{flagged_rule_ids} lists
-the rules that judged the form on the wide read — 19 and 49 of the pass,
-61 of a run of its own — and a flagged row counts in no figure, like a
-flagged infection everywhere else; \code{from_other_period} stands where the
-form's own stay is no stay of the period. A row stands where the dataset
-keeps its attributed procedure and its patient. The slot is 0×0 when the
+untested: \code{flagged_rule_ids} lists the rules that judged the form — 19 and
+49 of the wide pass, 20, 41, 42, 55, and 61 of a run of its own, and, for a
+carried form, the narrow pass's own errors on it — and a flagged row counts
+in no figure, like a flagged infection everywhere else; \code{from_other_period}
+stands where the form's own stay is no stay of the period. A row stands where
+the dataset keeps its attributed procedure and its patient, and where its own
+stay — a stay of the period, or, for a carried row, the stay it rode in on —
+survives the validation pass, so an SSI on a stay the pass or the eligibility
+filter removes counts in no period. The slot is 0×0 when the
 pass does not run, and a dataset persisted before the slot carries no
 member; both are attributed over the records they hold, as they always
 were.

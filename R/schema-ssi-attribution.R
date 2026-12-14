@@ -9,16 +9,24 @@ NULL
 #                    the form was recorded on a stay outside the period, the
 #                    row stays and its `from_other_period` flag stands, so
 #                    the SSI counts with the procedure it is attributed to
-#                    (§13.10.1). The row carries the attribution itself —
+#                    (§13.10.1). Conversely, where the period's own SSI the
+#                    wide read attributed to a procedure of another period,
+#                    the row stays with its `attributed_outside_period` flag
+#                    standing: the period holds neither that procedure nor a
+#                    stay to group the SSI by, so it enters no rate cell here
+#                    and the event-based readers leave its own event out, the
+#                    period of the procedure counting it as a carried row
+#                    (§13.1.5). The row carries the attribution itself —
 #                    holder, windows, voiding, eligibility — the form fields
 #                    the SSI figures read, the verdicts of the rules that
-#                    judged the form on the wide read (rules 19 and 49, whose
-#                    flagged infections leave the tables, and rule 61, whose
-#                    unmet case definition does), and the infectious-agent
+#                    judged the form (19 and 49 of the wide pass, its error
+#                    rules 20, 41, 42, 55, and 61, and — for a carried form — the
+#                    narrow pass's own errors on it), and the infectious-agent
 #                    codes the form's findings named with the slot side each
 #                    stood in — nothing of their susceptibility testing, so a
-#                    carried finding reads as untested; a flagged row counts
-#                    in no figure. Beside the attribution it stores the wide
+#                    carried finding reads as untested; a flagged row counts in
+#                    no figure, and a carried row counts only where its own stay
+#                    would survive the pass. Beside the attribution it stores the
 #                    read's verdicts a narrowed read could otherwise re-derive
 #                    differently: the shared group, stratum, and remainder of
 #                    the SSI's same-date candidates, so the rate table places
@@ -93,7 +101,8 @@ ssiAttribution_cols <- with_entity_gate(
       factor_levels = .ssi_stratum_levels),
     schema_col("all_in_remainder", logical()),
     schema_col("flagged_rule_ids", list()),
-    schema_col("from_other_period", logical())
+    schema_col("from_other_period", logical()),
+    schema_col("attributed_outside_period", logical())
   ),
   gate = .validation_pass_runs
 )

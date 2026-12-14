@@ -101,10 +101,7 @@ test_that("the SSI numerator reads the stored shared verdict, not a recompute ov
       same_date_keys = list(as.integer(c(1L, 99L))),
       shared_group = factor("inguinal_umbilical_hernia_repair",
                             levels = .procedure_group_levels),
-      shared_stratum = factor(
-        "clean",
-        levels = c("clean", "clean_with_implant", "clean_contaminated",
-                   "contaminated_or_dirty")),
+      shared_stratum = factor("clean", levels = .ssi_stratum_levels),
       all_in_remainder = FALSE)
 
   num <- neoipcr:::.ssi_numerator_cells(ds)
