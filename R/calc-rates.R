@@ -1656,8 +1656,9 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
 # leave with their SSI; the SSIs present at surgery that leave stand in their own
 # count (§13.10.3). The interval rests on the patients as clusters in the
 # dataset edition (§13.1.4 item 4); the `reference` edition intervals its
-# pooled figures over the departments as clusters (item 2) and adds the
-# stored patient-clustering effect as `design_effect` (item 4).
+# pooled figures over the departments as clusters (item 2), adds the
+# stored patient-clustering effect as `design_effect` (item 4) and, after it,
+# the overall row's quartiles over the departments (§13.10.3).
 .ssi_rate_measures <- function(x, use_cache = TRUE, reference = FALSE) {
   # Attribution is a pure function of `x` and four uses below read it; it is
   # computed here once and passed to each.
@@ -1905,8 +1906,28 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
                                   if (reference) "design_effect")))
 
   out <- rows |>
-    dplyr::left_join(ci, by = "key", na_matches = "na") |>
-    dplyr::select(-"key")
+    dplyr::left_join(ci, by = "key", na_matches = "na")
+  if (reference) {
+    # The overall row's quartiles over the departments (§13.10.3): the depths,
+    # groups, strata and remainders show none, so only the overall row's grid
+    # enters, over each department's own procedures with the engine's `count`
+    # minimum of five; §13.1.1's display test over the row's pooled figure is
+    # the engine's own. Every other row joins to the one quartile row on no
+    # key and carries `NA` in the block.
+    out <- out |>
+      dplyr::left_join(
+        .department_quartiles(
+          dept_grid |>
+            dplyr::filter(.data$key == "overall") |>
+            dplyr::transmute(.data$key, .data$department_key,
+                             events = .data$n_ssi,
+                             denominator = .data$n_procedures) |>
+            dplyr::arrange(.data$department_key),
+          dplyr::filter(rows, .data$key == "overall"),
+          by = "key", scale = 100, type = "poisson", denominator = "count"),
+        by = "key", na_matches = "na")
+  }
+  out <- out |> dplyr::select(-"key")
   # `design_effect` is in `out` only for the reference edition, where `ci`
   # carried it; the dataset edition never brought it in, so it is not dropped.
   strip <- c("n_ssi", "n_procedures", "n_present_at_surgery", "pooled",

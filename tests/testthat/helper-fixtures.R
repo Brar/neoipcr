@@ -729,6 +729,51 @@ make_test_ssi_data <- function(event_keys = 1L,
   d
 }
 
+# A dataset for the reference SSI rate table's overall-rate quartiles: one
+# department per patient, five clean-contaminated abdominal procedures on day 5
+# and 0 to a few superficial site infections on day 10 apiece. The site
+# infections attribute to the day-5 procedures of the same stay, so each
+# department's overall rate is its own site infections over its five procedures;
+# the spread across departments is what the quartiles stand over.
+make_ssi_rate_quartiles_test_ds <- function(procs_per_department =
+    rep(5L, 6L), ssi_per_department = c(0L, 1L, 2L, 2L, 2L, 1L)) {
+  depts <- seq_along(ssi_per_department)
+  pro_keys <- integer(0)
+  ssi_keys <- integer(0)
+  enr_key <- pat_key <- dept_key <- type_key <- day <- integer(0)
+  key <- 0L
+  for (d in depts) {
+    n_pro <- procs_per_department[[d]]
+    n_ssi <- ssi_per_department[[d]]
+    pro <- (key + 1L):(key + n_pro)
+    key <- key + n_pro
+    ssi <- if (n_ssi > 0L) (key + 1L):(key + n_ssi) else integer(0)
+    key <- key + n_ssi
+    pro_keys <- c(pro_keys, pro)
+    ssi_keys <- c(ssi_keys, ssi)
+    enr_key <- c(enr_key, rep(d, n_pro + n_ssi))
+    pat_key <- c(pat_key, rep(d, n_pro + n_ssi))
+    dept_key <- c(dept_key, rep(d, n_pro + n_ssi))
+    type_key <- c(type_key, rep(c("pro", "ssi"), c(n_pro, n_ssi)))
+    day <- c(day, rep(5L, n_pro), rep(10L, n_ssi))
+  }
+  make_test_ds(
+    patients = make_test_patients(length(depts)),
+    enrollments = make_test_enrollments(length(depts)),
+    events = make_test_events(
+      n = length(enr_key), enrollment_keys = enr_key, patient_keys = pat_key,
+      event_type_keys = type_key, occurredAt = as.Date("2024-01-01") + day,
+      enrollment_department_key = dept_key),
+    surgeryData = make_test_surgery_data(
+      pro_keys, main_procedure_code = rep("PAK.FC.AA", length(pro_keys)),
+      wound_class = factor(rep("2", length(pro_keys)),
+                           levels = c("1", "2", "3", "4")),
+      primary_closure = rep(TRUE, length(pro_keys))),
+    ssiData = make_test_ssi_data(
+      ssi_keys, infection_type = attrib_ssi_type(rep("1", length(ssi_keys))),
+      infection_present = rep(FALSE, length(ssi_keys))))
+}
+
 make_test_substance_days <- function(event_keys = 1L,
                                       include_event = "full",
                                       ...) {

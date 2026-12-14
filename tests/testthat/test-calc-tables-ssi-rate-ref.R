@@ -4,10 +4,11 @@
 # design effect a department's own figure takes as its fallback added as
 # `design_effect` (item 4), which stores none where none can be estimated.
 # These tests pin the reference edition: the no-interval cases of item 2, the
-# stored design effect of item 4, the cache keys naming both versions, and the
-# read of a computed reference dataset back through its stored slot.
+# stored design effect of item 4, the overall row's quartiles over the
+# departments, the cache keys naming both versions, and the read of a computed
+# reference dataset back through its stored slot.
 
-test_that("get_ref_ssi_rate_table returns the dataset rows plus design_effect", {
+test_that("get_ref_ssi_rate_table returns the dataset rows plus design_effect and the overall quartiles", {
   ds <- make_test_ds(
     patients = make_test_patients(1),
     enrollments = make_test_enrollments(1),
@@ -51,10 +52,18 @@ test_that("get_ref_ssi_rate_table returns the dataset rows plus design_effect", 
   expect_true(is.finite(unname(dataset$ci_upper[overall])))
   expect_true(is.na(unname(reference$ci_lower[overall])))
   expect_true(is.na(unname(reference$ci_upper[overall])))
-  # The design effect is the only column the reference edition adds, kept last:
-  # this pins both that it drops no dataset column and that it appends the design
-  # effect at the end, so the two editions stay aligned column for column.
-  expect_identical(names(reference), c(names(dataset), "design_effect"))
+  # The reference edition adds the design effect and then the overall row's
+  # quartiles, after the dataset edition's columns, which stay first and in
+  # order. This single department holds three procedures, below the
+  # five-procedure minimum, so the overall row enters no quartile: it shows
+  # none and counts none, yet the columns still stand.
+  expect_identical(
+    names(reference),
+    c(names(dataset), "design_effect", "q1", "q2", "q3",
+      "q1_ci_lower", "q1_ci_upper", "q2_ci_lower", "q2_ci_upper",
+      "q3_ci_lower", "q3_ci_upper", "quartile_departments"))
+  overall_only <- reference$row_kind == "overall"
+  expect_identical(reference$quartile_departments[overall_only], 0L)
   expect_type(reference$design_effect, "double")
   # The overall row holds procedures, but its one patient is its only cluster:
   # no variance stands to estimate, and item 4 stores none in the column — the
@@ -451,4 +460,64 @@ test_that("get_ref_ssi_rate_table refuses an import below each tier its cells re
     expect_match(conditionMessage(cnd), option, fixed = TRUE)
     expect_match(conditionMessage(cnd), "get_ref_ssi_rate_table", fixed = TRUE)
   }
+})
+
+test_that("the reference overall row takes quartiles over the departments that reach the minimum", {
+  # Six departments, five procedures each and 0 to 2 site infections apiece: every
+  # department reaches the five-procedure minimum, so all six enter and the
+  # overall row shows their quartiles. The intervals are recomputed with the
+  # bootstrap the builder calls, on the same departments in the same order;
+  # `bootstrap_quantile_ci` seeds itself, so the recomputation reproduces exactly.
+  ds <- make_ssi_rate_quartiles_test_ds()
+  reference <- get_ref_ssi_rate_table(ds)
+  overall <- reference$row_kind == "overall"
+  # The attribution stands: 30 procedures and 8 site infections in the overall
+  # row, the six departments' five procedures each and their site infections.
+  expect_equal(reference$n_procedures[overall], 30L)
+  expect_equal(reference$n_ssi[overall], 8L)
+  expect_identical(reference$quartile_departments[overall], 6L)
+  events <- c(0L, 1L, 2L, 2L, 2L, 1L)
+  exposure <- rep(5L, 6L)
+  q <- stats::quantile(events / exposure * 100,
+                       probs = c(0.25, 0.5, 0.75), names = FALSE)
+  expect_equal(reference$q1[overall], q[1])
+  expect_equal(reference$q2[overall], q[2])
+  expect_equal(reference$q3[overall], q[3])
+  ci <- neoipcr:::bootstrap_quantile_ci(events, exposure, type = "poisson",
+                                        multiplier = 100)
+  expect_equal(reference$q1_ci_lower[overall], ci$q1_ci_lower)
+  expect_equal(reference$q1_ci_upper[overall], ci$q1_ci_upper)
+  expect_equal(reference$q2_ci_lower[overall], ci$q2_ci_lower)
+  expect_equal(reference$q2_ci_upper[overall], ci$q2_ci_upper)
+  expect_equal(reference$q3_ci_lower[overall], ci$q3_ci_lower)
+  expect_equal(reference$q3_ci_upper[overall], ci$q3_ci_upper)
+  # The quartiles stand for the overall rate alone: every other row carries no
+  # quartile, its columns NA, and no department count.
+  other <- !overall
+  quartile_columns <- c("q1", "q2", "q3", "q1_ci_lower", "q1_ci_upper",
+                        "q2_ci_lower", "q2_ci_upper", "q3_ci_lower",
+                        "q3_ci_upper", "quartile_departments")
+  expect_true(all(is.na(reference[other, quartile_columns])))
+})
+
+test_that("a department below the five-procedure minimum leaves the overall quartiles", {
+  # The sixth department holds three procedures, below the minimum: it neither
+  # enters the quartiles nor is counted among them, though its own procedures and
+  # site infection stand in the overall row. The quartiles then stand over the
+  # five departments that reach the minimum.
+  ds <- make_ssi_rate_quartiles_test_ds(
+    procs_per_department = c(5L, 5L, 5L, 5L, 5L, 3L),
+    ssi_per_department = c(0L, 1L, 2L, 2L, 2L, 1L))
+  reference <- get_ref_ssi_rate_table(ds)
+  overall <- reference$row_kind == "overall"
+  expect_equal(reference$n_procedures[overall], 28L)
+  expect_equal(reference$n_ssi[overall], 8L)
+  expect_identical(reference$quartile_departments[overall], 5L)
+  events <- c(0L, 1L, 2L, 2L, 2L)
+  exposure <- rep(5L, 5L)
+  q <- stats::quantile(events / exposure * 100,
+                       probs = c(0.25, 0.5, 0.75), names = FALSE)
+  expect_equal(reference$q1[overall], q[1])
+  expect_equal(reference$q2[overall], q[2])
+  expect_equal(reference$q3[overall], q[3])
 })

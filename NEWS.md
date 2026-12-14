@@ -41,7 +41,12 @@ section above it for the next changes.
   a department's own figure takes as its fallback added in `design_effect`
   (§13.1.4 item 4): `NA` wherever that estimate does not stand — a row
   holds no procedures, or nothing can be estimated — the estimated effect
-  elsewhere. Its table carries the class
+  elsewhere. The overall row takes the quartiles of the overall rate over the
+  departments (API design §13.10.3): `q1` to `q3` of the departments' own
+  overall rates per 100 procedures, with their bootstrap intervals, the
+  departments entering at 5 procedures and §13.1.1's display test deciding
+  what shows, `quartile_departments` naming the entering departments and every
+  other row standing `NA` in the block. Its table carries the class
   `neoipcr_tbl_ssi_ref` stacked on `neoipcr_tbl_ssi`, so consumers can select
   the edition alone while every reader of the rate table's class sees it too.
   An import below one of the tiers its cells read is refused as for the dataset
