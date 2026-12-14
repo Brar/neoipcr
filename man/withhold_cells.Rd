@@ -44,10 +44,14 @@ reference lacks.
 \details{
 A mark of the SSI rate table's overall row, or of the whole table, carries
 the edition's other SSI figures with it (§13.10.4): the SSI rows of the
-tables of microbiological testing, secondary BSI, and infection counts are
-marked and blanked beside it, as are the SSI columns of both tables of the
-infectious agents detected. A mark of another row of the table, or of one
-measure of the overall cell, starts no cascade; a slot the dataset lacks
-gains no coordinate, and a coordinate the index already covers stays
-single, so marking the overall cell twice leaves one set of cascade marks.
+tables of microbiological testing, secondary BSI, and infection counts, and
+the infection counts' row over all infection types, are marked and blanked
+beside it, as are the SSI columns and the columns over all infection types
+of both tables of the infectious agents detected — their measures, the
+quartiles with the intervals and the number of departments entering them,
+and the infectious agents counted in the Total only. A mark of another row
+of the table, or of one measure of the overall cell, starts no cascade; a
+slot or column the dataset lacks gains no coordinate, and a coordinate the
+index already covers stays single, so marking the overall cell twice leaves
+one set of cascade marks.
 }

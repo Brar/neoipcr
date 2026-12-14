@@ -150,12 +150,17 @@ section above it for the next changes.
   figures with it (§13.10.4): a table-level or an overall-row mark of
   `ssi_rate_table` through `withhold_cells()` marks and blanks the SSI rows of
   `infectious_agent_detection_rate_per_inf_type_table`, `secondary_bsi_rate_table`,
-  and `n_infections` beside it, and the SSI columns `n_ssi`, `total_ssi`,
-  `pooled_ssi`, `ci_lower_ssi`, and `ci_upper_ssi` of both versions of the table
-  of the infectious agents detected, since those figures count the SSIs apart or
-  give them back by subtraction. A mark of another row, or of one measure of the
-  overall cell, starts no cascade; a slot the dataset lacks gains no coordinate,
-  and a repeated overall-cell mark leaves one set of cascade marks.
+  and `n_infections` beside it, the `n_infections` row over all infection types,
+  and the SSI columns `n_ssi`, `total_ssi`, `pooled_ssi`, `ci_lower_ssi`, and
+  `ci_upper_ssi` of both versions of the table of the infectious agents
+  detected — beside them the columns over all infection types of those tables,
+  the measures `n`, `total`, `pooled`, `ci_lower`, and `ci_upper`, the quartiles
+  `q1` to `q3` with their intervals, `quartile_departments`, and `n_total_only`.
+  Those figures count the SSIs apart or hold them among all infection types,
+  which the still-printing columns of the other types give back by subtraction.
+  A mark of another row, or of one measure of the overall cell, starts no
+  cascade; a slot or column the dataset lacks gains no coordinate, and a
+  repeated overall-cell mark leaves one set of cascade marks.
 * The import's validation pass gains 2 department warnings: an event recorded under a department other than its
   stay's (rule 64), and a patient whose record sits in a department none of the patient's stays stands under (65).
   The counts already answer to the stay's department wherever a record was recorded, so both query the record and

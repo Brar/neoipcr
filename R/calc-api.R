@@ -1545,12 +1545,16 @@ pretty_names.neoipcr_tbl_sr_ref <- function(x, ...) {
 #'
 #' A mark of the SSI rate table's overall row, or of the whole table, carries
 #' the edition's other SSI figures with it (§13.10.4): the SSI rows of the
-#' tables of microbiological testing, secondary BSI, and infection counts are
-#' marked and blanked beside it, as are the SSI columns of both tables of the
-#' infectious agents detected. A mark of another row of the table, or of one
-#' measure of the overall cell, starts no cascade; a slot the dataset lacks
-#' gains no coordinate, and a coordinate the index already covers stays
-#' single, so marking the overall cell twice leaves one set of cascade marks.
+#' tables of microbiological testing, secondary BSI, and infection counts, and
+#' the infection counts' row over all infection types, are marked and blanked
+#' beside it, as are the SSI columns and the columns over all infection types
+#' of both tables of the infectious agents detected — their measures, the
+#' quartiles with the intervals and the number of departments entering them,
+#' and the infectious agents counted in the Total only. A mark of another row
+#' of the table, or of one measure of the overall cell, starts no cascade; a
+#' slot or column the dataset lacks gains no coordinate, and a coordinate the
+#' index already covers stays single, so marking the overall cell twice leaves
+#' one set of cascade marks.
 #'
 #' @param ds A calculated dataset, a report or a reference dataset.
 #' @param table A single string naming the slot: a result table, a figure, or a
@@ -2910,14 +2914,20 @@ withheld_is_withheld <- function(index, table, part = "",
 # `ds`, with the figures the withholding of the SSI rate table's overall cell
 # carries with it (§13.10.4) marked and blanked beside that mark: the SSI rows
 # of the tables of microbiological testing, secondary BSI, and infection
-# counts, and the SSI columns of the tables of the infectious agents detected,
-# which would else leave the suppressed cell readable through them. Called
-# after the mark that triggered it, so it only adds. A row is marked only
-# where the dataset holds one the keys name and a column only where the slot
-# holds it, so a dataset written without a table gains no coordinate for it;
-# a coordinate the index already covers is left single, so marking the overall
-# cell twice leaves one set of cascade marks. A part mark of the SSI table
-# withholds one measure, not a cell, and sets the cascade off nowhere.
+# counts, that last table's row over all infection types, and the SSI columns
+# and the columns over all infection types of the tables of the infectious
+# agents detected — their measures, the quartiles with their intervals and the
+# number of departments entering them, and the infectious agents counted in
+# the Total only. The all-types figures hold the SSIs themselves, and the
+# other types' columns, which keep printing, give the SSIs back through them;
+# both would else leave the suppressed cell readable. Called after the mark that
+# triggered it, so it only adds. A row is marked only where the dataset holds
+# one the keys name and a column only where the slot holds it, so a dataset
+# written without a table, or without a column that joined the edition later,
+# gains no coordinate for it; a coordinate the index already covers is left
+# single, so marking the overall cell twice leaves one set of cascade marks. A
+# part mark of the SSI table withholds one measure, not a cell, and sets the
+# cascade off nowhere.
 .withheld_ssi_cascade <- function(ds, table, part, keys) {
   if (!identical(table, "ssi_rate_table") || part != "")
     return(ds)
@@ -2933,11 +2943,17 @@ withheld_is_withheld <- function(index, table, part = "",
          part = "", keys = c(inf = "ssi")),
     list(table = "secondary_bsi_rate_table",
          part = "", keys = c(event_type_key = "ssi")),
-    list(table = "n_infections", part = "", keys = c(inf_type = "ssi")))
+    list(table = "n_infections", part = "", keys = c(inf_type = "ssi")),
+    list(table = "n_infections", part = "", keys = c(inf_type = "overall")))
   for (slot in c("infectious_agent_detection_rate_per_agent_table",
                  "infectious_agent_detection_rate_per_agent_ontology_table"))
     for (column in c("n_ssi", "total_ssi", "pooled_ssi",
-                     "ci_lower_ssi", "ci_upper_ssi"))
+                     "ci_lower_ssi", "ci_upper_ssi",
+                     "n", "total", "pooled", "ci_lower", "ci_upper",
+                     "q1", "q2", "q3", "q1_ci_lower", "q1_ci_upper",
+                     "q2_ci_lower", "q2_ci_upper", "q3_ci_lower",
+                     "q3_ci_upper", "quartile_departments",
+                     "n_total_only"))
       targets[[length(targets) + 1L]] <-
         list(table = slot, part = column, keys = character())
   for (target in targets) {

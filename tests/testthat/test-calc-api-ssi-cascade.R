@@ -6,6 +6,24 @@
 # The overall row of the SSI rate table, named by its full key.
 .ssi_overall_key <- c(row_kind = "overall", level = NA, parent_group = NA)
 
+# The infectious-agent tables' figures over all infection types, which hold the
+# SSIs: the measure block, the quartiles with their bootstrap intervals and the
+# count of departments entering them, and the agents counted in the Total only.
+# Withheld with the SSI overall cell: the still-printing columns of the other
+# infection types give the SSIs back through these (§13.8.3's column for all
+# types with its Total).
+.ssi_alltypes_columns <- c(
+  "n", "total", "pooled", "ci_lower", "ci_upper",
+  "q1", "q2", "q3", "q1_ci_lower", "q1_ci_upper", "q2_ci_lower",
+  "q2_ci_upper", "q3_ci_lower", "q3_ci_upper",
+  "quartile_departments", "n_total_only")
+# The all-types columns that hold a figure on the Total in this two-department
+# fixture; the all-types quartiles stand empty below the five-department floor,
+# so their blanking is shown by the mark, not the value.
+.ssi_alltypes_valued <- c(
+  "n", "total", "pooled", "ci_lower", "ci_upper",
+  "quartile_departments", "n_total_only")
+
 .ssi_cascade_ds <- function() {
   calculate_reference_data(make_ssi_cascade_calc_ds(), use_cache = FALSE)
 }
@@ -89,7 +107,10 @@ test_that("withholding the SSI overall cell withholds the figures that count SSI
   i <- which(as.character(after_counts$inf_type) == "ssi")
   expect_true(all(is.na(unlist(
     after_counts[i, setdiff(names(after_counts), "inf_type")]))))
-  expect_equal(after_counts$total[-i], counts$total[-i])
+  # The all-types row joins the withheld set; its own blanking has a test of
+  # its own below.
+  o <- which(as.character(after_counts$inf_type) == "overall")
+  expect_equal(after_counts$total[-c(i, o)], counts$total[-c(i, o)])
 
   for (slot in c("infectious_agent_detection_rate_per_agent_table",
                  "infectious_agent_detection_rate_per_agent_ontology_table")) {
@@ -97,8 +118,78 @@ test_that("withholding the SSI overall cell withholds the figures that count SSI
     expect_true(all(vapply(
       after[ssi_columns], function(column) all(is.na(column)), logical(1))),
       label = paste0("`", slot, "` withholds its every SSI column"))
-    kept <- setdiff(names(after), ssi_columns)
+    kept <- setdiff(names(after), c(ssi_columns, .ssi_alltypes_columns))
     expect_equal(after[kept], ref[[slot]][kept], ignore_attr = TRUE)
+  }
+})
+
+test_that("withholding the SSI overall cell withholds the figures over all infection types", {
+  ref <- .ssi_cascade_ds()
+  counts <- ref$n_infections
+  agent_slots <- c("infectious_agent_detection_rate_per_agent_table",
+                   "infectious_agent_detection_rate_per_agent_ontology_table")
+  other_columns <- function(tbl)
+    grep("_bsi$|_hap$|_nec$", names(tbl), value = TRUE)
+
+  # The figures the cascade must withhold hold values before, on the Total or
+  # somewhere else, or their blanking proves nothing: the all-types quartiles
+  # stand empty in this fixture, whose two departments fall below the
+  # five-department floor, so the mark, not the value, shows them withheld.
+  cnt_overall <- which(as.character(counts$inf_type) == "overall")
+  expect_identical(length(cnt_overall), 1L)
+  expect_gte(counts$total[cnt_overall], 1L)
+  for (slot in agent_slots) {
+    tbl <- ref[[slot]]
+    expect_true(all(.ssi_alltypes_columns %in% names(tbl)),
+                label = paste0("`", slot, "` carries the all-types columns"))
+    t <- which(tbl$level == 0L)
+    expect_identical(length(t), 1L)
+    for (column in .ssi_alltypes_valued)
+      expect_false(
+        is.na(tbl[[column]][t]),
+        label = paste0("`", column, "` holds a value on the Total, ",
+                       "so its blanking is not vacuous"))
+    expect_gt(length(other_columns(tbl)), 0L)
+    # BSI and HAP hold figures on the Total, so the unchanged print of the
+    # other types' columns below is not vacuous; NEC is empty, which the
+    # cascade leaves as it is.
+    expect_false(any(is.na(unlist(
+      tbl[t, c("n_bsi", "total_bsi", "n_hap", "total_hap")]))))
+  }
+
+  withheld <- withhold_cells(ref, "ssi_rate_table", keys = .ssi_overall_key)
+  index <- withheld$withheld
+
+  expect_true(neoipcr:::withheld_is_withheld(
+    index, "n_infections", keys = c(inf_type = "overall")))
+  for (slot in agent_slots)
+    for (column in .ssi_alltypes_columns)
+      expect_true(
+        neoipcr:::withheld_is_withheld(index, slot, part = column),
+        label = paste0("the withheld index marks `", slot, "` column `",
+                       column, "`"))
+
+  after_counts <- withheld$n_infections
+  expect_true(all(is.na(unlist(
+    after_counts[cnt_overall,
+                 setdiff(names(after_counts), "inf_type")]))))
+  expect_equal(as.character(after_counts$inf_type),
+               as.character(counts$inf_type))
+  for (slot in agent_slots) {
+    after <- withheld[[slot]]
+    expect_true(all(vapply(
+      after[.ssi_alltypes_columns], function(column) all(is.na(column)),
+      logical(1))),
+      label = paste0("`", slot, "` withholds its every all-types column"))
+    # The other types' columns still print: no printed figure of theirs gives
+    # the SSIs back.
+    columns <- other_columns(after)
+    expect_false(any(index$part[index$table == slot] %in% columns),
+                 label = paste0("no mark of a column of one type in `",
+                                slot, "`"))
+    t <- which(after$level == 0L)
+    expect_equal(unname(unlist(after[t, columns])),
+                 unname(unlist(ref[[slot]][t, columns])))
   }
 })
 
@@ -134,6 +225,8 @@ test_that("withholding another row of the SSI table sets the cascade off nowhere
 
 test_that("withholding the whole SSI table sets the cascade off too", {
   ref <- .ssi_cascade_ds()
+  expect_true(any(!is.na(
+    ref$infectious_agent_detection_rate_per_agent_table$n)))
 
   withheld <- withhold_cells(ref, "ssi_rate_table")
   index <- withheld$withheld
@@ -149,6 +242,7 @@ test_that("withholding the whole SSI table sets the cascade off too", {
     after[i, setdiff(names(after), "inf")]))))
   agents <- withheld$infectious_agent_detection_rate_per_agent_table
   expect_true(all(is.na(agents$n_ssi)))
+  expect_true(all(is.na(agents$n)))
 })
 
 test_that("the cascade marks nothing where the dataset lacks the slot", {
@@ -164,6 +258,25 @@ test_that("the cascade marks nothing where the dataset lacks the slot", {
   expect_true(any(stripped$withheld$table == "n_infections"))
   expect_true(any(stripped$withheld$table ==
                     "infectious_agent_detection_rate_per_agent_table"))
+})
+
+test_that("the cascade marks no column the stored table lacks", {
+  # A table stored before a figure joined the edition carries no column for
+  # it; the cascade names no coordinate for a figure the dataset holds
+  # nowhere, and marks the all-types columns it does hold.
+  old <- .ssi_cascade_ds()
+  old$infectious_agent_detection_rate_per_agent_table[
+    c("q1", "n_total_only")] <- NULL
+  old <- withhold_cells(old, "ssi_rate_table", keys = .ssi_overall_key)
+  marks <- old$withheld[
+    old$withheld$table == "infectious_agent_detection_rate_per_agent_table", ]
+
+  expect_false(any(c("q1", "n_total_only") %in% marks$part))
+  expect_true(all(c("n", "q2", "quartile_departments") %in% marks$part))
+  ontology <- old$withheld[
+    old$withheld$table ==
+      "infectious_agent_detection_rate_per_agent_ontology_table", ]
+  expect_true("q1" %in% ontology$part)
 })
 
 test_that("marking the overall cell twice leaves one set of cascade marks", {
