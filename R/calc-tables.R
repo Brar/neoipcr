@@ -1977,7 +1977,13 @@ get_ssi_rate_table <- function(x, use_cache = TRUE) {
     include_department = c("pseudo", "full")
   ), fn_name = "get_ssi_rate_table")
 
-  cache_key <- paste0("ssi_rate_table.v", .surgical_definitions_version())
+  # The SSI rate definitions ride `.surgical_definitions_version()` (the SSI
+  # table shares the surgical placement denominators) and their own version: a
+  # change to the SSI rate definitions alone, which the surgical tag does not
+  # carry, must retire the cached table so it never answers for a stamp that
+  # `metadata$rate_definitions` reports under a newer version.
+  cache_key <- paste0("ssi_rate_table.v", .surgical_definitions_version(),
+                      ".", rate_definition_versions[["ssi_rate_table"]])
   if (use_cache && !is.null(r <- get_cached(x, cache_key)))
     return(r)
 
@@ -1986,6 +1992,86 @@ get_ssi_rate_table <- function(x, use_cache = TRUE) {
   .ssi_rate_measures(x, use_cache = use_cache) |>
     add_class("neoipcr_tbl_ssi") |>
     cache(x, cache_key)
+}
+
+#' Get the reference table of the surgical site infection rate
+#'
+#' The reference edition of [get_ssi_rate_table()]: the same rows and measures
+#' of the whole network, every row intervalled as a pooled figure on the CR2
+#' design effect of its counts' clustering in the departments, with no
+#' interval where fewer than two departments contribute to the row or none can
+#' be estimated (§13.1.4 item 2); such a row without an interval is flagged
+#' (§13.1.2). It adds, last, the CR2 design effect of the
+#' row's SSIs clustering in the network's patients (§13.1.4 item 4), the
+#' effect a department's own figure takes as its fallback. The disclosure
+#' control of §13.10.4 — the minimum cell and its pooling — stands in
+#' `R/calc-ssi-rate.R` and is not carried here. `design_effect` stores none
+#' wherever the patients' estimate does not stand — the row holds no
+#' procedures, or no effect can be estimated — and the estimated effect
+#' (at least 1) where it stands.
+#'
+#' @param ref A `neoipcr_ds` or `neoipcr_ref_ds`. A `neoipcr_ds` must be
+#'  imported with `include_enrollment = "full"` and `include_event = "full"`,
+#'  and with `include_patient` and `include_department` not `"no"`: the events
+#'  table's own columns, the stay's department, the enrolment status the
+#'  cancelled-stay exclusion reads, and the patient key the rows cluster on are
+#'  what its cells read. A classed `neoipcr_ref_ds` needs no tiers: it is
+#'  answered from its stored slot.
+#' @param use_cache Use the cache. Ignored if `ref` is a `neoipcr_ref_ds` object
+#'
+#' @returns A tibble with the columns of [get_ssi_rate_table()] and, added last,
+#'  `design_effect`. `design_effect` is the CR2 design effect of the row's SSIs
+#'  clustering in the network's patients — the effect a department's own figure
+#'  takes as its fallback (§13.1.4 item 4), not the department-clustered effect
+#'  the row's own pooled interval rests on (item 2). The table carries the
+#'  classes `neoipcr_tbl_ssi_ref` and `neoipcr_tbl_ssi`: a consumer that wants
+#'  the reference edition selects `neoipcr_tbl_ssi_ref`, and every reader of
+#'  the rate table's own class sees this edition too.
+#' @export
+get_ref_ssi_rate_table <- function(ref, use_cache = TRUE) {
+  check_neoipcr_ds_or_ref_ds(ref)
+
+  if (is_neoipcr_ref_ds(ref)) {
+    # NEOIPC-PERMANENT(dataset-format): see check_ds_and_try_get_table(). A
+    # reference dataset serialized before this table existed has no slot for it,
+    # and a reference dataset holds nothing the accessor could compute the table
+    # from, so the same refusal as every other missing table, by class.
+    if (is.null(ref[["ssi_rate_table"]]))
+      rlang::abort(
+        c(gettextf("The calculated dataset has no table %s.",
+                   paste0("`", "ssi_rate_table", "`")),
+          "i" = gettext("It was calculated by a version of neoipcr that did not compute this table; calculate it again from its raw dataset.")),
+        class = "neoipcr_table_not_in_dataset")
+    return(ref[["ssi_rate_table"]])
+  }
+
+  # The reference edition computes through the same cells as the dataset
+  # edition and reads the same four import tiers, so it carries the same guard,
+  # naming this function: the tiers are its metadata's own, whether the caller
+  # reaches the cells through this accessor or the dataset one. The stored-slot
+  # path above needs no tiers and stays unaffected.
+  assert_options_for(ref, required = list(
+    include_patient    = c("pseudo", "full"),
+    include_enrollment = "full",
+    include_event      = "full",
+    include_department = c("pseudo", "full")
+  ), fn_name = "get_ref_ssi_rate_table")
+
+  cache_key <- paste0("ref_ssi_rate_table.v", .surgical_definitions_version(),
+                     ".", rate_definition_versions[["ssi_rate_table"]])
+  if (use_cache && !is.null(r <- get_cached(ref, cache_key)))
+    return(r)
+
+  assert_hierarchy_pair(ref, fn_name = "get_ref_ssi_rate_table")
+
+  .ssi_rate_measures(ref, use_cache = use_cache, reference = TRUE) |>
+    add_class("neoipcr_tbl_ssi") |>
+    # Each add_class prepends: base class first, then the edition's, so the
+    # reference table stands as neoipcr_tbl_ssi_ref to consumers that select the
+    # edition and as neoipcr_tbl_ssi to every reader of the rate table, as the
+    # patients-exposed reference edition does.
+    add_class("neoipcr_tbl_ssi_ref") |>
+    cache(ref, cache_key)
 }
 
 #' Get the table with incidence density rates of the infections with time
