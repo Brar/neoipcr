@@ -23,6 +23,18 @@
 .ssi_alltypes_valued <- c(
   "n", "total", "pooled", "ci_lower", "ci_upper",
   "quartile_departments", "n_total_only")
+# The Tested share of the resistance-rate tables (§13.8.6) and the columns of
+# the table of the completeness of antimicrobial susceptibility testing
+# (§13.8.7): their denominators count the infections or the detections of every
+# infection type, which the still-printing columns of the other types give the
+# SSIs back from. The share has no quartiles (§13.8.6).
+.tested_share_columns <- c("tested_n", "tested_total", "tested_pooled",
+                           "tested_ci_lower", "tested_ci_upper")
+# The measures of the completeness table that hold values in the two-department
+# fixture; its quartile block stands empty below the five-department floor, so
+# their blanking rests on the marks alone.
+.completeness_valued <- c("n", "total", "pooled", "ci_lower", "ci_upper",
+                          "quartile_departments")
 
 .ssi_cascade_ds <- function() {
   calculate_reference_data(make_ssi_cascade_calc_ds(), use_cache = FALSE)
@@ -193,6 +205,79 @@ test_that("withholding the SSI overall cell withholds the figures over all infec
   }
 })
 
+test_that("withholding the SSI overall cell withholds the Tested share and the testing completeness", {
+  ref <- .ssi_cascade_ds()
+  resistance_slots <- c("infectious_agent_resistance_rate_table",
+                        "infectious_agent_resistance_rate_ontology_table")
+  completeness <- ref$resistance_test_rate_table
+  measures <- setdiff(names(completeness), c("abr", "cond"))
+
+  # The figures the cascade must withhold hold values before, or their
+  # blanking proves nothing; the quartile block of the completeness table and
+  # the all-types quartiles of the agents tables stand empty below the
+  # five-department floor, so their blanking rests on the marks alone. The
+  # resistance rates of both resistance tables print on, which the unchanged
+  # figures below pin beside the prechecks of the figures that must go.
+  expect_true(is.data.frame(completeness))
+  expect_gt(nrow(completeness), 0L)
+  expect_true(all(.completeness_valued %in% measures))
+  for (column in .completeness_valued)
+    expect_true(
+      any(!is.na(completeness[[column]])),
+      label = paste0("`", column, "` of the completeness table holds values, ",
+                     "so its blanking is not vacuous"))
+  for (slot in resistance_slots) {
+    tbl <- ref[[slot]]
+    expect_gt(nrow(tbl), 0L)
+    expect_true(all(.tested_share_columns %in% names(tbl)),
+                label = paste0("`", slot, "` carries the Tested share"))
+    for (column in .tested_share_columns)
+      expect_true(
+        any(!is.na(tbl[[column]])),
+        label = paste0("`", column, "` holds values in `", slot,
+                       "` somewhere, so blanking the column is not vacuous"))
+  }
+
+  withheld <- withhold_cells(ref, "ssi_rate_table", keys = .ssi_overall_key)
+  index <- withheld$withheld
+
+  expect_true(neoipcr:::withheld_is_withheld(
+    index, "resistance_test_rate_table"))
+  for (slot in resistance_slots)
+    for (column in .tested_share_columns)
+      expect_true(
+        neoipcr:::withheld_is_withheld(index, slot, part = column),
+        label = paste0("the withheld index marks `", slot, "` column `",
+                       column, "`"))
+
+  after_completeness <- withheld$resistance_test_rate_table
+  expect_true(all(is.na(unlist(after_completeness[measures]))))
+  expect_equal(as.character(after_completeness$abr),
+               as.character(completeness$abr))
+  expect_equal(as.character(after_completeness$cond),
+               as.character(completeness$cond))
+  for (slot in resistance_slots) {
+    res <- withheld[[slot]]
+    expect_true(all(vapply(
+      res[.tested_share_columns], function(column) all(is.na(column)),
+      logical(1))),
+      label = paste0("`", slot, "` withholds its every Tested share figure"))
+    # The resistance rates themselves still print: no printed figure of
+    # theirs gives the SSIs back.
+    kept <- setdiff(names(res), .tested_share_columns)
+    expect_equal(res[kept], ref[[slot]][kept])
+  }
+  # So does the density of infections with resistant infectious agents:
+  # nothing printed gives its SSI part back.
+  for (slot in c("abr_infection_rate_table",
+                 "abr_infection_rate_ontology_table")) {
+    expect_false(any(index$table == slot),
+                 label = paste0("no cascade coordinate for `", slot, "`"))
+    expect_gt(nrow(ref[[slot]]), 0L)
+    expect_equal(withheld[[slot]], ref[[slot]])
+  }
+})
+
 test_that("withholding another row of the SSI table sets the cascade off nowhere", {
   ref <- .ssi_cascade_ds()
   before <- ref$infectious_agent_detection_rate_per_inf_type_table
@@ -212,7 +297,12 @@ test_that("withholding another row of the SSI table sets the cascade off nowhere
   for (slot in c("infectious_agent_detection_rate_per_inf_type_table",
                  "secondary_bsi_rate_table", "n_infections",
                  "infectious_agent_detection_rate_per_agent_table",
-                 "infectious_agent_detection_rate_per_agent_ontology_table"))
+                 "infectious_agent_detection_rate_per_agent_ontology_table",
+                 "infectious_agent_resistance_rate_table",
+                 "infectious_agent_resistance_rate_ontology_table",
+                 "resistance_test_rate_table",
+                 "abr_infection_rate_table",
+                 "abr_infection_rate_ontology_table"))
     expect_false(any(index$table == slot),
                  label = paste0("no cascade coordinate for `", slot, "`"))
   expect_equal(withheld$infectious_agent_detection_rate_per_inf_type_table,
@@ -251,10 +341,12 @@ test_that("the cascade marks nothing where the dataset lacks the slot", {
   # nowhere, and the marking goes through for the figures it does hold.
   stripped <- .ssi_cascade_ds()
   stripped$secondary_bsi_rate_table <- NULL
+  stripped$resistance_test_rate_table <- NULL
   stripped <- withhold_cells(stripped, "ssi_rate_table",
                              keys = .ssi_overall_key)
 
   expect_false(any(stripped$withheld$table == "secondary_bsi_rate_table"))
+  expect_false(any(stripped$withheld$table == "resistance_test_rate_table"))
   expect_true(any(stripped$withheld$table == "n_infections"))
   expect_true(any(stripped$withheld$table ==
                     "infectious_agent_detection_rate_per_agent_table"))
@@ -267,6 +359,7 @@ test_that("the cascade marks no column the stored table lacks", {
   old <- .ssi_cascade_ds()
   old$infectious_agent_detection_rate_per_agent_table[
     c("q1", "n_total_only")] <- NULL
+  old$infectious_agent_resistance_rate_table$tested_ci_lower <- NULL
   old <- withhold_cells(old, "ssi_rate_table", keys = .ssi_overall_key)
   marks <- old$withheld[
     old$withheld$table == "infectious_agent_detection_rate_per_agent_table", ]
@@ -277,6 +370,14 @@ test_that("the cascade marks no column the stored table lacks", {
     old$withheld$table ==
       "infectious_agent_detection_rate_per_agent_ontology_table", ]
   expect_true("q1" %in% ontology$part)
+  resistance <- old$withheld[
+    old$withheld$table == "infectious_agent_resistance_rate_table", ]
+  expect_false("tested_ci_lower" %in% resistance$part)
+  expect_true(all(c("tested_n", "tested_pooled") %in% resistance$part))
+  ontology_resistance <- old$withheld[
+    old$withheld$table ==
+      "infectious_agent_resistance_rate_ontology_table", ]
+  expect_true("tested_ci_lower" %in% ontology_resistance$part)
 })
 
 test_that("marking the overall cell twice leaves one set of cascade marks", {

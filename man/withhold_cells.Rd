@@ -49,7 +49,9 @@ the infection counts' row over all infection types, are marked and blanked
 beside it, as are the SSI columns and the columns over all infection types
 of both tables of the infectious agents detected — their measures, the
 quartiles with the intervals and the number of departments entering them,
-and the infectious agents counted in the Total only. A mark of another row
+and the infectious agents counted in the Total only — as are the Tested
+share of both resistance-rate tables and the whole table of the
+completeness of antimicrobial susceptibility testing. A mark of another row
 of the table, or of one measure of the overall cell, starts no cascade; a
 slot or column the dataset lacks gains no coordinate, and a coordinate the
 index already covers stays single, so marking the overall cell twice leaves

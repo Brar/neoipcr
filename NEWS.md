@@ -156,8 +156,13 @@ section above it for the next changes.
   detected — beside them the columns over all infection types of those tables,
   the measures `n`, `total`, `pooled`, `ci_lower`, and `ci_upper`, the quartiles
   `q1` to `q3` with their intervals, `quartile_departments`, and `n_total_only`.
-  Those figures count the SSIs apart or hold them among all infection types,
-  which the still-printing columns of the other types give back by subtraction.
+  It likewise marks and blanks the Tested share `tested_n`, `tested_total`,
+  `tested_pooled`, `tested_ci_lower`, and `tested_ci_upper` of both versions of
+  the resistance-rate table and every figure of `resistance_test_rate_table`,
+  the completeness of antimicrobial susceptibility testing.
+  Those figures count the SSIs apart, hold them among all infection types, or
+  count detections of every type in their denominators, which the
+  still-printing columns of the other types give back by subtraction.
   A mark of another row, or of one measure of the overall cell, starts no
   cascade; a slot or column the dataset lacks gains no coordinate, and a
   repeated overall-cell mark leaves one set of cascade marks.
