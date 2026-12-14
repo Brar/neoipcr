@@ -1076,6 +1076,13 @@ get_secondary_bsi_rates <- function(x, group_cols = NULL, use_cache = TRUE) {
     x, use_cache = use_cache, include_quartiles = FALSE)$factor))
   surgery_rows <- as.character(
     get_surgery_rate_table(x, use_cache = use_cache)$pro_cat)
+  # The SSI rate table's per-row denominators, each a procedure scope: its
+  # contributors are the departments and patients standing in that scope, read
+  # through `.ssi_rate_contributors()`, the same scope the row's printed
+  # `n_procedures` divides (§13.1.6). The overall row is the table's widest
+  # denominator and so carries its whole-table counts.
+  ssi_contrib <- .ssi_rate_contributors(x, use_cache = use_cache)
+  ssi_whole <- ssi_contrib[ssi_contrib$row_id == "overall", ]
 
   # The two per-agent tables' node rows all divide the same pooled in-tree
   # denominator, so each carries its contributors keyed by node id; the Total
@@ -1284,6 +1291,16 @@ get_secondary_bsi_rates <- function(x, group_cols = NULL, use_cache = TRUE) {
     entries
   }
 
+  # The SSI rate table's per-row entries, one per row: each row divides its own
+  # procedure scope, so it carries that scope's departments and patients, keyed by
+  # the row's `row_id`. The whole table is the overall row's scope, carried in the
+  # table's own entry above (§13.1.6).
+  ssi_row_entries <- function() {
+    lapply(seq_len(nrow(ssi_contrib)), function(i) entry(
+      "ssi_rate_table", ssi_contrib$n_departments[[i]],
+      ssi_contrib$n_patients[[i]], row = ssi_contrib$row_id[[i]]))
+  }
+
   dplyr::bind_rows(c(
     list(
       entry("usage_density_rate_table", length(usage_departments),
@@ -1292,6 +1309,8 @@ get_secondary_bsi_rates <- function(x, group_cols = NULL, use_cache = TRUE) {
       entry("antibiotic_utilization_table", n_util_departments,
             n_util_patients),
       entry("surgery_rate_table", n_pop_departments, n_pop_patients),
+      entry("ssi_rate_table", ssi_whole$n_departments[[1]],
+            ssi_whole$n_patients[[1]]),
       entry("incidence_density_rate_table", length(days_departments),
             patients_in(days_departments)),
       entry("dev_ass_incidence_density_rate_table",
@@ -1326,6 +1345,7 @@ get_secondary_bsi_rates <- function(x, group_cols = NULL, use_cache = TRUE) {
     usage_row_entries(),
     utilization_row_entries(),
     device_row_entries(),
+    ssi_row_entries(),
     secondary_bsi_row_entries(),
     inf_type_row_entries(),
     resistance_test_row_entries(),
@@ -2160,6 +2180,140 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
   setdiff(as.integer(den), as.integer(death_paired))
 }
 
+# The SSI rate row's public key from its identity triple (§13.1.6). The overall
+# row stands alone; a depth or a group row names its own level; a stratum row
+# names its parent group and the stratum; a remainder row names its parent group.
+# The tokens are the identity of the row, so both SSI editions and the
+# `table_contributors` slot key on the same value, and a withheld SSI row carries
+# its mark to its contributors entry through it. The `|` separator keeps a token
+# from colliding with a level or group that holds a space.
+.ssi_rate_row_id <- function(row_kind, level, parent_group) {
+  vapply(seq_along(row_kind), function(i) {
+    switch(row_kind[[i]],
+           overall = "overall",
+           depth = paste0("depth|", level[[i]]),
+           group = paste0("group|", level[[i]]),
+           stratum = paste0("stratum|", parent_group[[i]], "|", level[[i]]),
+           remainder = paste0("remainder|", parent_group[[i]]))
+  }, character(1))
+}
+
+# The procedures a single SSI rate row divides: its denominator, as the cells of
+# `.surgery_procedure_cells()` after the leaving procedures are taken out. The
+# depth rows ride the overall procedures; a group row holds its group's, a stratum
+# row its group's that share the stratum, and a remainder row its group's in no
+# stratum. This one function is the single definition of a row's procedure scope:
+# the rate table reads its `n_procedures` and its interval grid from it, and
+# `.ssi_rate_contributors()` counts its departments and patients from it, so the
+# contributors' denominator and the printed procedure count can never diverge.
+# `den_g` is never `NA` here: `.surgery_procedure_cells()` keeps only rows whose
+# `pro_cat` is one of `.procedure_group_levels`, and a procedure in no group has an
+# `NA` stratum too. The group and remainder arms' `!is.na(den_g)` is therefore
+# defensive, and the stratum arm needs none; its `!is.na(den_s)` picks the
+# procedures that record a stratum.
+.ssi_rate_den_scope <- function(den, den_g, den_s, row_kind, level, parent_group) {
+  switch(row_kind,
+         overall = den,
+         depth = den,
+         group = den[den_g == level & !is.na(den_g), , drop = FALSE],
+         stratum = den[den_g == parent_group &
+                         !is.na(den_s) & den_s == level, , drop = FALSE],
+         remainder = den[den_g == parent_group & !is.na(den_g) &
+                           is.na(den_s), , drop = FALSE],
+         den[0L, , drop = FALSE])
+}
+
+# The SSI rate table's row set and denominators for one dataset: the rows in
+# §13.10.2's order (the overall row, its three depths, then every group in
+# `.procedure_group_levels` order with its strata and remainder), each with its
+# identity triple, its `row_id` key, and the `n_procedures` its scope holds. The
+# rows a dataset prints are decided from the cells BEFORE the leaving procedures
+# are taken out (§13.10.4), so a stratum or remainder whose procedures all left
+# keeps its row at 0 procedures; the `n_procedures` then reads the scope after the
+# exclusions, through `.ssi_rate_den_scope()`, which both SSI editions and
+# `.ssi_rate_contributors()` share. The internal `key` joins the measures and is
+# dropped by the callers.
+.ssi_rate_row_frame <- function(x, use_cache = TRUE) {
+  cache_key <- paste0("ssi_rate_row_frame.v", .surgical_definitions_version(),
+                      ".", rate_definition_versions[["ssi_rate_table"]])
+  if (use_cache && !is.null(r <- get_cached(x, cache_key)))
+    return(r)
+
+  den <- .surgery_procedure_cells(x, use_cache = use_cache)
+  removed <- .ssi_leaving_procedures(x, .ssi_attribution(x))
+  den_pre <- den
+  den <- den[!den$event_key %in% removed, ]
+  den_g <- as.character(den$pro_cat)
+  den_s <- as.character(den$pro_stratum)
+  pre_g <- as.character(den_pre$pro_cat)
+  pre_s <- as.character(den_pre$pro_stratum)
+
+  rows <- tibble::tibble(
+    row_kind = c("overall", rep("depth", 3L)),
+    level = c(NA_character_, .ssi_depth_levels),
+    parent_group = rep(NA_character_, 4L),
+    key = c("overall", paste0("depth:", .ssi_infection_type_level)))
+  for (g in .procedure_group_levels) {
+    pre_in_g <- which(pre_g == g)
+    rows <- dplyr::bind_rows(rows, tibble::tibble(
+      row_kind = "group", level = g, parent_group = NA_character_,
+      key = paste0("group:", g)))
+    if (length(pre_in_g) == 0L) next
+    for (st in .ssi_stratum_levels) {
+      if (!any(!is.na(pre_s[pre_in_g]) & pre_s[pre_in_g] == st)) next
+      rows <- dplyr::bind_rows(rows, tibble::tibble(
+        row_kind = "stratum", level = st, parent_group = g,
+        key = paste0("stratum:", g, ":", st)))
+    }
+    if (any(is.na(pre_s[pre_in_g])))
+      rows <- dplyr::bind_rows(rows, tibble::tibble(
+        row_kind = "remainder", level = NA_character_, parent_group = g,
+        key = paste0("remainder:", g)))
+  }
+  rows <- rows |>
+    dplyr::mutate(
+      row_id = .ssi_rate_row_id(.data$row_kind, .data$level, .data$parent_group),
+      n_procedures = vapply(
+        seq_len(dplyr::n()),
+        function(i) nrow(.ssi_rate_den_scope(
+          den, den_g, den_s, rows$row_kind[[i]], rows$level[[i]],
+          rows$parent_group[[i]])),
+        integer(1))) |>
+    dplyr::relocate("row_id", .after = "parent_group") |>
+    cache(x, cache_key)
+}
+
+# The departments and patients that contribute to each SSI rate row: the units
+# standing in the row's own procedure denominator, read through the same
+# `.ssi_rate_den_scope()` the rate table divides. The whole table's widest
+# denominator is the overall row's, so the row with `row_id` `"overall"` carries
+# the table's own contributors; every other row carries its scope's. A row whose
+# procedures all left holds neither, as it holds no procedure.
+.ssi_rate_contributors <- function(x, use_cache = TRUE) {
+  cache_key <- paste0("ssi_rate_contributors.v", .surgical_definitions_version(),
+                      ".", rate_definition_versions[["ssi_rate_table"]])
+  if (use_cache && !is.null(r <- get_cached(x, cache_key)))
+    return(r)
+
+  frame <- .ssi_rate_row_frame(x, use_cache = use_cache)
+  den <- .surgery_procedure_cells(x, use_cache = use_cache)
+  den <- den[!den$event_key %in% .ssi_leaving_procedures(x, .ssi_attribution(x)), ]
+  den_g <- as.character(den$pro_cat)
+  den_s <- as.character(den$pro_stratum)
+  frame |>
+    dplyr::rowwise() |>
+    dplyr::mutate(
+      n_departments = dplyr::n_distinct(
+        .ssi_rate_den_scope(den, den_g, den_s, .data$row_kind, .data$level,
+                            .data$parent_group)$department_key),
+      n_patients = dplyr::n_distinct(
+        .ssi_rate_den_scope(den, den_g, den_s, .data$row_kind, .data$level,
+                            .data$parent_group)$patient_key)) |>
+    dplyr::ungroup() |>
+    dplyr::select("row_id", "n_procedures", "n_departments", "n_patients") |>
+    cache(x, cache_key)
+}
+
 # The SSI rate table's rows and counts for one dataset's unsuppressed edition
 # (§13.10.1 to §13.10.3). Rows in §13.10.2's order: the overall row, the three
 # depths riding the overall procedures, then every group in .procedure_group_levels
@@ -2194,10 +2348,10 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
   # dropped from `num` by the attributed procedure they name.
   removed <- .ssi_leaving_procedures(x, attribution)
   # The cells as the dataset holds them, before the leaving procedures are
-  # taken out. The rows are decided from these (§13.10.4): a
-  # cell is empty only where it had no procedure before the exclusions, so a
-  # stratum or remainder whose procedures all left keeps its row, at 0
-  # procedures, no rate, and its own present-at-surgery count.
+  # taken out. `.ssi_rate_row_frame()` decides the row set from these (§13.10.4),
+  # so a stratum or remainder whose procedures all left keeps its row, at 0
+  # procedures; here they give the shared levels of the present-at-surgery SSIs'
+  # candidates, which must be read from the procedures as the dataset holds them.
   den_pre <- den
   num_by_key <- attribution |>
     dplyr::select("event_key", "attributed_key")
@@ -2209,8 +2363,6 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
 
   den_g <- as.character(den$pro_cat)
   den_s <- as.character(den$pro_stratum)
-  pre_g <- as.character(den_pre$pro_cat)
-  pre_s <- as.character(den_pre$pro_stratum)
   num_g <- as.character(num$shared_group)
   num_s <- as.character(num$shared_stratum)
   num_t <- as.character(num$infection_type)
@@ -2266,50 +2418,36 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
   # in .procedure_group_levels order, the empty ones at 0 procedures and no rate
   # (§13.10.4), and only the groups the dataset held a procedure of, before the
   # exclusions, carry strata and a remainder beneath them.
-  rows <- tibble::tibble(
-    row_kind = c("overall", rep("depth", 3L)),
-    level = c(NA_character_, .ssi_depth_levels),
-    parent_group = rep(NA_character_, 4L),
-    key = c("overall", paste0("depth:", .ssi_infection_type_level)),
-    n_procedures = rep(nrow(den), 4L),
-    n_ssi = c(nrow(num),
-              vapply(.ssi_infection_type_level,
-                     function(lv) sum(num_t == lv, na.rm = TRUE), integer(1))),
-    n_present_at_surgery = c(
-      length(pres_t),
-      vapply(.ssi_infection_type_level,
-             function(lv) sum(pres_t == lv, na.rm = TRUE), integer(1))))
-  for (g in .procedure_group_levels) {
-    pre_in_g <- which(pre_g == g)
-    in_g <- which(den_g == g)
-    rows <- dplyr::bind_rows(rows, tibble::tibble(
-      row_kind = "group", level = g, parent_group = NA_character_,
-      key = paste0("group:", g),
-      n_procedures = length(in_g),
-      n_ssi = sum(num_g == g, na.rm = TRUE),
-      n_present_at_surgery = sum(pres_g == g, na.rm = TRUE)))
-    if (length(pre_in_g) == 0L) next
-    for (st in .ssi_stratum_levels) {
-      if (!any(!is.na(pre_s[pre_in_g]) & pre_s[pre_in_g] == st)) next
-      in_st <- in_g[!is.na(den_s[in_g]) & den_s[in_g] == st]
-      rows <- dplyr::bind_rows(rows, tibble::tibble(
-        row_kind = "stratum", level = st, parent_group = g,
-        key = paste0("stratum:", g, ":", st),
-        n_procedures = length(in_st),
-        n_ssi = sum(num_g == g & !is.na(num_s) & num_s == st, na.rm = TRUE),
-        n_present_at_surgery = sum(
-          pres_g == g & !is.na(pres_s) & pres_s == st, na.rm = TRUE)))
-    }
-    if (any(is.na(pre_s[pre_in_g])))
-      rows <- dplyr::bind_rows(rows, tibble::tibble(
-        row_kind = "remainder", level = NA_character_, parent_group = g,
-        key = paste0("remainder:", g),
-        n_procedures = length(in_g[is.na(den_s[in_g])]),
-        n_ssi = sum(num_g == g & num_rem, na.rm = TRUE),
-        n_present_at_surgery = sum(pres_g == g & pres_rem, na.rm = TRUE)))
-  }
-  rows <- rows |>
+  # The rows and their denominators come from `.ssi_rate_row_frame()`, the one
+  # enumeration both SSI editions and `.ssi_rate_contributors()` read. The
+  # numerators are placed over that frame by its identity: the overall row every
+  # eligible SSI, a depth row its infection type's (the type stands in the frame's
+  # `key`, not its display `level`), a group row those its candidates share the
+  # group of, a stratum row those sharing the stratum, and a remainder row those
+  # whose candidates share the group and all stand in no stratum (§13.10.2).
+  frame <- .ssi_rate_row_frame(x, use_cache = use_cache)
+  rows <- frame |>
     dplyr::mutate(
+      n_ssi = vapply(seq_len(dplyr::n()), function(i) switch(
+        frame$row_kind[[i]],
+        overall = nrow(num),
+        depth = sum(num_t == substring(frame$key[[i]], 7L), na.rm = TRUE),
+        group = sum(num_g == frame$level[[i]], na.rm = TRUE),
+        stratum = sum(num_g == frame$parent_group[[i]] & !is.na(num_s) &
+                        num_s == frame$level[[i]], na.rm = TRUE),
+        remainder = sum(num_g == frame$parent_group[[i]] & num_rem,
+                        na.rm = TRUE)),
+        integer(1)),
+      n_present_at_surgery = vapply(seq_len(dplyr::n()), function(i) switch(
+        frame$row_kind[[i]],
+        overall = length(pres_t),
+        depth = sum(pres_t == substring(frame$key[[i]], 7L), na.rm = TRUE),
+        group = sum(pres_g == frame$level[[i]], na.rm = TRUE),
+        stratum = sum(pres_g == frame$parent_group[[i]] & !is.na(pres_s) &
+                        pres_s == frame$level[[i]], na.rm = TRUE),
+        remainder = sum(pres_g == frame$parent_group[[i]] & pres_rem,
+                        na.rm = TRUE)),
+        integer(1)),
       pooled = dplyr::if_else(.data$n_procedures > 0L,
                               .data$n_ssi / .data$n_procedures * 100,
                               NA_real_))
@@ -2340,20 +2478,9 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
     }
   }
   den_scope <- function(k) {
-    if (identical(k, "overall") || startsWith(k, "depth:"))
-      den
-    else if (startsWith(k, "group:")) {
-      g <- substring(k, 7L)
-      den[den_g == g & !is.na(den_g), ]
-    } else if (startsWith(k, "stratum:")) {
-      gs <- strsplit(substring(k, 9L), ":", fixed = TRUE)[[1]]
-      den[den_g == gs[[1]] & !is.na(den_s) & den_s == gs[[2]], ]
-    } else if (startsWith(k, "remainder:")) {
-      g <- substring(k, 11L)
-      den[den_g == g & !is.na(den_g) & is.na(den_s), ]
-    } else {
-      den[0, ]
-    }
+    i <- match(k, rows$key)
+    .ssi_rate_den_scope(den, den_g, den_s, rows$row_kind[[i]], rows$level[[i]],
+                        rows$parent_group[[i]])
   }
   row_keys <- rows$key
   # One row per (row key, patient) that has a procedure in the row's scope: the

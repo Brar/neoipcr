@@ -42,6 +42,7 @@ test_that("a reference dataset carries the contributors of its pooled tables", {
       infectious_agent_detection_rate_per_inf_type_table = as.character(tbl$inf),
       secondary_bsi_rate_table = as.character(tbl$event_type_key),
       surgery_rate_table = as.character(tbl$pro_cat),
+      ssi_rate_table = as.character(tbl$row_id),
       patients_exposed_table = as.character(unique(tbl$factor)),
       antibiotic_utilization_table = as.character(tbl$row_id),
       resistance_test_rate_table = as.character(tbl$cond),
@@ -111,6 +112,27 @@ test_that("the per-row entries of the shared-frame tables carry the counted numb
     expect_true(all(node$n_departments <= whole_departments), info = slot)
     expect_true(any(node$n_patients < whole_patients), info = slot)
   }
+})
+
+test_that("the SSI rate table's slot entries carry its per-scope counts", {
+  # The contributors wired into `.table_contributors()` for the SSI rate table
+  # reach the slot through `entry()` and the per-row helper, a different path from
+  # the raw `.ssi_rate_contributors()` the counts derive from. Comparing the slot's
+  # entries to that helper catches a keyed entry that reused another row's counts or
+  # mis-indexed its `row`, which the keyed set alone leaves green (§13.1.6).
+  ds <- make_calc_test_ds()
+  slot <- calculate_reference_data(ds, use_cache = FALSE)$table_contributors
+  truth <- neoipcr:::.ssi_rate_contributors(ds, use_cache = FALSE)
+  ssi <- slot[slot$table == "ssi_rate_table", ]
+  whole <- ssi[is.na(ssi$row), ]
+  overall <- truth[truth$row_id == "overall", ]
+  expect_identical(c(whole$n_departments, whole$n_patients),
+                   c(overall$n_departments, overall$n_patients))
+  keyed <- ssi[!is.na(ssi$row), ]
+  # Same rows in the same order, each carrying its scope's two counts.
+  expect_identical(keyed$row, truth$row_id)
+  expect_identical(keyed$n_departments, truth$n_departments)
+  expect_identical(keyed$n_patients, truth$n_patients)
 })
 
 test_that("a coordinate naming part of a row's key blanks every row it matches", {
@@ -1145,6 +1167,7 @@ test_that("the completeness and per-infection-type rows count their patients, no
     usage_density_rate_table = "factor",
     patients_exposed_table = "factor",
     surgery_rate_table = "pro_cat",
+    ssi_rate_table = "row_id",
     dev_ass_incidence_density_rate_table = "dev",
     secondary_bsi_rate_table = "event_type_key",
     resistance_test_rate_table = "cond",

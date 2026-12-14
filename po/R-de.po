@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: neoipcr 0.1.0\n"
 "Report-Msgid-Bugs-To: https://github.com/NeoIPC/neoipcr/issues\n"
-"POT-Creation-Date: 2026-12-14 13:22+0100\n"
+"POT-Creation-Date: 2026-12-14 16:05+0100\n"
 "PO-Revision-Date: 2025-05-27 16:54+0200\n"
 "Last-Translator: Brar Piening <brar.piening@charite.de>\n"
 "Language-Team: NeoIPC-Support <NeoIPC-Support@charite.de>\n"
@@ -180,56 +180,56 @@ msgstr ""
 msgid "A withheld key value must be character, not %s."
 msgstr ""
 
-#: R/calc-api.R:3140
+#: R/calc-api.R:3141
 msgid ""
 "The withheld index is malformed: it is not the index the package writes."
 msgstr ""
 
-#: R/calc-api.R:3142
+#: R/calc-api.R:3143
 msgid "It is not a data frame."
 msgstr ""
 
-#: R/calc-api.R:3144
+#: R/calc-api.R:3145
 msgid "It has the columns %s."
 msgstr ""
 
-#: R/calc-api.R:3146
+#: R/calc-api.R:3147
 msgid "A withheld index has %s."
 msgstr ""
 
-#: R/calc-api.R:3151
+#: R/calc-api.R:3152
 msgid ""
 "The withheld index is malformed: a marked cell has no coordinate, table, or "
 "part."
 msgstr ""
 
-#: R/calc-api.R:3152
+#: R/calc-api.R:3153
 msgid "A row is missing `cell`, `table`, or `part`."
 msgstr ""
 
-#: R/calc-api.R:3153
+#: R/calc-api.R:3154
 msgid ""
 "`withheld_mark()` records all three, so a stored index that lost one was "
 "edited or damaged after it was written."
 msgstr ""
 
-#: R/calc-api.R:3221
+#: R/calc-api.R:3222
 msgid ""
 "The calculated dataset still holds a value under the withheld coordinate %s."
 msgstr ""
 
-#: R/calc-api.R:3223
+#: R/calc-api.R:3224
 msgid ""
 "Drop the stale coordinate from the dataset's `withheld` index, or "
 "recalculate the dataset and blank the cell with `withhold_cells()`."
 msgstr ""
 
-#: R/calc-api.R:3238
+#: R/calc-api.R:3239
 msgid ""
 "The withheld coordinate of %s leaves its contributors entry holding a number."
 msgstr ""
 
-#: R/calc-api.R:3240
+#: R/calc-api.R:3241
 msgid ""
 "A whole-row or whole-table mark reaches the dataset's `table_contributors` "
 "entries; drop the stale coordinate from the dataset's `withheld` index, or "
@@ -318,11 +318,11 @@ msgstr "Sonstige"
 msgid "Not yet categorized"
 msgstr "Noch nicht kategorisiert"
 
-#: R/calc-tables.R:407 R/calc-tables.R:2017
+#: R/calc-tables.R:407 R/calc-tables.R:2019
 msgid "The calculated dataset has no table %s."
 msgstr ""
 
-#: R/calc-tables.R:409 R/calc-tables.R:2019
+#: R/calc-tables.R:409 R/calc-tables.R:2021
 msgid ""
 "It was calculated by a version of neoipcr that did not compute this table; "
 "calculate it again from its raw dataset."
@@ -332,27 +332,27 @@ msgstr ""
 msgid "No ATC group"
 msgstr ""
 
-#: R/calc-tables.R:2288
+#: R/calc-tables.R:2290
 msgid "%s must be a data frame."
 msgstr ""
 
-#: R/calc-tables.R:2293
+#: R/calc-tables.R:2295
 msgid "%s lacks a required column:"
 msgstr ""
 
-#: R/calc-tables.R:2295
+#: R/calc-tables.R:2297
 msgid "%s lacks required columns:"
 msgstr ""
 
-#: R/calc-tables.R:2299
+#: R/calc-tables.R:2301
 msgid "%s and %s must be %s columns."
 msgstr ""
 
-#: R/calc-tables.R:2302
+#: R/calc-tables.R:2304
 msgid "Every window needs %s, with neither date missing."
 msgstr ""
 
-#: R/calc-tables.R:2305
+#: R/calc-tables.R:2307
 msgid "Every window must have a non-missing %s."
 msgstr ""
 

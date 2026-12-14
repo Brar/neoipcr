@@ -1521,7 +1521,9 @@ figure: a row that pools over the table's whole denominator carries the table's 
 pools over a narrower set — the usage table's Access-share row over the substance-days and its patient-day rows over the
 patient-day contributors, which the table's own entry joins with the patients holding substance-days, a device row over the days of
 its device, a per-agent node row over the in-tree detections beside the every-confirmed Total, a secondary-BSI or
-per-infection-type row over its own infection type, a resistance-rate or completeness row over the detections it divides,
+per-infection-type row over its own infection type, an SSI rate row over the procedures of its own scope — its overall
+row and its three depths over every procedure, a group row over that group's procedures, a stratum or remainder row over
+its subset of them — a resistance-rate or completeness row over the detections it divides,
 a density row of §13.8.5 over its leave-out — carries those fewer.
 
 The usage table is the one mixed-denominator case, the pooled table with no single whole denominator all its rows
@@ -1535,7 +1537,10 @@ own printed figure is blank.
 
 `row` holds the row's own id in the vocabulary the table prints: the infection kind of the incidence-density and per-infection-type tables, the
 factor of the exposure and usage tables, the device of the device-associated table, the procedure category of the surgery
-table (its overall row `"overall"`), the infectious-agent node id of the per-agent, density, and resistance-rate tables,
+table (its overall row `"overall"`), the `row_id` column of the SSI rate table (a token each of its rows builds from its
+`row_kind`, `level`, and `parent_group`: `overall`, `depth|<level>`, `group|<level>`, `stratum|<parent_group>|<level>`, or
+`remainder|<parent_group>`, its withheld index keyed by the triple `row_kind`, `level`, `parent_group` apart), the
+infectious-agent node id of the per-agent, density, and resistance-rate tables,
 the event type of the secondary-BSI table, and the ATC5-group or substance code of the antibiotic-utilization table, `"no_atc_group"` for
 its one row of no ATC5 code; `"Total"` stands wherever the table has a total row. The two density tables of §13.8.5 and
 the two resistance-rate tables set `abr` beside `row` to the row's resistance category, and the completeness table to

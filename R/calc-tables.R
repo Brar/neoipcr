@@ -1925,10 +1925,12 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
 #' @param use_cache Use the per-dataset cache to short-circuit recomputation.
 #'
 #' @returns A tibble with the columns `row_kind`, `level`, `parent_group`,
-#'  `n_ssi`, `n_procedures`, `n_present_at_surgery`, `pooled`, `ci_lower`,
-#'  `ci_upper` and `sparse_data`. `row_kind`, `level`, and `parent_group` are
-#'  the keys, the remainder keyed by its `parent_group`; the internal `key`
-#'  joins the measures and is dropped on return.
+#'  `row_id`, `n_procedures`, `n_ssi`, `n_present_at_surgery`, `pooled`,
+#'  `ci_lower`, `ci_upper` and `sparse_data`. `row_kind`, `level`, and
+#'  `parent_group` are the keys, the remainder keyed by its `parent_group`;
+#'  `row_id` is the one-column identity built from them, the key the
+#'  `table_contributors` slot carries for a row of this table (§13.1.6); the
+#'  internal `key` joins the measures and is dropped on return.
 #' @export
 get_ssi_rate_table <- function(x, use_cache = TRUE) {
   check_neoipcr_ds(x)

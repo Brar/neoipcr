@@ -65,12 +65,17 @@ section above it for the next changes.
   `NA`) counting each patient once across its rows, and an entry per row
   besides, counting that row's own contributors: a row whose figure pools over
   the table's whole denominator carries the table's counts under its row id,
-  and a row that pools over fewer — a device, an infection type, a
+  and a row that pools over fewer — a device, an infection type, an SSI rate
+  row over the procedures of its own scope, a
   resistance-rate node, a completeness test, a per-agent node over its in-tree
   detections, the usage table's Access-share row over the substance-days or its
   patient-day rows over the day contributors its own entry joins with the
   patients holding substance-days, or a density row of §13.8.5 over its
-  leave-out — carries those fewer. A usage patient-day row, the
+  leave-out — carries those fewer. The SSI rate table keys
+  those row entries by the `row_id` column its rows print, a token built from
+  the row's `row_kind`, `level`, and `parent_group`, so the overall row and its
+  depths ride on every procedure while each group, stratum, and remainder row
+  counts its own. A usage patient-day row, the
   table's mixed-denominator case with no single whole denominator, counts no
   contributors (`0` departments and `0` patients) where the day column that is
   its numerator holds a blank day count or the pooled patient-days it divides is
