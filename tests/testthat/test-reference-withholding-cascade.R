@@ -1039,7 +1039,7 @@ test_that("a shared department loses its exposure days part by part", {
   expect_identical(sum(den$cvc_days[den$enrollment_department_key == 1L]), 10L)
 })
 
-test_that("a department the import's own bounds drop stands in the rest with no record", {
+test_that("a department the dataset's own options drop stands in no rest", {
   # The dataset's options serve it as far as the 26th of January; the stay
   # of department 13 ends on the 27th, so no report over this dataset prints
   # the department, and §13.11.2 counts the withholding as the dataset it

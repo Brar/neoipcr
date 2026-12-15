@@ -337,8 +337,8 @@ day_denominator_columns <- c("patient_days", "vs_days",
 # part is the whole-range import narrowed to the part's bounds on a fresh
 # cache; the rest is, per department, the filtered whole range less its two
 # parts, so unrecorded birth weights and gestational ages fall into it by
-# construction and a department the import's own options drop stands in it
-# with no record.
+# construction and a department the dataset's own options drop stands in it
+# nowhere, the filtered whole the parts are carved from no longer holding it.
 # A part that holds no row for a department subtracts no day; where the
 # whole shows no day of one of the unit counts, the rest shows none either,
 # as on the report of the whole range. Nothing here prints — it is the

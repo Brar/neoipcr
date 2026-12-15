@@ -376,7 +376,7 @@ test_that("a category cascade that withholds the Access row withholds the share 
   expect_equal(unname(as.logical(access$access_share)), c(FALSE, TRUE))
 })
 
-test_that("a department the import's own bounds drop stands in no exposed side", {
+test_that("a department the dataset's own options drop stands in no exposed side", {
   # Department 13's stay ends on the 27th of January, past the bound the
   # dataset's own options serve, and its patient holds 5 known CVC days:
   # the exposed-patients denominators are cut from the same whole the rate
