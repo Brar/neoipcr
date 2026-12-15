@@ -2332,3 +2332,57 @@ test_that("the benchmark's n_any_antibiotic reads 0 for a side whose antibiotic 
   expect_equal(unique(ant$n_any_antibiotic_ref),
                unique(ref$antibiotic_utilization_table$n_any_antibiotic))
 })
+
+test_that("the benchmark joins the department SSI table beside the reference's", {
+  ref <- calculate_reference_data(make_ssi_network_ds(), use_cache = FALSE)
+  own <- calculate_department_data(make_ssi_department_ds(), use_cache = FALSE,
+                                   ref = ref)
+  bm <- get_benchmark_data(own = own, ref = ref)
+  expect_true("ssi_rate_table" %in% names(bm))
+  ssi <- bm$ssi_rate_table
+
+  # Joined on the public triple; the reference's own design effect rides beside
+  # the department's, suffixed per dataset.
+  expect_true(all(c("row_kind", "level", "parent_group") %in% names(ssi)))
+  expect_true(all(c("n_ssi_own", "n_procedures_own", "ci_upper_own",
+                    "sparse_data_own") %in% names(ssi)))
+  expect_true(all(c("n_ssi_ref", "ci_upper_ref", "design_effect_ref") %in% names(ssi)))
+  expect_false("design_effect_own" %in% names(ssi))
+
+  # The whole fixed row set, so the overall row stands once and the
+  # department's own counts carry over unchanged.
+  expect_identical(sum(ssi$row_kind == "overall"), 1L)
+  expect_equal(
+    unname(ssi$n_ssi_own[ssi$row_kind == "overall"]),
+    unname(own$ssi_rate_table$n_ssi[own$ssi_rate_table$row_kind == "overall"]))
+  expect_equal(
+    unname(ssi$n_ssi_ref[ssi$row_kind == "overall"]),
+    unname(ref$ssi_rate_table$n_ssi[ref$ssi_rate_table$row_kind == "overall"]))
+
+  # The join introduced nothing not comparable.
+  expect_false("ssi_rate_table" %in% bm$not_comparable$table)
+})
+
+test_that("the benchmark leaves the SSI table out of a comparison across more than one non-reference dataset", {
+  # No minimum cell gates a view across partners (§13.10.4), so the benchmark
+  # leaves the SSI table out when it faces more than one non-reference dataset.
+  ref <- calculate_reference_data(make_ssi_network_ds(), use_cache = FALSE)
+  one <- calculate_department_data(make_ssi_department_ds(), use_cache = FALSE,
+                                   ref = ref)
+  two <- calculate_department_data(make_ssi_network_ds(), use_cache = FALSE,
+                                   ref = ref)
+  bm <- get_benchmark_data(one = one, two = two, ref = ref)
+  expect_false("ssi_rate_table" %in% names(bm))
+  expect_false("ssi_rate_table" %in% bm$not_comparable$table)
+})
+
+test_that("the benchmark carries a single non-reference dataset's SSI table even with no reference beside it", {
+  # get_benchmark_data(own = own) is one caller's own import with no reference
+  # beside it, and its SSI data meets no other partner's, so the minimum-cell
+  # reason to drop the table does not apply: the one-dataset guard keeps it with
+  # or without a reference.
+  own <- calculate_department_data(make_ssi_department_ds(), use_cache = FALSE)
+  bm <- get_benchmark_data(own = own)
+  expect_true("ssi_rate_table" %in% names(bm))
+  expect_false("ssi_rate_table" %in% bm$not_comparable$table)
+})

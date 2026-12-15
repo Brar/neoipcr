@@ -315,13 +315,29 @@ calculate_reference_data <- function(x, use_cache = TRUE) {
 #' of its tables' rate definitions as [calculate_reference_data()] describes
 #' them.
 #'
+#' The result carries `ssi_rate_table`: the department's own surgical site
+#' infection rate of API design §13.10. Where `ref` is given, each row's interval
+#' follows §13.1.4 item 4's ladder: a row keeps its own design effect where it
+#' rests on 8 or more degrees of freedom; below that it widens its interval to at
+#' least the design effect the reference's `ssi_rate_table` stored for the row,
+#' or takes that effect outright where its own cannot be estimated, falling back
+#' to a design effect of 1 where the reference stores none.
+#' Without `ref` the table keeps each row's own design effect or 1, as
+#' [get_ssi_rate_table()] does.
+#'
 #' @param x The neoipcr_ds object containing the data
 #' @param use_cache Use the cache
+#' @param ref A whole-range `neoipcr_ref_ds` whose `ssi_rate_table` supplies the
+#'  network design effect each row falls back to (§13.1.4 item 4). `NULL`, the
+#'  default, leaves each row on its own design effect or 1. A reference dataset
+#'  that predates the surgical site infection table is refused, naming it and its
+#'  recalculation.
 #'
 #' @returns A NeoIPC department report data set
 #' @export
-calculate_department_data <- function(x, use_cache = TRUE) {
+calculate_department_data <- function(x, use_cache = TRUE, ref = NULL) {
   check_neoipcr_ds(x)
+  check_neoipcr_ref_ds(ref, allow_null = TRUE)
   # Three-valued gates all need to be non-"no" for the department
   # pipeline: department grouping, per-patient / per-enrollment / per-
   # event denominators. The events need the full tier, whose findings carry
@@ -507,12 +523,13 @@ calculate_department_data <- function(x, use_cache = TRUE) {
       infectious_agent_detection_rate_per_inf_type_table =
         get_infectious_agent_detection_rate_per_inf_type_table(x, use_cache, include_quartiles = FALSE),
       resistance_test_rate_table =
-        get_resistance_test_rate_table(x, use_cache, include_quartiles = FALSE)
+        get_resistance_test_rate_table(x, use_cache, include_quartiles = FALSE),
+      ssi_rate_table = .ssi_rate_department_table(x, ref, use_cache)
   )
   # The stamping stamps each table the result carries (see the "Versions of
-  # the rate definitions" section); the reference-only `ssi_rate_table` is not
-  # a table of this result, and `.carried_tables()` keeps its stamp off. The
-  # metadata stands first in the result, ahead of the tables it describes.
+  # the rate definitions" section); `ssi_rate_table` is now a table of this
+  # result and `.carried_tables()` stamps it like the others. The metadata
+  # stands first in the result, ahead of the tables it describes.
   structure(
     c(
       list(
@@ -664,7 +681,19 @@ get_benchmark_data <- function(...) {
       gettext("No dataset to benchmark: pass at least one calculated dataset."),
       class = "neoipcr_no_benchmark_datasets")
   ds_names = rlang::names2(x)
-  comparable <- .benchmark_comparability(x)
+  # Which of the datasets are reference datasets: a backfilled 0 on one of
+  # their sides takes no interval (API design §13.1.4 item 2), and the surgical
+  # site infection rate joins where exactly one non-reference dataset is present,
+  # with or without a reference beside it, the case `get_benchmark_data(own = …)`
+  # of one caller's own import alone, whose departments that caller holds already.
+  # Across more than one non-reference dataset the SSI counts would meet across
+  # partners with no minimum cell to gate them (§13.10.4), so the slot is left out
+  # of that comparison; a single dataset spanning several departments keeps its own.
+  is_reference <- vapply(x, is_neoipcr_ref_ds, logical(1))
+  joined_slots <- .benchmark_joined_slots()
+  if (sum(!is_reference) != 1L)
+    joined_slots <- setdiff(joined_slots, "ssi_rate_table")
+  comparable <- .benchmark_comparability(x, joined_slots)
   output <- list(
     dataset_names = ds_names,
     metadata = list(),
@@ -674,9 +703,6 @@ get_benchmark_data <- function(...) {
     not_comparable = .benchmark_not_comparable(comparable, ds_names))
   suffixes = ds_names |>
     sapply(\(x)ifelse(x=="",x,paste0("_",x)), USE.NAMES = FALSE)
-  # Which of the datasets are reference datasets: a backfilled 0 on one of
-  # their sides takes no interval (API design §13.1.4 item 2).
-  is_reference <- vapply(x, is_neoipcr_ref_ds, logical(1))
   # Each dataset's Kish effective number of its patients, which the fill
   # of a department side's antibiotic rows reads so that its backfilled 0
   # takes its row's own method on it, as the department's own 0 does
@@ -1103,6 +1129,30 @@ get_benchmark_data <- function(...) {
                 dplyr::starts_with("ci_lower_"), dplyr::starts_with("ci_upper_")),
               ~tidyr::replace_na(.x, NA_real_))
           )
+      }
+    }
+    if ("ssi_rate_table" %in% names(joins) &&
+        !is.na(joins[["ssi_rate_table"]])) {
+      key_cols <- c("row_kind", "level", "parent_group")
+      tbl <- ds$ssi_rate_table |>
+        dplyr::rename_with(~ paste0(.x, suffix), !tidyselect::any_of(key_cols))
+      tbl <- .mark_withheld_measure_rows(
+        tbl, suffix, ds[["withheld"]], "ssi_rate_table")
+
+      if (is.null(output$ssi_rate_table)) {
+        output$ssi_rate_table <- tbl
+      } else if (!joins[["ssi_rate_table"]]) {
+        leave_empty("ssi_rate_table", tbl, key_cols)
+      } else {
+        # The overall, depth, and remainder rows carry a free `level` or
+        # `parent_group` of `NA`, so the NA keys match. The two editions share
+        # the fixed row set (every procedure group stands, the empty ones at 0),
+        # so each shared row joins once; a stratum or remainder one side lacks
+        # keeps that side's measures empty, never a 0 it never reported.
+        output$ssi_rate_table <- output$ssi_rate_table |>
+          dplyr::full_join(
+            tbl, dplyr::join_by("row_kind", "level", "parent_group"),
+            na_matches = "na")
       }
     }
     if (!is.na(joins[["n_infections"]])) {
@@ -2096,22 +2146,23 @@ rate_definition_columns <- c(
   TRUE
 }
 
-# The slots get_benchmark_data() compares: every stamped table less the
-# reference-only `ssi_rate_table`, which the benchmark holds in no output slot
-# and joins nowhere — so the difference is one name kept by hand beside the
-# join code, not a derivation of it. A table stamped later that the benchmark
-# does not join must be added to this exclusion, or its stamp would reach the
-# comparison the join never makes.
+# The slots get_benchmark_data() compares: every stamped table, each of which the
+# function joins into an output slot. `ssi_rate_table` joins a single non-reference
+# dataset's view, with or without a reference beside it; `get_benchmark_data()` drops
+# it from the slots across more than one non-reference dataset, so it reaches neither
+# the join nor `not_comparable` across partners.
+# A table stamped later that the benchmark does not join must be excluded from
+# this set, or its stamp would reach the comparison the join never makes.
 .benchmark_joined_slots <- function()
-  setdiff(names(rate_definition_versions), "ssi_rate_table")
+  names(rate_definition_versions)
 
 # For each table get_benchmark_data() joins, by its slot, whether each dataset
 # of `x` joins it: `NA` where the dataset does not hold the table, `TRUE` for
 # the first dataset that holds it and for each later one whose stamps of the
 # table match that dataset's, and `FALSE` for the others.
-.benchmark_comparability <- function(x) {
+.benchmark_comparability <- function(x, slots = .benchmark_joined_slots()) {
   purrr::map(
-    rlang::set_names(.benchmark_joined_slots()),
+    rlang::set_names(slots),
     function(slot) {
       holds <- vapply(x, .benchmark_carries, logical(1), slot = slot,
                       USE.NAMES = FALSE)

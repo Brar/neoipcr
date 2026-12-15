@@ -4,12 +4,18 @@
 \alias{calculate_department_data}
 \title{Calculate a NeoIPC department report data set}
 \usage{
-calculate_department_data(x, use_cache = TRUE)
+calculate_department_data(x, use_cache = TRUE, ref = NULL)
 }
 \arguments{
 \item{x}{The neoipcr_ds object containing the data}
 
 \item{use_cache}{Use the cache}
+
+\item{ref}{A whole-range \code{neoipcr_ref_ds} whose \code{ssi_rate_table} supplies the
+network design effect each row falls back to (§13.1.4 item 4). \code{NULL}, the
+default, leaves each row on its own design effect or 1. A reference dataset
+that predates the surgical site infection table is refused, naming it and its
+recalculation.}
 }
 \value{
 A NeoIPC department report data set
@@ -40,4 +46,14 @@ warning of class \code{neoipcr_unknown_infectious_agent_code} is raised once,
 as \code{\link[=calculate_reference_data]{calculate_reference_data()}} raises it. The result carries the versions
 of its tables' rate definitions as \code{\link[=calculate_reference_data]{calculate_reference_data()}} describes
 them.
+
+The result carries \code{ssi_rate_table}: the department's own surgical site
+infection rate of API design §13.10. Where \code{ref} is given, each row's interval
+follows §13.1.4 item 4's ladder: a row keeps its own design effect where it
+rests on 8 or more degrees of freedom; below that it widens its interval to at
+least the design effect the reference's \code{ssi_rate_table} stored for the row,
+or takes that effect outright where its own cannot be estimated, falling back
+to a design effect of 1 where the reference stores none.
+Without \code{ref} the table keeps each row's own design effect or 1, as
+\code{\link[=get_ssi_rate_table]{get_ssi_rate_table()}} does.
 }
