@@ -28,9 +28,9 @@ list matching one of them, whichever order it names its options in — are
 a part of their division as API-DESIGN.md §13.11.2 names it, the part the
 joint withholding rules of that section judge; any other bounds name no
 such part. The narrowing itself applies to every bounds, published or
-not, and this calculation stores no withholding either way: the joint
-rules of §13.11.2 stand beside it, in code that judges the part a
-published edition names.
+not, and a published edition's part then carries the joint rules of
+§13.11.2, which mark and blank the cells its report withholds; any other
+bounds name no such part and store none.
 Every run, \code{edition} or none, aborts with class
 \code{neoipcr_unmet_import_options} when the patient table lacks \code{birth_weight}
 or \code{total_gestation_days}, which the reference calculation reads for every
@@ -39,7 +39,7 @@ dataset it builds.}
 \item{use_cache}{Use the cache}
 }
 \value{
-A NeoIPC reference data set
+A NeoIPC reference data set, its report's withheld cells marked.
 }
 \description{
 The \code{metadata$dataset_options} the result carries are a serializable copy

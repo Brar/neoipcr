@@ -1030,3 +1030,94 @@ day_denominator_columns <- c("patient_days", "vs_days",
     return(.aware_family_withheld_decisions(x, division, counts_withheld)[[unit]])
   .unit_withheld_core(x, division, unit, counts_withheld)
 }
+
+# The division and published part a reference edition reports as, or `NULL` when
+# the edition names no per-class report — the overall report, or a range no
+# report is published for. Only the published per-class reports of the
+# API-DESIGN.md §13.11.2 table run a joint rule; such an edition withholds
+# nothing here.
+.edition_withholding_target <- function(bounds) {
+  part <- .published_part_of_bounds(bounds)
+  if (is.null(part))
+    return(NULL)
+  division <- Filter(function(division) part %in% .division_names(division),
+                     c("birth_weight", "gestational_age"))[[1]]
+  list(division = division, part = part)
+}
+
+# Apply API-DESIGN.md §13.11.2 to a per-class reference dataset: its own
+# division's joint rule, read over the whole-range import `x` the edition ran on
+# before the build narrowed it, decides what the report prints — its overview's
+# counts, its two case-mix figures, the rows over patient-days, and each device,
+# the ventilatory support, each exposure factor, and each AWaRe category — and
+# this function blanks and records in `ds` what that division withholds from
+# this edition's part. A report that withholds its overview's counts withholds
+# both case-mix figures and every row over patient-days with them; a figure
+# stands withheld wherever fewer than 3 departments contribute records carrying
+# its variable, and the report asks its own division for both figures — a
+# figure's variable need not be its division's, which is how a birth-weight
+# class's gestational-age figure is judged. The device-associated rates of §13.4
+# keep their own test over device-days and fall to no counts' cascade, while the
+# §13.6 block of a unit is a rate over patient-days and follows the counts, and
+# the Access share follows the whole AWaRe family; the count of patients with a
+# severe infection leaves with the §13.3 severe-infection row it counts. Each
+# decision marks only the rows the dataset holds, so a mark never names a row of
+# a table the report does not print.
+.apply_reference_withholding <- function(x, edition, ds) {
+  target <- .edition_withholding_target(.edition_to_bounds(edition))
+  if (is.null(target))
+    return(ds)
+  division <- target$division
+  part <- target$part
+  counts <- .counts_withheld_decisions(x, division)
+  if (isTRUE(counts[[part]]))
+    for (slot in c("n_patients", "n_enrollments", "n_patient_days"))
+      ds <- withhold_cells(ds, slot)
+  for (figure in c("birth_weight", "gestational_age"))
+    if (isTRUE(.figure_withheld_decisions(x, division, figure, counts)[[part]]))
+      ds <- withhold_cells(ds, paste0(figure, "_figure"))
+  # §13.3's rows share the part's patient-days denominator, so the row rule
+  # takes one decision for the whole incidence-density table. The count of
+  # patients with a severe infection is an overview record the report prints
+  # only where it prints the severe-infection row §13.3 counts, so it leaves with
+  # that whole table on the same decision; an unmarked count would publish a
+  # patient figure the edition's report omits.
+  if (isTRUE(.row_withheld_decisions(
+    x, division, "patient_days", counts)[[part]])) {
+    ds <- withhold_cells(ds, "incidence_density_rate_table")
+    ds <- withhold_cells(ds, "n_patients_with_severe_infection")
+  }
+  # Each unit's `whole` falls to its own test over device-days and withholds its
+  # §13.4 figure; its `exposure` withholds the §13.6 block — the exposure rate
+  # over patient-days and the exposed-patients rows — as one. A mark names a row
+  # only where that table holds the unit: a non-device has no §13.4 row, and the
+  # exposed-patients table holds neither the support's aggregate row nor a
+  # category's.
+  densities <- as.character(ds$usage_density_rate_table$factor)
+  exposed_factors <- as.character(ds$patients_exposed_table$factor)
+  devices <- as.character(ds$dev_ass_incidence_density_rate_table$dev)
+  units <- sub("_days$", "", setdiff(day_denominator_columns, "patient_days"))
+  for (u in units) {
+    unit <- .unit_withheld_decisions(x, division, u, counts)
+    if (isTRUE(unit$whole[[part]]) && u %in% devices)
+      ds <- withhold_cells(
+        ds, "dev_ass_incidence_density_rate_table", keys = c(dev = u))
+    if (isTRUE(unit$exposure[[part]])) {
+      if (u %in% densities)
+        ds <- withhold_cells(
+          ds, "usage_density_rate_table", keys = c(factor = u))
+      if (u %in% exposed_factors)
+        ds <- withhold_cells(
+          ds, "patients_exposed_table", keys = c(factor = u))
+    }
+  }
+  # The Access share follows the whole family, whose categories carry one shared
+  # decision alike; the Access category's is taken once for the share's row.
+  if (isTRUE(.unit_withheld_decisions(
+    x, division, aware_levels[1], counts)$access_share[[part]]) &&
+    usage_density_access_share_level %in% densities)
+    ds <- withhold_cells(
+      ds, "usage_density_rate_table",
+      keys = c(factor = usage_density_access_share_level))
+  ds
+}

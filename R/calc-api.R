@@ -78,18 +78,49 @@
 #'   a part of their division as API-DESIGN.md §13.11.2 names it, the part the
 #'   joint withholding rules of that section judge; any other bounds name no
 #'   such part. The narrowing itself applies to every bounds, published or
-#'   not, and this calculation stores no withholding either way: the joint
-#'   rules of §13.11.2 stand beside it, in code that judges the part a
-#'   published edition names.
+#'   not, and a published edition's part then carries the joint rules of
+#'   §13.11.2, which mark and blank the cells its report withholds; any other
+#'   bounds name no such part and store none.
 #'   Every run, `edition` or none, aborts with class
 #'   `neoipcr_unmet_import_options` when the patient table lacks `birth_weight`
 #'   or `total_gestation_days`, which the reference calculation reads for every
 #'   dataset it builds.
 #' @param use_cache Use the cache
 #'
-#' @returns A NeoIPC reference data set
+#' @returns A NeoIPC reference data set, its report's withheld cells marked.
 #' @export
 calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
+  ds <- .build_reference_data(x, edition = edition, use_cache = use_cache)
+  .apply_reference_withholding(x, edition, ds)
+}
+
+#' Calculate a NeoIPC reference data set with no cell withheld
+#'
+#' This runs the same reference calculation as [calculate_reference_data()] and
+#' returns it with none of its cells withheld: every count, figure, and row
+#' carries its own figures, including those a report would withhold from a small
+#' cell. It exists for the audit of the reference report's withholding, which
+#' compares a published, withheld dataset against what the same data would have
+#' printed without the withholding. Its result holds unwithheld small-cell
+#' figures, and nothing published reads it: no report renders it, no benchmark
+#' joins it, and it is never uploaded, since a Partner Report benchmarked against
+#' it would print the very figures the edition withholds.
+#' [calculate_reference_data()] is the route to a dataset a report or a benchmark
+#' reads. It takes the same arguments as [calculate_reference_data()] and returns
+#' the same dataset before that one marks its cells.
+#'
+#' @inheritParams calculate_reference_data
+#' @returns A NeoIPC reference data set with no cell withheld.
+#' @export
+calculate_unwithheld_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
+  .build_reference_data(x, edition = edition, use_cache = use_cache)
+}
+
+# The reference build both `calculate_reference_data()` and
+# `calculate_unwithheld_reference_data()` share, returning the dataset before
+# any cell is withheld. `calculate_reference_data()` applies an edition's
+# withholding on top of what this returns.
+.build_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
   check_neoipcr_ds(x)
   # Three-valued gates all need to be non-"no" for the reference
   # pipeline: department grouping, per-patient / per-enrollment / per-
