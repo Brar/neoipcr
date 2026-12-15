@@ -77,6 +77,12 @@ section above it for the next changes.
   named list of the range options those names stand for, so a per-class report is asked
   for by name; `NULL`, the default, reports the whole import, an unrecognized name is
   refused naming the four, and a malformed edition is refused whatever its bounds.
+* `calculate_department_data()` now refuses an import whose patient table lacks
+  `birth_weight` or `total_gestation_days`, as `calculate_reference_data()` does; both
+  calculations read the two columns on every run, and the refusal of class
+  `neoipcr_unmet_import_options` names the missing columns and the patient attributes whose
+  addition to `patient_columns` brings them. Before, the department calculation died
+  unclassed on the missing column inside the first denominator read.
 * The import's validation pass now judges rules 19 and 49, and the attribution warnings 70 to 72, over the patient's
   every stay the import's org units hold:
   where the pass runs, the import fetches the enrolments and events that are not completed before the reporting period

@@ -366,7 +366,10 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
 #' `include_event = "full"` (see [dhis2_dataset_options()]): the
 #' infectious-agent figures read the findings' `pathogen_key`, which the
 #' `"pseudo"` tier leaves out. Another dataset is refused with an error of
-#' class `neoipcr_unmet_import_options`.
+#' class `neoipcr_unmet_import_options`. Every run, on any tier, likewise
+#' aborts with that class when the patient table lacks `birth_weight` or
+#' `total_gestation_days`, which the department calculation reads for every
+#' dataset it builds; the patient table decides, not the options.
 #'
 #' Where the findings hold codes the NeoIPC infectious-agent list lacks, a
 #' warning of class `neoipcr_unknown_infectious_agent_code` is raised once,
@@ -395,6 +398,10 @@ calculate_department_data <- function(x, use_cache = TRUE) {
   assert_validation_summary(x, fn_name = "calculate_department_data")
   assert_reconciliation_summary(x, fn_name = "calculate_department_data")
   assert_hierarchy_pair(x, fn_name = "calculate_department_data")
+  # The department calculation reads the birth-weight and gestational-age
+  # columns of the patient table on every run, as the reference calculation
+  # does (reference-withholding.R).
+  .assert_reference_import_columns(x, fn_name = "calculate_department_data")
   .warn_unknown_infectious_agent_codes(x)
 
   rt <- x |>
