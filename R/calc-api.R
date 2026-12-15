@@ -168,6 +168,12 @@ calculate_reference_data <- function(x, use_cache = TRUE) {
         dplyr::join_by("event_type_key"))) |>
     dplyr::rename(inf_type = "event_type_key", total = "n")
 
+  # The reference SSI rate table stands blanked of its suppressed cells when
+  # it is built (§13.10.4); its withheld coordinates are recorded once the
+  # dataset exists, so the index and the stored table agree from the first
+  # serialization.
+  ssi_rate_pair <- .ref_ssi_rate_pair(x, use_cache)
+
   tables <- list(
       birth_weight_figure = x|> get_birthweight_figure_data(reference = TRUE),
       gestational_age_figure = x|> get_gestational_age_figure_data(reference = TRUE),
@@ -239,7 +245,7 @@ calculate_reference_data <- function(x, use_cache = TRUE) {
       surgery_rate_table =
         get_ref_surgery_rate_table(x, use_cache),
       ssi_rate_table =
-        get_ref_ssi_rate_table(x, use_cache),
+        ssi_rate_pair$table,
       incidence_density_rate_table =
         get_incidence_density_rate_table(x, use_cache),
       dev_ass_incidence_density_rate_table =
@@ -270,7 +276,7 @@ calculate_reference_data <- function(x, use_cache = TRUE) {
   # carry, none here, is stamped nowhere, and `.carried_tables()` lists the
   # result's tables so the stamping covers exactly them. The metadata stands
   # first in the result, ahead of the tables it describes.
-  structure(
+  ref <- structure(
     c(
       list(
         metadata = list(
@@ -286,6 +292,17 @@ calculate_reference_data <- function(x, use_cache = TRUE) {
           countries = get_countries_with_wb_class(x))),
       tables),
     class = c("neoipcr_ref_ds", "neoipcr_rep_ds", "list"))
+  # The cells the reference SSI rate table suppressed stand blanked in the
+  # stored table (§13.10.4); recording their coordinates here makes the
+  # withheld index prove the blanking rather than create it: `withhold_cells`
+  # asserts the cell blank as it records it.
+  for (i in seq_len(nrow(ssi_rate_pair$withheld)))
+    ref <- withhold_cells(
+      ref, "ssi_rate_table",
+      keys = c(row_kind = ssi_rate_pair$withheld$row_kind[[i]],
+               level = ssi_rate_pair$withheld$level[[i]],
+               parent_group = ssi_rate_pair$withheld$parent_group[[i]]))
+  ref
 }
 
 #' Calculate a NeoIPC department report data set
