@@ -943,16 +943,16 @@ get_patients_exposed_table <- function(
   # rows without a design effect divide their days by; the reference edition
   # gives those rows no interval, so only the department edition asks for
   # this number.
-  kish <- if (!reference && patient_days > 0)
-    .kish_effective_number(get_risk_time(
-      x, group_cols = "patient_key", use_cache = use_cache)$patient_days)
+  kish <- if (!reference && !is.na(patient_days) && patient_days > 0)
+    .kish_effective_number(.known_day_totals(get_risk_time(
+      x, group_cols = "patient_key", use_cache = use_cache)$patient_days))
   joined <- rows |>
     dplyr::left_join(effects, by = "row_id", na_matches = "na")
   purrr::pmap(
     joined[c("row_type", "n", "ratio_ok", "ratio_effect",
              "share_ok", "share_effect")],
     function(row_type, n, ratio_ok, ratio_effect, share_ok, share_effect) {
-      if (patient_days == 0L)
+      if (is.na(patient_days) || patient_days == 0L)
         return(tibble::tibble(ci_lower = NA_real_, ci_upper = NA_real_))
       if (identical(as.character(row_type), "atc5")) {
         if (!isTRUE(ratio_ok) && reference)

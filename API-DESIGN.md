@@ -1588,13 +1588,15 @@ such a row, which the reference lacks, the departments that enter its quartiles 
 | Departments | departments with a stay whose surveillance ended in the period | — | count | — | — | — |
 | Patient records | patients with such a stay | — | count | — | — | — |
 | Patient admissions | such stays | — | count | — | — | — |
-| Patient-days | every calendar day of those stays, the days of admission and discharge included | — | days | — | — | — |
+| Patient-days | every calendar day of the stays that record patient days, the days of admission and discharge included | — | days | — | — | — |
 | Mean surveillance time per admission | patient-days | admissions | days | — | — | — |
 | Patient records per department, Q₁, Q₂, and Q₃ (overall Reference Report) | each department's patient records | — | count | — | — | every department, from 5 departments |
 | Patient-days per department, Q₁, Q₂, and Q₃ (overall Reference Report) | each department's patient-days | — | days | — | — | every department, from 5 departments |
 
 The mean surveillance time per admission is the mean length of stay over which exposure accrues; the quartiles per
-department show how far the largest departments carry the pooled rates.
+department show how far the largest departments carry the pooled rates. The patient-day totals sum the days of the
+stays that record them; a department whose stays record none carries a missing total and stands out of the
+patient-day quartiles, and its rates and intervals follow those of a department without patient-days.
 
 ### §13.3. Incidence Density Rates of Nosocomial Infections
 

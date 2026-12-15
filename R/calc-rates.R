@@ -192,6 +192,8 @@ get_incidence_density_rates <- function(
 
   r |>
     dplyr::mutate(
+      # A missing patient-day total, one whose stays recorded none, leaves
+      # no rate, as a recorded 0 does (§13.2).
       rate = dplyr::if_else(
         .data$patient_days == 0L, NA_real_,
         .data$n / .data$patient_days * 1000)) |>

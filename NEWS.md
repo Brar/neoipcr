@@ -560,6 +560,11 @@ section above it for the next changes.
 * `calculate_department_data()` and `calculate_reference_data()` take about a third less time: the
   resistance tables find the node of the bundled tree each infectious agent is recorded at, and every
   reader and assertion builds a tibble's shape from its schema, at a fraction of the earlier cost.
+* The patient-day totals sum the days of the stays that record them (§13.2): the totals a dataset
+  builds stand on its stays' recorded days, Kish's effective number of the patients weighs the
+  patients whose days are known, and a department whose stays record no days at all carries a
+  missing total — it has no rate and no interval and stands out of the patient-day quartiles,
+  rather than coalescing to 0.
 
 # neoipcr 0.0.0.9008
 
