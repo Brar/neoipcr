@@ -57,6 +57,16 @@ filter_dataset <- function(x, dataset_options, remove_orphans = TRUE)
     x <- x |>
     apply_postfilter()
 
+  # A reader caches the figure it computes on the dataset's `$.cache`
+  # environment, keyed on the figure requested and its grouping, never on the
+  # dataset's rows. The narrowing above replaced the tibbles but left that
+  # environment untouched, and the result still shares it with the caller's
+  # dataset, so a later read with `use_cache = TRUE` can answer with the figure
+  # computed before the narrowing. A fresh environment makes the narrowed
+  # dataset recompute over its narrowed rows. `clean_cache()` is not used here:
+  # it empties the shared environment, which is also the caller's.
+  x <- new_cache(x)
+
   return(x)
 }
 
