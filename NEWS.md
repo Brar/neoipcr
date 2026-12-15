@@ -32,10 +32,10 @@ section above it for the next changes.
   itself survive that pass, the eligibility filter and the orphan removal
   included, so an SSI on a stay the surveillance does not admit — an admission
   past the day-of-life window, for one — counts in no period. Every SSI figure —
-  the rate and its leaving procedures
-  and present-at-surgery counts, the infection counts, the secondary-BSI rates,
-  the detection rates per infection type, and the infectious-agent tables —
-  reads the stored rows where the dataset carries them, so a period's SSI
+  the rate and its leaving procedures and present-at-surgery counts, the infection
+  counts, the secondary-BSI rates, the cumulative incidences, the detection rates
+  per infection type, and the infectious-agent tables — reads the stored rows
+  where the dataset carries them, so a period's SSI
   counts no longer depend on where the period begins. Where a dataset narrows
   after the slot is written and drops an SSI's attributed procedure, the stored
   rate leaves that SSI out with the procedure, though it still counts among the

@@ -370,13 +370,13 @@
 # based readers leave its event out (§13.1.5), even though the period holds
 # neither the procedure nor a stay to group it by.
 .ssi_attribution_slot <- function(wide, attribution, period_event_keys,
-                                  final, v_wide, v_ssi, carry_surviving,
+                                  final, wide_ssi_flags, v_ssi, carry_surviving,
                                   carry_flags) {
   named <- .findings_naming_infectious_agent(wide$infectiousAgentFindings)
   own_agent_keys <- named$event_key[named$secondary_bsi %in% FALSE]
   sec_agent_keys <- named$event_key[named$secondary_bsi %in% TRUE]
   flagged <- dplyr::bind_rows(
-    v_wide[v_wide$rule_id %in% c(19L, 49L), c("event_key", "rule_id")],
+    wide_ssi_flags[, c("event_key", "rule_id")],
     v_ssi[v_ssi$rule_id %in% .ssi_attribution_error_rules,
            c("event_key", "rule_id")],
     carry_flags) |>

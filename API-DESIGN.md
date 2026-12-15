@@ -2392,7 +2392,7 @@ and the code does not yet hold.
   its findings can differ wherever a stay of another period bears on them. An SSI not yet recorded when its procedure's
   period is calculated is missing from that period, which the methods texts say. The rate thus counts the SSIs seen in
   hospital, in the procedure's stay or a later one, and how much of the window a department observes depends on how long
-   its patients stay after surgery and whether they return, which the methods texts say.
+  its patients stay after surgery and whether they return, which the methods texts say.
 - **Attributed outside the period:** an SSI the wide read attributes to a procedure of another period — its own form
   stands on a stay of this period, while the procedure whose window holds it stands on a stay of another — counts with
   that procedure, in its period and department (§13.1.5). This period holds neither that procedure nor a stay to group
