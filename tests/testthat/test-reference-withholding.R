@@ -17,6 +17,10 @@ test_that("a malformed edition aborts with neoipcr_invalid_edition", {
     "unrecognized name"        = list(foo = 1),
     "duplicate name"           = list(birth_weight_from = 500, birth_weight_from = 999),
     "fraction"                 = list(birth_weight_from = 500.5),
+    # The strings `as.integer()` would truncate; the options route refuses
+    # them alike, so a bound enters whole through neither route or not at all.
+    "fractional string"        = list(birth_weight_from = "1000.7"),
+    "half string"              = list(birth_weight_from = "-0.5"),
     "out of integer range"     = list(birth_weight_from = 2^31),
     "missing value"            = list(birth_weight_from = NA),
     "non-numeric string"       = list(birth_weight_to = "abc"),
