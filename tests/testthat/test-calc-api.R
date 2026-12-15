@@ -781,3 +781,55 @@ test_that("a reference dataset on a range stores the totals of the overview coun
   expect_identical(names(ref_bound$n_surgical_patients), "total")
   expect_identical(names(ref_bound$n_surgical_procedures), "total")
 })
+
+test_that("a reference dataset on a range stores only the tables its report prints, and its twin trims alike", {
+  # §13.11.2: a class or range edition's report prints §13.3, §13.4, and §13.6,
+  # so its reference dataset stores those four tables and none of the others. The
+  # non-printed slots stand as `NULL`, the same way a range dataset stores none of
+  # the distribution beside its overview counts; the whole-range reference builds
+  # all of them. The unwithheld twin shares the build and trims to the same four.
+  # The narrowing (24 to 31 weeks) drops no stay from this fixture, so what
+  # stands or falls is which tables the run stores, not their rows.
+  printed <- c("incidence_density_rate_table",
+               "dev_ass_incidence_density_rate_table",
+               "usage_density_rate_table", "patients_exposed_table")
+  nonprinted <- c("secondary_bsi_rate_table", "antibiotic_utilization_table",
+                  "infectious_agent_detection_rate_per_agent_table",
+                  "infectious_agent_detection_rate_per_agent_ontology_table",
+                  "infectious_agent_detection_rate_per_inf_type_table",
+                  "abr_infection_rate_table", "abr_infection_rate_ontology_table",
+                  "infectious_agent_resistance_rate_table",
+                  "infectious_agent_resistance_rate_ontology_table",
+                  "resistance_test_rate_table", "surgery_rate_table")
+
+  ds <- make_patient_entry_test_ds(
+    n_dep = 6L, patients_per_department = 1L,
+    stay_days = c(60L, 90L, 100L, 110L, 120L, 150L))
+  ga_range <- list(gestational_age_from = 24L, gestational_age_to = 31L)
+
+  ref_range <- calculate_reference_data(ds, edition = ga_range, use_cache = FALSE)
+  for (slot in printed)
+    expect_true(is.data.frame(ref_range[[slot]]),
+                label = paste0("`", slot, "` is printed and stands on a range"))
+  for (slot in nonprinted)
+    expect_null(ref_range[[slot]],
+                label = paste0("`", slot, "` is not printed and is absent on a range"))
+  # A `NULL` slot is a table the reference lacks, not a broken dataset: the range
+  # reference still passes the check a published dataset is held to.
+  expect_error(neoipcr:::check_neoipcr_rep_ds(ref_range), NA)
+
+  ref_whole <- calculate_reference_data(ds, use_cache = FALSE)
+  for (slot in c(printed, nonprinted))
+    expect_true(is.data.frame(ref_whole[[slot]]),
+                label = paste0("`", slot, "` stands on the whole range"))
+
+  twin_range <- calculate_unwithheld_reference_data(
+    ds, edition = ga_range, use_cache = FALSE)
+  for (slot in printed)
+    expect_true(is.data.frame(twin_range[[slot]]),
+                label = paste0("`", slot, "` is printed on the twin's range"))
+  for (slot in nonprinted)
+    expect_null(twin_range[[slot]],
+                label = paste0("`", slot, "` is absent on the twin's range"))
+})
+

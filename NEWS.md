@@ -551,6 +551,24 @@ section above it for the next changes.
 * `calculate_department_data()` and `calculate_reference_data()` take about a third less time: the
   resistance tables find the node of the bundled tree each infectious agent is recorded at, and every
   reader and assertion builds a tibble's shape from its schema, at a fraction of the earlier cost.
+* `calculate_reference_data()` now marks the cells a birth-weight class or
+  gestational-age range's report withholds under API design §13.11.2 and blanks
+  their measures, where it published the suppressed figures before: the part's
+  overview counts and its birth-weight and gestational-age figures, every §13.3
+  incidence-density row and the count of patients with a severe infection that
+  leaves with the severe-infection row it counts, each §13.4 device-associated
+  figure, and every §13.6 exposure-rate and exposed-patients row with the Access
+  share.
+  `calculate_unwithheld_reference_data()` is new: the same calculation with none of
+  these cells withheld, for the audit that weighs a published dataset against what
+  the same data would have printed; nothing published reads it, since a report
+  benchmarked against it would print the very figures the edition withholds.
+* A birth-weight class or gestational-age range reference dataset now stores only
+  the rate tables its report prints: §13.3 incidence density with its
+  severe-infection count, §13.4 device-associated incidence density, §13.6.1
+  antibiotic usage density with its AWaRe groups and Access share, and §13.6.2
+  exposed patients. A whole-range reference still builds every table; a class or
+  range one stores none of the rest, because its report prints no row of them.
 
 # neoipcr 0.0.0.9008
 

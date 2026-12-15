@@ -297,6 +297,17 @@ calculate_unwithheld_reference_data <- function(x, edition = NULL, use_cache = T
       dplyr::rename(inf_type = "event_type_key", total = "n")
   }
 
+  # A class or range report prints only §13.3, §13.4, and §13.6, so its reference
+  # dataset stores none of the other tables (§13.11.2): each such slot stands as
+  # `NULL`, which the benchmark reads as a table the reference lacks and leaves
+  # the department's own table standing (§13.1.3). The whole-range reference builds
+  # all of them. The gate is the import's own range bound, the §13.2 flag the
+  # totals trim beside it already keys on, so it covers a published edition and a
+  # bound import alike; a bound import run without a published edition (`edition =
+  # NULL`) names no published part, so §13.11.2 stores no withheld marks for it
+  # and the figures it keeps stand unmarked.
+  unprinted <- function(build) if (range_bound) NULL else build()
+
   structure(
     list(
       metadata = list(
@@ -347,33 +358,44 @@ calculate_unwithheld_reference_data <- function(x, edition = NULL, use_cache = T
       patients_exposed_table =
         get_patients_exposed_table(x, use_cache),
       antibiotic_utilization_table =
-        get_antibiotic_utilization_table(x, use_cache),
+        unprinted(function()
+          get_antibiotic_utilization_table(x, use_cache)),
       surgery_rate_table =
-        get_ref_surgery_rate_table(x, use_cache),
+        unprinted(function()
+          get_ref_surgery_rate_table(x, use_cache)),
       incidence_density_rate_table =
         get_incidence_density_rate_table(x, use_cache),
       dev_ass_incidence_density_rate_table =
         get_dev_ass_incidence_density_rate_table(x, use_cache),
       infectious_agent_detection_rate_per_agent_table =
-        get_infectious_agent_detection_rate_per_agent_table(x, use_cache),
+        unprinted(function()
+          get_infectious_agent_detection_rate_per_agent_table(x, use_cache)),
       infectious_agent_detection_rate_per_agent_ontology_table =
-        get_infectious_agent_detection_rate_per_agent_table(
-          x, use_cache, rows = "ontology"),
+        unprinted(function()
+          get_infectious_agent_detection_rate_per_agent_table(
+            x, use_cache, rows = "ontology")),
       abr_infection_rate_table =
-        get_abr_infection_rate_table(x, use_cache),
+        unprinted(function()
+          get_abr_infection_rate_table(x, use_cache)),
       abr_infection_rate_ontology_table =
-        get_abr_infection_rate_table(x, use_cache, rows = "ontology"),
+        unprinted(function()
+          get_abr_infection_rate_table(x, use_cache, rows = "ontology")),
       infectious_agent_resistance_rate_table =
-        get_infectious_agent_resistance_rate_table(x, use_cache),
+        unprinted(function()
+          get_infectious_agent_resistance_rate_table(x, use_cache)),
       infectious_agent_resistance_rate_ontology_table =
-        get_infectious_agent_resistance_rate_table(
-          x, use_cache, rows = "ontology"),
+        unprinted(function()
+          get_infectious_agent_resistance_rate_table(
+            x, use_cache, rows = "ontology")),
       secondary_bsi_rate_table =
-        get_secondary_bsi_rate_table(x, use_cache),
+        unprinted(function()
+          get_secondary_bsi_rate_table(x, use_cache)),
       infectious_agent_detection_rate_per_inf_type_table =
-        get_infectious_agent_detection_rate_per_inf_type_table(x, use_cache),
+        unprinted(function()
+          get_infectious_agent_detection_rate_per_inf_type_table(x, use_cache)),
       resistance_test_rate_table =
-        get_resistance_test_rate_table(x, use_cache)
+        unprinted(function()
+          get_resistance_test_rate_table(x, use_cache))
     ),
     class = c("neoipcr_ref_ds", "neoipcr_rep_ds", "list"))
 }

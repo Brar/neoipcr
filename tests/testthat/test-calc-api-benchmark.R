@@ -187,6 +187,64 @@ test_that("get_benchmark_data gives a dataset all its patient-days on a density 
   expect_identical(kluyvera$q1_ref, NA_real_)
 })
 
+test_that("a reference with its patient-days withheld gives a lacking density row neither a rate nor a department count", {
+  # A per-class reference dataset publishes its overview counts withheld by a
+  # whole-table mark on `n_patient_days`, blanking its total and its
+  # `quartile_departments` together. When such a dataset is the benchmark's
+  # reference, a density row of the resistant-agent table that the reference
+  # lacks is filled from that blank slot: a lacking row keeps the zero count the
+  # rule gives it, but the absent denominator leaves it no rate and no department
+  # count, and the join raises nothing. A withheld count stays withheld for the
+  # benchmark, not only for the report that prints it. The benchmark fills a
+  # blanked or absent slot this way already; the test pins that handling, so the
+  # new marks and the reference trim cannot quietly change it.
+  ref_ds <- make_infection_calc_test_ds(
+    forms = tibble::tibble(event_type_key = "bsi",
+                           department_key = c(1L, 1L, 2L, 3L)),
+    findings = tibble::tibble(
+      form = 1:3,
+      pathogen_key = c(1807L, 934L, 390L),
+      `3gcr` = c("yes", NA, NA),
+      car = NA_character_,
+      cor = NA_character_,
+      mrsa = c(NA, "yes", NA),
+      vre = NA_character_),
+    patient_days = c(100L, 100L, 40L))
+  own_ds <- make_infection_calc_test_ds(
+    forms = tibble::tibble(event_type_key = "bsi",
+                           department_key = c(1L, 1L)),
+    findings = tibble::tibble(
+      form = 1:2,
+      pathogen_key = c(1807L, 9L),
+      `3gcr` = NA_character_,
+      car = NA_character_,
+      cor = NA_character_,
+      mrsa = NA_character_,
+      vre = NA_character_),
+    patient_days = 50L)
+  own <- calculate_department_data(own_ds, use_cache = FALSE)
+  # The state a published per-class reference dataset carries: the whole-table
+  # mark §13.11.2 applies to a report whose overview counts fall under the
+  # department floor.
+  ref <- withhold_cells(
+    calculate_reference_data(ref_ds, use_cache = FALSE), "n_patient_days")
+  expect_true(is.na(ref$n_patient_days$total))
+  expect_true(is.na(ref$n_patient_days$quartile_departments))
+
+  benchmark <- expect_no_error(get_benchmark_data(own = own, ref = ref))
+  density <- benchmark$abr_infection_rate_ontology_table
+  # The genus Kluyvera, a row the reference lacks, is held over the reference's
+  # now-absent patient-days: its count is the zero a lacking row keeps, but no
+  # rate and no department count stand.
+  kluyvera <- density[density$abr == "3gcr" &
+                        density$node_id %in% "LPSN|genus/kluyvera", ]
+  expect_identical(nrow(kluyvera), 1L)
+  expect_identical(kluyvera$n_ref, 0L)
+  expect_true(is.na(kluyvera$total_ref))
+  expect_true(is.na(kluyvera$pooled_ref))
+  expect_true(is.na(kluyvera$quartile_departments_ref))
+})
+
 test_that("get_benchmark_data gives a department its own counts on a resistance block's rows, a value recorded for a category that cannot apply included", {
   # The department's only 3GCR result: Staphylococcus aureus (934) recorded
   # resistant, a category the list does not apply to it. The reference holds
@@ -2331,4 +2389,26 @@ test_that("the benchmark's n_any_antibiotic reads 0 for a side whose antibiotic 
   expect_true(all(ant$n_any_antibiotic_own == 0L))
   expect_equal(unique(ant$n_any_antibiotic_ref),
                unique(ref$antibiotic_utilization_table$n_any_antibiotic))
+})
+
+test_that("get_benchmark_data leaves a table the reference does not store standing on the department's own rows", {
+  # A per-class report benchmarks its department against a reference narrowed to
+  # the same class, which stores only the four tables that report prints
+  # (§13.11.2). The reference carries `NULL` where it stores none of the others,
+  # which the benchmark reads as a table a dataset does not hold: it joins none of
+  # the reference, and the department's own rows stand with their own columns and
+  # no reference column beside them. A table the reference simply stores none of
+  # is not a comparability failure — only a stamp mismatch is — so `not_comparable`
+  # names none of it. §13.7 is the probe: a class report prints none of it.
+  class_bounds <- list(birth_weight_from = 1000L, birth_weight_to = 1499L)
+  own <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
+  ref <- calculate_reference_data(
+    make_calc_test_ds(), edition = class_bounds, use_cache = FALSE)
+  expect_null(ref$antibiotic_utilization_table)
+
+  bm <- get_benchmark_data(own = own, ref = ref)
+  expect_equal(nrow(bm$not_comparable), 0L)
+  ant <- bm$antibiotic_utilization_table
+  expect_true("n_any_antibiotic_own" %in% names(ant))
+  expect_false("n_any_antibiotic_ref" %in% names(ant))
 })
