@@ -86,7 +86,9 @@ section above it for the next changes.
   value into a count per bin by the department's records times the bin width over
   the grid step, and each curve stands at its true height beside the department's
   counts, its values summing, below one, to the mass of the interval its grid
-  points cover. The version of both figures' rate definitions rises to 2: the
+  points cover. A department whose records all share one value computes its
+  curve with one bin's bandwidth, so the curve stays visible above that value
+  instead of flattening far below its bar. The version of both figures' rate definitions rises to 2: the
   counts came into `location_parameters`, the reference dataset dropped its
   `frequency` piece, and both curves now stand on the mass on their grid
   points, so `get_benchmark_data()` joins neither figure across datasets
