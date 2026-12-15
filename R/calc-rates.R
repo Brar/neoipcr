@@ -1919,10 +1919,12 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
         .department_quartiles(
           dept_grid |>
             dplyr::filter(.data$key == "overall") |>
-            dplyr::mutate(.keep = "none", key = .data$key,
-                          department_key = .data$department_key,
-                          events = .data$n_ssi,
-                          denominator = .data$n_procedures) |>
+            dplyr::mutate(
+              .keep = "none",
+              key = .data$key,
+              department_key = .data$department_key,
+              events = .data$n_ssi,
+              denominator = .data$n_procedures) |>
             dplyr::arrange(.data$department_key),
           dplyr::filter(rows, .data$key == "overall"),
           by = "key", scale = 100, type = "poisson", denominator = "count"),
