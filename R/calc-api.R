@@ -331,13 +331,16 @@ calculate_reference_data <- function(x, use_cache = TRUE) {
 #'  network design effect each row falls back to (§13.1.4 item 4). `NULL`, the
 #'  default, leaves each row on its own design effect or 1. A reference dataset
 #'  that predates the surgical site infection table is refused, naming it and its
-#'  recalculation.
+#'  recalculation. A reference whose import bounds birth weight or gestational
+#'  age is refused too, naming the bound, as §13.1.4 item 4 needs the design
+#'  effect the reference stores over its whole range.
 #'
 #' @returns A NeoIPC department report data set
 #' @export
 calculate_department_data <- function(x, use_cache = TRUE, ref = NULL) {
   check_neoipcr_ds(x)
   check_neoipcr_ref_ds(ref, allow_null = TRUE)
+  assert_whole_range_reference(ref, fn_name = "calculate_department_data")
   # Three-valued gates all need to be non-"no" for the department
   # pipeline: department grouping, per-patient / per-enrollment / per-
   # event denominators. The events need the full tier, whose findings carry

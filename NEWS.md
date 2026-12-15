@@ -61,7 +61,10 @@ section above it for the next changes.
   and, below that, widens its interval to at least the effect the reference
   stored for the row, or takes that effect outright where its own cannot be
   estimated, falling back to 1 where the reference stores none (§13.1.4 item 4);
-  without a `ref` it keeps each row's own effect or 1. `get_benchmark_data()`
+  without a `ref` it keeps each row's own effect or 1. A reference dataset whose
+  import bounds birth weight or gestational age is refused, naming the bound, as
+  §13.1.4 item 4 needs the design effect the reference stores for a row over its
+  whole range. `get_benchmark_data()`
   carries a single non-reference dataset's table, joined to the reference's on the
   row's public triple when a reference is present, and leaves the table out of a
   comparison across more than one non-reference dataset, where no minimum cell

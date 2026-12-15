@@ -8,7 +8,7 @@
 # to 1 where the reference stores none. Without a reference
 # the table keeps its own effect or 1, exactly as the single-dataset edition.
 # These tests pin the carriage, the ladder's effect on the department's own
-# interval, the two refusals the reference argument owes, and that the cache key
+# interval, the refusals the reference argument owes, and that the cache key
 # carries the reference's identity. The ladder's arithmetic is pinned at the
 # engine in test-calc-rates-ssi.R.
 
@@ -142,4 +142,41 @@ test_that("the department edition checks the import tier before it reads the ref
   expect_error(
     calculate_department_data(ds, use_cache = FALSE, ref = ref),
     class = "neoipcr_unmet_import_options")
+})
+
+test_that("a reference whose import bounds a birth-weight range is refused, naming it", {
+  # The §13.1.4 item 4 ladder reads the network design effect the reference
+  # stores for a row over its whole range. A reference imported over one
+  # birth-weight class stores that class's effect, not the whole-range one, so
+  # the ladder would widen a department's row to the wrong figure silently. The
+  # fixture's reference is whole-range, so only the bound triggers the refusal.
+  ref <- calculate_reference_data(make_ssi_network_ds(), use_cache = FALSE)
+  ref$metadata$dataset_options$birth_weight_from <- 1500L
+  cnd <- expect_error(
+    calculate_department_data(make_ssi_department_ds(), use_cache = FALSE,
+                              ref = ref),
+    class = "neoipcr_ref_not_whole_range")
+  expect_match(conditionMessage(cnd), "`birth_weight_from` is `1500`.",
+               fixed = TRUE)
+  expect_match(conditionMessage(cnd), "whole range", fixed = TRUE)
+})
+
+test_that("a reference whose import bounds a gestational-age range is refused, naming it", {
+  ref <- calculate_reference_data(make_ssi_network_ds(), use_cache = FALSE)
+  ref$metadata$dataset_options$gestational_age_to <- 32L
+  cnd <- expect_error(
+    calculate_department_data(make_ssi_department_ds(), use_cache = FALSE,
+                              ref = ref),
+    class = "neoipcr_ref_not_whole_range")
+  expect_match(conditionMessage(cnd), "`gestational_age_to` is `32`.",
+               fixed = TRUE)
+})
+
+test_that("a whole-range reference is accepted for the ladder", {
+  # The positive control: the same reference with no birth-weight or
+  # gestational-age bound must reach the ladder, so the refusal keys on the
+  # bound alone and not on every reference.
+  ref <- calculate_reference_data(make_ssi_network_ds(), use_cache = FALSE)
+  expect_no_error(calculate_department_data(make_ssi_department_ds(),
+                                            use_cache = FALSE, ref = ref))
 })
