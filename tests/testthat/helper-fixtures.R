@@ -735,8 +735,12 @@ make_test_ssi_data <- function(event_keys = 1L,
 # infections attribute to the day-5 procedures of the same stay, so each
 # department's overall rate is its own site infections over its five procedures;
 # the spread across departments is what the quartiles stand over.
+# `department_keys` defaults to the position keys 1 to n, so leaving it out
+# keeps the department keys every earlier caller's fixture assigned; it
+# exists for variants that need keys in a given order.
 make_ssi_rate_quartiles_test_ds <- function(procs_per_department =
-    rep(5L, 6L), ssi_per_department = c(0L, 1L, 2L, 2L, 2L, 1L)) {
+    rep(5L, 6L), ssi_per_department = c(0L, 1L, 2L, 2L, 2L, 1L),
+    department_keys = seq_along(ssi_per_department)) {
   depts <- seq_along(ssi_per_department)
   pro_keys <- integer(0)
   ssi_keys <- integer(0)
@@ -753,7 +757,7 @@ make_ssi_rate_quartiles_test_ds <- function(procs_per_department =
     ssi_keys <- c(ssi_keys, ssi)
     enr_key <- c(enr_key, rep(d, n_pro + n_ssi))
     pat_key <- c(pat_key, rep(d, n_pro + n_ssi))
-    dept_key <- c(dept_key, rep(d, n_pro + n_ssi))
+    dept_key <- c(dept_key, rep(department_keys[[d]], n_pro + n_ssi))
     type_key <- c(type_key, rep(c("pro", "ssi"), c(n_pro, n_ssi)))
     day <- c(day, rep(5L, n_pro), rep(10L, n_ssi))
   }

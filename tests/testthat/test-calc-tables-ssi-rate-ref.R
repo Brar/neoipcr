@@ -462,12 +462,24 @@ test_that("get_ref_ssi_rate_table refuses an import below each tier its cells re
   }
 })
 
+# The positions of `department_keys` in the order the reference builder feeds
+# its department rows to the quartile bootstrap: `dplyr::arrange()` ascending
+# over `department_key` after the `as.character()` of the reference branch of
+# `.ssi_rate_measures()`. `bootstrap_quantile_ci()` pairs its seeded
+# per-replicate draws with the departments by position, so its realized limits
+# depend on the order the departments are fed in and the recomputation must be
+# fed the builder's order.
+builder_row_order <- function(department_keys) {
+  (data.frame(pos = seq_along(department_keys), key = department_keys) |>
+    dplyr::arrange(as.character(key)))$pos
+}
+
 test_that("the reference overall row takes quartiles over the departments that reach the minimum", {
   # Six departments, five procedures each and 0 to 2 site infections apiece: every
   # department reaches the five-procedure minimum, so all six enter and the
-  # overall row shows their quartiles. The intervals are recomputed with the
-  # bootstrap the builder calls, on the same departments in the same order;
-  # `bootstrap_quantile_ci` seeds itself, so the recomputation reproduces exactly.
+  # overall row shows their quartiles. The recomputation is fed the departments
+  # in the builder's key order and `bootstrap_quantile_ci` seeds itself, so it
+  # reproduces the realized interval exactly.
   ds <- make_ssi_rate_quartiles_test_ds()
   reference <- get_ref_ssi_rate_table(ds)
   overall <- reference$row_kind == "overall"
@@ -476,7 +488,7 @@ test_that("the reference overall row takes quartiles over the departments that r
   expect_equal(reference$n_procedures[overall], 30L)
   expect_equal(reference$n_ssi[overall], 8L)
   expect_identical(reference$quartile_departments[overall], 6L)
-  events <- c(0L, 1L, 2L, 2L, 2L, 1L)
+  events <- c(0L, 1L, 2L, 2L, 2L, 1L)[builder_row_order(seq_len(6L))]
   exposure <- rep(5L, 6L)
   q <- stats::quantile(events / exposure * 100,
                        probs = c(0.25, 0.5, 0.75), names = FALSE)
@@ -498,6 +510,39 @@ test_that("the reference overall row takes quartiles over the departments that r
                         "q2_ci_lower", "q2_ci_upper", "q3_ci_lower",
                         "q3_ci_upper", "quartile_departments")
   expect_true(all(is.na(reference[other, quartile_columns])))
+})
+
+test_that("the overall quartiles stand on the departments in the builder's key order", {
+  # Six departments whose keys enumerate out of the order the builder sorts
+  # them in. At the fixture's default site-infection spread the interval
+  # limits do not follow the department order: the endpoint quantiles of the
+  # bootstrap quantiles stand on flat steps there, and a transposition of two
+  # departments leaves them unchanged. The spread stands here instead, where
+  # the limits move.
+  ssi <- c(0L, 0L, 1L, 2L, 3L, 4L)
+  keys <- c(10L, 9L, 8L, 7L, 2L, 1L)
+  ds <- make_ssi_rate_quartiles_test_ds(ssi_per_department = ssi,
+                                        department_keys = keys)
+  reference <- get_ref_ssi_rate_table(ds)
+  overall <- reference$row_kind == "overall"
+  expect_equal(reference$n_procedures[overall], 30L)
+  expect_equal(reference$n_ssi[overall], 10L)
+  expect_identical(reference$quartile_departments[overall], 6L)
+  # The premise of the stand: these keys sort out of their enumeration order,
+  # so the builder's order and the fixture's enumeration cannot quietly
+  # coincide again.
+  pos <- builder_row_order(keys)
+  expect_false(identical(pos, seq_along(keys)))
+  events <- ssi[pos]
+  exposure <- rep(5L, 6L)
+  ci <- neoipcr:::bootstrap_quantile_ci(events, exposure, type = "poisson",
+                                        multiplier = 100)
+  expect_equal(reference$q1_ci_lower[overall], ci$q1_ci_lower)
+  expect_equal(reference$q1_ci_upper[overall], ci$q1_ci_upper)
+  expect_equal(reference$q2_ci_lower[overall], ci$q2_ci_lower)
+  expect_equal(reference$q2_ci_upper[overall], ci$q2_ci_upper)
+  expect_equal(reference$q3_ci_lower[overall], ci$q3_ci_lower)
+  expect_equal(reference$q3_ci_upper[overall], ci$q3_ci_upper)
 })
 
 test_that("a department below the five-procedure minimum leaves the overall quartiles", {
