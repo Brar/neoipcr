@@ -331,6 +331,87 @@ test_that("no-department procedures cannot carry a cell through the department t
   expect_true(all(is.na(tbl$n_procedures[neuro_remainder])))
 })
 
+test_that("the whole reference build completes over stays without departments", {
+  # The case-mix figures read the records the table reads: the min-cell
+  # fixture, whose eight abdominal procedures lie in stays with no department,
+  # builds end to end, where a build that let the unknown records stand in the
+  # figures' department tests aborts. The unknown records are drawn and
+  # counted, the trim and marks tests read the named departments alone, and
+  # the table and its index are what the tests above give them.
+  ds <- make_unknown_dept_ds()
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  bw <- ref$birth_weight_figure
+  expect_identical(bw$location_parameters$n, 32L)
+  expect_identical(bw$location_parameters$n_unrecorded, 0L)
+  # All values are the fixture's 1500 g, one bin: below its far edge the
+  # named records, eight in each department, pass the test, at or above it
+  # they do not, so the lower point does not lie below the upper and no curve
+  # is stored; the bin spans three departments, so the marks stand at their
+  # exact value.
+  expect_equal(nrow(bw$density), 0L)
+  expect_equal(bw$scale$min, 1475)
+  expect_equal(bw$scale$max, 1525)
+  expect_equal(bw$location_parameters$q2, 1500)
+  # The gestational-age figure: every patient carries the fixture's 210 days
+  # in one week, spanning three departments over the named records.
+  ga <- ref$gestational_age_figure
+  expect_equal(nrow(ga$density), 0L)
+  expect_equal(ga$location_parameters$q2, 210)
+  # The stored table is the builder's, and the index holds the four withheld
+  # coordinates: the abdominal cell below the minimum with its remainder, and
+  # the neurosurgery row the cascade takes down with its remainder (§13.10.4).
+  expect_identical(ref$ssi_rate_table,
+                   get_ref_ssi_rate_table(ds, use_cache = FALSE))
+  idx <- ref$withheld[ref$withheld$table == "ssi_rate_table", ]
+  cells <- split(idx, idx$cell)
+  expect_length(cells, 4L)
+  coords <- lapply(cells, function(rows)
+    stats::setNames(rows$key_value, rows$key_column))
+  has <- function(kind, level, parent) any(vapply(coords, function(k)
+    identical(k[["row_kind"]], kind) &&
+      identical(k[["level"]], level) &&
+      identical(k[["parent_group"]], parent), logical(1)))
+  expect_true(has("group", "abdominal_surgery", NA_character_))
+  expect_true(has("remainder", NA_character_, "abdominal_surgery"))
+  expect_true(has("group", "neurosurgery", NA_character_))
+  expect_true(has("remainder", NA_character_, "neurosurgery"))
+  expect_false(has("overall", NA_character_, NA_character_))
+})
+
+test_that("the whole reference build completes when every stay carries no department", {
+  # Sixteen procedures, every stay without a department: the build completes,
+  # its figures store no curve because no record reaches their department
+  # tests, its marks take the centres of their bins, and the overall row is
+  # suppressed with its depths, the abdominal row and its remainder, in the
+  # index as well as the table (§13.10.4).
+  ds <- make_ssi_min_ds(
+    code = rep("PAK.FC.AA", 16L), department = rep(1L, 16L),
+    stay_department = rep(NA_integer_, 16L),
+    ssi_cases = c(1L, 2L))
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  bw <- ref$birth_weight_figure
+  expect_identical(bw$location_parameters$n, 16L)
+  expect_equal(nrow(bw$density), 0L)
+  expect_equal(bw$location_parameters$q2, 1500)
+  # The gestational-age marks show the rounding: 210 days takes the centre of
+  # its completed week, 213.5 days, no record standing in that week's test.
+  ga <- ref$gestational_age_figure
+  expect_equal(nrow(ga$density), 0L)
+  expect_equal(ga$location_parameters$q2, 213.5)
+  tbl <- ref$ssi_rate_table
+  overall <- tbl[tbl$row_kind == "overall", ]
+  expect_true(all(is.na(overall$n_procedures)))
+  idx <- ref$withheld[ref$withheld$table == "ssi_rate_table", ]
+  coords <- lapply(split(idx, idx$cell), function(rows)
+    stats::setNames(rows$key_value, rows$key_column))
+  has <- function(kind, level, parent) any(vapply(coords, function(k)
+    identical(k[["row_kind"]], kind) &&
+      identical(k[["level"]], level) &&
+      identical(k[["parent_group"]], parent), logical(1)))
+  expect_length(coords, 6L)
+  expect_true(has("overall", NA_character_, NA_character_))
+})
+
 test_that("the growing set leaves the unknown bucket out of its candidates' minimum check", {
   # The cascade and the pool check each candidate against the minimum through
   # `ssi_pick_to_meet`, which forwards the label: an aggregate holding 8

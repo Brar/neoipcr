@@ -102,6 +102,12 @@ section above it for the next changes.
   records it reads and those left without the variable, so a thin tail is never read
   as a gap in the data. A record whose only gestational age is a text in the required
   form now counts in the figure as the filter already reads it.
+* The reference birth-weight and gestational-age figures now take a record whose
+  stay carries no department: its value draws the density curve, extends the
+  axis, and counts in `n`, and only the department tests of the trim and the
+  marks drop it, never counted as a department of its own, so the figures build
+  for a dataset with such stays where they aborted with
+  `neoipcr_department_test_count`.
 * The import's validation pass now judges rules 19 and 49, and the attribution warnings 70 to 72, over the patient's
   every stay the import's org units hold:
   where the pass runs, the import fetches the enrolments and events that are not completed before the reporting period
