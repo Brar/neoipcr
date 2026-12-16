@@ -88,6 +88,21 @@ test_that("assert_hierarchy_pair takes a current dataset whose events sit at the
     neoipcr:::assert_hierarchy_pair(ds, fn_name = "f"))
 })
 
+test_that("assert_hierarchy_pair scopes the loss to recomputation", {
+  # A stored dataset is a backup kept for when the instance is gone; the
+  # refusal must not read as losing the file whole. Its already computed
+  # tables keep being served, and the re-import the refusal names is the
+  # remedy of recomputation alone.
+  ds <- make_calc_test_ds()
+  ds <- make_stale_import_ds(ds)
+  cnd <- expect_error(
+    neoipcr:::assert_hierarchy_pair(ds, fn_name = "f"),
+    class = "neoipcr_missing_hierarchy_pair")
+  expect_match(conditionMessage(cnd),
+               "Tables already computed in the stored dataset keep being served; only recomputation needs the dataset imported again with this version of neoipcr; see",
+               fixed = TRUE)
+})
+
 test_that("assert_hierarchy_pair refuses a dataset whose import options it cannot read", {
   # An options block that cannot be read is refused, not taken for
   # consent: its absence cannot show that the legs were left out.
