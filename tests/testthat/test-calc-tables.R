@@ -3,12 +3,15 @@
 
 calc_ds <- make_calc_test_ds()
 
-# A reference-figure dataset: patient i has birth weight bw[i] and stays in
-# department dept[i], with one enrolment per patient. Departments are given
-# explicitly so several patients can share one, which is what a concentrated
-# (failing) tail needs. Where ga is given, patient i also carries that
-# gestational age in days, its gest_age text set to the completed week.
-make_fig_trim_ds <- function(bw, dept = seq_along(bw), ga = NULL) {
+# A reference-figure dataset: patient i has birth weight bw[i] and a patient
+# record naming department dept[i], with one enrolment per patient. Departments
+# are given explicitly so several patients can share one, which is what a
+# concentrated (failing) tail needs. Where ga is given, patient i also carries that
+# gestational age in days, its gest_age text set to the completed week. The
+# stay's department, which the figure's department tests read, is stay[i]; an
+# NA there is the import's unimported department: the record is drawn and
+# counted, and no test reads it (§13.10.4).
+make_fig_trim_ds <- function(bw, dept = seq_along(bw), ga = NULL, stay = dept) {
   n <- length(bw)
   n_dep <- max(dept)
   md <- read_test_metadata(
@@ -28,7 +31,7 @@ make_fig_trim_ds <- function(bw, dept = seq_along(bw), ga = NULL) {
     patients = do.call(make_test_patients, c(
       list(n, department_key = dept, birth_weight = bw), ga_arg)),
     enrollments = make_test_enrollments(n,
-      patient_keys = seq_len(n), department_key = dept,
+      patient_keys = seq_len(n), department_key = stay,
       enrolledAt = rep(as.Date("2024-01-01"), n)))
 }
 
@@ -496,6 +499,180 @@ test_that(".figure_record_departments joins records to their stay departments", 
       dplyr::mutate(enrollment_key = 3L, department_key = 2L))
   joined3 <- neoipcr:::.figure_record_departments(both, both$patients$birth_weight)
   expect_equal(sum(joined3$patient_key == 1L), 2L)
+
+  # A stay without a department is dropped the same way: its record draws the
+  # curve and counts in n, and the frame the department tests read never
+  # carries it (§13.10.4).
+  unkeyed <- make_fig_trim_ds(c(500L, 600L, 700L), stay = c(1L, NA, 3L))
+  joined4 <- neoipcr:::.figure_record_departments(unkeyed, unkeyed$patients$birth_weight)
+  expect_equal(sum(joined4$patient_key == 2L), 0L)
+  expect_equal(nrow(joined4), 2L)
+
+  # A patient with one named stay and one stay without a department keeps the
+  # named row: the drop takes the join row, not the whole record (§13.10.4).
+  mixed <- make_fig_trim_ds(c(500L, 600L), dept = c(1L, 2L))
+  mixed$enrollments <- dplyr::bind_rows(
+    mixed$enrollments,
+    mixed$enrollments[1, ] |>
+      dplyr::mutate(enrollment_key = 3L, department_key = NA_integer_))
+  joined5 <- neoipcr:::.figure_record_departments(mixed, mixed$patients$birth_weight)
+  expect_equal(sum(joined5$patient_key == 1L), 1L)
+  expect_equal(nrow(joined5), 2L)
+})
+
+# The unknown stay department, which the import leaves where the stay's
+# organisation unit is not among the imported departments and validation
+# warnings 64 and 65 skip without a word, reaches the reference build. The
+# figures draw and count such a record as they do a record whose patient has
+# no enrolment at all; the trim and marks tests read only the records with a
+# known department (§13.10.4).
+
+test_that("a stay without a department draws the curve and never a department test", {
+  # The trim fixture of "a reference curve is stored only between its trim
+  # points, where each tail passes" beside one more record at 450 g whose stay
+  # carries no department. The reference axis takes the outermost bin edges of
+  # all the records: with the added record the lowest centre is the 450 g bin,
+  # so the axis min sits 25 g below it, and the record counts in n.
+  named <- c(1L, 1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L, 11L, 12L, 10L, 10L)
+  ref <- neoipcr:::get_birthweight_figure_data(
+    make_fig_trim_ds(c(450L, 500L, 500L, 800L, 850L, 900L, 950L, 1000L,
+                       1050L, 1100L, 1150L, 1200L, 1250L, 1300L, 1500L, 1500L),
+                     dept = c(1L, named), stay = c(NA, named)),
+    reference = TRUE)
+  expect_equal(ref$location_parameters$n, 16L)
+  expect_equal(ref$scale$min, 425)
+  # The trim tests see the fifteen records with a department: the lower tail
+  # is the baseline's, passing at the 875 g edge, so the stored curve keeps
+  # the baseline's bounds.
+  curve <- ref$density
+  expect_gt(nrow(curve), 0L)
+  expect_gte(min(curve$birth_weight), 875)
+  expect_lt(min(curve$birth_weight), 925)
+  expect_lte(max(curve$birth_weight), 1225)
+  expect_gt(max(curve$birth_weight), 1175)
+
+  # The tail the record cannot open, read on its own: the 450 and 800 g
+  # records beside the two 500 g ones. Out of the test, the tail lies in
+  # departments 1 and 2, spans no 3 departments, and stays trimmed.
+  below <- tibble::tibble(
+    patient_key = c(1L, 2L, 3L, 4L),
+    value = c(450, 500, 500, 800),
+    enrollment_department_key = c(NA, 1L, 1L, 2L))
+  known <- below[!is.na(below$enrollment_department_key), ]
+  expect_false(neoipcr:::.tail_department_test(known))
+  # Read into the test as a department of its own, the same tail spans three
+  # departments, its largest at half of its 4 records and the 1 beyond the
+  # two largest past 10% of that: the test would pass, and a build that let
+  # the record stand there would trim from 825 g, one edge lower.
+  bucketed <- below
+  bucketed$enrollment_department_key <- as.character(below$enrollment_department_key)
+  bucketed$enrollment_department_key[is.na(below$enrollment_department_key)] <-
+    "no department"
+  expect_true(neoipcr:::.tail_department_test(bucketed))
+})
+
+test_that("a stay without a department does not open its mark's bin", {
+  # Three 1010 g records, their stays in departments 1, 2 and no department,
+  # above a 710 g and a 1310 g record: the quartiles and the mean all sit at
+  # 1010 g, in the 1000 g bin, whose known records span 2 departments. The
+  # bucket read as a third department would open the bin and keep every mark
+  # exact; out of the test, all four marks round to the bin's centre (§13.10.4).
+  marks <- neoipcr:::get_birthweight_figure_data(
+    make_fig_trim_ds(c(710L, 1010L, 1010L, 1010L, 1310L),
+                     dept = c(3L, 1L, 2L, 4L, 5L),
+                     stay = c(3L, 1L, 2L, NA, 5L)),
+    reference = TRUE)$location_parameters
+  expect_equal(marks$n, 5L)
+  expect_equal(marks$q1, 1000)
+  expect_equal(marks$q2, 1000)
+  expect_equal(marks$q3, 1000)
+  expect_equal(marks$mean, 1000)
+})
+
+test_that("the gestational-age figure reads a stay without a department the same way", {
+  # Two spread records at 240 and 300 days beside one at 150 days whose stay
+  # carries no department: the value draws the reference axis down to the day
+  # its completed week starts, 150.5 days less the 3.5 to its middle, and
+  # counts in n. The two named records let no trim point pass either side, and
+  # even where the third stood as a department of its own, the passing edges
+  # would only cross, so no curve is stored.
+  ga_named <- c(240L, 300L)
+  ref <- neoipcr:::get_gestational_age_figure_data(
+    make_fig_trim_ds(rep(2800L, 3L), ga = c(150L, ga_named),
+                     stay = c(NA, 2L, 3L)),
+    reference = TRUE)
+  expect_equal(ref$location_parameters$n, 3L)
+  expect_equal(ref$scale$min, 147)
+  expect_equal(nrow(ref$density), 0L)
+})
+
+test_that("the whole reference build completes over a stay without a department holding no procedure", {
+  # The min-cell pool fixture beside one more record: patient 33 carries
+  # 450 g and 150 days, its only stay stands without a department and holds
+  # no procedure, so §13.10.4's refusal of a dataset counting a procedure on
+  # an unmapped stay stands aside and the build runs. The record counts in
+  # `n` and extends both figures' axes down to its bins; the marks stay exact
+  # on the named records' 1500 g and 210 days, no curve is stored where the
+  # pool's records store none, and the stored table stays the pool's — the
+  # record's stay adds no procedure to any cell (§13.10.4).
+  ds <- make_ssi_min_ds(
+    code = c(rep("MAA.FA.AA", 16L), rep("PAK.FC.AA", 10L), rep("PAM.MK.AA", 6L)),
+    department = c(rep(1L, 6L), rep(2L, 5L), rep(3L, 5L),
+                   rep(1L, 5L), rep(2L, 3L), rep(3L, 2L),
+                   rep(1L, 3L), rep(2L, 2L), rep(3L, 1L)),
+    ssi_cases = c(17L, 18L, 22L, 27L, 30L))
+  pool_table <- get_ref_ssi_rate_table(ds, use_cache = FALSE)
+  ds$patients <- dplyr::bind_rows(
+    ds$patients,
+    make_test_patients(1L, patient_key = 33L, trackedEntity = "TE_33",
+                       patient_id = "PAT_33", birth_weight = 450L,
+                       total_gestation_days = 150L, gest_age = "21+0"))
+  ds$enrollments <- dplyr::bind_rows(
+    ds$enrollments,
+    make_test_enrollments(1L, patient_keys = 33L, enrollment_key = 33L,
+                          enrollment = "ENR_33",
+                          department_key = NA_integer_))
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  bw <- ref$birth_weight_figure
+  expect_identical(bw$location_parameters$n, 33L)
+  # The axis takes the outermost bin edges of all the records: with the
+  # added record the lowest centre is the 450 g bin, so the min sits 25 g
+  # below it; the marks read the named records alone and stay exact.
+  expect_equal(bw$scale$min, 425)
+  expect_equal(bw$location_parameters$q1, 1500)
+  expect_equal(bw$location_parameters$q2, 1500)
+  expect_equal(bw$location_parameters$q3, 1500)
+  expect_equal(nrow(bw$density), 0L)
+  ga <- ref$gestational_age_figure
+  expect_identical(ga$location_parameters$n, 33L)
+  # The 150 days draw the axis down to the day its completed week starts,
+  # less the days from its middle.
+  expect_equal(ga$scale$min, 147)
+  expect_equal(ga$location_parameters$q2, 210)
+  expect_equal(nrow(ga$density), 0L)
+  expect_identical(ref$ssi_rate_table, pool_table)
+})
+
+test_that("the whole reference build completes when no stay carries a department", {
+  # The five-procedure fixture emptied of its procedures and of every stay's
+  # department: no procedure is counted on any unmapped stay, so the refusal
+  # stands aside and the build completes. The records stand in the figures
+  # with no department test reading them: their marks round to the centres of
+  # their bins — the 210 days print at the middle of their completed week,
+  # 213.5 days — and no curve is stored (§13.10.4).
+  ds <- make_ssi_min_ds(code = rep("PAK.FC.AA", 5L), department = rep(1L, 5L),
+                        ssi_cases = c(1L, 2L))
+  ds$events <- ds$events[ds$events$event_type_key %in% c("adm", "end"), ]
+  ds$surgeryData <- ds$surgeryData[0L, ]
+  ds$ssiData <- ds$ssiData[0L, ]
+  ds$enrollments$department_key[] <- NA_integer_
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  bw <- ref$birth_weight_figure
+  expect_identical(bw$location_parameters$n, 5L)
+  expect_equal(nrow(bw$density), 0L)
+  ga <- ref$gestational_age_figure
+  expect_identical(ga$location_parameters$n, 5L)
+  expect_equal(ga$location_parameters$q2, 213.5)
 })
 
 # The counts form `.passes_department_test` and the record form are tested together in
