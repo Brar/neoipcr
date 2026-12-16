@@ -153,6 +153,11 @@ section above it for the next changes.
   empty or a patient whose record sits in one of its stays' departments. An import that validates now needs a
   department tier, `"pseudo"` or `"full"`: rules 64 and 65 read the pair, so `"no"` goes with
   `include_invalid_patients = TRUE` alone.
+* Rules 12 to 15 now judge every enrolment that carries an infection or surgery event, whether or not it carries an
+  admission event: without one, the enrolment date bounds the window from below and the surveillance-end event bounds
+  it from above, so an infection or surgery form dated outside the window is a finding there too, while the admission
+  date narrows the lower bound only where the stay carries the admission event. A finding from an enrolment without
+  one carries `admOccurredAt` missing among its context's dates.
 * neoipcr places a surgical procedure in 1 of 8 procedure groups by the site its ICHI codes place it
   at: neurosurgery; cardiac and great-vessel surgery; non-cardiac thoracic surgery; abdominal surgery;
   abdominal wall surgery; inguinal and umbilical hernia repair; head, neck, and upper airway surgery;
