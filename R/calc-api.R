@@ -308,19 +308,7 @@ calculate_unwithheld_reference_data <- function(x, edition = NULL, use_cache = T
   # and the figures it keeps stand unmarked.
   unprinted <- function(build) if (range_bound) NULL else build()
 
-  structure(
-    list(
-      metadata = list(
-        calculated = lubridate::now("UTC"),
-        neoipcr_version = .neoipcr_version(),
-        rate_definitions = .rate_definitions(
-          substances = x$metadata$antimicrobialSubstances),
-        infectious_agent_tables = .infectious_agent_tables(),
-        dataset_options = ds_opts,
-        data_up_to = x$metadata$system$date,
-        effective_analysis_period = effective_analysis_period,
-        countries = get_countries_with_wb_class(x)
-      ),
+  tables <- list(
       birth_weight_figure = x|> get_birthweight_figure_data(reference = TRUE),
       gestational_age_figure = x|> get_gestational_age_figure_data(reference = TRUE),
       n_departments = x$enrollments$department_key |> unique() |> length(),
@@ -363,6 +351,9 @@ calculate_unwithheld_reference_data <- function(x, edition = NULL, use_cache = T
       surgery_rate_table =
         unprinted(function()
           get_ref_surgery_rate_table(x, use_cache)),
+      ssi_rate_table =
+        unprinted(function()
+          get_ref_ssi_rate_table(x, use_cache)),
       incidence_density_rate_table =
         get_incidence_density_rate_table(x, use_cache),
       dev_ass_incidence_density_rate_table =
@@ -396,7 +387,27 @@ calculate_unwithheld_reference_data <- function(x, edition = NULL, use_cache = T
       resistance_test_rate_table =
         unprinted(function()
           get_resistance_test_rate_table(x, use_cache))
-    ),
+  )
+  # The stamping stamps each table the result carries (see the "Versions of
+  # the rate definitions" section); `.carried_tables()` lists the tables a result
+  # stores, and a table this calculation stores as `NULL` under §13.11.2 is not
+  # among them, so the stamping covers exactly the tables a reader finds. The
+  # metadata stands first in the result, ahead of the tables it describes.
+  structure(
+    c(
+      list(
+        metadata = list(
+          calculated = lubridate::now("UTC"),
+          neoipcr_version = .neoipcr_version(),
+          rate_definitions = .rate_definitions(
+            substances = x$metadata$antimicrobialSubstances,
+            carried = .carried_tables(tables)),
+          infectious_agent_tables = .infectious_agent_tables(),
+          dataset_options = ds_opts,
+          data_up_to = x$metadata$system$date,
+          effective_analysis_period = effective_analysis_period,
+          countries = get_countries_with_wb_class(x))),
+      tables),
     class = c("neoipcr_ref_ds", "neoipcr_rep_ds", "list"))
 }
 
@@ -419,7 +430,10 @@ calculate_unwithheld_reference_data <- function(x, edition = NULL, use_cache = T
 #' `include_event = "full"` (see [dhis2_dataset_options()]): the
 #' infectious-agent figures read the findings' `pathogen_key`, which the
 #' `"pseudo"` tier leaves out. Another dataset is refused with an error of
-#' class `neoipcr_unmet_import_options`.
+#' class `neoipcr_unmet_import_options`. Every run, on any tier, likewise
+#' aborts with that class when the patient table lacks `birth_weight` or
+#' `total_gestation_days`, which the department calculation reads for every
+#' dataset it builds; the patient table decides, not the options.
 #'
 #' Where the findings hold codes the NeoIPC infectious-agent list lacks, a
 #' warning of class `neoipcr_unknown_infectious_agent_code` is raised once,
@@ -448,6 +462,10 @@ calculate_department_data <- function(x, use_cache = TRUE) {
   assert_validation_summary(x, fn_name = "calculate_department_data")
   assert_reconciliation_summary(x, fn_name = "calculate_department_data")
   assert_hierarchy_pair(x, fn_name = "calculate_department_data")
+  # The department calculation reads the birth-weight and gestational-age
+  # columns of the patient table on every run, as the reference calculation
+  # does (reference-withholding.R).
+  .assert_reference_import_columns(x, fn_name = "calculate_department_data")
   .warn_unknown_infectious_agent_codes(x)
 
   rt <- x |>
@@ -558,22 +576,7 @@ calculate_department_data <- function(x, use_cache = TRUE) {
 
   assert_serializable_dataset_options(ds_opts, allow_department_filter = TRUE)
 
-  structure(
-    list(
-      metadata = list(
-        calculated = lubridate::now("UTC"),
-        neoipcr_version = .neoipcr_version(),
-        rate_definitions = .rate_definitions(
-          substances = x$metadata$antimicrobialSubstances),
-        infectious_agent_tables = .infectious_agent_tables(),
-        dataset_options = ds_opts,
-        data_up_to = x$metadata$system$date,
-        effective_analysis_period = get_effective_analysis_period(x),
-        hospitals = x$metadata$hospitals,
-        departments = x$metadata$departments,
-        countries = get_countries_with_wb_class(x),
-        kish_effective_patients = kish_effective_patients
-      ),
+  tables <- list(
       birth_weight_figure = get_birthweight_figure_data(x),
       gestational_age_figure = get_gestational_age_figure_data(x),
       n_departments = if (!is.null(x$enrollments$department_key)) {
@@ -635,7 +638,29 @@ calculate_department_data <- function(x, use_cache = TRUE) {
         get_infectious_agent_detection_rate_per_inf_type_table(x, use_cache, include_quartiles = FALSE),
       resistance_test_rate_table =
         get_resistance_test_rate_table(x, use_cache, include_quartiles = FALSE)
-    ),
+  )
+  # The stamping stamps each table the result carries (see the "Versions of
+  # the rate definitions" section); the reference-only `ssi_rate_table` is not
+  # a table of this result, and `.carried_tables()` keeps its stamp off. The
+  # metadata stands first in the result, ahead of the tables it describes.
+  structure(
+    c(
+      list(
+        metadata = list(
+          calculated = lubridate::now("UTC"),
+          neoipcr_version = .neoipcr_version(),
+          rate_definitions = .rate_definitions(
+            substances = x$metadata$antimicrobialSubstances,
+            carried = .carried_tables(tables)),
+          infectious_agent_tables = .infectious_agent_tables(),
+          dataset_options = ds_opts,
+          data_up_to = x$metadata$system$date,
+          effective_analysis_period = get_effective_analysis_period(x),
+          hospitals = x$metadata$hospitals,
+          departments = x$metadata$departments,
+          countries = get_countries_with_wb_class(x),
+          kish_effective_patients = kish_effective_patients)),
+      tables),
     class = c("neoipcr_rep_ds", "list"))
 }
 
@@ -1926,6 +1951,7 @@ rate_definition_versions <- c(
   patients_exposed_table = 1L,
   antibiotic_utilization_table = 1L,
   surgery_rate_table = 1L,
+  ssi_rate_table = 1L,
   incidence_density_rate_table = 1L,
   dev_ass_incidence_density_rate_table = 1L,
   n_infections = 1L,
@@ -2037,9 +2063,16 @@ rate_definition_columns <- c(
 # substance metadata are taken from `substances`, that dataset's
 # `metadata$antimicrobialSubstances`, and `NA` — as for a simulated release
 # that brings no substance metadata — for want of assignments to digest.
+# `carried`, the slots of the tables a calculated result holds, keeps one row
+# per table the result carries and nothing else: a table carried by one
+# calculation function alone is stamped only there, so the other side never
+# answers its comparison from a row for a table it lacks.
 .rate_definitions <- function(provenance = internal_infectious_agent_ontology,
-                              substances = NULL) {
+                              substances = NULL, carried = NULL) {
   tables <- names(rate_definition_versions)
+  if (!is.null(carried))
+    tables <- tables[tables %in% carried]
+  version <- unname(rate_definition_versions[tables])
   reads <- .infectious_agent_list_reads()
   read <- function(stamp)
     tables %in% names(reads)[vapply(reads, \(r) stamp %in% r, logical(1))]
@@ -2050,7 +2083,7 @@ rate_definition_columns <- c(
     else .antimicrobial_digests(substances)
   tibble::tibble(
     table = tables,
-    version = unname(rate_definition_versions),
+    version = version,
     common_commensal_digest = digest("common_commensal_digest"),
     concept_mapping_digest = digest("concept_mapping_digest"),
     groups_tree_digest = digest("groups_tree_digest"),
@@ -2066,6 +2099,19 @@ rate_definition_columns <- c(
       tables == "antibiotic_utilization_table",
       antimicrobials$atc5, NA_character_))
 }
+
+# The slot names that are not tables of a calculated dataset: its metadata,
+# the import's summaries, and the index of the cells it withholds.
+.calc_non_table_slots <- c("metadata", "validationSummary",
+                           "reconciliationSummary", "withheld")
+
+# The tables a calculated dataset carries: its stored table slots, every slot
+# except the names in `.calc_non_table_slots` and except those it stores as
+# `NULL` (§13.11.2 leaves a class or range report's unprinted tables absent, and
+# an absent table is stamped nowhere). The stamping stamps exactly these tables.
+.carried_tables <- function(result)
+  setdiff(names(result)[!vapply(result, is.null, logical(1))],
+          .calc_non_table_slots)
 
 # The release of the bundled infectious-agent list a calculated dataset was
 # built from, and the layout of its tables whose rows are infectious agents,
@@ -2183,13 +2229,22 @@ rate_definition_columns <- c(
   TRUE
 }
 
+# The slots get_benchmark_data() compares: every stamped table less the
+# reference-only `ssi_rate_table`, which the benchmark holds in no output slot
+# and joins nowhere — so the difference is one name kept by hand beside the
+# join code, not a derivation of it. A table stamped later that the benchmark
+# does not join must be added to this exclusion, or its stamp would reach the
+# comparison the join never makes.
+.benchmark_joined_slots <- function()
+  setdiff(names(rate_definition_versions), "ssi_rate_table")
+
 # For each table get_benchmark_data() joins, by its slot, whether each dataset
 # of `x` joins it: `NA` where the dataset does not hold the table, `TRUE` for
 # the first dataset that holds it and for each later one whose stamps of the
 # table match that dataset's, and `FALSE` for the others.
 .benchmark_comparability <- function(x) {
   purrr::map(
-    rlang::set_names(names(rate_definition_versions)),
+    rlang::set_names(.benchmark_joined_slots()),
     function(slot) {
       holds <- vapply(x, .benchmark_carries, logical(1), slot = slot,
                       USE.NAMES = FALSE)
@@ -2839,6 +2894,7 @@ withheld_is_withheld <- function(index, table, part = "",
   n_infections = "inf_type",
   usage_density_rate_table = "factor",
   surgery_rate_table = "pro_cat",
+  ssi_rate_table = c("row_kind", "level", "parent_group"),
   incidence_density_rate_table = "inf",
   infectious_agent_detection_rate_per_inf_type_table = "inf",
   dev_ass_incidence_density_rate_table = "dev",

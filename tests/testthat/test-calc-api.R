@@ -800,7 +800,8 @@ test_that("a reference dataset on a range stores only the tables its report prin
                   "abr_infection_rate_table", "abr_infection_rate_ontology_table",
                   "infectious_agent_resistance_rate_table",
                   "infectious_agent_resistance_rate_ontology_table",
-                  "resistance_test_rate_table", "surgery_rate_table")
+                  "resistance_test_rate_table", "surgery_rate_table",
+                  "ssi_rate_table")
 
   ds <- make_patient_entry_test_ds(
     n_dep = 6L, patients_per_department = 1L,
@@ -822,6 +823,15 @@ test_that("a reference dataset on a range stores only the tables its report prin
   for (slot in c(printed, nonprinted))
     expect_true(is.data.frame(ref_whole[[slot]]),
                 label = paste0("`", slot, "` stands on the whole range"))
+
+  # The stamping stamps none of the tables the range reference stores absent
+  # (§13.11.2): were `.carried_tables()` to stamp every named slot, the twelve
+  # trimmed tables would stand in its stamped set. The rate tables it does keep
+  # stay stamped.
+  range_stamped <- ref_range$metadata$rate_definitions$table
+  expect_false(any(nonprinted %in% range_stamped))
+  expect_true(all(c("incidence_density_rate_table",
+                    "dev_ass_incidence_density_rate_table") %in% range_stamped))
 
   twin_range <- calculate_unwithheld_reference_data(
     ds, edition = ga_range, use_cache = FALSE)

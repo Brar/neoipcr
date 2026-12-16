@@ -1020,6 +1020,30 @@ test_that("a blank unit day field leaves the department without a figure, as the
                20L)
 })
 
+test_that("a blank support day field leaves the department without a figure, as the device blank does", {
+  # Department 1's 1200 g stay leaves the members' days blank, so an import
+  # derives blank support days for it too; get_risk_time() sums without
+  # na.rm: its support total is none, so the part 1000–1499 g and the rest
+  # show none with it, as the device blank above; its stay days and the
+  # known 8 days of the part 500–999 g stand.
+  x <- make_row_test_ds(1:3,
+                        birth_weights = c(700L, 1200L, 300L, 300L),
+                        days = rep(10L, 4L),
+                        patients_per_department = c(2L, 1L, 1L),
+                        end_data_overrides = list(
+                          inv_days = c(8L, NA_integer_, 0L, 0L),
+                          niv_days = c(0L, NA_integer_, 0L, 0L),
+                          vs_days = c(8L, NA_integer_, 0L, 0L)))
+  den <- neoipcr:::.division_denominators(x, "birth_weight")
+  vs <- function(dept, part)
+    den$vs_days[den$enrollment_department_key == dept & den$part == part]
+  expect_identical(vs(1L, "500–999 g"), 8L)
+  expect_true(is.na(vs(1L, "1000–1499 g")))
+  expect_true(is.na(vs(1L, "rest")))
+  expect_equal(sum(den$patient_days[den$enrollment_department_key == 1L]),
+               20L)
+})
+
 test_that("a shared department loses its exposure days part by part", {
   # Department 1 holds a 700 g and a 1200 g patient with 8 and 2 CVC days:
   # the whole's 10 stand with their patients' classes, and the department's
@@ -1039,7 +1063,7 @@ test_that("a shared department loses its exposure days part by part", {
   expect_identical(sum(den$cvc_days[den$enrollment_department_key == 1L]), 10L)
 })
 
-test_that("a department the import's own bounds drop stands in the rest with no record", {
+test_that("a department the dataset's own options drop stands in no rest", {
   # The dataset's options serve it as far as the 26th of January; the stay
   # of department 13 ends on the 27th, so no report over this dataset prints
   # the department, and §13.11.2 counts the withholding as the dataset it

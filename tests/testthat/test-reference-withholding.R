@@ -17,6 +17,10 @@ test_that("a malformed edition aborts with neoipcr_invalid_edition", {
     "unrecognized name"        = list(foo = 1),
     "duplicate name"           = list(birth_weight_from = 500, birth_weight_from = 999),
     "fraction"                 = list(birth_weight_from = 500.5),
+    # The strings `as.integer()` would truncate; the options route refuses
+    # them alike, so a bound enters whole through neither route or not at all.
+    "fractional string"        = list(birth_weight_from = "1000.7"),
+    "half string"              = list(birth_weight_from = "-0.5"),
     "out of integer range"     = list(birth_weight_from = 2^31),
     "missing value"            = list(birth_weight_from = NA),
     "non-numeric string"       = list(birth_weight_to = "abc"),
@@ -689,6 +693,56 @@ test_that("calculate_reference_data refuses an import whose patient column it la
       calculate_reference_data(no_ga, edition = edition, use_cache = FALSE),
       class = "neoipcr_unmet_import_options")
   }
+  # A table carrying only the key lacks both columns: the refusal names both
+  # on the main line and both attributes on the hint, in the order they stand.
+  x$patients <- tibble::tibble(patient_key = x$patients$patient_key)
+  err_key <- expect_error(
+    calculate_reference_data(x, use_cache = FALSE),
+    class = "neoipcr_unmet_import_options")
+  expect_match(conditionMessage(err_key), "`birth_weight`, `total_gestation_days`",
+               fixed = TRUE)
+  expect_match(conditionMessage(err_key), "`birth_weight`, `gestational_age`",
+               fixed = TRUE)
+})
+
+test_that("calculate_department_data refuses an import whose patient column it lacks", {
+  # The department calculation reads both columns through the same binning
+  # mutate as the reference calculation, so it refuses the same imports the
+  # same way: the patient table decides, not the entry point the caller chose.
+  # Removing a column stands for a `patient_columns` selection without the
+  # attribute, and the refusal must come before the calculation reads the
+  # patient columns, so an import missing one raises the import error naming
+  # it and never a "not found in `.data`". The hint names the attribute of
+  # the missing column alone, so `gestational_age` in a refusal can only
+  # come from the hint, as the direct assertions above match as well.
+  x <- make_calc_test_ds()
+  no_bw <- x
+  no_bw$patients$birth_weight <- NULL
+  no_ga <- x
+  no_ga$patients$total_gestation_days <- NULL
+  err_bw <- expect_error(
+    calculate_department_data(no_bw, use_cache = FALSE),
+    class = "neoipcr_unmet_import_options")
+  expect_match(conditionMessage(err_bw), "calculate_department_data", fixed = TRUE)
+  expect_match(conditionMessage(err_bw), "`birth_weight`", fixed = TRUE)
+  expect_no_match(conditionMessage(err_bw), "`gestational_age`", fixed = TRUE)
+  expect_no_match(conditionMessage(err_bw), "`total_gestation_days`", fixed = TRUE)
+  err_ga <- expect_error(
+    calculate_department_data(no_ga, use_cache = FALSE),
+    class = "neoipcr_unmet_import_options")
+  expect_match(conditionMessage(err_ga), "`total_gestation_days`", fixed = TRUE)
+  expect_match(conditionMessage(err_ga), "`gestational_age`", fixed = TRUE)
+  expect_no_match(conditionMessage(err_ga), "`birth_weight`", fixed = TRUE)
+  # The bare key: both columns named on the main line, both attributes on
+  # the hint, in the order the columns stand.
+  x$patients <- tibble::tibble(patient_key = x$patients$patient_key)
+  err_key <- expect_error(
+    calculate_department_data(x, use_cache = FALSE),
+    class = "neoipcr_unmet_import_options")
+  expect_match(conditionMessage(err_key), "`birth_weight`, `total_gestation_days`",
+               fixed = TRUE)
+  expect_match(conditionMessage(err_key), "`birth_weight`, `gestational_age`",
+               fixed = TRUE)
 })
 
 test_that("a pseudonymized patient tier is refused for a reference calculation", {

@@ -145,25 +145,39 @@ test_that("a withheld counts report carries into the exposed-patients rows, chos
   expect_equal(unname(as.logical(decisions$exposure)), c(TRUE, TRUE))
 })
 
-test_that("the ventilatory support's days failing withhold both its answers", {
-  # The support's days fail in the 1000–1499 g part on 2 departments, and the
-  # side draws in the 500–999 g report by its days. §13.6.2 holds no support
-  # rows, so its §13.6 block is the §13.6.1 rates over the unit's own days —
-  # the same days the whole test already fails. The rule thus withholds the
-  # support in both answers; each is asserted by itself, since the two are
-  # decided apart — the exposure answer starts from the whole one's decisions,
-  # then runs over its own population — so neither answer is the other's copy.
+test_that("the ventilatory support's days failing withhold its answers and the family's rows", {
+  # The stored days hold the import's derivation, the support's days the
+  # invasive plus the non-invasive days in every department, so the import
+  # can carry this state. Every member fails its own day test in the
+  # 1000–1499 g part on its two contributing departments and stands in the
+  # 500–999 g one; the unit's own joint rule withholds the 500–999 g report
+  # too, so all three members stand withheld in both reports. The family
+  # cascade changes no decision here, and the draw that withholds a printed
+  # member for a withheld sibling is the family test below; §13.6.2 holds no
+  # support rows, so the support's §13.6 block is the §13.6.1 rates over the
+  # unit's own days.
   x <- make_row_test_ds(1:13,
                         birth_weights = c(rep(700L, 5), rep(1200L, 5), rep(300L, 3)),
                         end_data_overrides = list(
-                          vs_days = c(30L, 20L, 15L, 0L, 0L,
+                          inv_days = c(15L, 10L, 5L, 0L, 0L,
+                                       30L, 25L, 0L, 0L, 0L,
+                                       0L, 0L, 0L),
+                          niv_days = c(15L, 10L, 5L, 0L, 0L,
+                                       20L, 15L, 0L, 0L, 0L,
+                                       0L, 0L, 0L),
+                          vs_days = c(30L, 20L, 10L, 0L, 0L,
                                       50L, 40L, 0L, 0L, 0L,
                                       0L, 0L, 0L)))
   counts <- neoipcr:::.counts_withheld_decisions(x, "birth_weight")
-  decisions <- neoipcr:::.unit_withheld_decisions(
-    x, "birth_weight", "vs", counts)
-  expect_equal(unname(as.logical(decisions$whole)), c(TRUE, TRUE))
-  expect_equal(unname(as.logical(decisions$exposure)), c(TRUE, TRUE))
+  vs <- neoipcr:::.unit_withheld_decisions(x, "birth_weight", "vs", counts)
+  expect_equal(unname(as.logical(vs$whole)), c(TRUE, TRUE))
+  expect_equal(unname(as.logical(vs$exposure)), c(TRUE, TRUE))
+  inv <- neoipcr:::.unit_withheld_decisions(x, "birth_weight", "inv", counts)
+  niv <- neoipcr:::.unit_withheld_decisions(x, "birth_weight", "niv", counts)
+  expect_equal(unname(as.logical(inv$whole)), c(TRUE, TRUE))
+  expect_equal(unname(as.logical(inv$exposure)), c(TRUE, TRUE))
+  expect_equal(unname(as.logical(niv$whole)), c(TRUE, TRUE))
+  expect_equal(unname(as.logical(niv$exposure)), c(TRUE, TRUE))
 })
 
 test_that("an unknown unit is refused by name", {
@@ -362,7 +376,7 @@ test_that("a category cascade that withholds the Access row withholds the share 
   expect_equal(unname(as.logical(access$access_share)), c(FALSE, TRUE))
 })
 
-test_that("a department the import's own bounds drop stands in no exposed side", {
+test_that("a department the dataset's own options drop stands in no exposed side", {
   # Department 13's stay ends on the 27th of January, past the bound the
   # dataset's own options serve, and its patient holds 5 known CVC days:
   # the exposed-patients denominators are cut from the same whole the rate
