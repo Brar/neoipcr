@@ -2648,7 +2648,9 @@ division is decided on its own, since the reports of the one are no sums or diff
 report holds its own rows to no such rule: it prints a row that every per-class report of a division withholds, flagged
 where small, keeping the rule of flagging small cells rather than suppressing them that its rates follow, the SSI rate's
 minimum cell (§13.10.4) aside, so the withholding protects only the split among the parts that have a denominator of
-the row, a part without one showing that it holds none of it, which the methods texts say.
+the row, a part without one showing that it holds none of it, which the methods texts say. The parts and the rest are
+read off the whole as the dataset's own options serve it, so a department the options drop falls out of the rest: it
+stands in no rest and holds no day there, since no report of the dataset prints its figures either.
 
 The overview's counts, with the mean surveillance time per admission, and each case-mix figure take the same joint rule:
 the overall report, which prints them in every case, less the printed parts' gives back those of the parts that do not
@@ -2666,14 +2668,28 @@ row's own denominator; the device-associated rates (§13.4), over device-days, g
 their own tests, and the contributors' statement beneath each table it keeps gives its departments but not its patients
 (§13.1.6).
 The joint rules of the rows and the figures then count it among the parts that do not print them, and for a device or
-factor whose rows of §13.6 it withholds so, the joint rule chooses the further reports for
-those rows once, by its days, each withholding all of them, as for a device or factor withheld as a whole, since they
-give one another back.
+factor whose rows of §13.6 it withholds so, the joint rule chooses the further reports for those rows once, by
+the known days the exposed-patients table reads of a factor and by its days otherwise, each
+withholding all of them, as for a device or factor withheld as a whole, since they give one another back. Every report
+whose whole unit or overview counts stand withheld is among the parts this choice starts from, and a part whose
+departments hold no day of the unit and expose no patient shows no figure of it, so it is no candidate and no other
+part withholds on its account; what the choice withholds, it withholds across the block, so no report prints an
+exposed-patients row beside an exposure rate that gives it back.
 
 Each edition of `calculate_reference_data()` decides from its own whole-range import, which holds each department's
 part of each row's denominator in every class and range: a per-class run narrows the same whole range and judges the
 same rules itself, which rows its report withholds and whether it withholds its overview's counts and each case-mix
-figure, so no list of decisions passes from one run to another and the overall reference dataset holds none. Each
+figure, so no list of decisions passes from one run to another and the overall reference dataset holds none. The joint
+rules name the bounds they read: the parts of a division are the run's own import narrowed to the bounds the table
+above sets for them, and the rest that whole less its parts, so bounds matching none of the parts are a range over
+which the rule withholds nothing. What a rule reads of a department is its share of each denominator as the table that
+prints its rows reads it: stay days, the support's days, the days of the 8 exposure factors, and the days of the 4
+AWaRe categories, the same per-department risk population and risk time (§13.2) every department's tables stand on.
+A department whose every stay stands open at the cut-off has no risk-time row and reads as 0 stay days
+where the rate tables join them, its figures reading as none wherever the report counts days; a missing or blank
+day of a device, the support, or a factor leaves the department out of its unit's days, which prints no figure there;
+and the exposed-patients rows are read apart from these, as each patient's known days over blanks, so a blank adds
+none of its stay's days and a patient whose day fields all stand blank counts as unexposed. Each
 per-class run stores the rows its report
 withholds as withheld, and only the tables its report prints, with its own counts of §13.2, its case-mix figures
 (§13.11.1), and the numbers of patients of its contributors' statements (§13.1.6), stored as withheld where its report
