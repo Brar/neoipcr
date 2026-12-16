@@ -8,12 +8,6 @@
 #' the filters here re-apply the configuration post-hoc (e.g. on a
 #' narrower birth-weight range than the original import request).
 #'
-#' Before phase-c-audit the function took individual filter parameters
-#' (`birth_weight_from`, `gestational_age_from`, `countries`, `units`,
-#' `keep_non_core_patients`). Pre-alpha: the old signature was removed
-#' outright, no deprecation shim. See
-#' `tasks/neoipcr-schema-arc/phase-c-audit.md` C3.
-#'
 #' @param x A `neoipcr_ds` object.
 #' @param dataset_options A `dhis2_dataset_options` object. Consulted
 #'   for `surveillance_end_from/to`, `birth_weight_from/to`,
@@ -267,7 +261,7 @@ filter_countries <- function(
 #' removed parent, no metadata row whose hierarchy-key has no surviving
 #' descendant.
 #'
-#' Structure (post phase-c-audit):
+#' Structure:
 #'
 #' 1. **One-time prefilter** — neoipcr-specific enrollment invariants
 #'    (an enrollment only counts if it has an admission form with data,
