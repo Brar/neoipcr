@@ -524,25 +524,38 @@ test_that("the reference overall row takes quartiles over the departments that r
 })
 
 test_that("a department below the five-procedure minimum leaves the overall quartiles", {
-  # The sixth department holds three procedures, below the minimum: it neither
-  # enters the quartiles nor is counted among them, though its own procedures and
-  # site infection stand in the overall row. The quartiles then stand over the
-  # five departments that reach the minimum.
+  # The seventh department holds three procedures and one site infection, below
+  # the minimum: it enters neither the quartiles nor their intervals nor is
+  # counted among them, though its own procedures and site infection stand in
+  # the overall row. The sixth department holds five procedures and no site
+  # infection and enters both. The builder picks the intervals' departments a
+  # second time, beside the engine's own rule; this spread is shaped so that
+  # the pick bites: a below-minimum department let into the intervals moves the
+  # third quartile's lower limit from 0 onto 20, where every other limit sits
+  # on a plateau or stays open.
   ds <- make_ssi_rate_quartiles_test_ds(
-    procs_per_department = c(5L, 5L, 5L, 5L, 5L, 3L),
-    ssi_per_department = c(0L, 1L, 2L, 2L, 2L, 1L))
+    procs_per_department = c(5L, 5L, 5L, 5L, 5L, 5L, 3L),
+    ssi_per_department = c(0L, 1L, 2L, 2L, 2L, 0L, 1L))
   reference <- get_ref_ssi_rate_table(ds)
   overall <- reference$row_kind == "overall"
-  expect_equal(reference$n_procedures[overall], 28L)
+  expect_equal(reference$n_procedures[overall], 33L)
   expect_equal(reference$n_ssi[overall], 8L)
-  expect_identical(reference$quartile_departments[overall], 5L)
-  events <- c(0L, 1L, 2L, 2L, 2L)
-  exposure <- rep(5L, 5L)
+  expect_identical(reference$quartile_departments[overall], 6L)
+  events <- c(0L, 1L, 2L, 2L, 2L, 0L)
+  exposure <- rep(5L, 6L)
   q <- stats::quantile(events / exposure * 100,
                        probs = c(0.25, 0.5, 0.75), names = FALSE)
   expect_equal(reference$q1[overall], q[1])
   expect_equal(reference$q2[overall], q[2])
   expect_equal(reference$q3[overall], q[3])
+  ci <- neoipcr:::.order_statistic_quartile_ci(events, exposure,
+                                               multiplier = 100)
+  expect_equal(reference$q1_ci_lower[overall], ci$q1_ci_lower)
+  expect_equal(reference$q1_ci_upper[overall], ci$q1_ci_upper)
+  expect_equal(reference$q2_ci_lower[overall], ci$q2_ci_lower)
+  expect_equal(reference$q2_ci_upper[overall], ci$q2_ci_upper)
+  expect_equal(reference$q3_ci_lower[overall], ci$q3_ci_lower)
+  expect_equal(reference$q3_ci_upper[overall], ci$q3_ci_upper)
 })
 
 test_that("§13.1.1's display test hides the overall quartiles of a thin pooled rate", {
