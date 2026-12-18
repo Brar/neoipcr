@@ -145,12 +145,17 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
   range_bound <- .import_has_range_bound(x)
 
   pd <- get_risk_time(x, use_cache = use_cache)$patient_days
-  # pd_dept stands under quartile_departments whatever the range; its quantile
-  # and pooled mean only for the whole range.
+  # The departments with a known patient-day total stand under
+  # quartile_departments whatever the range; their quantile and pooled mean
+  # only for the whole range.
   pd_dept <- get_risk_time(
     x,
     group_cols = "enrollment_department_key",
     use_cache = use_cache)$patient_days
+  # A department whose stays record no patient days carries a missing
+  # total: it enters neither the quartiles nor the pooled mean, standing
+  # out of them rather than coalescing to 0 (§13.2).
+  pd_kept <- pd_dept[!is.na(pd_dept)]
   pd_q <- NULL
 
   rp <- x |>
@@ -159,7 +164,7 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
   pat_q <- NULL
   enr_q <- NULL
   if (!range_bound) {
-    pd_q <- pd_dept |>
+    pd_q <- pd_kept |>
       stats::quantile(probs = quartile_probs) |>
       as.integer()
     rp_dept <- x |>
@@ -275,9 +280,9 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
         !!!distribution_fields(rp_dept$n_enrollments, enr_q)),
       n_patient_days = tibble::tibble(
         total = pd,
-        !!!distribution_fields(pd_dept, pd_q),
+        !!!distribution_fields(pd_kept, pd_q),
         quartile_departments = sum(
-          pd_dept >= quartile_minimum_denominator[["days"]])),
+          pd_kept >= quartile_minimum_denominator[["days"]])),
       n_surgical_departments = nrow(surgery_counts_by_dept),
       n_surgical_patients = tibble::tibble(
         total = surgery_counts$n_patients_operated,
@@ -511,11 +516,12 @@ calculate_department_data <- function(x, use_cache = TRUE) {
   # Kish's effective number of the department's patients over their
   # patient-days, which a backfilled 0 of the antibiotic table's rows
   # takes as the dataset's own 0 does (§13.1.3, API design §13.1.4
-  # item 3); the benchmark reads it from the metadata. No patient-day
-  # leaves no number to estimate.
-  kish_effective_patients <- if (rt$patient_days > 0)
-    .kish_effective_number(get_risk_time(
-      x, group_cols = "patient_key", use_cache = use_cache)$patient_days)
+  # item 3); the benchmark reads it from the metadata. Without a known
+  # patient-day total, whether recorded or left blank, there is no number
+  # to estimate.
+  kish_effective_patients <- if (!is.na(rt$patient_days) && rt$patient_days > 0)
+    .kish_effective_number(.known_day_totals(get_risk_time(
+      x, group_cols = "patient_key", use_cache = use_cache)$patient_days))
   else
     NA_real_
 
