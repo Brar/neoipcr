@@ -2456,4 +2456,16 @@ test_that("get_benchmark_data keeps a procedure group only the reference operate
   expect_identical(block$row_kind, c("group", "stratum", "remainder"))
   expect_true(all(block$parent_group[-1L] == group),
               label = "the stratum and the remainder beneath the group row")
+
+  # The whole table, not the one group: the join returns it in the order the
+  # builder lays its rows out, which the reference's own table carries untouched.
+  # The reference operates in every group the joined table holds, so its builder
+  # order is the whole nested layout. The join's reorder and the builder's
+  # construction order are two encodings of that layout; this holds them to one
+  # order, so a change to either that the other does not follow is caught here.
+  triple <- function(tbl)
+    list(row_kind = tbl$row_kind, level = tbl$level,
+         parent_group = tbl$parent_group)
+  expect_identical(triple(ssi), triple(ref$ssi_rate_table),
+                   label = "the joined SSI table is in the reference builder's order")
 })
