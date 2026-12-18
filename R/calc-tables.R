@@ -1994,9 +1994,10 @@ get_ssi_rate_table <- function(x, use_cache = TRUE) {
 # item 4). Without a reference it is the single-dataset edition, unchanged: the
 # row's own design effect, falling back to 1. With a whole-range reference
 # dataset it applies item 4's ladder — a row keeps its own effect where it rests
-# on 8 or more degrees of freedom, and below that, or where none is estimable,
-# takes the network effect the reference stored for the row, falling back to 1
-# where the reference stores none. `.ssi_rate_measures()` aligns the reference's
+# on 8 or more degrees of freedom, takes the larger of its own and the network
+# effect the reference stored below that, and the reference's effect outright
+# where its own is not estimable, falling back to 1 where the reference stores
+# none. `.ssi_rate_measures()` aligns the reference's
 # stored effect to the department's rows on the public triple, since the returned
 # reference table drops the internal key. A reference dataset that predates the
 # table is refused by `get_ref_ssi_rate_table()`, naming it and its recalculation.

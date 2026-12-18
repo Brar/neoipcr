@@ -43,6 +43,14 @@ infectious-agent figures read the findings' \code{pathogen_key}, which the
 \code{"pseudo"} tier leaves out. Another dataset is refused with an error of
 class \code{neoipcr_unmet_import_options}.
 
+The department's \code{ssi_rate_table} asks more of the enrolment tier: it needs
+\code{include_enrollment = "full"} wherever \code{include_incomplete} names
+\code{"enrollments"}. Only the full tier's \code{status} column lets a cancelled stay
+leave the denominator; below it an import that kept incomplete enrolments
+reads a cancelled stay as completed and counts its procedures in. A dataset
+imported below that tier is refused with the same class, naming
+\code{calculate_department_data}.
+
 Where the findings hold codes the NeoIPC infectious-agent list lacks, a
 warning of class \code{neoipcr_unknown_infectious_agent_code} is raised once,
 as \code{\link[=calculate_reference_data]{calculate_reference_data()}} raises it. The result carries the versions

@@ -1,5 +1,5 @@
 # The department edition of the surgical site infection rate table: a
-# department dataset now carries its own `ssi_rate_table`, and when it is given
+# department dataset carries its own `ssi_rate_table`, and when it is given
 # the whole-range reference the row's design effect follows §13.1.4 item 4's
 # ladder — a row keeps its own effect where it rests on 8 or more degrees of
 # freedom, and below that widens its interval to at least the network effect the
@@ -179,4 +179,97 @@ test_that("a whole-range reference is accepted for the ladder", {
   ref <- calculate_reference_data(make_ssi_network_ds(), use_cache = FALSE)
   expect_no_error(calculate_department_data(make_ssi_department_ds(),
                                             use_cache = FALSE, ref = ref))
+})
+
+test_that("a department row takes the effect the reference stored for its own row", {
+  # The reference below stores two different patient-clustering effects: its
+  # overall row clusters ten patients' two SSIs each over a hundred procedures
+  # of two groups, while its abdominal-surgery row clusters the same SSIs over
+  # those patients' twenty procedures alone — and the two effects differ. The
+  # department's overall and abdominal-surgery rows hold the same counts of one
+  # patient, one SSI and three procedures, so their own effect is not estimable
+  # in either and each falls back to the reference effect the join on its triple
+  # gives it. The two limits can therefore differ only while the join hands each
+  # row the effect of the reference's own row: were every row to take the
+  # overall effect, the department's two rows would interval alike.
+  ref_ds <- make_test_ds(
+    patients = make_test_patients(30),
+    enrollments = make_test_enrollments(30,
+                                        department_key = rep(c(1L, 2L), 15)),
+    events = make_test_events(
+      n = 120,
+      enrollment_keys = c(rep(1:10, times = 2L), rep(11:30, times = 4L),
+                          rep(1:10, times = 2L)),
+      patient_keys = c(rep(1:10, times = 2L), rep(11:30, times = 4L),
+                       rep(1:10, times = 2L)),
+      event_type_keys = c(rep("pro", 100L), rep("ssi", 20L)),
+      occurredAt = as.Date("2024-01-01") +
+        c(rep(0L, 10), rep(20L, 10), rep(0:3, each = 20),
+          rep(5L, 10), rep(25L, 10)),
+      enrollment_department_key = rep(c(1L, 2L), 60)),
+    surgeryData = make_test_surgery_data(
+      1:100,
+      main_procedure_code = c(rep("PAK.FC.AA", 20L), rep("PAM.MK.AA", 80L))),
+    ssiData = make_test_ssi_data(
+      101:120, infection_type = attrib_ssi_type(rep("1", 20L)),
+      infection_present = rep(FALSE, 20L)))
+  ref <- calculate_reference_data(ref_ds, use_cache = FALSE)
+  ref_tbl <- ref$ssi_rate_table
+  de_overall <- ref_tbl$design_effect[ref_tbl$row_kind == "overall"]
+  de_group <- ref_tbl$design_effect[ref_tbl$row_kind == "group" &
+                                      ref_tbl$level == "abdominal_surgery"]
+  # The fixture's premise, which the assertions below rest on: both effects
+  # stand, and they differ enough for the two intervals to tell apart.
+  expect_true(is.finite(de_overall),
+              label = "the reference's overall stored effect")
+  expect_true(is.finite(de_group),
+              label = "the reference's abdominal-surgery row stored effect")
+  expect_true(abs(de_overall - de_group) / de_group > 0.25,
+              label = "the reference's overall and abdominal-surgery effects")
+
+  tbl <- calculate_department_data(make_ssi_department_ds(), use_cache = FALSE,
+                                   ref = ref)$ssi_rate_table
+  group_row <- tbl[tbl$row_kind == "group" &
+                     tbl$level == "abdominal_surgery", ]
+  overall_row <- tbl[tbl$row_kind == "overall", ]
+  # The two department rows hold the same counts, so their limits can differ
+  # only through the reference effect each row's triple names.
+  expect_equal(unname(group_row$n_ssi), unname(overall_row$n_ssi),
+               label = "the department abdominal-surgery row's SSI count",
+               expected.label = "the department overall row's SSI count")
+  expect_equal(unname(group_row$n_procedures),
+               unname(overall_row$n_procedures),
+               label = "the department abdominal-surgery row's procedures",
+               expected.label = "the department overall row's procedures")
+  # The abdominal-surgery row rests on the effect stored for the abdominal
+  # row, and not on the overall effect.
+  expect_equal(
+    unname(group_row$ci_upper),
+    unname(neoipcr:::.gamma_rate_ci(group_row$n_ssi / de_group,
+                                    group_row$n_procedures / de_group,
+                                    multiplier = 100)$upper),
+    label = "the abdominal-surgery row's upper limit at the row's effect",
+    expected.label = "the gamma limit divided by the abdominal row's effect")
+  expect_false(
+    isTRUE(all.equal(
+      unname(group_row$ci_upper),
+      unname(neoipcr:::.gamma_rate_ci(group_row$n_ssi / de_overall,
+                                      group_row$n_procedures / de_overall,
+                                      multiplier = 100)$upper))),
+    label = paste("the abdominal-surgery row's limit must not rest on the",
+                  "reference's overall effect"))
+  # The overall row of the same counts rests on the overall effect, and the
+  # two rows therefore interval differently.
+  expect_equal(
+    unname(overall_row$ci_upper),
+    unname(neoipcr:::.gamma_rate_ci(overall_row$n_ssi / de_overall,
+                                    overall_row$n_procedures / de_overall,
+                                    multiplier = 100)$upper),
+    label = "the overall row's upper limit at the overall effect",
+    expected.label = "the gamma limit divided by the overall effect")
+  expect_false(
+    isTRUE(all.equal(unname(group_row$ci_upper),
+                     unname(overall_row$ci_upper))),
+    label = paste("the two department rows, same counts on different reference",
+                  "rows, must not interval alike"))
 })

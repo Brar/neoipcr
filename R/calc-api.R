@@ -309,6 +309,14 @@ calculate_reference_data <- function(x, use_cache = TRUE) {
 #' `"pseudo"` tier leaves out. Another dataset is refused with an error of
 #' class `neoipcr_unmet_import_options`.
 #'
+#' The department's `ssi_rate_table` asks more of the enrolment tier: it needs
+#' `include_enrollment = "full"` wherever `include_incomplete` names
+#' `"enrollments"`. Only the full tier's `status` column lets a cancelled stay
+#' leave the denominator; below it an import that kept incomplete enrolments
+#' reads a cancelled stay as completed and counts its procedures in. A dataset
+#' imported below that tier is refused with the same class, naming
+#' `calculate_department_data`.
+#'
 #' Where the findings hold codes the NeoIPC infectious-agent list lacks, a
 #' warning of class `neoipcr_unknown_infectious_agent_code` is raised once,
 #' as [calculate_reference_data()] raises it. The result carries the versions
@@ -530,9 +538,9 @@ calculate_department_data <- function(x, use_cache = TRUE, ref = NULL) {
       ssi_rate_table = .ssi_rate_department_table(x, ref, use_cache)
   )
   # The stamping stamps each table the result carries (see the "Versions of
-  # the rate definitions" section); `ssi_rate_table` is now a table of this
-  # result and `.carried_tables()` stamps it like the others. The metadata
-  # stands first in the result, ahead of the tables it describes.
+  # the rate definitions" section); `ssi_rate_table` is a table of this result
+  # and `.carried_tables()` stamps it like the others. The metadata stands
+  # first in the result, ahead of the tables it describes.
   structure(
     c(
       list(
@@ -583,6 +591,15 @@ calculate_department_data <- function(x, use_cache = TRUE, ref = NULL) {
 #' dataset has a value in it are not joined. A dataset calculated before the
 #' datasets carried these stamps counts, for every table, as calculated under
 #' other definitions.
+#'
+#' The department's `ssi_rate_table` joins the reference's to the department's
+#' on the row's public triple (`row_kind`, `level`, `parent_group`). Like the
+#' other tables it is compared for stamps, and it is carried for a single
+#' non-reference dataset: the table sets one department's surgical site
+#' infection rates beside the reference's. Where the call holds more than one
+#' non-reference dataset, the slot is left out of the result entirely, with no
+#' entry in `not_comparable` and no warning: with more than one department
+#' there is no single department's table to carry.
 #'
 #' The joined antibiotic utilization table holds each side's count of
 #' patients given any antibiotic in `n_any_antibiotic`, the same in every
@@ -1151,11 +1168,14 @@ get_benchmark_data <- function(...) {
         # `parent_group` of `NA`, so the NA keys match. The two editions share
         # the fixed row set (every procedure group stands, the empty ones at 0),
         # so each shared row joins once; a stratum or remainder one side lacks
-        # keeps that side's measures empty, never a 0 it never reported.
-        output$ssi_rate_table <- output$ssi_rate_table |>
-          dplyr::full_join(
-            tbl, dplyr::join_by("row_kind", "level", "parent_group"),
-            na_matches = "na")
+        # keeps that side's measures empty, never a 0 it never reported. The
+        # join appends the rows only the new dataset holds at the bottom; the
+        # table is returned in its nested order (§13.10.4) below.
+        output$ssi_rate_table <- .order_ssi_rate_table(
+          output$ssi_rate_table |>
+            dplyr::full_join(
+              tbl, dplyr::join_by("row_kind", "level", "parent_group"),
+              na_matches = "na"))
       }
     }
     if (!is.na(joins[["n_infections"]])) {
@@ -2199,6 +2219,33 @@ rate_definition_columns <- c(
   added <- tbl[rep(NA_integer_, nrow(prev)), setdiff(names(tbl), by),
                drop = FALSE]
   dplyr::bind_cols(prev, added)
+}
+
+# `tbl`, the benchmark's `ssi_rate_table`, returned in the nested order the table
+# is built in (§13.10.4): the overall row and its three depths first, then every
+# procedure group in `.procedure_group_levels` order with its strata in
+# `.ssi_stratum_levels` order and its remainder beneath the group row. A
+# benchmark `full_join()` keeps the rows already in place and appends at the
+# bottom those only the dataset being joined holds, detaching a stratum or
+# remainder from its group, so the join's order cannot stand.
+.order_ssi_rate_table <- function(tbl) {
+  group <- dplyr::case_when(
+    tbl$row_kind == "group" ~ tbl$level,
+    tbl$row_kind %in% c("stratum", "remainder") ~ tbl$parent_group,
+    .default = NA_character_)
+  block <- dplyr::case_when(
+    tbl$row_kind %in% c("overall", "depth") ~ 0L,
+    .default = match(group, .procedure_group_levels))
+  rank_in_block <- dplyr::case_when(
+    tbl$row_kind == "overall" ~ 0L,
+    tbl$row_kind %in% c("depth", "group") ~ 1L,
+    tbl$row_kind == "stratum" ~ 2L,
+    tbl$row_kind == "remainder" ~ 3L)
+  level_rank <- dplyr::case_when(
+    tbl$row_kind == "depth" ~ match(tbl$level, .ssi_depth_levels),
+    tbl$row_kind == "stratum" ~ match(tbl$level, .ssi_stratum_levels),
+    .default = 0L)
+  dplyr::arrange(tbl, block, rank_in_block, level_rank)
 }
 
 # Warn once about the tables of `not_comparable`

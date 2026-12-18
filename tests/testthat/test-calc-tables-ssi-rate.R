@@ -500,7 +500,7 @@ test_that("get_ssi_rate_table computes on a genuine pseudonymized-enrolment impo
       4L, infection_type = attrib_ssi_type("1"), infection_present = FALSE))
   ds$metadata$dataset_options$include_enrollment <- "pseudo"
   ds$metadata$dataset_options$include_incomplete <- character()
-  stopifnot(!("status" %in% names(ds$enrollments)))
+  expect_false("status" %in% names(ds$enrollments))
   tbl <- get_ssi_rate_table(ds, use_cache = FALSE)
   overall <- tbl[tbl$row_kind == "overall", ]
   expect_identical(unname(overall$n_procedures), 3L)

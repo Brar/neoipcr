@@ -64,7 +64,11 @@ section above it for the next changes.
   without a `ref` it keeps each row's own effect or 1. A reference dataset whose
   import bounds birth weight or gestational age is refused, naming the bound, as
   §13.1.4 item 4 needs the design effect the reference stores for a row over its
-  whole range. `get_benchmark_data()`
+  whole range. A department dataset imported below the enrolment tier its table
+  reads is refused too, naming `calculate_department_data` rather than the inner
+  `get_ssi_rate_table()`: below `include_enrollment = "full"` once
+  `include_incomplete` names `"enrollments"`, since only the full tier's `status`
+  column drops a cancelled stay from the denominator. `get_benchmark_data()`
   carries a single non-reference dataset's table, joined to the reference's on the
   row's public triple when a reference is present, and leaves the table out of a
   comparison across more than one non-reference dataset, where no minimum cell
