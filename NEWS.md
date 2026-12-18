@@ -562,9 +562,12 @@ section above it for the next changes.
   reader and assertion builds a tibble's shape from its schema, at a fraction of the earlier cost.
 * The patient-day totals sum the days of the stays that record them (§13.2): the totals a dataset
   builds stand on its stays' recorded days, Kish's effective number of the patients weighs the
-  patients whose days are known, and a department whose stays record no days at all carries a
-  missing total — it has no rate and no interval and stands out of the patient-day quartiles,
-  rather than coalescing to 0.
+  patients whose days are known, and a department whose stays carry forms that record no days
+  carries a missing total — no rate, no interval, and out of the patient-day quartiles, rather than
+  coalescing to 0. A dataset holding no surveillance-end form records nothing and keeps its known 0.
+  The stay whose days are blank still stands in the numerators the day rates divide, so those rates
+  read high for a department that mixes known and blank stays: while any stay stands blank, these
+  figures are high wherever the day totals run through them.
 
 # neoipcr 0.0.0.9008
 

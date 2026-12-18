@@ -2693,11 +2693,17 @@ get_abr_infection_rate_table <- function(
   # infections `n` there, 0 where it has none.
   over_patient_days <- function(counts, keys)
     keys |>
-    dplyr::cross_join(patient_days) |>
+    dplyr::cross_join(patient_days |> dplyr::mutate(.has_days = TRUE)) |>
     dplyr::full_join(counts, by = c(names(keys), "department_key")) |>
     dplyr::mutate(
       n = dplyr::coalesce(.data$n, 0L),
-      total = dplyr::coalesce(.data$patient_days, 0L)) |>
+      # A department standing in the counts but not in the risk time has no
+      # form and counts over 0 patient-days, as in the incidence grid; a
+      # joined department whose stays recorded no days keeps its total
+      # missing, which says unknown days, not none (§13.2).
+      total = dplyr::if_else(
+        is.na(.data$.has_days), 0L, .data$patient_days),
+      .has_days = NULL) |>
     dplyr::select(!"patient_days")
 
   block <- function(category) {

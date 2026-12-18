@@ -211,10 +211,11 @@ get_risk_time <- function(x, group_cols = NULL, use_cache = TRUE) {
     dplyr::group_by(dplyr::across(tidyselect::all_of(group_cols))) |>
     dplyr::summarise(
       # The total sums the days of the stays that record them; a total built
-      # from blanks alone stands missing (§13.2). The other day columns keep
-      # the plain sum, where only a blank of their own leaves such a total
-      # missing.
-      patient_days = if (all(is.na(.data$patient_days)))
+      # from the blanks of stays that have forms stands missing (§13.2). With
+      # no forms there is nothing recorded and nothing missing: the sum of no
+      # days is the known 0. The other day columns keep the plain sum, where
+      # only a blank of their own leaves such a total missing.
+      patient_days = if (dplyr::n() > 0L && all(is.na(.data$patient_days)))
         NA_integer_
       else
         sum(.data$patient_days, na.rm = TRUE),
