@@ -17,14 +17,6 @@ ssi_min_procedures <- 16L
     all(x >= 0) && !anyNA(as.integer(x)) && all(x == as.integer(x))
 }
 
-# The reserved department label for the procedures of a cell whose stay carries
-# no department (§13.10.4). They count toward the cell's procedures — its 16 —
-# but never toward a department: the frame labels them under this one and the
-# decision reads it with `non_departments` below. The label holds a space,
-# where the rate's department identifiers are organisation-unit keys read as
-# digits, so a real department can never wear it.
-.ssi_unassigned_department <- "no department"
-
 #' The department test of the minimum-cell rule (the §13.10.4 conditions that do
 #' not concern the cell's own size): TRUE when at least 3 departments contribute,
 #' none holds more than half the procedures, and the departments beyond the two
@@ -74,30 +66,12 @@ ssi_min_procedures <- 16L
 #' the exclusions have left; `before` is the cell's procedures before them, and a
 #' cell whose procedures all left counts below the minimum, not empty. When
 #' `before` is omitted it is taken as the procedures that remain, which makes a
-#' cell empty exactly where it has none. `non_departments` names entries of
-#' `procedures` that are no department — the `no department` bucket of stays
-#' without one (§13.10.4): they count toward the cell's total, never toward the
-#' department test. A count that leaves an entry unnamed is refused with the
-#' label given, since that entry could not be recognized as the bucket.
+#' cell empty exactly where it has none.
 #' @noRd
-ssi_cell_class <- function(procedures, before = NULL,
-                           non_departments = character(0)) {
+ssi_cell_class <- function(procedures, before = NULL) {
   if (!.ssi_is_count(procedures)) {
     rlang::abort(
       "The minimum cell needs a count of procedures per department.",
-      class = "neoipcr_ssi_min_cell_count",
-      .internal = TRUE)
-  }
-  if (length(non_departments) > 0L &&
-      (is.null(names(procedures)) || any(names(procedures) == ""))) {
-    # A count with an unnamed entry carries no department to exclude for that
-    # entry: reading it with the label given would leave it either inside the
-    # department test or as a department the count never names, the
-    # misclassification this argument exists to prevent.
-    rlang::abort(
-      paste0(
-        "The minimum cell needs counts named per department where any entry ",
-        "stands for no department."),
       class = "neoipcr_ssi_min_cell_count",
       .internal = TRUE)
   }
@@ -127,9 +101,6 @@ ssi_cell_class <- function(procedures, before = NULL,
   total <- sum(as.numeric(procedures))
   if (total < ssi_min_procedures) {
     return("below")
-  }
-  if (length(non_departments) > 0L) {
-    procedures <- procedures[!(names(procedures) %in% non_departments)]
   }
   if (.passes_department_test(procedures)) {
     "open"
@@ -340,17 +311,14 @@ ssi_union_of_counts <- function(counts) {
 #' `order()` then falls to the candidate's position only where every column ties,
 #' which a total tie key prevents. The data frame's columns are passed unnamed, so a
 #' column name can never be matched to one of `order()`'s own arguments.
-#' `non_departments` reaches the minimum check of `ssi_cell_class` with each
-#' candidate, so the unknown bucket stays out of the department test there too.
 #' @noRd
 ssi_pick_to_meet <- function(aggregate, candidate_rows, candidate_tie,
-                             candidate_counts, non_departments = character(0)) {
+                             candidate_counts) {
   meets <- vapply(
     seq_along(candidate_counts),
     function(i) identical(
       ssi_cell_class(ssi_union_of_counts(
-        c(list(aggregate), list(candidate_counts[[i]]))),
-        non_departments = non_departments),
+        c(list(aggregate), list(candidate_counts[[i]])))),
       "open"),
     logical(1L))
   taken <- if (any(meets)) which(meets) else seq_along(candidate_counts)
@@ -726,8 +694,7 @@ decide_ssi_disclosure <- function(rows) {
   names(cell_before_counts) <- cell_rows
   cell_class <- vapply(
     cell_rows,
-    function(r) ssi_cell_class(cell_counts[[r]], before = cell_before[[r]],
-                               non_departments = .ssi_unassigned_department),
+    function(r) ssi_cell_class(cell_counts[[r]], before = cell_before[[r]]),
     character(1L))
   # The minimum cell governs overall rows, groups, strata, and the remainder.
   # Depths ride their overall row.
@@ -869,8 +836,7 @@ decide_ssi_disclosure <- function(rows) {
       pool_union <- ssi_union_of_counts(
         lapply(pool, function(r) cell_counts[[r]]))
       pool_before <- sum(cell_before[pool])
-      if (identical(ssi_cell_class(pool_union, before = pool_before,
-                                   non_departments = .ssi_unassigned_department),
+      if (identical(ssi_cell_class(pool_union, before = pool_before),
                     "open")) {
         break
       }
@@ -881,8 +847,7 @@ decide_ssi_disclosure <- function(rows) {
       }
       take <- ssi_pick_to_meet(
         pool_union, outside, cell_order[outside],
-        lapply(outside, function(r) cell_counts[[r]]),
-        non_departments = .ssi_unassigned_department)
+        lapply(outside, function(r) cell_counts[[r]]))
       pool <- c(pool, take)
     }
     pool_union <- ssi_union_of_counts(
@@ -890,8 +855,7 @@ decide_ssi_disclosure <- function(rows) {
     pool_before <- sum(cell_before[pool])
     groups_with_procedures <- groups[cell_class[groups] != "empty"]
     if (!all(groups_with_procedures %in% pool) &&
-        identical(ssi_cell_class(pool_union, before = pool_before,
-                                 non_departments = .ssi_unassigned_department),
+        identical(ssi_cell_class(pool_union, before = pool_before),
                   "open")) {
       status[pool] <- "pooled"
       is_pool[pool] <- TRUE
@@ -939,8 +903,7 @@ decide_ssi_disclosure <- function(rows) {
       union_counts <- ssi_union_of_counts(
         lapply(withheld, function(r) cell_counts[[r]]))
       union_before <- sum(cell_before[withheld])
-      if (identical(ssi_cell_class(union_counts, before = union_before,
-                                   non_departments = .ssi_unassigned_department),
+      if (identical(ssi_cell_class(union_counts, before = union_before),
                     "open")) {
         break
       }
@@ -951,8 +914,7 @@ decide_ssi_disclosure <- function(rows) {
       }
       take <- ssi_pick_to_meet(
         union_counts, printed, cell_order[printed],
-        lapply(printed, function(r) cell_counts[[r]]),
-        non_departments = .ssi_unassigned_department)
+        lapply(printed, function(r) cell_counts[[r]]))
       joined <- c(joined, take)
       withheld <- c(withheld, take)
     }
@@ -1146,8 +1108,7 @@ decide_ssi_disclosure <- function(rows) {
       fam_before <- sum(vapply(fam_cells, function(cell) {
         cell_before[[cell]] - sum(cell_before[printed_descendant_rows(cell)])
       }, numeric(1L)))
-      if (identical(ssi_cell_class(fam_union, before = fam_before,
-                                   non_departments = .ssi_unassigned_department),
+      if (identical(ssi_cell_class(fam_union, before = fam_before),
                     "open")) {
         next
       }
@@ -1164,8 +1125,7 @@ decide_ssi_disclosure <- function(rows) {
       }
       pick <- ssi_pick_to_meet(
         fam_union, leaked, ssi_tie_key(leaked, cell_kind, cell_parent, cell_order),
-        lapply(leaked, hidden_contribution),
-        non_departments = .ssi_unassigned_department)
+        lapply(leaked, hidden_contribution))
       pick_size <- sum(hidden_contribution(pick))
       if (pick_size < take_size) {
         take <- pick
@@ -1239,23 +1199,10 @@ ssi_result <- function(cell_rows, cell_kind, cell_parent, cell_order, status,
 #' that department contributes. Pairs the exclusions emptied carry zero after
 #' and stand as their own frame rows, since a cell emptied by the exclusions is
 #' decided on what it held before them; a pair neither table names is an empty
-#' cell the decision needs no row for. Pairs of stays carrying no department
-#' stand under the reserved `no department` label: they count toward their
-#' cell's procedures and never toward a department (§13.10.4). The frame is
-#' what `decide_ssi_disclosure` reads; the caller applies its statuses.
+#' cell the decision needs no row for. The frame is what
+#' `decide_ssi_disclosure` reads; the caller applies its statuses.
 #' @noRd
 .ssi_disclosure_frame <- function(cells, after, before) {
-  # A procedure whose stay carries no department counts toward its cell's
-  # procedures but never toward a department (§13.10.4): both tables' NA pairs
-  # stand as the cell's `no department` rows, so the unknown bucket is part of
-  # every partition and every depth, the judged totals stay the printed ones,
-  # and the decision below reads the label back with `non_departments`.
-  label_unknown <- function(grid) {
-    grid$department[is.na(grid$department)] <- .ssi_unassigned_department
-    grid
-  }
-  after <- label_unknown(after)
-  before <- label_unknown(before)
   pairs <- dplyr::bind_rows(
     after[c("key", "department")],
     before[c("key", "department")]) |>
@@ -1270,7 +1217,8 @@ ssi_result <- function(cell_rows, cell_kind, cell_parent, cell_order, status,
       procedures_before_exclusions =
         as.integer(dplyr::coalesce(.data$n_procedures.y, 0L))) |>
     dplyr::left_join(cells, by = "key") |>
-    dplyr::transmute(
+    dplyr::mutate(
+      .keep = "none",
       row = .data$key, kind = .data$kind, parent = .data$parent,
       order = .data$order, department = .data$department,
       procedures = .data$procedures,

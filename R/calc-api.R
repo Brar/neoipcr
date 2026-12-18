@@ -12,7 +12,8 @@
 #' existed; a summary of another shape is refused. `withheld` is the dataset's
 #' index of the cells its report withholds — the rows, counts, figures, and
 #' numbers of patients it does not print — named by coordinate and never by
-#' value; a dataset as calculated carries it empty.
+#' value; a reference dataset as calculated already carries the cells its
+#' reference SSI rate table suppressed (§13.10.4).
 #'
 #' The dataset must have been imported with `include_department`,
 #' `include_patient`, and `include_enrollment` not `"no"` and with
@@ -292,10 +293,11 @@ calculate_reference_data <- function(x, use_cache = TRUE) {
           countries = get_countries_with_wb_class(x))),
       tables),
     class = c("neoipcr_ref_ds", "neoipcr_rep_ds", "list"))
-  # The cells the reference SSI rate table suppressed stand blanked in the
-  # stored table (§13.10.4); recording their coordinates here makes the
-  # withheld index prove the blanking rather than create it: `withhold_cells`
-  # asserts the cell blank as it records it.
+  # The cells the reference SSI rate table suppressed are recorded and blanked
+  # on the stored dataset here (§13.10.4): `withhold_cells` records the
+  # coordinate before it blanks the cell's measures, and a dataset whose index
+  # marks a cell still holding a value is refused wherever a calculated
+  # dataset is checked and where it is serialized.
   for (i in seq_len(nrow(ssi_rate_pair$withheld)))
     ref <- withhold_cells(
       ref, "ssi_rate_table",

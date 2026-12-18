@@ -2153,12 +2153,9 @@ expect_declared_form <- function(result, ds) {
 # superficial SSI dated five days after the procedure, which the attribution
 # reaches as the stay's own candidate (§13.10.1). Every procedure is a wound
 # class I one not closed primarily, so it falls in its group's remainder and in
-# no stratum (§13.10.2 item 4). `stay_department` is the department each stay is
-# in, the one the rate cells keep; a stay with NA in it has no department, and
-# its procedures count toward their cell's procedures but never toward its
-# departments (§13.10.4).
-make_ssi_min_ds <- function(code, department, ssi_cases = integer(),
-                            stay_department = department) {
+# no stratum (§13.10.2 item 4). The stay's department is the patient's: the one
+# the rate cells keep.
+make_ssi_min_ds <- function(code, department, ssi_cases = integer()) {
   n <- length(code)
   ssi_n <- length(ssi_cases)
   base <- as.Date("2024-01-01")
@@ -2173,8 +2170,8 @@ make_ssi_min_ds <- function(code, department, ssi_cases = integer(),
                         rep("ssi", ssi_n)),
     occurredAt      = c(rep(base, n), rep(base + 5L, n), rep(base + 19L, n),
                         rep(base + 10L, ssi_n)),
-    department_key  = c(stay_department, stay_department, stay_department,
-                        stay_department[ssi_cases]))
+    department_key  = c(department, department, department,
+                        department[ssi_cases]))
   md <- read_test_metadata(
     dataset_options = dhis2_dataset_options(
       include_department = "full",
@@ -2195,10 +2192,10 @@ make_ssi_min_ds <- function(code, department, ssi_cases = integer(),
     metadata    = md,
     patients    = make_test_patients(n, department_key = department),
     enrollments = make_test_enrollments(
-      n, patient_keys = seq_len(n), department_key = stay_department,
+      n, patient_keys = seq_len(n), department_key = department,
       enrolledAt = rep(base, n)),
     events      = events,
-    admissionData = make_test_admission_data(2L * seq_len(n)),
+    admissionData = make_test_admission_data(seq_len(n)),
     surveillanceEndData = make_test_surveillance_end_data(end_key),
     surgeryData = make_test_surgery_data(
       pro_key,

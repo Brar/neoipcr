@@ -1932,6 +1932,11 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
       grid
     }
     before_cells <- cell_grid_of(den_pre_scope)
+    # §13.10.4 judges every cell by department, so counted procedures on
+    # stays without one leave their cells undecided: the reference build
+    # refuses such a dataset here, before the decision reads the grids, for
+    # every entry point that builds the reference edition.
+    assert_ssi_departments(sum(is.na(before_cells$department)))
     # An empty dataset decides nothing: no cell held a procedure, so every
     # cell is empty and there is no overall row for the decision to read.
     if (nrow(before_cells) > 0L) {

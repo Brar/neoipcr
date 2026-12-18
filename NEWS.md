@@ -55,14 +55,14 @@ section above it for the next changes.
   them, holding the union of their counts and naming them in the order of
   §13.9.2 in the new `pooled_groups` column — intervalled as the pooled figure
   over the departments contributing to those counts; the pooled groups' own
-  rows stand blanked with it. A suppressed overall row withholds every row
-  beneath it, and a pool that would hold every group with procedures prints no
-  row of its own, its members standing withheld. A procedure whose stay
-  carries no department counts toward its cell's procedures, never toward a
-  department, so an incompletely mapped dataset suppresses more of its table
-  than a mapped one rather than printing cells the rule has not judged.
-  `get_ssi_rate_table()` prints what it holds: the dataset edition is
-  unaffected.
+   rows stand blanked with it. A suppressed overall row withholds every row
+   beneath it, and a pool that would hold every group with procedures prints no
+   row of its own, its members standing withheld. A dataset counting
+   procedures on stays that carry no department is now refused
+   (`neoipcr_unmapped_departments`), since the rule judges every cell by
+   department.
+   `get_ssi_rate_table()` prints what it holds: the dataset edition is
+   unaffected.
 * The upper bound of a gestational-age range now filters as the day count it is,
   even for an absurd week: the completed week is multiplied by seven in double,
   whose day count never overflows to the `NA` that integer arithmetic produced

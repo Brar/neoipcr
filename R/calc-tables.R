@@ -1985,7 +1985,9 @@ get_ssi_rate_table <- function(x, use_cache = TRUE) {
 #' the pooled figure's over the departments contributing to those counts.
 #' A suppressed overall row withholds every row beneath it; a pool that would
 #' hold every group with procedures forms no row, its members standing
-#' withheld. The dataset edition prints what it holds. `design_effect` stores none
+#' withheld. A dataset counting procedures on stays that carry no department is
+#' refused (`neoipcr_unmapped_departments`), since every cell is judged by
+#' department. The dataset edition prints what it holds. `design_effect` stores none
 #' wherever the patients' estimate does not stand — the row holds no
 #' procedures, or no effect can be estimated — and the estimated effect
 #' (at least 1) where it stands.

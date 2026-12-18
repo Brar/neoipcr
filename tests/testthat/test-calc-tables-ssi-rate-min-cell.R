@@ -3,8 +3,8 @@
 # into the one row of §13.10.2 item 3 where that pool forms, a pool holding
 # every group with procedures forms no row of its own, and the suppressed cells
 # stand in the dataset's withheld index by their own coordinates. These tests
-# drive the reference edition through its public accessors, except the last
-# three, which read the decision's internals directly.
+# drive the reference edition through its public accessors, except the last,
+# which reads the decision's frame building directly.
 
 # Neurosurgery (16 procedures), abdominal (10) and inguinal (6) over three
 # departments: the overall row and the neurosurgery row meet the minimum, the
@@ -28,6 +28,32 @@ make_all_groups_pool_ds <- function() {
     department = c(rep(1L, 6L), rep(2L, 3L), rep(1L, 3L), rep(2L, 6L),
                    rep(3L, 4L)),
     ssi_cases = c(1L, 2L, 13L))
+}
+
+# Neurosurgery (16 procedures, no SSI) stands open over three departments and
+# the 9-procedure abdominal and inguinal rows pool into one of 18 procedures
+# and 16 SSIs: the pooled SSI count alone stands at the flag's minimum of 16,
+# so only the interval's department effect (5.7 on this grid) carries the
+# effective count below it and flags the row.
+make_sparse_pool_ds <- function() {
+  make_ssi_min_ds(
+    code = c(rep("MAA.FA.AA", 16L), rep("PAK.FC.AA", 9L), rep("PAM.MK.AA", 9L)),
+    department = c(rep(1L, 6L), rep(2L, 5L), rep(3L, 5L),
+                   rep(1L, 4L), rep(2L, 3L), rep(3L, 2L),
+                   rep(1L, 4L), rep(2L, 3L), rep(3L, 2L)),
+    ssi_cases = c(17L:25L, 26L:32L))
+}
+
+# Leaves the chosen cases' stays without a department, as an organisation
+# unit unmatched by the import does: on the enrolment and on the events'
+# hierarchy legs of the stay.
+blank_stay_departments <- function(ds, cases) {
+  hit <- ds$enrollments$enrollment_key %in% cases
+  ds$enrollments$department_key[hit] <- NA_integer_
+  ehit <- ds$events$enrollment_key %in% cases
+  ds$events$event_department_key[ehit] <- NA_integer_
+  ds$events$enrollment_department_key[ehit] <- NA_integer_
+  ds
 }
 
 test_that("the groups below the minimum are pooled into one row naming them", {
@@ -90,6 +116,42 @@ test_that("the groups below the minimum are pooled into one row naming them", {
   neuro <- tbl$level == "neurosurgery" & tbl$row_kind == "group"
   expect_identical(unname(tbl$n_procedures[neuro]), 16L)
   expect_false(any(is.na(tbl$pooled[neuro])))
+})
+
+test_that("the pooled row's interval rests on the departments contributing to its counts", {
+  # §13.1.4 item 2 over the pool's own grid entries: the pooled row's interval
+  # rests on the departments contributing to the pooled counts — 8, 5, and 3
+  # procedures, with the five pooled SSIs falling in two of the three
+  # departments, three in one and two in the next (cases 17, 18, and 27 in
+  # department 1, cases 22 and 30 in department 2) — the design effect the row
+  # stores is the patients' estimate over the pooled stays, and the flag tests
+  # the effective count the interval divides by.
+  tbl <- get_ref_ssi_rate_table(make_pool_ds())
+  pooled <- tbl[tbl$row_kind == "pooled", ]
+  dept_effect <- neoipcr:::.design_effect(c(3, 2, 0), c(8, 5, 3),
+                                          family = "poisson")
+  expect_identical(dept_effect$status, "ok")
+  g <- neoipcr:::.gamma_rate_ci(5 / dept_effect$effect,
+                               16 / dept_effect$effect, multiplier = 100)
+  expect_equal(unname(pooled$ci_lower), g$lower)
+  expect_equal(unname(pooled$ci_upper), g$upper)
+  patient_effect <- neoipcr:::.design_effect(
+    c(1, 1, 1, 1, 1, rep(0, 11)), rep(1, 16), family = "poisson")
+  expect_identical(patient_effect$status, "ok")
+  expect_equal(unname(pooled$design_effect), patient_effect$effect)
+  expect_true(unname(pooled$sparse_data))
+})
+
+test_that("the pooled row's flag tests the effective count, not its raw SSIs", {
+  # §13.10.4 tests its minimum on the effective count: this pool holds 16
+  # SSIs, so a flag on the raw count would stand at the minimum of 16 and
+  # read FALSE; only the interval's department design effect carries the
+  # effective count below the minimum, and it flags the row.
+  tbl <- get_ref_ssi_rate_table(make_sparse_pool_ds())
+  pooled <- tbl[tbl$row_kind == "pooled", ]
+  expect_identical(nrow(pooled), 1L)
+  expect_identical(pooled$n_ssi, 16L)
+  expect_true(unname(pooled$sparse_data))
 })
 
 test_that("the pooled groups stand in the withheld index by their own coordinates", {
@@ -227,152 +289,15 @@ test_that("the suppressed overall row marks every non-empty row and no empty one
     length(unique(bm_idx$cell[bm_idx$table == "ssi_rate_table"])), 6L)
 })
 
-# A procedure whose stay carries no department counts toward its cell's
-# procedures but never toward a department (§13.10.4): such a cell stands below
-# the minimum rather than empty, a table of nothing but unknowns suppresses its
-# overall row instead of erroring, and a cell that the unknown bucket would
-# carry through the department test stays below it.
-make_unknown_dept_ds <- function() {
-  make_ssi_min_ds(
-    code = c(rep("MAA.FA.AA", 24L), rep("PAK.FC.AA", 8L)),
-    department = rep(c(1L, 2L, 3L), length.out = 32L),
-    stay_department = c(rep(c(1L, 2L, 3L), length.out = 24L),
-                        rep(NA_integer_, 8L)),
-    ssi_cases = 25L)
-}
-
-# The bucket as a third "department" would open the abdominal cell: 24
-# procedures, the bucket's 12 at exactly half and the 6 beyond the two largest
-# over 10% of it. Under §13.10.4 the two named departments do not reach three,
-# so the cell stays below the minimum however full the bucket is.
-make_bucket_ds <- function() {
-  make_ssi_min_ds(
-    code = c(rep("MAA.FA.AA", 24L), rep("PAK.FC.AA", 24L)),
-    department = rep(c(1L, 2L, 3L), length.out = 48L),
-    stay_department = c(rep(c(1L, 2L, 3L), length.out = 24L),
-                        rep(NA_integer_, 12L), rep(1L, 6L), rep(2L, 6L)))
-}
-
-test_that("a group's no-department procedures hold it below the minimum", {
-  tbl <- get_ref_ssi_rate_table(make_unknown_dept_ds())
-  # The overall row counts all 32 procedures, the unknown ones included, and
-  # meets the minimum on its three departments — its judged totals are the
-  # printed ones.
-  overall <- tbl[tbl$row_kind == "overall", ]
-  expect_identical(overall$n_procedures, 32L)
-  expect_identical(overall$n_ssi, 1L)
-  # The abdominal row's 8 procedures come from no department: below the
-  # minimum, blanked with its remainder.
-  abdominal <- tbl$row_kind == "group" &
-    as.character(tbl$level) == "abdominal_surgery"
-  expect_true(all(is.na(tbl$n_procedures[abdominal])))
-  abd_remainder <- tbl$row_kind == "remainder" &
-    as.character(tbl$parent_group) == "abdominal_surgery"
-  expect_true(all(is.na(tbl$n_procedures[abd_remainder])))
-  # The neurosurgery row is open on its own 24 procedures over three
-  # departments, but the printed overall row beside it states the withheld
-  # abdominal group's 8: the cascade withholds the neurosurgery row, whose
-  # tie key ranks the group ahead of its remainder, and that remainder with
-  # it, a printed cell of a withheld one stating it (§13.10.4). Only the
-  # overall row and its depths print.
-  neuro <- tbl$row_kind == "group" &
-    as.character(tbl$level) == "neurosurgery"
-  expect_true(all(is.na(tbl$n_procedures[neuro])))
-  neuro_remainder <- tbl$row_kind == "remainder" &
-    as.character(tbl$parent_group) == "neurosurgery"
-  expect_true(all(is.na(tbl$n_procedures[neuro_remainder])))
-})
-
-test_that("a table of no-department procedures suppresses its overall row", {
-  # Sixteen procedures from no department: the overall row holds no
-  # department, is below the minimum like any other such cell, and the cascade
-  # takes the depths, the abdominal row and its remainder with it; no cell
-  # errors (§13.10.4).
-  tbl <- get_ref_ssi_rate_table(make_ssi_min_ds(
-    code = rep("PAK.FC.AA", 16L), department = rep(1L, 16L),
-    stay_department = rep(NA_integer_, 16L),
-    ssi_cases = c(1L, 2L)))
-  overall <- tbl[tbl$row_kind == "overall", ]
-  expect_true(all(is.na(overall$n_procedures)))
-  depths <- tbl$row_kind == "depth"
-  expect_true(all(is.na(tbl$n_procedures[depths])))
-  abdominal <- tbl$row_kind == "group" &
-    as.character(tbl$level) == "abdominal_surgery"
-  expect_true(all(is.na(tbl$n_procedures[abdominal])))
-  empty <- tbl$row_kind == "group" &
-    as.character(tbl$level) != "abdominal_surgery"
-  expect_identical(unname(tbl$n_procedures[empty]), rep(0L, 7L))
-})
-
-test_that("no-department procedures cannot carry a cell through the department test", {
-  # The abdominal cell holds 24 procedures, 12 of them from stays with no
-  # department and 6 each from departments 1 and 2. Counted as a third
-  # department, the bucket's 12 would carry the cell through the department
-  # test: at exactly half of 24, within what the test allows, with 6 beyond
-  # the two largest over 10% of it. Under §13.10.4 only the two named
-  # departments count, three is not reached, and the cell stays below the
-  # minimum however full the bucket is.
-  tbl <- get_ref_ssi_rate_table(make_bucket_ds())
-  # The overall row counts all 48 procedures and prints, so the withheld
-  # abdominal procedures beside it set off the printed neurosurgery row: the
-  # cascade withholds that row with its remainder, since a printed cell of a
-  # withheld one states the withheld count back (§13.10.4).
-  overall <- tbl[tbl$row_kind == "overall", ]
-  expect_identical(overall$n_procedures, 48L)
-  expect_false("pooled" %in% tbl$row_kind)
-  abdominal <- tbl$row_kind == "group" &
-    as.character(tbl$level) == "abdominal_surgery"
-  expect_true(all(is.na(tbl$n_procedures[abdominal])))
-  neuro <- tbl$row_kind == "group" &
-    as.character(tbl$level) == "neurosurgery"
-  expect_true(all(is.na(tbl$n_procedures[neuro])))
-  neuro_remainder <- tbl$row_kind == "remainder" &
-    as.character(tbl$parent_group) == "neurosurgery"
-  expect_true(all(is.na(tbl$n_procedures[neuro_remainder])))
-})
-
-test_that("the growing set leaves the unknown bucket out of its candidates' minimum check", {
-  # The cascade and the pool check each candidate against the minimum through
-  # `ssi_pick_to_meet`, which forwards the label: an aggregate holding 8
-  # unknown and 6 named procedures can meet the minimum only through a
-  # candidate that broadens the named departments, not through the one the
-  # bucket alone would carry.
-  aggregate <- c("no department" = 8L, "1" = 6L)
-  narrow <- c("1" = 8L, "2" = 4L, "3" = 4L)
-  broad <- c("1" = 10L, "2" = 10L, "3" = 10L)
-  counts <- list(narrow, broad)
-  # With the bucket unknown, the narrow candidate's union leaves 14 of its 22
-  # procedures in one department, above half, so it does not meet and the pick
-  # takes the broad one.
-  expect_identical(
-    neoipcr:::ssi_pick_to_meet(aggregate, c("narrow", "broad"), c(1, 2),
-                               counts,
-                               non_departments =
-                                 neoipcr:::.ssi_unassigned_department),
-    "broad")
-  # Counted as a department, the bucket carries the narrow candidate through
-  # the test and its smaller total wins the pick.
-  expect_identical(
-    neoipcr:::ssi_pick_to_meet(aggregate, c("narrow", "broad"), c(1, 2),
-                               counts),
-    "narrow")
-})
-
-test_that("an unnamed count is refused where a no-department entry is named", {
-  # The bucket can only be recognized in a count named per department: an
-  # unnamed entry with the label given would sit inside the department test
-  # under no name, the misclassification the argument exists to prevent — the
-  # fully unnamed count and the partially named one alike.
-  expect_error(
-    neoipcr:::ssi_cell_class(c(10L, 6L, 4L),
-                             non_departments =
-                               neoipcr:::.ssi_unassigned_department),
-    class = "neoipcr_ssi_min_cell_count")
-  expect_error(
-    neoipcr:::ssi_cell_class(c("no department" = 10L, "1" = 6L, 4L),
-                             non_departments =
-                               neoipcr:::.ssi_unassigned_department),
-    class = "neoipcr_ssi_min_cell_count")
+test_that("the build refuses a dataset with stays that carry no department", {
+  # §13.10.4 decides every cell by department, so a counted procedure on a
+  # stay with no department leaves its cell undecided; the build refuses
+  # such a dataset up front, at both entry points.
+  ds <- blank_stay_departments(make_pool_ds(), 1L:6L)
+  expect_error(get_ref_ssi_rate_table(ds, use_cache = FALSE),
+               class = "neoipcr_unmapped_departments")
+  expect_error(calculate_reference_data(ds, use_cache = FALSE),
+               class = "neoipcr_unmapped_departments")
 })
 
 test_that("the frame refuses a cell with more procedures after the exclusions than before", {

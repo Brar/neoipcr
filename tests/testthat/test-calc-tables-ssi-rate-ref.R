@@ -52,7 +52,7 @@ test_that("get_ref_ssi_rate_table returns the dataset rows plus design_effect", 
   # design effect of 1 (§13.1.4 item 4). The department test of the minimum
   # cell (§13.10.4) leaves no printed reference row with procedures on fewer
   # than three departments — an empty group still prints, at 0 procedures and
-  # no rate — so item 2's no-interval output now shows on a row of zero events
+  # no rate — so item 2's no-interval output shows on a row of zero events
   # only; the pooled 0 test below pins that.
   overall <- dataset$row_kind == "overall"
   expect_true(is.finite(unname(dataset$ci_upper[overall])))
@@ -139,10 +139,10 @@ test_that("the reference pooled interval rests on the departments as its cluster
 
 test_that("a reference pooled 0 prints no interval, where the dataset edition prints its upper limit", {
   # §13.1.4 item 2: a reference pooled figure with no interval prints none —
-  # a pooled 0 leaves a design effect nothing can estimate. Since the minimum
-  # cell (§13.10.4) a row must also pass the department test to stand, so both
-  # fixtures spread 16 procedures over three departments and reach the rule
-  # through the events. The dataset edition's own method answers a 0 with its
+  # a pooled 0 leaves a design effect nothing can estimate. A row must pass
+  # the minimum cell's department test (§13.10.4) to stand, so both fixtures
+  # spread 16 procedures over three departments and reach the rule through the
+  # events. The dataset edition's own method answers a 0 with its
   # upper limit (§13.1.3), which the reference does not print. Fixture 1
   # reaches zero through the follow-up window: its one SSI lies beyond every
   # follow-up window, so the rate counts no SSI over its 16 procedures.
