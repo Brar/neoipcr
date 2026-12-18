@@ -384,6 +384,52 @@ test_that("a category withheld by the joint rule alone gets its further row too"
   expect_equal(unname(as.logical(access$access_share)), c(FALSE, FALSE))
 })
 
+test_that("the report the joint rule draws in takes its further row in the next round", {
+  # The Reserve days stand in both per-class reports (6 in each of five
+  # departments) and in none of the rest. In the 500–999 g report the Watch
+  # days (20, 20) stand in two departments and fall; the cascade takes the
+  # further row and with it the Reserve row. The joint rule then holds the
+  # Reserve across the reports: the side of its withheld reports never
+  # completes — one
+  # withheld report stands the only one not printing it and the rest holds
+  # none of its days — so the 1000–1499 g report comes in. Its withheld
+  # category meets the department test on its own days there, so the next
+  # round takes that report's further row: in the exposure report the
+  # Access row falls and the Access share falls with it. The whole report
+  # takes no further row there: a whole report's cascade runs only while
+  # its Access share prints, and that share is now withheld. A loop cut to
+  # one round leaves the Reserve withheld in the 1000–1499 g report beside
+  # a printing Access share and exposure row, from whose total the withheld
+  # days come back by subtraction. The Watch days in the rest (20, 15, 15)
+  # give no further row: the Watch stands withheld in the 500–999 g report
+  # alone. The not-classified category holds no day
+  # anywhere and prints its whole rows throughout.
+  x <- make_row_test_ds(1:13,
+                        birth_weights = c(rep(700L, 5), rep(1200L, 5), rep(300L, 3)))
+  x$substanceDays <- make_test_substance_days(
+    rep(14L + 0:12L, times = 4L),
+    substance_code = rep(c("J01CA04", "J01XA02", "J01DI03", "J01CF04"),
+                         each = 13L),
+    days = c(c(20L, 10L, 10L, 10L, 10L, 20L, 10L, 10L, 10L, 10L, 10L, 10L, 10L),
+             c(20L, 20L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 20L, 15L, 15L),
+             c(6L, 6L, 6L, 6L, 6L, 6L, 6L, 6L, 6L, 6L, 0L, 0L, 0L),
+             rep(0L, 13L)))
+  counts <- c("500–999 g" = FALSE, "1000–1499 g" = FALSE)
+  watch <- neoipcr:::.unit_withheld_decisions(x, "birth_weight", "w", counts)
+  reserve <- neoipcr:::.unit_withheld_decisions(x, "birth_weight", "r", counts)
+  access <- neoipcr:::.unit_withheld_decisions(x, "birth_weight", "a", counts)
+  not_classified <- neoipcr:::.unit_withheld_decisions(
+    x, "birth_weight", "nc", counts)
+  expect_equal(unname(as.logical(watch$whole)), c(TRUE, FALSE))
+  expect_equal(unname(as.logical(watch$exposure)), c(TRUE, FALSE))
+  expect_equal(unname(as.logical(reserve$whole)), c(TRUE, TRUE))
+  expect_equal(unname(as.logical(reserve$exposure)), c(TRUE, TRUE))
+  expect_equal(unname(as.logical(access$whole)), c(FALSE, FALSE))
+  expect_equal(unname(as.logical(access$exposure)), c(FALSE, TRUE))
+  expect_equal(unname(as.logical(access$access_share)), c(FALSE, TRUE))
+  expect_equal(unname(as.logical(not_classified$whole)), c(FALSE, FALSE))
+})
+
 test_that("a category cascade that withholds the Access row withholds the share and stops", {
   # The Watch days again fall in the 1000–1499 g part, and their combined
   # side still meets the rule nowhere. Of the printed categories the Access

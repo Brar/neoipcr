@@ -951,12 +951,17 @@ day_denominator_columns <- c("patient_days", "vs_days",
     # — they stand withheld by the joint rule alone, and withheld as they
     # stand their figures come back through the Access share's total. A
     # category withheld by its own failing rule takes further rows only
-    # while the withheld ones meet the rule together no shorter, and no
-    # cascade takes the unconditional row twice in one report.
+    # while the withheld ones meet the rule together no shorter, and a
+    # cascade takes the unconditional row at most once in one report.
     extended <- stats::setNames(rep(FALSE, length(parts)), parts)
-    # Under the department test, a second round changes no decision for
-    # this family; the loop keeps §13.11.2's fixed point without relying
-    # on that.
+    # The joint rule's never-alone clause can draw a further report in
+    # mid-round; there the withheld categories then stand withheld by the
+    # joint rule alone. Where every withheld day-holding category of that
+    # report meets the department test on its own days there, the cascade
+    # has taken no further row in it yet, and the report still prints its
+    # Access row — and, on the whole report's pass, its Access share too —
+    # the next round takes that report's further row, which is why the loop
+    # repeats until the joint rule's pass leaves every decision unchanged.
     repeat {
       shared <- lapply(aware_levels, function(u)
         if (!identical(u, "a") && all(mat[, u]))
