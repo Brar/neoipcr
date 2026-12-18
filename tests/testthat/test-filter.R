@@ -316,21 +316,9 @@ test_that("filter_countries filters by code", {
   expect_equal(as.character(result$code), "C1")
 })
 
-# --- filter_dataset (new signature: takes dhis2_dataset_options) ---
-#
-# Pre phase-c-audit the function took individual args
-# (`birth_weight_from`, `include_ineligible_patients`, …) AND passed the
-# full `neoipcr_ds` to `filter_patients`/`filter_countries` (which
-# expect component tibbles). Both are fixed in C3: the signature takes
-# a `dhis2_dataset_options` object, and the helpers get `x$patients` /
-# `x$metadata$countries` respectively. Tests below cover the happy
-# paths that the old signature either crashed on or failed to exercise.
+# --- filter_dataset (internal) ---
 
 test_that("filter_dataset(opts) with default opts does not crash", {
-  # The old signature crashed here (passing full `x` to
-  # `filter_patients` → `dplyr::filter` on a list). Default opts has
-  # `include_ineligible_patients = FALSE`, which under the old code
-  # was the bug-trigger path.
   ds <- make_populated_test_ds()
   opts <- dhis2_dataset_options()
   result <- neoipcr:::filter_dataset(ds, opts, remove_orphans = FALSE)
