@@ -1932,23 +1932,35 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
     # groups, strata and remainders show none, so only the overall row's grid
     # enters, over each department's own procedures with the engine's `count`
     # minimum of five; §13.1.1's display test over the row's pooled figure is
-    # the engine's own. Every other row joins to the one quartile row on no
-    # key and carries `NA` in the block.
-    out <- out |>
-      dplyr::left_join(
-        .department_quartiles(
-          dept_grid |>
-            dplyr::filter(.data$key == "overall") |>
-            dplyr::mutate(
-              .keep = "none",
-              key = .data$key,
-              department_key = .data$department_key,
-              events = .data$n_ssi,
-              denominator = .data$n_procedures) |>
-            dplyr::arrange(.data$department_key),
-          dplyr::filter(rows, .data$key == "overall"),
-          by = "key", scale = 100, type = "poisson", denominator = "count"),
-        by = "key", na_matches = "na")
+    # the engine's own. The intervals are the order-statistic ones on the
+    # entering departments' rates (§13.1.4 item 1), which the engine gives
+    # with `type = "none"` for a table to write over its point quartiles.
+    # Every other row matches no quartile row on `key` and carries `NA` in
+    # the block.
+    quartiles <- .department_quartiles(
+      dept_grid |>
+        dplyr::filter(.data$key == "overall") |>
+        dplyr::mutate(
+          .keep = "none",
+          key = .data$key,
+          department_key = .data$department_key,
+          events = .data$n_ssi,
+          denominator = .data$n_procedures) |>
+        dplyr::arrange(.data$department_key),
+      dplyr::filter(rows, .data$key == "overall"),
+      by = "key", scale = 100, type = "none", denominator = "count")
+    if (!is.na(quartiles$q1[[1L]])) {
+      entering <- dept_grid |>
+        dplyr::filter(.data$key == "overall", .data$n_procedures > 0L,
+                      .data$n_procedures >=
+                        quartile_minimum_denominator[["count"]])
+      quartile_ci <- .order_statistic_quartile_ci(
+        entering$n_ssi, entering$n_procedures, multiplier = 100)
+      for (col in c("q1_ci_lower", "q1_ci_upper", "q2_ci_lower",
+                    "q2_ci_upper", "q3_ci_lower", "q3_ci_upper"))
+        quartiles[[col]] <- quartile_ci[[col]]
+    }
+    out <- out |> dplyr::left_join(quartiles, by = "key", na_matches = "na")
   }
   out <- out |> dplyr::select(-"key")
   # `design_effect` is in `out` only for the reference edition, where `ci`

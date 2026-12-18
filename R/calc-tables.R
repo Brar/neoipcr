@@ -1998,11 +1998,13 @@ get_ssi_rate_table <- function(x, use_cache = TRUE) {
 #'
 #' @returns A tibble with the columns of [get_ssi_rate_table()] and, after them,
 #'  `design_effect` and then the overall row's quartiles: `q1`, `q2`, `q3`,
-#'  their bootstrap intervals `q1_ci_lower` to `q3_ci_upper`, and
-#'  `quartile_departments`, the number of departments that enter the overall
-#'  row's quartiles. The quartile columns stand in the overall row alone, `NA`
-#'  in every other row (§13.10.3). `design_effect` is the CR2 design effect of
-#'  the row's SSIs clustering in the network's patients — the effect a
+#'  their order-statistic intervals `q1_ci_lower` to `q3_ci_upper` (§13.1.4
+#'  item 1; a limit whose quartile rank would rest on the lowest or highest
+#'  entering department alone stands `NA`), and `quartile_departments`, the
+#'  number of departments that enter the overall row's quartiles. The quartile
+#'  columns stand in the overall row alone, `NA` in every other row
+#'  (§13.10.3). `design_effect` is the CR2 design
+#'  effect of the row's SSIs clustering in the network's patients — the effect a
 #'  department's own figure takes as its fallback (§13.1.4 item 4), not the
 #'  department-clustered effect the row's own pooled interval rests on
 #'  (item 2). The table carries the

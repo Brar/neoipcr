@@ -20,11 +20,13 @@ answered from its stored slot.}
 \value{
 A tibble with the columns of \code{\link[=get_ssi_rate_table]{get_ssi_rate_table()}} and, after them,
 \code{design_effect} and then the overall row's quartiles: \code{q1}, \code{q2}, \code{q3},
-their bootstrap intervals \code{q1_ci_lower} to \code{q3_ci_upper}, and
-\code{quartile_departments}, the number of departments that enter the overall
-row's quartiles. The quartile columns stand in the overall row alone, \code{NA}
-in every other row (§13.10.3). \code{design_effect} is the CR2 design effect of
-the row's SSIs clustering in the network's patients — the effect a
+their order-statistic intervals \code{q1_ci_lower} to \code{q3_ci_upper} (§13.1.4
+item 1; a limit whose quartile rank would rest on the lowest or highest
+entering department alone stands \code{NA}), and \code{quartile_departments}, the
+number of departments that enter the overall row's quartiles. The quartile
+columns stand in the overall row alone, \code{NA} in every other row
+(§13.10.3). \code{design_effect} is the CR2 design
+effect of the row's SSIs clustering in the network's patients — the effect a
 department's own figure takes as its fallback (§13.1.4 item 4), not the
 department-clustered effect the row's own pooled interval rests on
 (item 2). The table carries the

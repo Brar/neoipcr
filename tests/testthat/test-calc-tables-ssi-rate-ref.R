@@ -385,10 +385,9 @@ test_that("the reference accessor refuses a calculated dataset that lacks its ta
 test_that("the SSI rate cache keys name the surgical tag and the rate-definitions version", {
   # The cached tables must retire when the SSI rate definitions bump, so the
   # version joins the surgical tag in the key of the table and of the numerator
-  # cells it rebuilds from. The keys are asserted whole: the surgical tag ends
-  # in ".1" and the version reads "1", so a suffix match cannot tell a key
-  # that dropped the version from one that carries it, while these exact keys
-  # go red the moment either part is missing.
+  # cells it rebuilds from. The keys are asserted whole: a key that dropped the
+  # version must not pass a suffix match for one that carries it, and these
+  # exact keys go red the moment either part is missing or rises.
   ds <- make_calc_test_ds()
   invisible(get_ssi_rate_table(ds, use_cache = TRUE))
   invisible(get_ref_ssi_rate_table(ds, use_cache = TRUE))
@@ -399,6 +398,26 @@ test_that("the SSI rate cache keys name the surgical tag and the rate-definition
     ".v", neoipcr:::.surgical_definitions_version(), ".",
     neoipcr:::rate_definition_versions[["ssi_rate_table"]])
   expect_identical(sort(keys), sort(expected))
+})
+
+test_that("a quartile-less table cached before the block is retired by the version", {
+  # A raw dataset serialized from a build that predates the quartile block
+  # carries the block-less table under the key its version named: the
+  # block-less shape is what version 1 of the SSI rate table's definitions
+  # cached, and the live version is higher. An entry under a retired key
+  # must answer nothing, so the accessor returns the table with the block
+  # instead of the stale shape the dataset still carries.
+  ds <- make_calc_test_ds()
+  full <- get_ref_ssi_rate_table(ds, use_cache = FALSE)
+  stale <- full[, setdiff(names(full), c(
+    "q1", "q2", "q3", "q1_ci_lower", "q1_ci_upper", "q2_ci_lower",
+    "q2_ci_upper", "q3_ci_lower", "q3_ci_upper", "quartile_departments"))]
+  ds$.cache[[paste0("ref_ssi_rate_table.v",
+                    neoipcr:::.surgical_definitions_version(), ".1")]] <- stale
+  returned <- get_ref_ssi_rate_table(ds, use_cache = TRUE)
+  expect_false(identical(returned, stale))
+  expect_true(all(c("q1", "quartile_departments") %in% names(returned)))
+  expect_identical(returned, full)
 })
 
 test_that("the SSI rate editions carry their classes: ref stacked on the base", {
@@ -465,9 +484,13 @@ test_that("get_ref_ssi_rate_table refuses an import below each tier its cells re
 test_that("the reference overall row takes quartiles over the departments that reach the minimum", {
   # Six departments, five procedures each and 0 to 2 site infections apiece: every
   # department reaches the five-procedure minimum, so all six enter and the
-  # overall row shows their quartiles. The intervals are recomputed with the
-  # bootstrap the builder calls, on the same departments in the same order;
-  # `bootstrap_quantile_ci` seeds itself, so the recomputation reproduces exactly.
+  # overall row shows their quartiles. The third department holds two patients,
+  # its procedures and site infections shared between them, so its rate stands
+  # over two patients and a quartile taken over the patients rather than the
+  # departments would move the figures below. The intervals are recomputed with
+  # the order-statistic engine the builder calls (§13.1.4 item 1), on the same
+  # entering departments; that engine is closed-form, so the recomputation
+  # reproduces exactly.
   ds <- make_ssi_rate_quartiles_test_ds()
   reference <- get_ref_ssi_rate_table(ds)
   overall <- reference$row_kind == "overall"
@@ -483,8 +506,8 @@ test_that("the reference overall row takes quartiles over the departments that r
   expect_equal(reference$q1[overall], q[1])
   expect_equal(reference$q2[overall], q[2])
   expect_equal(reference$q3[overall], q[3])
-  ci <- neoipcr:::bootstrap_quantile_ci(events, exposure, type = "poisson",
-                                        multiplier = 100)
+  ci <- neoipcr:::.order_statistic_quartile_ci(events, exposure,
+                                               multiplier = 100)
   expect_equal(reference$q1_ci_lower[overall], ci$q1_ci_lower)
   expect_equal(reference$q1_ci_upper[overall], ci$q1_ci_upper)
   expect_equal(reference$q2_ci_lower[overall], ci$q2_ci_lower)
@@ -520,4 +543,35 @@ test_that("a department below the five-procedure minimum leaves the overall quar
   expect_equal(reference$q1[overall], q[1])
   expect_equal(reference$q2[overall], q[2])
   expect_equal(reference$q3[overall], q[3])
+})
+
+test_that("§13.1.1's display test hides the overall quartiles of a thin pooled rate", {
+  # All six departments reach the five-procedure minimum and enter, yet the
+  # pooled rate is thin against their denominators: one site infection each,
+  # one department standing over a hundred procedures and pulling the mean
+  # well above the median. The denominator in which the pooled rate gives an
+  # event then exceeds the median denominator, so the row shows no quartile
+  # while the entering departments still stand counted.
+  ds <- make_ssi_rate_quartiles_test_ds(
+    procs_per_department = c(10L, 10L, 10L, 10L, 10L, 100L),
+    ssi_per_department = rep(1L, 6L),
+    patients_per_department = rep(1L, 6L))
+  reference <- get_ref_ssi_rate_table(ds)
+  overall <- reference$row_kind == "overall"
+  expect_identical(reference$quartile_departments[overall], 6L)
+  expect_true(all(is.na(reference[overall, c(
+    "q1", "q2", "q3", "q1_ci_lower", "q1_ci_upper", "q2_ci_lower",
+    "q2_ci_upper", "q3_ci_lower", "q3_ci_upper")])))
+})
+
+test_that("the quartile fixture keeps its legs in step when a department has no procedure", {
+  # The helper's procedure key range needs the same guard the site-infection
+  # range carries: base `:` counts down on an empty range, which would hand a
+  # procedure-less department two surgery rows — one repeating the previous
+  # department's last key — where it records no procedure event at all.
+  ds <- make_ssi_rate_quartiles_test_ds(
+    procs_per_department = c(5L, 0L, 5L, 5L, 5L, 5L),
+    ssi_per_department = c(0L, 0L, 2L, 2L, 2L, 1L))
+  expect_equal(nrow(ds$surgeryData), 25L)
+  expect_equal(anyDuplicated(ds$surgeryData$event_key), 0L)
 })
