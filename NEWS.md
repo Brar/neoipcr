@@ -46,6 +46,43 @@ section above it for the next changes.
   dataset alone cannot otherwise tell the edition's whole-range period from
   one the part's own narrowing left. A dataset without the record states its
   own span.
+* `import_dhis2()` now stores the wide read's SSI attribution as the dataset
+  member `ssiAttribution`: one row per completed, dated SSI attributed to a
+  procedure, the SSIs recorded on a readmission outside the surveillance period
+  among them, so an SSI counts with the procedure it is attributed to even where
+  its form left the dataset with its stay (§13.10.1). Conversely, an SSI whose
+  form stands on a stay of the period but which the wide read attributes to a
+  procedure of an earlier period is attributed to that procedure and left out of
+  its own period's event-based figures, so a period's SSI infection counts,
+  secondary-BSI rates, cumulative incidences, detection rates, and
+  infectious-agent tables can fall below what they were before this change.
+  A row holds the attribution, the SSI form's fields the figures read, and the
+  flags of the infectious agents its findings named, beside their codes and the
+  slot side each stood in; no susceptibility result is stored, so a carried
+  finding reads as untested. A row also holds the wide read's shared placement and
+  the patient's earliest death date, so a narrowing after the import cannot
+  re-derive them differently. A row flagged by a rule that judges the SSI form —
+  19 and 49 of the wide pass, its error rules 20, 41, 42, 55, and 61, and, for a
+  carried form, the narrow pass's own errors on it — counts in no figure, and
+  `from_other_period` marks the rows whose own form stands on a stay the period
+   dropped, and `attributed_outside_period` those whose own form is a period event
+   but whose attributed procedure stands in an earlier period the dataset does not
+   hold and on a stay of that period that survives the pass; an SSI attributed to a
+   procedure on a stay that would not survive counts with its own stay instead. A
+   carried row counts only where the stay its form stands on would
+  itself survive that pass, the eligibility filter and the orphan removal
+  included, so an SSI on a stay the surveillance does not admit — an admission
+  past the day-of-life window, for one — counts in no period. Every SSI figure —
+  the rate and its leaving procedures and present-at-surgery counts, the infection
+  counts, the secondary-BSI rates, the cumulative incidences, the detection rates
+  per infection type, and the infectious-agent tables — reads the stored rows
+  where the dataset carries them, so a period's SSI
+  counts no longer depend on where the period begins. Where a dataset narrows
+  after the slot is written and drops an SSI's attributed procedure, the stored
+  rate leaves that SSI out with the procedure, though it still counts among the
+  stay's infections, while the attribution recomputed over what the dataset holds
+  re-attributes it to a surviving procedure. A dataset persisted
+  before the slot is attributed over the records it holds, as it was.
 * `get_ssi_rate_table()` adds the surgical site infection rate of API design
   §13.10 for one dataset, unsuppressed: the SSIs attributed to a row's procedures
   per 100 of the row's surgical procedures, with its gamma interval and the flag

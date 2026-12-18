@@ -358,10 +358,14 @@ apply_postfilter <- function(x)
   if (!("enrollment_key" %in% names(x$enrollments)))
     return(x)
 
-  # (a) admission-form invariant: an enrollment without an admission form is
-  # what rule 26 reports, so `include_invalid_patients = TRUE`, which asks
-  # for the records the validation pass would remove, keeps it for a
-  # `validate()` on the returned dataset instead of dropping it here.
+  # (a) admission-form invariant: a stay whose admission form the eligibility
+  # filter `filter_admissions()` removed has no form here and leaves with no
+  # finding; rule 26 reports an enrolment without an admission *event*, which
+  # is a different thing, and no rule reports a form the eligibility filter
+  # removed (as `filter_admissions()`'s own comment says). So
+  # `include_invalid_patients = TRUE`, which asks for the records the
+  # validation pass would remove, keeps it for a `validate()` on the returned
+  # dataset instead of dropping it here.
   keep_invalid <- isTRUE(x$metadata$dataset_options$include_invalid_patients)
   if (!keep_invalid &&
       "event_key" %in% names(x$events) &&
@@ -460,6 +464,29 @@ apply_postfilter <- function(x)
       "enrollment_key" %in% names(x$enrollments))
     x$enrollment_notes <- x$enrollment_notes |>
       dplyr::semi_join(x$enrollments, dplyr::join_by("enrollment_key"))
+
+  # ssiAttribution ← events and patients. A stored row stands on its attributed
+  # procedure and its patient, or — the reverse direction — carries
+  # `attributed_outside_period`: its own SSI form is an event of this dataset
+  # while its attributed procedure stands in another period, so the row survives
+  # to tell the period's event-based readers to leave that event out (§13.1.5).
+  # Where the form stood on a stay this dataset holds — the `from_other_period`
+  # flag down — the form's own event leaves it with the rest of that event's
+  # children. The guard on the column, not the member: a dataset the pass did
+  # not run carries the slot as 0×0, which is shape, not rows to cascade.
+  if ("attributed_key" %in% names(x$ssiAttribution) &&
+      "event_key" %in% names(x$events) &&
+      "patient_key" %in% names(x$patients)) {
+    # The schema declares `attributed_outside_period` on the slot, so a slot the
+    # gate above admits carries it.
+    outside <- x$ssiAttribution$attributed_outside_period
+    x$ssiAttribution <- x$ssiAttribution |>
+      dplyr::filter(
+        .data$attributed_key %in% x$events$event_key | .env$outside,
+        .data$patient_key %in% x$patients$patient_key,
+        .data$from_other_period |
+          .data$event_key %in% x$events$event_key)
+  }
 
   # Upward prune: enrollments with no surviving patient.
   if ("patient_key" %in% names(x$enrollments) &&
@@ -641,7 +668,7 @@ apply_postfilter <- function(x)
     "admissionData", "surveillanceEndData", "sepsisData", "necData",
     "pneumoniaData", "surgeryData", "ssiData",
     "infectiousAgentFindings", "unknownPathogenNames", "substanceDays",
-    "eventNotes", "enrollment_notes")
+    "eventNotes", "enrollment_notes", "ssiAttribution")
   md_tbls <- c("worldBankClasses", "countries", "hospitals", "departments")
 
   c(
