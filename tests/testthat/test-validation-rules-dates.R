@@ -74,8 +74,8 @@ test_that("rule 4 honours exceptions", {
 
 # --- Rules 12-15: infection/surgery event date outside the enrolment window ---
 # Rule 12=bsi, 13=nec, 14=hap, 15=pro. They share one shape. The window runs
-# from the later of the enrolment date and the admission event — the
-# enrolment date alone where the stay has no admission event — to the
+# from the later of the enrolment date and the admission date — the
+# enrolment date alone where the stay has no admission date — to the
 # surveillance-end event, and stays open above while the stay carries no end
 # event. A surgical site infection is not held to it (see rule 19).
 
@@ -209,8 +209,8 @@ for (entry in date_rules) {
 
     test_that(paste0("rule ", r, " detects ", t,
                      " event before an enrolment without an admission event"), {
-      # The admission event narrows the lower bound where it exists; where
-      # it does not, the enrolment date alone bounds the window, and an
+      # The admission date narrows the lower bound where it stands; where it
+      # does not, the enrolment date alone bounds the window, and an
       # infection or surgery form dated before it is a finding on any stay.
       result <- f(admless_ds(t, "2023-12-31"), NULL)
       expect_equal(nrow(result), 1L)
@@ -224,11 +224,27 @@ for (entry in date_rules) {
 
     test_that(paste0("rule ", r,
                      " bounds an enrolment without an admission event on its enrolment date alone"), {
-      # Nothing else may fire where the admission event is absent: an
-      # infection or surgery event on or after the enrolment date of an open
-      # stay stays unjudged, as on every other open stay.
+      # Nothing else may fire where the admission event is absent: on an
+      # open stay without one the lower bound is the enrolment date itself,
+      # so an infection or surgery event on or after it falls in the window,
+      # and only the surveillance-end event, which an open stay lacks,
+      # bounds the window from above.
       expect_equal(nrow(f(admless_ds(t, "2024-01-01"), NULL)), 0L)
       expect_equal(nrow(f(admless_ds(t, "2024-01-10"), NULL)), 0L)
+    })
+
+    test_that(paste0("rule ", r, " bounds ", t,
+                     " dates on the enrolment date where the admission event carries none"), {
+      # The lower bound asks for the admission date, not for the event: an
+      # admission event without a date bounds nothing, so the enrolment
+      # date alone bounds from below, as on a stay without the event.
+      result <- f(window_ds(t, "2023-12-31", admission_date = NA), NULL)
+      expect_equal(nrow(result), 1L)
+      expect_declared_context(result)
+      expect_equal(result$event_key, 3L)
+      expect_identical(result$context[[1]]$admOccurredAt, as.Date(NA))
+      expect_equal(nrow(f(window_ds(t, "2024-01-10",
+                                    admission_date = NA), NULL)), 0L)
     })
 
     test_that(paste0("rule ", r, " judges ", t,

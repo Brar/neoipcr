@@ -157,7 +157,11 @@ section above it for the next changes.
   admission event: without one, the enrolment date bounds the window from below and the surveillance-end event bounds
   it from above, so an infection or surgery form dated outside the window is a finding there too, while the admission
   date narrows the lower bound only where the stay carries the admission event. A finding from an enrolment without
-  one carries `admOccurredAt` missing among its context's dates.
+  one carries `admOccurredAt` missing among its context's dates. This reaches the import: rules 12 to 15 are errors
+  there, and an error removes its patient, so a stay that carries a form dated before its enrolment date without an
+  admission date to bound the window can now remove its whole patient from an import that validates, where the same
+  form went unjudged before and the patient stayed. A completed stay with no admission event at all already lost its
+  patient through rule 26, which this change leaves untouched.
 * neoipcr places a surgical procedure in 1 of 8 procedure groups by the site its ICHI codes place it
   at: neurosurgery; cardiac and great-vessel surgery; non-cardiac thoracic surgery; abdominal surgery;
   abdominal wall surgery; inguinal and umbilical hernia repair; head, neck, and upper airway surgery;

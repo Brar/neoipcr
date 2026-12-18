@@ -60,8 +60,9 @@ validation_rule_4 <- function(x, exceptions)
 # Rules 12–15 share one shape: an infection or surgery event dated outside
 # the window of its enrolment, which runs from the later of the enrolment
 # date and the admission event to the surveillance-end event. The admission
-# event narrows the lower bound only where the stay carries one: an enrolment
-# without an admission event is bounded below by its enrolment date alone.
+# date narrows the lower bound only where the stay has one: an enrolment
+# without an admission date is bounded below by its enrolment date alone,
+# whether or not its admission event carries that date.
 # The lower bound holds whether or not the stay has closed: a stay without a
 # surveillance-end date has its window open above and is judged on the lower
 # bound alone. The event's own date travels under a type-specific name so the
