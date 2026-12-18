@@ -450,8 +450,8 @@ test_that("a lone class withholds its counts only when it alone has records", {
 # one patient per department with its birth weight and its gestational age
 # in days given; the text states those days. A patient whose `gest_days` is
 # NA carries neither the stored total nor the text unless `gest_texts` gives
-# one, and the eligibility filter keeps an unrecorded patient on a birth
-# weight below 1500 g (R/filter.R:221-237); the gestational-age figures read
+# one, and `filter_patients()` keeps an unrecorded patient on a birth
+# weight below 1500 g; the gestational-age figures read
 # such a patient as a record without their variable.
 make_figure_test_ds <- function(departments, birth_weights, gest_days,
                                 gest_texts = NULL) {
@@ -682,8 +682,9 @@ test_that("a withheld report joins the figure's side only with its figure record
 
 test_that("a gestational age carried only as a text still counts to the figure", {
   # 7 departments at 700 g record the gestational age as a text only, the
-  # stored total left empty: the figure reads what the eligibility filter
-  # judges (R/filter.R:185-196), so all 7 departments carry the variable.
+  # stored total left empty: the figure reads what `filter_patients()`
+  # judges by, the text `.gestation_days_from_text()` computes from, so all
+  # 7 departments carry the variable.
   x <- make_figure_test_ds(1:7, birth_weights = rep(700L, 7),
                            gest_days = rep(NA_integer_, 7),
                            gest_texts = rep("30+0", 7))
@@ -984,8 +985,8 @@ test_that("the division denominators carry the exposure day counts", {
 })
 
 test_that("a department of open stays reads its stay days as 0 and its unit days as none", {
-  # Departments 11–13 hold patients but no surveillance end event: the rate
-  # tables join their stay days at 0 (R/calc-rates.R:170-171), while the
+  # Departments 11–13 hold patients but no surveillance end event:
+  # `get_incidence_density_rates()` joins their stay days at 0, while the
   # device and usage tables show no figure at all for them — so their stay
   # days read 0 and every unit day count stands at none.
   x <- make_row_test_ds(1:13,
