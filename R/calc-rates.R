@@ -111,7 +111,8 @@ get_incidence_density_rates <- function(
   # the risk time and the counts each carry, so that a group without
   # infections of a type holds that type's row with a count of 0, a group
   # whose stays hold no surveillance-end form holds its counts over 0
-  # patient-days, and no row lacks an infection type or a denominator.
+  # patient-days, a group whose forms record no days over a missing
+  # denominator, and no row lacks an infection type or a denominator.
   risk_time <- get_risk_time(x, group_cols, use_cache)
   counts <- x$events |>
     dplyr::filter(.data$event_type_key %in% c("bsi","nec","hap")) |>
@@ -163,12 +164,19 @@ get_incidence_density_rates <- function(
     dplyr::mutate(n = dplyr::coalesce(.data$n, 0L))
   risk_days <- risk_time |>
     dplyr::select(
-      tidyselect::all_of(c(group_cols, "patient_days")))
+      tidyselect::all_of(c(group_cols, "patient_days"))) |>
+    dplyr::mutate(.recorded = TRUE)
   r <- if (is.null(group_cols))
-    dplyr::bind_cols(r, risk_days)
+    dplyr::bind_cols(r, risk_days |> dplyr::select(!".recorded"))
   else
     dplyr::left_join(r, risk_days, by = group_cols) |>
-    dplyr::mutate(patient_days = dplyr::coalesce(.data$patient_days, 0L))
+    dplyr::mutate(
+      # A group without any surveillance-end form joins to nothing and keeps
+      # the grid's 0; a group whose forms recorded no days stands on its
+      # missing total, and the rate below gives it no figure (§13.2).
+      patient_days = dplyr::if_else(
+        is.na(.data$.recorded), 0L, .data$patient_days),
+      .recorded = NULL)
 
   # The positive cultures the infectious-agent list cannot classify ride on
   # the bsi row alone, where they qualify the recognized pathogen's count.
@@ -192,6 +200,8 @@ get_incidence_density_rates <- function(
 
   r |>
     dplyr::mutate(
+      # A missing patient-day total, one whose stays recorded none, leaves
+      # no rate, as a recorded 0 does (§13.2).
       rate = dplyr::if_else(
         .data$patient_days == 0L, NA_real_,
         .data$n / .data$patient_days * 1000)) |>
@@ -1301,7 +1311,14 @@ infectious_agent_residual_suffix <- "~n.o.s."
         d |>
           dplyr::summarise(
             n = sum(.data$n),
-            total = sum(.data$total),
+            # A row whose departments all carry a missing day total carries
+            # it too; the known days of the others pool without the missing
+            # one (§13.2).
+            total = if (all(is.na(.data$total)))
+              NA_integer_
+            else
+              sum(.data$total, na.rm = TRUE),
+            .recorded = TRUE,
             .by = tidyselect::all_of(by)),
         by = by,
         # A table's rows may legitimately carry an NA key (the antibiotic
@@ -1309,8 +1326,11 @@ infectious_agent_residual_suffix <- "~n.o.s."
         # joins to its own counts like any other key.
         na_matches = "na") |>
       dplyr::mutate(
-        n = dplyr::coalesce(.data$n, 0L),
-        total = dplyr::coalesce(.data$total, 0L),
+        # A key that joins to no counts stands at 0; a joined missing total
+        # stays missing, as it says the days are unknown rather than none.
+        n = dplyr::if_else(is.na(.data$.recorded), 0L, .data$n),
+        total = dplyr::if_else(is.na(.data$.recorded), 0L, .data$total),
+        .recorded = NULL,
         pooled = dplyr::if_else(
           .data$total > 0, .data$n / .data$total * scale, NA_real_))
     dplyr::bind_cols(

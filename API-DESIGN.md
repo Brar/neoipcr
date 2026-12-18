@@ -1567,8 +1567,9 @@ before any calculation is reached, since each classification gives a substance a
 
 `calculate_reference_data()` and `calculate_department_data()` give `n_departments`, a single count, and `n_patients`,
 `n_enrollments`, and `n_patient_days`, each with its `total` and, in a reference dataset over the whole range, the
-departments' `pooled_mean`, `q1`, `q2`, and `q3`, the type 7 quartiles of §13.1.1 over every department, truncated to
-whole numbers. Both also give `n_patients_without_birth_weight`, the patient records of the period without a recorded
+departments' `pooled_mean`, `q1`, `q2`, and `q3`, the type 7 quartiles of §13.1.1 over every department — the
+patient-day quartiles over the departments that carry a patient-day total (§13.2 below) — truncated to whole numbers.
+Both also give `n_patients_without_birth_weight`, the patient records of the period without a recorded
 birth weight, which fall in no birth-weight class (§13.1.5). A reference dataset with a birth-weight or gestational-age
 range stores no quartiles of these counts, and a per-class report prints none, since with few departments they give the
 departments' sizes back; the overall Reference Report prints them only where at least 5 departments enter, as §13.1.1's
@@ -1588,13 +1589,15 @@ such a row, which the reference lacks, the departments that enter its quartiles 
 | Departments | departments with a stay whose surveillance ended in the period | — | count | — | — | — |
 | Patient records | patients with such a stay | — | count | — | — | — |
 | Patient admissions | such stays | — | count | — | — | — |
-| Patient-days | every calendar day of those stays, the days of admission and discharge included | — | days | — | — | — |
+| Patient-days | every calendar day of the stays that record patient days, the days of admission and discharge included | — | days | — | — | — |
 | Mean surveillance time per admission | patient-days | admissions | days | — | — | — |
 | Patient records per department, Q₁, Q₂, and Q₃ (overall Reference Report) | each department's patient records | — | count | — | — | every department, from 5 departments |
-| Patient-days per department, Q₁, Q₂, and Q₃ (overall Reference Report) | each department's patient-days | — | days | — | — | every department, from 5 departments |
+| Patient-days per department, Q₁, Q₂, and Q₃ (overall Reference Report) | each department's patient-days | — | days | — | — | every department with a patient-day total, from 5 that enter |
 
 The mean surveillance time per admission is the mean length of stay over which exposure accrues; the quartiles per
-department show how far the largest departments carry the pooled rates.
+department show how far the largest departments carry the pooled rates. The patient-day totals sum the days of the
+stays that record them; a department whose stays record none carries a missing total and stands out of the
+patient-day quartiles, and its rates and intervals follow those of a department without patient-days.
 
 ### §13.3. Incidence Density Rates of Nosocomial Infections
 
