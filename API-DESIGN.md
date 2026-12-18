@@ -2458,8 +2458,12 @@ showing 0 procedures and no rate, while a cell whose procedures all left the den
 minimum, its SSIs present at surgery withheld with it. Because every cell is judged
 by department, the reference build refuses a dataset that counts procedures on stays
 with no department (`neoipcr_unmapped_departments`) rather than leave their cells
-undecided; the import leaves such rows where a stay's organisation unit was neither
-imported among the departments nor mapped to one.
+undecided. A full-tier import drops such stays in the post-filter's department step,
+which keeps only the stays whose organisation unit stands among the imported
+departments; on the `"pseudo"` enrolment tier the enrolments carry no department key,
+that step has no effect, and a stay whose organisation unit stands outside the
+imported departments reaches the build with its department blank, so the refusal
+catches those imports and datasets assembled by hand alike.
 
 The groups below the minimum are pooled into 1 row: while the pool misses the minimum, a further group with procedures
 joins it, the one with the fewest procedures among those with which it would meet it, or, where none would, the one with

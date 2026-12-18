@@ -44,9 +44,9 @@ make_sparse_pool_ds <- function() {
     ssi_cases = c(17L:25L, 26L:32L))
 }
 
-# Leaves the chosen cases' stays without a department, as an organisation
-# unit unmatched by the import does: on the enrolment and on the events'
-# hierarchy legs of the stay.
+# Leaves the chosen cases' stays without a department, on the enrolment and
+# on both hierarchy legs of the stay's events: the rate cells read the
+# events' leg, so a blank that left it standing would map the stay after all.
 blank_stay_departments <- function(ds, cases) {
   hit <- ds$enrollments$enrollment_key %in% cases
   ds$enrollments$department_key[hit] <- NA_integer_
