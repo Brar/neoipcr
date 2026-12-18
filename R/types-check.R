@@ -187,11 +187,10 @@ calculation_option_reasons <- function()
 # tier the legs' absence is the shape of a current import. A dataset
 # stored before the pair existed otherwise dies deep in the
 # calculations, or — for the tables that happen not to read the legs
-# on their path — builds as-is over the pre-pair keys, so every
-# calculation entry refuses it uniformly and names the re-import
-# recomputation needs; the already computed tables of a stored dataset
-# are served regardless, as `assert_validation_summary()` names its slot's
-# re-import for its gap.
+# on their path — builds as-is over the pre-pair keys, so every entry
+# that would recompute refuses it and names the re-import recomputation
+# needs; `assert_validation_summary()` states the same remedy in the
+# same sentence for its slot.
 #
 # NEOIPC-PERMANENT(dataset-format): never retire this refusal. A
 # stored file outlives the code that wrote it, so the calculations
@@ -200,7 +199,7 @@ assert_hierarchy_pair <- function(x, fn_name) {
   opts <- x$metadata$dataset_options
   header <- gettextf("%s() needs a dataset imported by this version of neoipcr.",
                      fn_name)
-  fix <- gettextf("Tables already computed in the stored dataset keep being served; only recomputation needs the dataset imported again with this version of neoipcr; see %s.",
+  fix <- gettextf("A raw dataset stored by an older neoipcr cannot be recalculated; it must be imported again from a live instance with this version of neoipcr; see %s.",
                   "`?import_dhis2`")
   refuse <- function(...)
     rlang::abort(c(header, ..., "i" = fix),
@@ -249,7 +248,7 @@ assert_validation_summary <- function(x, fn_name) {
     rlang::abort(c(
       gettextf("%s() needs a dataset that carries its validation summary.", fn_name),
       "x" = gettextf("%s is %s.", "`x$validationSummary`", "`NULL`"),
-      "i" = gettextf("Import the dataset again with this version of neoipcr; see %s.",
+      "i" = gettextf("A raw dataset stored by an older neoipcr cannot be recalculated; it must be imported again from a live instance with this version of neoipcr; see %s.",
                      "`?import_dhis2`")))
   invisible(x)
 }

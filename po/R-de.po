@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: neoipcr 0.1.0\n"
 "Report-Msgid-Bugs-To: https://github.com/NeoIPC/neoipcr/issues\n"
-"POT-Creation-Date: 2026-12-16 20:12+0100\n"
+"POT-Creation-Date: 2026-12-18 17:44+0100\n"
 "PO-Revision-Date: 2025-05-27 16:54+0200\n"
 "Last-Translator: Brar Piening <brar.piening@charite.de>\n"
 "Language-Team: NeoIPC-Support <NeoIPC-Support@charite.de>\n"
@@ -764,11 +764,11 @@ msgstr ""
 msgid "The dataset must have been imported via %s."
 msgstr ""
 
-#: R/types-check.R:136 R/types-check.R:251
+#: R/types-check.R:136 R/types-check.R:250
 msgid "%s is %s."
 msgstr ""
 
-#: R/types-check.R:149 R/types-check.R:220
+#: R/types-check.R:149 R/types-check.R:219
 msgid "`%s` is %s; need one of %s."
 msgstr ""
 
@@ -787,56 +787,51 @@ msgid ""
 "pseudonymized dataset, so the %s tier leaves it out."
 msgstr ""
 
-#: R/types-check.R:201
+#: R/types-check.R:200
 msgid "%s() needs a dataset imported by this version of neoipcr."
 msgstr ""
 
-#: R/types-check.R:203
+#: R/types-check.R:202 R/types-check.R:251
 msgid ""
-"Tables already computed in the stored dataset keep being served; only "
-"recomputation needs the dataset imported again with this version of neoipcr; "
-"see %s."
+"A raw dataset stored by an older neoipcr cannot be recalculated; it must be "
+"imported again from a live instance with this version of neoipcr; see %s."
 msgstr ""
 
-#: R/types-check.R:210
+#: R/types-check.R:209
 msgid "%s is %s; its import tiers cannot be read."
 msgstr ""
 
-#: R/types-check.R:237
+#: R/types-check.R:236
 msgid "Its events table lacks %s."
 msgstr ""
 
-#: R/types-check.R:239
+#: R/types-check.R:238
 msgid "The plain hierarchy keys of an older neoipcr cannot supply the pair."
 msgstr ""
 
-#: R/types-check.R:250
+#: R/types-check.R:249
 msgid "%s() needs a dataset that carries its validation summary."
 msgstr ""
 
-#: R/types-check.R:252
-msgid "Import the dataset again with this version of neoipcr; see %s."
-msgstr ""
-
-#: R/types-check.R:273
+#: R/types-check.R:272
 msgid ""
 "%s() needs a dataset whose reconciliation summary is the one an import "
 "writes."
 msgstr ""
 
-#: R/types-check.R:275
+#: R/types-check.R:274
 msgid "%s is not a data frame."
 msgstr ""
 
-#: R/types-check.R:277
+#: R/types-check.R:276
 msgid "%s has the column %s."
 msgstr ""
 
-#: R/types-check.R:279
+#: R/types-check.R:278
 msgid "%s has the columns %s."
 msgstr ""
 
-#: R/types-check.R:282
+#: R/types-check.R:281
 msgid "An import writes %s, or no column where it reconciled nothing; see %s."
 msgstr ""
 
