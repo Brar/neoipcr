@@ -14,6 +14,38 @@ section above it for the next changes.
 
 # neoipcr (development version)
 
+* `calculate_reference_data()` gains the `edition` argument: a named list of
+  the four range options (`birth_weight_from`, `birth_weight_to`,
+  `gestational_age_from`, `gestational_age_to`), each a whole number within
+  R's integer range given as an integer, a whole double, or a numeric string,
+  or `NULL` for a side that stays unbounded, naming the birth-weight class or
+  gestational-age range to report. An edition that bounds at least one side
+  recomputes its part over the whole-range import narrowed to its bounds on a
+  fresh cache; a malformed `edition` aborts with class
+  `neoipcr_invalid_edition`, and so does a bound edition over an import that
+  already carries a range bound. The reference calculation now demands
+  `include_patient = "full"` — which it accepted pseudonymized tiers without —
+  and a patient table carrying `birth_weight` and `total_gestation_days`,
+  refusing either lack with class `neoipcr_unmet_import_options` whatever the
+  edition. A reference dataset bound to a range, by an edition or by options
+  set at the import, keeps its overview and surgical counts as totals alone
+  and stores no `n_infections` (§13.9.4).
+* `dhis2_dataset_options()` now refuses range options it cannot bound with:
+  each must be `NULL` or a whole number standing at 0 or above and within the
+  whole numbers R reads, given as a number or a string naming one, and a
+  `from` must never stand above its `to`; equal bounds stand. A character
+  `NA`, a string naming no number, and a string that would truncate, such as
+  `1000.7`, are refused by name, and the refusals carry the class
+  `neoipcr_invalid_range_options`.
+
+* A dataset narrowed by an edition now states whose period it carries: where
+  `edition` bounds at least one side, `calculate_reference_data()` records
+  `effective_analysis_period_is_whole_range_import` in `metadata` beside the
+  effective analysis period, because the narrowed options the result stamps
+  are exactly what an import bound at the import carries, and a reader of the
+  dataset alone cannot otherwise tell the edition's whole-range period from
+  one the part's own narrowing left. A dataset without the record states its
+  own span.
 * `import_dhis2()` now stores the wide read's SSI attribution as the dataset
   member `ssiAttribution`: one row per completed, dated SSI attributed to a
   procedure, the SSIs recorded on a readmission outside the surveillance period
