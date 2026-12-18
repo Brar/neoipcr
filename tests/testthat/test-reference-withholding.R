@@ -215,7 +215,7 @@ test_that("narrowing a whole-range import to a class equals importing at that cl
   # The engine builds a class dataset by narrowing a whole-range import.
   # This proves that narrowing reads the same as importing the class directly: the
   # class 1000-1499 g keeps the 1200 g patient (PAT_1) and drops the 900 g one
-  # (PAT_2), and every survivor's enrollments, events and forms are those of the
+  # (PAT_2), and every survivor's enrolments, events, and forms are those of the
   # kept patient on both paths. Keys are per-import pseudonyms, so the comparison
   # is on the stable public patient ids and the surviving row counts.
   conn <- dhis2_connection_options(
@@ -757,6 +757,11 @@ test_that("a dataset with a range stores no infection counts", {
 
   via_edition <- calculate_reference_data(x, edition = class_bounds, use_cache = FALSE)
   expect_null(via_edition$n_infections)
+  # A named `NULL` slot is still a slot: it stays among the names, gets
+  # stamped into `metadata$rate_definitions` as a carried table, and travels
+  # with the dataset's JSON, so a range stores no slot at all.
+  expect_false("n_infections" %in% names(via_edition))
+  expect_false("n_infections" %in% via_edition$metadata$rate_definitions$table)
 
   opts <- x$metadata$dataset_options
   opts$birth_weight_from <- 1000L
@@ -765,11 +770,15 @@ test_that("a dataset with a range stores no infection counts", {
   hand$metadata$dataset_options <- opts
   by_hand <- calculate_reference_data(hand, use_cache = FALSE)
   expect_null(by_hand$n_infections)
+  expect_false("n_infections" %in% names(by_hand))
+  expect_false("n_infections" %in% by_hand$metadata$rate_definitions$table)
 
   # The whole range keeps the slot with the departments' distribution.
   whole <- calculate_reference_data(x, use_cache = FALSE)
   expect_s3_class(whole$n_infections, "data.frame")
   expect_true(all(c("pooled_mean", "q1", "q2", "q3") %in% names(whole$n_infections)))
+  expect_true("n_infections" %in% names(whole))
+  expect_true("n_infections" %in% whole$metadata$rate_definitions$table)
 })
 
 test_that("an edition run carries the import's country filter under the pseudo tier", {

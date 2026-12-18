@@ -229,10 +229,10 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
   # pooled mean are the departments' distribution of the counts per infection
   # type, and with the few departments a narrowing leaves they give those
   # departments' infection counts back.
-  n_infections <- if (range_bound) {
-    NULL
+  infection_fields <- if (range_bound) {
+    list()
   } else {
-    dplyr::bind_rows(
+    list(n_infections = dplyr::bind_rows(
       dplyr::bind_cols(
         tibble::tibble(event_type_key = "overall"),
         x |>
@@ -260,10 +260,10 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
             tidyr::unnest_wider(q, names_sep = "", transform = as.integer) |>
             ensure_quartile_cols(),
           dplyr::join_by("event_type_key"))) |>
-      dplyr::rename(inf_type = "event_type_key", total = "n")
+      dplyr::rename(inf_type = "event_type_key", total = "n"))
   }
 
-  tables <- list(
+  tables <- rlang::list2(
       birth_weight_figure = x|> get_birthweight_figure_data(reference = TRUE),
       gestational_age_figure = x|> get_gestational_age_figure_data(reference = TRUE),
       n_departments = x$enrollments$department_key |> unique() |> length(),
@@ -286,7 +286,7 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
       n_surgical_procedures = tibble::tibble(
         total = surgery_counts$n_operations,
         !!!distribution_fields(surgery_by_dept$n_operations, sur_proc_q)),
-      n_infections = n_infections,
+      !!!infection_fields,
       n_patients_with_severe_infection =
         .get_severe_infection_patient_count(x, use_cache),
       validationSummary = x$validationSummary,
@@ -333,9 +333,10 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
   )
   # The stamping stamps each table the result carries (see the "Versions of
   # the rate definitions" section); a table this calculation function does not
-  # carry, none here, is stamped nowhere, and `.carried_tables()` lists the
-  # result's tables so the stamping covers exactly them. The metadata stands
-  # first in the result, ahead of the tables it describes.
+  # carry — the infections table of a range-bound dataset — is stamped
+  # nowhere, and `.carried_tables()` lists the result's tables so the stamping
+  # covers exactly them. The metadata stands first in the result, ahead of the
+  # tables it describes.
   structure(
     c(
       list(
