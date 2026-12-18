@@ -943,16 +943,16 @@ get_patients_exposed_table <- function(
   # rows without a design effect divide their days by; the reference edition
   # gives those rows no interval, so only the department edition asks for
   # this number.
-  kish <- if (!reference && patient_days > 0)
-    .kish_effective_number(get_risk_time(
-      x, group_cols = "patient_key", use_cache = use_cache)$patient_days)
+  kish <- if (!reference && !is.na(patient_days) && patient_days > 0)
+    .kish_effective_number(.known_day_totals(get_risk_time(
+      x, group_cols = "patient_key", use_cache = use_cache)$patient_days))
   joined <- rows |>
     dplyr::left_join(effects, by = "row_id", na_matches = "na")
   purrr::pmap(
     joined[c("row_type", "n", "ratio_ok", "ratio_effect",
              "share_ok", "share_effect")],
     function(row_type, n, ratio_ok, ratio_effect, share_ok, share_effect) {
-      if (patient_days == 0L)
+      if (is.na(patient_days) || patient_days == 0L)
         return(tibble::tibble(ci_lower = NA_real_, ci_upper = NA_real_))
       if (identical(as.character(row_type), "atc5")) {
         if (!isTRUE(ratio_ok) && reference)
@@ -2703,11 +2703,17 @@ get_abr_infection_rate_table <- function(
   # infections `n` there, 0 where it has none.
   over_patient_days <- function(counts, keys)
     keys |>
-    dplyr::cross_join(patient_days) |>
+    dplyr::cross_join(patient_days |> dplyr::mutate(.has_days = TRUE)) |>
     dplyr::full_join(counts, by = c(names(keys), "department_key")) |>
     dplyr::mutate(
       n = dplyr::coalesce(.data$n, 0L),
-      total = dplyr::coalesce(.data$patient_days, 0L)) |>
+      # A department standing in the counts but not in the risk time has no
+      # form and counts over 0 patient-days, as in the incidence grid; a
+      # joined department whose stays recorded no days keeps its total
+      # missing, which says unknown days, not none (§13.2).
+      total = dplyr::if_else(
+        is.na(.data$.has_days), 0L, .data$patient_days),
+      .has_days = NULL) |>
     dplyr::select(!"patient_days")
 
   block <- function(category) {
