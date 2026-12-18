@@ -93,7 +93,11 @@ calculate_reference_data <- function(x, use_cache = TRUE) {
     x,
     group_cols = "enrollment_department_key",
     use_cache = use_cache)$patient_days
-  pd_q <- pd_dept |>
+  # A department whose stays record no patient days carries a missing
+  # total: it enters neither the quartiles nor the pooled mean, standing
+  # out of them rather than coalescing to 0 (§13.2).
+  pd_kept <- pd_dept[!is.na(pd_dept)]
+  pd_q <- pd_kept |>
     stats::quantile(probs = quartile_probs) |>
     as.integer()
 
@@ -192,15 +196,18 @@ calculate_reference_data <- function(x, use_cache = TRUE) {
         q3 = enr_q[3]),
       n_patient_days = tibble::tibble(
         total = pd,
-        pooled_mean = pd_dept |>
-          mean() |>
-          round() |>
-          as.integer(),
+        pooled_mean = if (length(pd_kept) > 0L)
+          pd_kept |>
+            mean() |>
+            round() |>
+            as.integer()
+        else
+          NA_integer_,
         q1 = pd_q[1],
         q2 = pd_q[2],
         q3 = pd_q[3],
         quartile_departments = sum(
-          pd_dept >= quartile_minimum_denominator[["days"]])),
+          pd_kept >= quartile_minimum_denominator[["days"]])),
       n_surgical_departments = nrow(surgery_counts_by_dept),
       n_surgical_patients = tibble::tibble(
         total = surgery_counts$n_patients_operated,
@@ -436,11 +443,12 @@ calculate_department_data <- function(x, use_cache = TRUE) {
   # Kish's effective number of the department's patients over their
   # patient-days, which a backfilled 0 of the antibiotic table's rows
   # takes as the dataset's own 0 does (§13.1.3, API design §13.1.4
-  # item 3); the benchmark reads it from the metadata. No patient-day
-  # leaves no number to estimate.
-  kish_effective_patients <- if (rt$patient_days > 0)
-    .kish_effective_number(get_risk_time(
-      x, group_cols = "patient_key", use_cache = use_cache)$patient_days)
+  # item 3); the benchmark reads it from the metadata. Without a known
+  # patient-day total, whether recorded or left blank, there is no number
+  # to estimate.
+  kish_effective_patients <- if (!is.na(rt$patient_days) && rt$patient_days > 0)
+    .kish_effective_number(.known_day_totals(get_risk_time(
+      x, group_cols = "patient_key", use_cache = use_cache)$patient_days))
   else
     NA_real_
 

@@ -8,12 +8,6 @@
 #' the filters here re-apply the configuration post-hoc (e.g. on a
 #' narrower birth-weight range than the original import request).
 #'
-#' Before phase-c-audit the function took individual filter parameters
-#' (`birth_weight_from`, `gestational_age_from`, `countries`, `units`,
-#' `keep_non_core_patients`). Pre-alpha: the old signature was removed
-#' outright, no deprecation shim. See
-#' `tasks/neoipcr-schema-arc/phase-c-audit.md` C3.
-#'
 #' @param x A `neoipcr_ds` object.
 #' @param dataset_options A `dhis2_dataset_options` object. Consulted
 #'   for `surveillance_end_from/to`, `birth_weight_from/to`,
@@ -56,6 +50,16 @@ filter_dataset <- function(x, dataset_options, remove_orphans = TRUE)
   if(remove_orphans)
     x <- x |>
     apply_postfilter()
+
+  # A reader caches the figure it computes on the dataset's `$.cache`
+  # environment, keyed on the figure requested and its grouping, never on the
+  # dataset's rows. The narrowing above replaced the tibbles but left that
+  # environment untouched, and the result still shares it with the caller's
+  # dataset, so a later read with `use_cache = TRUE` can answer with the figure
+  # computed before the narrowing. A fresh environment makes the narrowed
+  # dataset recompute over its narrowed rows. `clean_cache()` is not used here:
+  # it empties the shared environment, which is also the caller's.
+  x <- new_cache(x)
 
   return(x)
 }
@@ -257,7 +261,7 @@ filter_countries <- function(
 #' removed parent, no metadata row whose hierarchy-key has no surviving
 #' descendant.
 #'
-#' Structure (post phase-c-audit):
+#' Structure:
 #'
 #' 1. **One-time prefilter** — neoipcr-specific enrollment invariants
 #'    (an enrollment only counts if it has an admission form with data,
