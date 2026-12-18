@@ -73,21 +73,25 @@ get_birthweight_figure_data <- function(x, reference = FALSE) {
         density_val <- trimmed$y * (bw_density$x[2] - bw_density$x[1])
       }
     } else {
-      # Where every record holds the same value, the default bandwidth falls
-      # back to 0.9 times that value times n^-0.2, hundreds of grams here,
-      # and the curve flattens far below its bar. As the reference branch
-      # takes one bin's width where its records fall into one bin, the
-      # department takes 50 g over a single distinct value.
+      # Two ways the fallback rule misplaces the curve beside the bars: over
+      # a single distinct value it widens to 0.9 times that value times
+      # n^-0.2, hundreds of grams here, and the curve flattens far below its
+      # bar; over near-equal values it narrows to well under a gram, and a
+      # Gaussian that fine stands tens of times above the bar it smooths. As
+      # the reference branch keeps its width at one bin's floor, the
+      # department takes one bin's width over a single distinct value and
+      # never less than 50 g elsewhere.
       bw_density <- birth_weight |>
         stats::density(
-          bw = if (length(unique(birth_weight)) == 1L) 50 else "nrd0",
+          bw = if (length(unique(birth_weight)) == 1L) 50
+               else max(stats::bw.nrd0(birth_weight), 50),
           from = bw_scale_min, to = bw_scale_max)
       density_bw <- bw_density$x
-      # The mass on its grid point, as on the reference side. The Gaussian
-      # kernel reaches several bandwidths past the records, beyond the
-      # axis's clearance of 50 to 100 g, so the axis holds only part of the
-      # kernel mass: the stored values sum to the mass their grid points
-      # cover, below one, and the curve stands beside the reference's at
+      # The mass on its grid point, as on the reference side. The kept width
+      # is never below the axis's grid step, so the midpoint-rule values sum
+      # to the mass their grid points cover; the axis clears the records by
+      # 50 to 100 g and the kernel spreads past that clearance, so that mass
+      # stays below one and the curve stands beside the reference's at
       # its true height.
       density_val <- bw_density$y * (bw_density$x[2] - bw_density$x[1])
     }
@@ -219,18 +223,21 @@ get_gestational_age_figure_data <- function(x, reference = FALSE) {
         density_val <- trimmed$y * (ga_density$x[2] - ga_density$x[1])
       }
     } else {
-      # The single-value guard of the birth-weight twin: 7 days over a single
-      # distinct gestational age, where the default fallback would spread the
-      # curve over months.
+      # The guards of the birth-weight twin: 7 days over a single distinct
+      # gestational age, where the fallback would spread the curve over
+      # months, and never less than a week else, where it would stand the
+      # curve above the bars of a run of near-equal days.
       ga_density <- total_gestation_days |>
         stats::density(
-          bw = if (length(unique(total_gestation_days)) == 1L) 7 else "nrd0",
+          bw = if (length(unique(total_gestation_days)) == 1L) 7
+               else max(stats::bw.nrd0(total_gestation_days), 7),
           from = ga_scale_min, to = ga_scale_max)
       density_ga <- ga_density$x
       # The mass on its grid point, as in the reference branch and the
-      # birth-weight twin: the kernel reaches several bandwidths past the
-      # records, beyond the axis's clearance of 7 to 14 days, so the values
-      # sum to the mass their grid points cover, below one.
+      # birth-weight twin: the kept width is never below the axis's grid
+      # step, so the values sum to the mass their grid points cover, and
+      # the axis clears the records by 7 to 14 days and the kernel spreads
+      # past that clearance, so that mass stays below one.
       density_val <- ga_density$y * (ga_density$x[2] - ga_density$x[1])
     }
   }

@@ -115,10 +115,66 @@ test_that("the reference axis runs from the outermost bin edges; the department 
   expect_equal(ga_ref$scale$min, 175L)
   expect_equal(ga_ref$scale$max, 259L)
 
-  # The department's own axis is unchanged: quartile-derived, not bin edges.
+  # A department's axis takes its record extremes and rounds outward to the
+  # 50 g grid — the last multiple at least 50 g below the lowest and the
+  # first more than 50 g above the highest.
+  # These records run 800 to 2500 g; the reference side is pinned above.
   bw_dept <- neoipcr:::get_birthweight_figure_data(calc_ds)
   expect_equal(bw_dept$scale$min, 750L)
   expect_equal(bw_dept$scale$max, 2600L)
+})
+
+test_that("the department's axis anchors on the grid, not on its records' extremes", {
+  # Records at 810 and 2517 g sit between the grid multiples, so an axis
+  # anchored to the exact extremes (810 - 50, 2517 + 100) gives 760 and 2617
+  # where the rule of rounding outward to the grid gives 750 and 2600.
+  off_grid <- make_fig_trim_ds(c(810L, 810L, 2517L, 2517L))
+  bw_dept <- neoipcr:::get_birthweight_figure_data(off_grid)
+  expect_equal(bw_dept$scale$min, 750L)
+  expect_equal(bw_dept$scale$max, 2600L)
+
+  # The gestational-age twin: 180 and 250 days lie inside their weeks, so an
+  # exact-extremes anchor gives 173 and 264 where the grid rule gives 168
+  # and 259.
+  ga_dept <- neoipcr:::get_gestational_age_figure_data(
+    make_fig_trim_ds(c(810L, 810L, 2517L, 2517L),
+                     ga = c(180L, 180L, 250L, 250L)))
+  expect_equal(ga_dept$scale$min, 168L)
+  expect_equal(ga_dept$scale$max, 259L)
+})
+
+test_that("a department's near-equal records keep the curve within the bars' height", {
+  # Nine records at 1000 g and one at 1001 g: the fallback rule takes its
+  # width from the spread, here well under a gram, and a Gaussian that fine
+  # stands tens of times above the bar it smooths. One bin's width as floor,
+  # as on the reference side, holds the curve within its records' height:
+  # the conversion of §13.11.1 turns the stored values back into counts per
+  # bin, and no bin's curve may exceed the figure's own record count.
+  tight <- make_fig_trim_ds(c(rep(1000L, 9), 1001L), dept = rep(1L, 10L))
+  dep <- neoipcr:::get_birthweight_figure_data(tight)
+  step <- dep$density$birth_weight[2] - dep$density$birth_weight[1]
+  expect_lte(max(dep$density$density / step * 50 * dep$location_parameters$n), 10)
+  expect_lte(sum(dep$density$density), 1.001)
+
+  # A tight middle half beside one distant record widens the axis without
+  # widening the fallback's rule: there the stored values, each a mass
+  # overstated by the grid's coarseness against the width, summed to several
+  # ones. The floored width resolves on this axis, so the values stay within
+  # the kernel mass the axis holds.
+  tight_out <- make_fig_trim_ds(c(1000L, 1000L, 1000L, 1001L, 1001L, 3500L),
+                                dept = rep(1L, 6L))
+  out_dep <- neoipcr:::get_birthweight_figure_data(tight_out)
+  expect_lte(sum(out_dep$density$density), 1.001)
+
+  # The gestational-age twin: nine records at 180 days and one at 181.
+  ga_dep <- neoipcr:::get_gestational_age_figure_data(
+    make_fig_trim_ds(rep(800L, 10L), dept = rep(1L, 10L),
+                     ga = c(rep(180L, 9), 181L)))
+  ga_step <- ga_dep$density$gestational_age[2] -
+    ga_dep$density$gestational_age[1]
+  expect_lte(max(ga_dep$density$density / ga_step * 7 *
+                   ga_dep$location_parameters$n), 10)
+  expect_lte(sum(ga_dep$density$density), 1.001)
 })
 
 test_that("the reference curve is computed from binned values; the department stays exact", {

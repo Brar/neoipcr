@@ -2522,7 +2522,10 @@ week, since the curve gives back each bin's count and a mark in the bin of a lon
 
 A department's bars, which give each value to within 50 g or 1 week, print in its Partner Report wherever its figure
 prints, beside the reference's curve and box plot; the reference prints no bars, and a reference dataset stores no
-counts per bin. The reference's density curve is computed from birth weights rounded to their 50 g bin and gestational
+counts per bin. A department's own curve is computed from its exact values with a bandwidth of at least 1 bin's
+width, since the fallback rule reads a run of near-equal records as no spread at all and gives them a curve narrower
+than the grid and many times the height of their bars. The reference's density curve is computed from birth weights
+rounded to their 50 g bin and gestational
 ages in completed weeks, with a bandwidth of at least 1 bin, since a curve from exact values peaks at a lone infant's
 exact value. It is stored and drawn only between the 2 points nearest its ends beyond which each tail holds patient
 records of at least 3 departments, none more than half and those beyond the 2 largest together at least 10% of the
@@ -2530,9 +2533,12 @@ largest one's part (§13.10.4), and not at all where no such span remains, since
 department's patients with the reference's by eye, which individual extremes do not help. That rule concerns the
 tails alone: inside the drawn span, a run of bins can hold the infants of only 1 or 2 departments, and least squares
 gives back a curve's counts per bin there, a lone infant's count of 1 among them, which the edition accepts
-(§13.11.2). Both curves stand on the scale of mass per grid point: each value is the estimate's density times the grid
-step, the difference of two adjacent stored `x`, so the values of either curve sum to the mass of the interval they
-cover, below 1. A report drawing either curve beside a department's bars of counts per bin turns a stored value into a
+(§13.11.2). The kept values of the reference curve likewise sum to the kernel mass of the kept span: that sum is a
+smoothed function of all the records, and each tail beyond the kept span passes the department test (§13.10.4), so
+the sum discloses nothing the test withholds. Both curves stand on the scale of mass per grid point: each value is
+the estimate's density times the grid step, the difference of two adjacent stored `x`, so the values of either curve
+sum to the mass of the interval they cover, below 1. A report drawing either curve beside a department's bars of
+counts per bin turns a stored value into a
 count per bin by the department's records, the bars' count, times the bin width times the value, divided by the grid
 step, which sets the curve at its true height. The reference's axis runs from the edges of its outermost bins, not from
 its exact extremes, which would place the lightest or the heaviest infant within half a bin, so that no figure singles
