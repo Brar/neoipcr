@@ -83,7 +83,7 @@ under \code{reconcile = FALSE}, or without patients.
 \code{\link[=reconciliation_details]{reconciliation_details()}} lists the records themselves.
 
 Its \code{ssiAttribution} slot stores the wide read's attribution: one row
-per completed, dated SSI attributed to a procedure the dataset keeps,
+per completed, dated SSI attributed to a procedure,
 the SSIs recorded on a readmission outside the surveillance period among
 them, so an SSI counts with the procedure it is attributed to even where
 its form left the dataset with its stay (§13.10.1). The row holds the
@@ -98,8 +98,17 @@ untested: \code{flagged_rule_ids} lists the rules that judged the form — 19 an
 49 of the wide pass, 20, 41, 42, 55, and 61 of a run of its own, and, for a
 carried form, the narrow pass's own errors on it — and a flagged row counts
 in no figure, like a flagged infection everywhere else; \code{from_other_period}
-stands where the form's own stay is no stay of the period. A row stands where
-the dataset keeps its attributed procedure and its patient, and where its own
+stands where the form's own stay is no stay of the period, and
+\code{attributed_outside_period} where the form is an event of this period but the
+wide read attributed the SSI to a procedure of an earlier period this dataset
+does not hold and that procedure's own stay survives the validation pass; such
+a row stands so this period's event-based readers leave that SSI's own event
+out, the procedure's period counting it once as a carried row (§13.1.5). An
+SSI the wide read attributed to an earlier-period procedure whose stay would
+not stand as a stay of the period is left unflagged and counts with its own
+stay. A row stands where the dataset keeps its attributed
+procedure and its patient (an \code{attributed_outside_period} row holds its own
+event in place of a procedure it does not), and where its own
 stay — a stay of the period, or, for a carried row, the stay it rode in on —
 survives the validation pass, so an SSI on a stay the pass or the eligibility
 filter removes counts in no period. The slot is 0×0 when the

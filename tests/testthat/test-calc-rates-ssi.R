@@ -381,3 +381,79 @@ test_that(".ssi_leaving_procedures removes a present-at-surgery procedure only t
     neoipcr:::.ssi_leaving_procedures(ds, neoipcr:::.ssi_attribution_source(ds)),
     1L)
 })
+
+test_that("the SSI numerator attributes over what a dataset without the stored attribution holds", {
+  # A persisted dataset predating the slot is attributed as it always was,
+  # on what it holds.
+  # NEOIPC-PERMANENT(dataset-format): the fallback it pins is the reader
+  # `.ssi_attribution_source()` in R/ssi-attribution.R.
+  ds <- attrib_ds(procedures = list(attrib_procedure(day = 10L)),
+                  ssis = list(attrib_ssi(day = 15L)))
+  expect_null(ds$ssiAttribution)
+
+  num <- neoipcr:::.ssi_numerator_cells(ds)
+  expect_identical(nrow(num), 1L)
+})
+
+test_that("the SSI numerator counts the stored attribution's rows the events do not carry", {
+  # The SSI stands on a stay outside the dataset: only the slot row names it,
+  # attributed to the one procedure the dataset holds. The stored shared verdict
+  # comes with the row, as the import writes it.
+  ds <- attrib_ds(procedures = list(attrib_procedure(day = 10L)))
+  ds$ssiAttribution <- attrib_slot_row(event_key = 2L, day = 15L,
+                                       attributed_key = 1L) |>
+    dplyr::mutate(
+      shared_group = factor("inguinal_umbilical_hernia_repair",
+                            levels = .procedure_group_levels))
+
+  num <- neoipcr:::.ssi_numerator_cells(ds)
+  expect_identical(nrow(num), 1L)
+  expect_identical(unname(num$department_key), 1L)
+  expect_identical(as.character(num$shared_group),
+                   "inguinal_umbilical_hernia_repair")
+})
+
+test_that("the SSI numerator reads the stored shared verdict, not a recompute over what the dataset holds", {
+  # The slot stores the shared group, stratum, and remainder the import computed
+  # over the wide read (§13.10.1). A same-date candidate that stood on a stay the
+  # period dropped is absent from the dataset's procedures, so recomputing
+  # .ssi_shared_levels() over those procedures reads the dropped candidate's group
+  # as NA and lets the SSI fall to the overall row alone. Reading the stored
+  # verdict keeps it in the group the import placed it in. The stored
+  # `same_date_keys` are candidate identifiers the reader does not re-resolve
+  # against the narrowed data; the key 99 names a procedure the dataset does not
+  # hold.
+  ds <- attrib_ds(procedures = list(attrib_procedure(day = 10L)))
+  ds$ssiAttribution <- attrib_slot_row(
+      event_key = 2L, day = 15L, attributed_key = 1L) |>
+    dplyr::mutate(
+      same_date_keys = list(as.integer(c(1L, 99L))),
+      shared_group = factor("inguinal_umbilical_hernia_repair",
+                            levels = .procedure_group_levels),
+      shared_stratum = factor("clean", levels = .ssi_stratum_levels),
+      all_in_remainder = FALSE)
+
+  num <- neoipcr:::.ssi_numerator_cells(ds)
+  # The recomputed group for the key 99 candidate is NA; the stored verdict is the
+  # group. Reading NA here would place the SSI in no group row.
+  expect_identical(as.character(num$shared_group),
+                   "inguinal_umbilical_hernia_repair")
+  expect_identical(as.character(num$shared_stratum), "clean")
+})
+
+test_that("the SSI numerator leaves out the stored attribution's ineligible and flagged rows", {
+  ds <- attrib_ds(procedures = list(attrib_procedure(day = 10L)))
+  ds$ssiAttribution <- dplyr::bind_rows(
+    # Voided, so ineligible: attributed but out of the rate.
+    attrib_slot_row(event_key = 2L, day = 15L, attributed_key = 1L,
+                    eligible = FALSE, voided = TRUE),
+    # A repeat the import's pass flagged: out of the tables and the rate.
+    attrib_slot_row(event_key = 3L, day = 40L, attributed_key = 1L,
+                    flagged = 49L),
+    # The plain row beside them: the two above leave this single one.
+    attrib_slot_row(event_key = 4L, day = 20L, attributed_key = 1L))
+
+  num <- neoipcr:::.ssi_numerator_cells(ds)
+  expect_identical(nrow(num), 1L)
+  expect_identical(num$event_key[[1L]], 4L)
+})

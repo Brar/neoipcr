@@ -1998,9 +1998,15 @@ rate_definition_columns <- c(
 
 # Warn once where the findings of `x` hold codes the bundled
 # infectious-agent list lacks, which the infectious-agent tables count in
-# their Totals only.
+# their Totals only. The stored attribution's carried findings name codes
+# the tables count the same way (`.counted_infectious_agent_findings()`), so
+# this reads them too; a carried code the list lacks warns like an in-period
+# one.
 .warn_unknown_infectious_agent_codes <- function(x) {
-  codes <- as.integer(x$infectiousAgentFindings$pathogen_key)
+  carry <- .ssi_carried_findings(x)
+  codes <- as.integer(c(
+    x$infectiousAgentFindings$pathogen_key,
+    if (!is.null(carry) && nrow(carry)) carry$pathogen_key))
   codes <- sort(unique(codes[
     !is.na(codes) &
       !codes %in% internal_infectious_agent_classification$input_id]))

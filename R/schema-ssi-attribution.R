@@ -1,5 +1,7 @@
 #' @include schema-cols-shared.R
 #' @include schema-validation.R
+#' @include calc-procedure-categories.R
+#' @include calc-rates.R
 NULL
 
 # Schema declarations for the stored SSI attribution slot of a dataset:

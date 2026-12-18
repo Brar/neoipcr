@@ -473,11 +473,9 @@ apply_postfilter <- function(x)
   if ("attributed_key" %in% names(x$ssiAttribution) &&
       "event_key" %in% names(x$events) &&
       "patient_key" %in% names(x$patients)) {
-    # The absent `attributed_outside_period` is a dataset persisted before the
-    # column; see NEOIPC-PERMANENT(dataset-format) on
-    # `.ssi_attributed_outside_keys()`.
-    outside <- if ("attributed_outside_period" %in% names(x$ssiAttribution))
-      x$ssiAttribution$attributed_outside_period else FALSE
+    # The schema declares `attributed_outside_period` on the slot, so a slot the
+    # gate above admits carries it.
+    outside <- x$ssiAttribution$attributed_outside_period
     x$ssiAttribution <- x$ssiAttribution |>
       dplyr::filter(
         .data$attributed_key %in% x$events$event_key | .env$outside,

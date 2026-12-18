@@ -250,9 +250,13 @@ get_cumulative_incidence <- function(x, windows, event_types)
     # A carried SSI left with its readmission stay and lives only in the stored
     # attribution (§13.1.5): it rides the row of the procedure it was
     # attributed to, so it marks that stay's admission infected like an
-    # infection recorded within it. An SSI the import attributed to a procedure
-    # of another period is left out here, so two consecutive imports do not
-    # count it twice.
+    # infection recorded within it. `.ssi_carry_events()` keeps that procedure's
+    # `occurredAt` as the carried row's date, so the window filter below counts a
+    # carried SSI in the window holding its operation, which is how an SSI is
+    # placed; dating it by its own onset would drop it from every window that
+    # ends with the procedure's period, the onset lying outside that period by
+    # definition. An SSI the import attributed to a procedure of another period
+    # is left out here, so two consecutive imports do not count it twice.
     infected <- infected |>
       dplyr::filter(!(.data$event_key %in% .ssi_attributed_outside_keys(x)))
     carry <- .ssi_carry_events(x)
@@ -1772,8 +1776,7 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
 .ssi_unpaired_death_procedure_keys <- function(x, death_paired) {
   death_date <- .patient_earliest_death_dates(x)
   slot <- x$ssiAttribution
-  if (!is.null(slot) && ncol(slot) > 0L &&
-      "patient_death_date" %in% names(slot)) {
+  if (!is.null(slot) && ncol(slot) > 0L) {
     stored <- slot |>
       dplyr::filter(!is.na(.data$patient_death_date)) |>
       dplyr::mutate(.keep = "none", patient_key = .data$patient_key,

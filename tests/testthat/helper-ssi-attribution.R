@@ -97,9 +97,12 @@ attrib_ds <- function(procedures = list(), ssis = list(), death = NULL,
 }
 
 # One row of the stored SSI attribution slot, for a dataset assembled by hand.
-# It carries the attribution columns the import writes, not the wide read's
-# shared verdict or the patient's stored death date: a test attaches those four
-# columns itself when it means to exercise the stored placement. The slot is
+# It carries every column the stored slot has, the shared verdict (group,
+# stratum, remainder) and the patient's stored death date included, as a stored
+# row written by the import does. Each defaults to the value a row that names no
+# placement holds — the shared verdict `NA`, the death date `NA`, and the
+# attributed-outside flag `FALSE` — and a test overrides one when it means to
+# exercise that stored placement. The slot is
 # part of the persisted dataset format,
 # so a test may build it as an input the way it builds any other stored
 # member. `day` and `attributed_day` are the SSI's and the attributed
@@ -151,8 +154,13 @@ attrib_slot_row <- function(event_key, day, attributed_key,
     voided_by_key = NA_integer_,
     eligible = eligible,
     attributed_is_death_procedure = FALSE,
+    patient_death_date = as.Date(NA),
+    shared_group = factor(NA_character_, levels = .procedure_group_levels),
+    shared_stratum = factor(NA_character_, levels = .ssi_stratum_levels),
+    all_in_remainder = FALSE,
     flagged_rule_ids = list(as.integer(flagged)),
-    from_other_period = from_other_period)
+    from_other_period = from_other_period,
+    attributed_outside_period = FALSE)
 }
 
 # A full-tier dataset the cells build, so that only a lowered import option can

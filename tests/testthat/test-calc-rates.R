@@ -634,10 +634,11 @@ test_that("the cumulative incidence counts a stored carried SSI on its attribute
   expect_equal(result$n_infected_patients, 1L)
 })
 
-test_that("the cumulative incidence leaves a carried SSI out of a window the attributed procedure falls outside", {
-  # The attributed procedure is on 2024-01-11; a window that ends before it
-  # holds neither the procedure's admission's infection. A carried SSI counts
-  # only where its attributed procedure stands, exactly like the procedure.
+test_that("the cumulative incidence leaves a carried SSI out of a window ending before its attributed procedure", {
+  # The attributed procedure's event is on 2024-01-11; a window ending 01-05 is
+  # before it, so it holds no infection from the carried SSI, which counts where
+  # its attributed procedure stands. The next test pins that the carried row is
+  # dated by that procedure and not by its own onset.
   ds <- attrib_ds(procedures = list(attrib_procedure(day = 10L)))
   ds$ssiAttribution <- attrib_slot_row(event_key = 2L, day = 15L,
                                        attributed_key = 1L)
@@ -646,6 +647,22 @@ test_that("the cumulative incidence leaves a carried SSI out of a window the att
     start = as.Date("2024-01-01"), end = as.Date("2024-01-05"))
   result <- neoipcr:::get_cumulative_incidence(ds, windows, event_types = "ssi")
   expect_equal(result$n_infected_enrollments, 0L)
+})
+
+test_that("the cumulative incidence dates a carried SSI at its attributed procedure, not its own onset", {
+  # The attributed procedure's event is on 2024-01-11 (day 10) and the SSI's own
+  # onset on 2024-01-16 (day 15). A window ending 01-12 holds the operation but
+  # not the onset, so the carried SSI counts there only because
+  # `.ssi_carry_events()` dates it at its attributed procedure; dated at its own
+  # onset it would fall outside the window and the count would be 0.
+  ds <- attrib_ds(procedures = list(attrib_procedure(day = 10L)))
+  ds$ssiAttribution <- attrib_slot_row(event_key = 2L, day = 15L,
+                                       attributed_key = 1L)
+  windows <- tibble::tibble(
+    department_key = 1L, window = "To 12 January",
+    start = as.Date("2024-01-01"), end = as.Date("2024-01-12"))
+  result <- neoipcr:::get_cumulative_incidence(ds, windows, event_types = "ssi")
+  expect_equal(result$n_infected_enrollments, 1L)
 })
 
 test_that("the secondary-BSI answers and the infectious-agent reading follow the stored attribution", {

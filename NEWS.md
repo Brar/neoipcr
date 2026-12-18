@@ -16,9 +16,14 @@ section above it for the next changes.
 
 * `import_dhis2()` now stores the wide read's SSI attribution as the dataset
   member `ssiAttribution`: one row per completed, dated SSI attributed to a
-  procedure the dataset keeps, the SSIs recorded on a readmission outside the
-  surveillance period among them, so an SSI counts with the procedure it is
-  attributed to even where its form left the dataset with its stay (§13.10.1).
+  procedure, the SSIs recorded on a readmission outside the surveillance period
+  among them, so an SSI counts with the procedure it is attributed to even where
+  its form left the dataset with its stay (§13.10.1). Conversely, an SSI whose
+  form stands on a stay of the period but which the wide read attributes to a
+  procedure of an earlier period is attributed to that procedure and left out of
+  its own period's event-based figures, so a period's SSI infection counts,
+  secondary-BSI rates, cumulative incidences, detection rates, and
+  infectious-agent tables can fall below what they were before this change.
   A row holds the attribution, the SSI form's fields the figures read, and the
   flags of the infectious agents its findings named, beside their codes and the
   slot side each stood in; no susceptibility result is stored, so a carried
@@ -28,7 +33,11 @@ section above it for the next changes.
   19 and 49 of the wide pass, its error rules 20, 41, 42, 55, and 61, and, for a
   carried form, the narrow pass's own errors on it — counts in no figure, and
   `from_other_period` marks the rows whose own form stands on a stay the period
-  dropped. A carried row counts only where the stay its form stands on would
+   dropped, and `attributed_outside_period` those whose own form is a period event
+   but whose attributed procedure stands in an earlier period the dataset does not
+   hold and on a stay of that period that survives the pass; an SSI attributed to a
+   procedure on a stay that would not survive counts with its own stay instead. A
+   carried row counts only where the stay its form stands on would
   itself survive that pass, the eligibility filter and the orphan removal
   included, so an SSI on a stay the surveillance does not admit — an admission
   past the day-of-life window, for one — counts in no period. Every SSI figure —

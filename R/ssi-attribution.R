@@ -334,6 +334,23 @@
   )
 }
 
+# The SSI slot's flagged rules: the wide findings, the SSI-form error rules of the
+# full validation `v_ssi`, and the carry gate's findings on carried forms,
+# deduplicated. `v_ssi` is filtered to the SSI-form error rules because its other
+# findings flagged the patient and removed the record entirely, so only the form's
+# own rules belong on a surviving row. The wide findings and the carry flags need no
+# such filter: the slot keys flags onto its rows by `event_key`, so a finding on any
+# other event — rule 49 walks a patient's infections, so it reaches non-SSI keys
+# too — matches no row and drops out.
+.ssi_slot_flags <- function(wide_ssi_flags, v_ssi, carry_flags) {
+  dplyr::bind_rows(
+    wide_ssi_flags[, c("event_key", "rule_id")],
+    v_ssi[v_ssi$rule_id %in% .ssi_attribution_error_rules,
+           c("event_key", "rule_id")],
+    carry_flags) |>
+    dplyr::distinct()
+}
+
 # The stored SSI attribution slot: the wide read's attribution of every
 # completed, dated SSI the dataset's kept procedures take, the SSIs recorded
 # on a stay outside the period among them. The import's wide read attributes
@@ -347,8 +364,10 @@
 # `.ssi_attribution_slot()` takes the wide copy, the attribution the wide
 # read yields, the period's events as the pass judged them, the dataset as the
 # pass leaves it, the event keys the carried stays' pass kept
-# (`carry_surviving`, `.ssi_carry_survival()`), and the flags that pass raises
-# on the carried forms (`carry_flags`), and returns the slot. Beside the
+# (`carry_surviving`, `.ssi_carry_survival()`), the flags that pass raises on the
+# carried forms (`carry_flags`), and the event keys the same per-stay pass kept
+# for the outside procedures an in-period SSI is attributed to
+# (`outside_attrib_surviving`), and returns the slot. Beside the
 # attribution's own columns it attaches the SSI form's fields the figures read
 # (`infection_type` is already in the attribution; the three `organisms_*`
 # depths, `infection_present`, and `sec_bsi` join from the SSI form), the named-
@@ -371,16 +390,11 @@
 # neither the procedure nor a stay to group it by.
 .ssi_attribution_slot <- function(wide, attribution, period_event_keys,
                                   final, wide_ssi_flags, v_ssi, carry_surviving,
-                                  carry_flags) {
+                                  carry_flags, outside_attrib_surviving) {
   named <- .findings_naming_infectious_agent(wide$infectiousAgentFindings)
   own_agent_keys <- named$event_key[named$secondary_bsi %in% FALSE]
   sec_agent_keys <- named$event_key[named$secondary_bsi %in% TRUE]
-  flagged <- dplyr::bind_rows(
-    wide_ssi_flags[, c("event_key", "rule_id")],
-    v_ssi[v_ssi$rule_id %in% .ssi_attribution_error_rules,
-           c("event_key", "rule_id")],
-    carry_flags) |>
-    dplyr::distinct()
+  flagged <- .ssi_slot_flags(wide_ssi_flags, v_ssi, carry_flags)
 
   ssi_items <- intersect(
     c("infection_present", "sec_bsi", "organisms_superf", "organisms_deep",
@@ -417,11 +431,16 @@
   # carried row. `period_event_keys` is the window's own events, so a procedure
   # the pass removed but the window held is not outside — that SSI has no
   # eligible procedure and counts with its own stay, as the absent key leaves
-  # the flag false.
+  # the flag false. The flag stands only where the attributed procedure's stay
+  # survives the pass a carried stay answers for (`outside_attrib_surviving`,
+  # `.ssi_carry_survival()`): attribution to a procedure that would not stand as
+  # a stay of the period is no reason to leave the SSI out, so it counts with its
+  # own stay, the mirror of a carried SSI on an ineligible stay.
   rows$attributed_outside_period <-
     !rows$from_other_period &
     !is.na(rows$attributed_key) &
-    !(rows$attributed_key %in% period_event_keys)
+    !(rows$attributed_key %in% period_event_keys) &
+    rows$attributed_key %in% outside_attrib_surviving
 
   rows <- rows |>
     dplyr::filter(
@@ -484,16 +503,11 @@
 # hold counts with that procedure's stay, not its own (§13.1.5), so the
 # importing period's event-based readers leave its own event out; the period
 # holding the procedure counts it as a carried row, and the two consecutive
-# period imports together count it once. A dataset stored before this verdict
-# has no such column and leaves every event in, as before; so does one stored
-# without a slot at all.
-# NEOIPC-PERMANENT(dataset-format): the absent column is a dataset persisted
-# before this verdict, the same case the token on `.ssi_attribution_source()`
-# names; remove the branch and such a dataset errors on the missing column.
+# period imports together count it once. A dataset the pass did not run stores
+# no rows, and one stored without a slot stores none at all; both give none.
 .ssi_attributed_outside_keys <- function(x) {
   slot <- x$ssiAttribution
-  if (is.null(slot) || ncol(slot) == 0L ||
-      !("attributed_outside_period" %in% names(slot)))
+  if (is.null(slot) || ncol(slot) == 0L)
     return(integer(0))
   as.integer(
     slot$event_key[
@@ -523,10 +537,9 @@
   # figures) would otherwise count its own event in both periods, and
   # `.ssi_attributed_outside_keys()` leaves those out. A recomputed attribution
   # sees no other period and never marks the flag.
-  # A dataset persisted before this verdict has no `attributed_outside_period`
-  # column and so no such row; see NEOIPC-PERMANENT(dataset-format) on
-  # `.ssi_attributed_outside_keys()`.
-  if (nrow(rows) && "attributed_outside_period" %in% names(rows))
+  # The stored slot's rows carry `attributed_outside_period`; a recomputed
+  # attribution returned above and marks no flag.
+  if (nrow(rows))
     rows <- rows[!rows$attributed_outside_period, ]
   rows
 }
