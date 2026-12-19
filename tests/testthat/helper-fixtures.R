@@ -2136,10 +2136,9 @@ make_test_ds <- function(
       class(class_values) <- c("tbl_df", "tbl", "data.frame")
       base$editionClassValues <- class_values
     }
-    # As the import leaves it, the slot shadows the returned patients
-    # table with its own key standing whatever the table holds: only
-    # those columns, in the slot's own order. The guardian allows exactly
-    # this set.
+    # The slot shadows the returned patients table: only those columns,
+    # in the slot's own order, its own key standing whatever the table
+    # holds. The guardian allows exactly this set.
     keep <- intersect(names(base$editionClassValues),
                       c("patient_key", names(base$patients)))
     base$editionClassValues <- base$editionClassValues |>

@@ -31,6 +31,9 @@
 #'    the value their exception is taken on, class values only as the
 #'    returned patients table carries them, and the log without repaired
 #'    values or audit fields.
+#' 6. **SSI attribution columns** -- `ssiAttribution` must carry no column
+#'    its compiled schema lacks, since a carried row stands on no stay the
+#'    dataset holds and no other table's guard reaches it.
 #'
 #' Everything else (per-entity id / link / patient narrowing, factor
 #' levels, metadata-tibble nulling) is owned by the schemas + readers
@@ -118,6 +121,9 @@ assert_data_protection <- function(x, dataset_options)
   # is trimmed precisely because the trimmed-away columns are the ones
   # the public tables deliberately lose.
   .assert_recount_slots_trimmed(x)
+
+  # The stored SSI attribution's columns.
+  .assert_ssi_attribution_cols(x, dataset_options)
 
   x
 }
@@ -377,5 +383,37 @@ assert_serializable_dataset_options <- function(opts, allow_department_filter)
                  "trimmed-away values are what the trimming was written to ",
                  "remove. Fix the writer that emits them -- this guardian ",
                  "asserts, it does not scrub.")
+  ), .internal = TRUE)
+}
+
+#' Assert that the stored SSI attribution carries no column its schema lacks.
+#'
+#' A carried row of the slot stands on no stay the dataset holds: its form
+#' left with the readmission's stay, and only the attribution stays. A
+#' column the schema does not declare under the requested options — a
+#' patient attribute the pseudonymization tiers strip everywhere else —
+#' would therefore survive inside the dataset on no other table's guard. A
+#' dataset persisted before the slot carries no member, and one the
+#' validation pass did not run on carries 0×0 columns; both are shape, not
+#' rows, and pass.
+#'
+#' @noRd
+.assert_ssi_attribution_cols <- function(x, dataset_options)
+{
+  slot <- x$ssiAttribution
+  if (is.null(slot) || ncol(slot) == 0L)
+    return(invisible(NULL))
+
+  undeclared <- setdiff(
+    names(slot), schema_codes(ssiAttribution_cols, dataset_options))
+  if (length(undeclared) == 0L)
+    return(invisible(NULL))
+
+  rlang::abort(c(
+    "Data-protection violation: `ssiAttribution` carries undeclared column(s).",
+    "x" = paste(undeclared, collapse = ", "),
+    "i" = paste0("The slot stores what `finalize_to_schema()` selected ",
+                 "under the requested options; a column beyond its schema ",
+                 "was added to the rows and names no figure.")
   ), .internal = TRUE)
 }

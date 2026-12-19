@@ -11,20 +11,24 @@ calculate_reference_data(x, edition = NULL, use_cache = TRUE)
 
 \item{edition}{A named list of range options (\code{birth_weight_from},
 \code{birth_weight_to}, \code{gestational_age_from}, \code{gestational_age_to}), each a
-whole number given as an integer, a whole double, or a numeric string,
+whole number within R's integer range given as an integer, a whole double,
+or a numeric string, or
+\code{NULL} naming the side that stays unbounded,
 naming the birth-weight class or gestational-age range to
-report; \code{NULL} (the default) reports the whole import. A non-NULL \code{edition}
-runs the reference calculation over \code{x} narrowed to those bounds on a fresh
-cache and requires a whole-range import (one that carries no range bound of
-its own); a malformed \code{edition} or an already-bound import aborts with class
-\code{neoipcr_invalid_edition}. The narrowed run recounts the part's own
-\code{validationSummary} and \code{reconciliationSummary}, since what the whole-range
-import recorded of the patients the bounds drop says nothing about the
-part; an import missing the kept content its populated summary
-recounts from, or keeping it in a shape this version's import does
-not write, aborts with class
-\code{neoipcr_edition_needs_kept_slots} — import it again at the whole
-range. Every run, \code{edition} or none, aborts with class
+report; \code{NULL} (the default) reports the whole import. A malformed
+\code{edition} aborts with class \code{neoipcr_invalid_edition} whatever its bounds.
+An edition that bounds at least one side runs the reference calculation
+over \code{x} narrowed to those bounds on a fresh cache, states the
+whole-range import's effective analysis period, records beside it in
+\code{metadata$effective_analysis_period_is_whole_range_import} that this
+period is the whole-range import's — the result's stamped options, being
+the narrowed ones, cannot tell the edition's narrowing from one applied
+at the import, and a dataset without the record states its own span —
+and requires a
+whole-range import (one that carries no range bound of its own), so an
+already-bound import aborts with the same class; an edition that bounds
+nothing runs the plain calculation over \code{x} whatever bounds \code{x} carries.
+Every run, \code{edition} or none, aborts with class
 \code{neoipcr_unmet_import_options} when the patient table lacks \code{birth_weight}
 or \code{total_gestation_days}, which the reference calculation reads for every
 dataset it builds.}
@@ -41,22 +45,22 @@ of the dataset's: an exception list is replaced by the marker
 empty filter, which the import does not apply, leaves as \code{NULL} — so
 reference data names neither the records a list exempted nor the
 departments it was built from. \code{validationSummary} is the dataset's
-validation summary (see \code{\link[=import_dhis2]{import_dhis2()}}), or, where a non-NULL \code{edition}
-narrowed the import, that part's own recount of it (see \code{edition}); a
-dataset without it is refused. \code{reconciliationSummary} is the dataset's
-reconciliation summary (see \code{\link[=import_dhis2]{import_dhis2()}}), the part's recount under an
-\code{edition} likewise, \code{NULL} for a dataset written before the summary
+validation summary (see \code{\link[=import_dhis2]{import_dhis2()}}); a dataset without it is
+refused. \code{reconciliationSummary} is the dataset's reconciliation summary
+(see \code{\link[=import_dhis2]{import_dhis2()}}), \code{NULL} for a dataset written before the summary
 existed; a summary of another shape is refused. \code{withheld} is the dataset's
 index of the cells its report withholds — the rows, counts, figures, and
 numbers of patients it does not print — named by coordinate and never by
 value; a dataset as calculated carries it empty.
 }
 \details{
-The dataset must have been imported with \code{include_department},
-\code{include_patient}, and \code{include_enrollment} not \code{"no"} and with
+The dataset must have been imported with \code{include_department} and
+\code{include_enrollment} not \code{"no"}, with \code{include_patient = "full"}, and with
 \code{include_event = "full"} (see \code{\link[=dhis2_dataset_options]{dhis2_dataset_options()}}): the
 infectious-agent figures read the findings' \code{pathogen_key}, which the
-\code{"pseudo"} tier leaves out. Another dataset is refused with an error of
+\code{"pseudo"} tier leaves out, and the reference calculation reads the patient
+table's \code{birth_weight} and \code{total_gestation_days}, which only the \code{"full"}
+patient tier carries. Another dataset is refused with an error of
 class \code{neoipcr_unmet_import_options}.
 
 Where the findings hold codes the NeoIPC infectious-agent list lacks, a
