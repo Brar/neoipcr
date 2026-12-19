@@ -979,3 +979,109 @@ test_that("marking the overall cell twice leaves one set of cascade marks", {
     sum(agent_once$withheld$part == neoipcr:::.withheld_removed_row_part),
     label = "the second pass mints no duplicate removed-row marks")
 })
+
+# The cascade off the built-in minimum cell: the reference edition suppresses
+# its own overall row when the cell stands below the §13.10.4 minimum, and the
+# carriage of `calculate_reference_data()` runs every suppressed cell through
+# `withhold_cells()`. No hand mark is set here: this is the figures going with
+# the overall row the minimum itself withheld, which a hand-marked cell cannot
+# pin because there the suppression never ran.
+test_that("the minimum cell's withheld overall row takes the SSI figures with it", {
+  fixture <- function() make_ssi_min_ds(
+    code = rep("PAK.FC.AA", 5L), department = rep(1L, 5L),
+    ssi_cases = c(1L, 2L))
+  ref <- calculate_reference_data(fixture(), use_cache = FALSE)
+  # The edition that prints unsuppressed carries the same three tables: each
+  # SSI row the cascade blanks below holds a value there, so no blank in
+  # `ref` can rest on a cell the fixture left empty.
+  dep <- calculate_department_data(fixture(), use_cache = FALSE)
+  expect_identical(dep$n_infections$total[dep$n_infections$inf_type == "ssi"],
+                   2L)
+  dep_per_inf_type <- dep$infectious_agent_detection_rate_per_inf_type_table
+  expect_false(is.na(dep_per_inf_type$total[
+    as.character(dep_per_inf_type$inf) == "ssi"]))
+  dep_secondary <- dep$secondary_bsi_rate_table
+  expect_false(is.na(dep_secondary$total_n[
+    as.character(dep_secondary$event_type_key) == "ssi"]))
+  expect_false(is.na(dep_secondary$followup_n[
+    as.character(dep_secondary$event_type_key) == "ssi"]))
+
+  # The minimum withheld the overall row, and that mark set the cascade off:
+  expect_true(neoipcr:::withheld_is_withheld(
+    ref$withheld, "ssi_rate_table", keys = .ssi_overall_key))
+  # Under its own full key: the query above would likewise pass on an unkeyed
+  # whole-table mark, and the minimum withholds one row, not the table.
+  idx <- ref$withheld
+  expect_true(any(idx$table == "ssi_rate_table" &
+                    idx$key_column == "row_kind" &
+                    idx$key_value == "overall"))
+  cascade_targets <- list(
+    list(table = "infectious_agent_detection_rate_per_inf_type_table",
+         keys = c(inf = "ssi")),
+    list(table = "secondary_bsi_rate_table", keys = c(event_type_key = "ssi")),
+    list(table = "n_infections", keys = c(inf_type = "ssi")),
+    list(table = "n_infections", keys = c(inf_type = "overall")))
+  for (target in cascade_targets)
+    expect_true(
+      neoipcr:::withheld_is_withheld(ref$withheld, target$table,
+                                     keys = target$keys),
+      label = paste0("the index marks `", target$table,
+                     "` over the withheld overall row"))
+
+  # The figures the cascade covers stand blank in the stored dataset. Each
+  # table's row set is pinned before its kept rows are read, so no standing
+  # check below rests on an empty selection. The two editions print the
+  # standing figures their own way (the reference tables carry the quartile
+  # columns the dataset edition lacks), so they are read from the stored
+  # dataset itself, never across editions.
+  counts <- ref$n_infections
+  gone <- counts$inf_type %in% c("ssi", "overall")
+  expect_identical(as.character(counts$inf_type),
+                   c("overall", "bsi", "nec", "hap", "ssi"))
+  expect_true(all(is.na(unlist(counts[gone, setdiff(names(counts), "inf_type")]))))
+  expect_identical(counts$total[!gone], rep(0L, 3L))
+  expect_false(any(is.na(unlist(counts[!gone, setdiff(names(counts), "inf_type")]))))
+
+  per_inf_type <- ref$infectious_agent_detection_rate_per_inf_type_table
+  pt_ssi <- as.character(per_inf_type$inf) == "ssi"
+  expect_identical(as.character(per_inf_type$inf)[!pt_ssi], c("bsi", "hap"))
+  expect_true(all(is.na(unlist(
+    per_inf_type[pt_ssi, setdiff(names(per_inf_type), "inf")]))))
+  expect_false(any(is.na(per_inf_type$n[!pt_ssi])))
+  expect_false(any(is.na(per_inf_type$total[!pt_ssi])))
+
+  secondary <- ref$secondary_bsi_rate_table
+  sec_ssi <- as.character(secondary$event_type_key) == "ssi"
+  expect_identical(as.character(secondary$event_type_key)[!sec_ssi],
+                   c("nec", "hap"))
+  expect_true(all(is.na(unlist(secondary[
+    sec_ssi, setdiff(names(secondary), "event_type_key")]))))
+  expect_false(any(is.na(secondary$total_n[!sec_ssi])))
+  expect_false(any(is.na(secondary$followup_n[!sec_ssi])))
+
+  # The marks stay within the cascade's own slots: the four SSI-row
+  # coordinates come with the marks of the tables that count detections of
+  # every infection type, and the set of marked tables is exactly the SSI
+  # rate table and the eight slots the cascade reaches — nothing else in the
+  # dataset carries a coordinate.
+  expect_identical(sum(idx$table == "n_infections"), 2L)
+  expect_identical(sum(idx$table == "secondary_bsi_rate_table"), 1L)
+  expect_identical(sum(idx$table ==
+                          "infectious_agent_detection_rate_per_inf_type_table"),
+                   1L)
+  expect_setequal(unique(idx$table), c(
+    "ssi_rate_table", "n_infections", "secondary_bsi_rate_table",
+    "infectious_agent_detection_rate_per_inf_type_table",
+    "infectious_agent_detection_rate_per_agent_table",
+    "infectious_agent_detection_rate_per_agent_ontology_table",
+    "infectious_agent_resistance_rate_table",
+    "infectious_agent_resistance_rate_ontology_table",
+    "resistance_test_rate_table"))
+  # The surgery counts carry no SSI: they print entire beside the withheld
+  # overall row.
+  surgery <- ref$surgery_rate_table
+  expect_identical(surgery$n_operations[surgery$pro_cat == "overall"], 5L)
+  expect_false(any(is.na(unlist(
+    surgery[surgery$pro_cat == "overall",
+            c("n_patients", "n_patients_operated", "n_operations")]))))
+})
