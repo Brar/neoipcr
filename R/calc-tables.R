@@ -2269,6 +2269,12 @@ get_dev_ass_incidence_density_rate_table <- function(
 #' than to the admitted cohort, and is the measure a trial asks for when its
 #' study periods are calendar windows per site.
 #'
+#' Where `event_types` includes `"ssi"`, an SSI the import carried from a stay
+#' outside the period is dated at the operation it is attributed to, not at its
+#' own onset, so it counts in the window holding that operation even where the
+#' infection's onset falls after the window's end — an SSI is placed by its
+#' operation for the window as it is for the period and the department.
+#'
 #' The default `event_types`, primary sepsis/BSI plus pneumonia, is the
 #' "severe infection" composite (`si`) that
 #' [get_incidence_density_rate_table()] reports. The confidence interval is the
