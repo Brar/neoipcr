@@ -249,7 +249,7 @@ counts in no period. Every SSI figure — the per-infectious-agent figures inclu
 - `infectious_agent_detection_rate_per_inf_type_table` also gains the departments' quartiles of the share tested, `tested_q1` / `tested_q2` / `tested_q3`, with their bootstrap intervals (`tested_q1_ci_lower` and so on) and `tested_quartile_departments`, all `NA` for `bsi`. Each share's quartiles follow the rule of §13.1.1 over the share's own denominator, a department entering with at least 5 infections in it, at 0 without the share's events.
 - The two case-mix figures differ from a department's (§4.2): a reference stores no `frequency` piece; its `density` is computed from the binned values and stored and drawn only between its 2 trim points, so it may hold no rows where no such span remains; its `location_parameters` marks round to their bin except where that bin holds records of at least 3 departments (§13.11.1); and its `scale` runs from the edges of its outermost bins, not from its exact extremes.
 - `metadata$dataset_options$department_filter` is the marker `"applied"` (or `NULL` for an empty filter), never the department codes; the emitted copy is asserted to name no department. `validationSummary` and `reconciliationSummary` are carried as in §4.2.
-- `calculate_reference_data()` takes an `edition` argument: a named list of the four range options (`birth_weight_from`, `birth_weight_to`, `gestational_age_from`, `gestational_age_to`), each a whole number within R's integer range given as an integer, a whole double, or a numeric string, or `NULL` for a side that stays unbounded, naming the birth-weight class or gestational-age range to report. An edition that bounds at least one side runs the calculation over a whole-range import narrowed to its bounds on a fresh cache, and the result states the narrowed range on its stamped options and the whole-range import's effective analysis period, with `metadata$effective_analysis_period_is_whole_range_import` beside the period: the stamped options cannot tell the edition's narrowing from one applied at the import, and a dataset without that record states its own span; a malformed `edition` aborts with class `neoipcr_invalid_edition` whatever its bounds, and so does a bound edition over an import that already carries a range bound. An edition that bounds nothing runs the plain calculation over the import whatever bounds that import carries. On the options route, `dhis2_dataset_options()` refuses a bound that is negative, fractional, infinite, `NA`, no number at all, or beyond R's integers, whatever its type, and a `from` above its `to`, with class `neoipcr_invalid_range_options`.
+- `calculate_reference_data()` takes an `edition` argument: one of the four published edition names of §13.11.2 (`"500–999 g"`, `"1000–1499 g"`, `"24–27 weeks"`, `"28–31 weeks"`, each naming its class's or range's bounds as the table there gives them), or a named list of the four range options (`birth_weight_from`, `birth_weight_to`, `gestational_age_from`, `gestational_age_to`), each a whole number within R's integer range given as an integer, a whole double, or a numeric string, or `NULL` for a side that stays unbounded, naming the birth-weight class or gestational-age range to report. An edition that bounds at least one side runs the calculation over a whole-range import narrowed to its bounds on a fresh cache, and the result states the narrowed range on its stamped options and the whole-range import's effective analysis period, with `metadata$effective_analysis_period_is_whole_range_import` beside the period: the stamped options cannot tell the edition's narrowing from one applied at the import, and a dataset without that record states its own span; a malformed `edition` aborts with class `neoipcr_invalid_edition` whatever its bounds, and so does a bound edition over an import that already carries a range bound. An edition that bounds nothing runs the plain calculation over the import whatever bounds that import carries; it is a list whose named bounds all stand `NULL`, while the empty list names none of the four range options and is a malformed `edition`, refused like any other. On the options route, `dhis2_dataset_options()` refuses a bound that is negative, fractional, infinite, `NA`, no number at all, or beyond R's integers, whatever its type, and a `from` above its `to`, with class `neoipcr_invalid_range_options`.
 - A dataset with a range — bounds from an `edition` or from the import — stores the summary counts of §4.2 as totals alone, no `pooled_mean` and no departments' `q1`–`q3` (§13.2), stores `n_surgical_patients` and `n_surgical_procedures` as totals alone (§13.9.4), and stores no `n_infections`: its pooled mean and the departments' quartiles are a distribution of the counts over the departments, which with a narrowing's few departments gives those departments' infection counts back.
 
 **Invariants** (in addition to §4.2):
@@ -1611,7 +1611,15 @@ such a row, which the reference lacks, the departments that enter its quartiles 
 The mean surveillance time per admission is the mean length of stay over which exposure accrues; the quartiles per
 department show how far the largest departments carry the pooled rates. The patient-day totals sum the days of the
 stays that record them; a department whose stays record none carries a missing total and stands out of the
-patient-day quartiles, and its rates and intervals follow those of a department without patient-days.
+patient-day quartiles, and its rates and intervals follow those of a department without patient-days. Two universes
+enumerate the departments here:
+`n_departments`, `n_patients`, and `n_enrollments` count from the population, while `n_patient_days` and the
+distribution of its `quartile_departments` count only the stays whose surveillance ended, so a department with nothing
+but open stays stands in the counts and holds no day to place in the distribution; the withholding of §13.11.2 counts
+its departments for the publication floor by this table's Departments row, a stay whose surveillance ended in the
+period, which `n_departments` does not follow: a department with nothing but open stays stands in `n_departments` and
+in no floor; the joint rules of that section enumerate from the population and read the absent stay days as 0, as the
+rate tables join them.
 
 ### §13.3. Incidence Density Rates of Nosocomial Infections
 
@@ -2649,15 +2657,23 @@ pooled figure from 1 or 2 departments shows their own rates, and so that neither
 others' events to 1 department. Where the departments with days of a device or factor, or those with patients exposed to
 it, fail this rule, the report withholds every figure of it, its associated infection rate (§13.4), its exposure rate
 (§13.6.1), and its share of patients exposed and mean days (§13.6.2), since these give one another back, and, of the
-further rows that would give it back, the one with the fewest days, such as INV or any ventilatory support beside NIV;
+further rows that would give it back, the one with the fewest days of those printing a day in the report, such as INV
+or any ventilatory support beside NIV — a member showing no day there counts among those printing, since its none row
+gives nothing back, and is never itself the further row;
 an AWaRe category comes back as all substance-days, which the Access share gives, less the other 3 categories, so its
 further row is the other category with the fewest days, the withheld categories meeting the rule together and further
-ones following where they do not, and the Access share keeps printing, but a report that withholds the Access row itself
-while it prints its patient-days, by this rule or by the joint rule below, withholds the Access share too, whose count
+ones following where they do not, and the Access share keeps printing, but a report that withholds the Access row itself,
+by this rule, by its withheld counts, or by the joint rule below, withholds the Access share too, whose count
 is that row's substance-days, the other categories then printing without a further row, since without the Access share
-no total of substance-days gives a withheld category back. A withheld row withholds every figure it prints, its counts,
-rate, interval, and quartiles with the note on their zeros, and its numbers in the contributors' statement (§13.1.6),
-and a text that quotes it follows it, as the opening of §13.3 does.
+no total of substance-days gives a withheld category back; and a report that withholds every category holding a day,
+and theirs together meet the rule nowhere, withholds the share as well wherever it prints the Access row, since the
+share's count then stands on exactly those withheld days and the none rows of the categories beside them protect
+nothing. A withheld row withholds every figure it prints, its counts, rate, interval, and quartiles with the note on
+their zeros, and its numbers in the contributors' statement (§13.1.6), and a text that quotes it follows it, as the
+opening of §13.3 does. The support family decides its §13.6.1 exposure answer from the whole answer's decisions too,
+since its rows give one another back and a member a report withholds shows no figure of it there; the AWaRe categories
+stand in no rows of §13.6.2, their two answers are decided apart, and the Access share prints only where both answers
+print the Access row and neither gives the withheld categories back.
 
 The birth-weight classes divide the overall report's patients into the 2 published classes and the rest, below 500 g, of
 1500 g or more, or without a recorded birth weight, and the gestational-age ranges into the 2 published ranges and the
@@ -2670,13 +2686,15 @@ withholds it, the one with the smallest denominator among those with which they 
 one with the smallest denominator, ties going by the order in the table above, until they meet it or every per-class
 report of the division with a denominator withholds it; for a device or factor withheld as a whole, the further reports
 are chosen once, by its days, and each withholds every figure of it and the same further rows, so that no report prints
-part of it. A row whose denominator is 0 in a part counts as no withheld row and makes no other part withhold it, since
-it shows no department's figures, so a part that alone has a denominator of a row withholds it alone. Each division is
-decided on its own, since the reports of the one are no sums or differences of the other's. The overall report holds its
-own rows to no such rule: it prints a row that every per-class report of a division withholds, flagged where small,
-keeping the rule of flagging small cells rather than suppressing them that its rates follow, the SSI rate's minimum cell
-(§13.10.4) aside, so the withholding protects only the split among the parts that have a denominator of the row, a part
-without one showing that it holds none of it, which the methods texts say.
+part of it. The cascade that withholds a family member's further row and this joint rule run on from what either draws
+in, until neither changes a decision, so a further row of a family stands held to the joint rule across the reports as
+a withheld row does. A row whose denominator is 0 in a part counts as no withheld row and makes no other part withhold
+it, since it shows no department's figures, so a part that alone has a denominator of a row withholds it alone. Each
+division is decided on its own, since the reports of the one are no sums or differences of the other's. The overall
+report holds its own rows to no such rule: it prints a row that every per-class report of a division withholds, flagged
+where small, keeping the rule of flagging small cells rather than suppressing them that its rates follow, the SSI rate's
+minimum cell (§13.10.4) aside, so the withholding protects only the split among the parts that have a denominator of
+the row, a part without one showing that it holds none of it, which the methods texts say.
 
 The overview's counts, with the mean surveillance time per admission, and each case-mix figure take the same joint rule:
 the overall report, which prints them in every case, less the printed parts' gives back those of the parts that do not
@@ -2685,22 +2703,24 @@ least 3 departments contributing patient records, to a figure those with its var
 further per-class report of the division withholds them, chosen as for a row, its patient records, or the figure's,
 standing for the denominator, so that the rest is protected in all that a per-class report prints. A per-class report
 that withholds its overview's counts, which a published report does only by this rule, also withholds both case-mix
-figures and every row over patient-days or patients, those of §13.3, the exposure rates of §13.6.1 over patient-days,
-and all of §13.6.2, since its figures' legends count its patient records with the variable recorded and a row's count
-and rate give back its denominator wherever events occurred, a mean days per exposed patient thus giving back the
-factor's exposed patients, who come close to all its patients where nearly every infant has the factor, as with
-peripheral catheters, while the joint rule chooses a row's further report by the row's own denominator; the
-device-associated rates (§13.4) and the Access share, over device-days and substance-days, give back no number of
-patients and keep their own tests, and the contributors' statement beneath each table it keeps gives its departments but
-not its patients (§13.1.6). The joint rules of the rows and the figures then count it among the parts that do not print
-them, and for a device or factor whose rows of §13.6 it withholds so, the joint rule chooses the further reports for
+figures and every row over patient-days or patients, those of §13.3, the exposure rates of §13.6.1 over patient-days and
+substance-days, the Access share among them, and all of §13.6.2, since its figures' legends count its patient records
+with the variable recorded and a row's count and rate give back its denominator wherever events occurred, a mean days
+per exposed patient thus giving back the factor's exposed patients, who come close to all its patients where nearly
+every infant has the factor, as with peripheral catheters, while the joint rule chooses a row's further report by the
+row's own denominator; the device-associated rates (§13.4), over device-days, give back no number of patients and keep
+their own tests, and the contributors' statement beneath each table it keeps gives its departments but not its patients
+(§13.1.6).
+The joint rules of the rows and the figures then count it among the parts that do not print them, and for a device or
+factor whose rows of §13.6 it withholds so, the joint rule chooses the further reports for
 those rows once, by its days, each withholding all of them, as for a device or factor withheld as a whole, since they
 give one another back.
 
-`calculate_reference_data()` over the whole range decides from its import, which holds each department's part of each
-row's denominator in every class and range, which rows each per-class report withholds, and whether it withholds its
-overview's counts and each case-mix figure, and stores the list, by table, row, and report and naming no department, in
-the overall reference dataset, from which each per-class run takes it. Each per-class run stores the rows its report
+Each edition of `calculate_reference_data()` decides from its own whole-range import, which holds each department's
+part of each row's denominator in every class and range: a per-class run narrows the same whole range and judges the
+same rules itself, which rows its report withholds and whether it withholds its overview's counts and each case-mix
+figure, so no list of decisions passes from one run to another and the overall reference dataset holds none. Each
+per-class run stores the rows its report
 withholds as withheld, and only the tables its report prints, with its own counts of §13.2, its case-mix figures
 (§13.11.1), and the numbers of patients of its contributors' statements (§13.1.6), stored as withheld where its report
 withholds them, and its `n_patients_with_severe_infection`, stored as withheld where its report withholds the
