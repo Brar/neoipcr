@@ -414,3 +414,25 @@ test_that("assert_data_protection aborts when a recount slot carries a column be
     enrollment_key = NA_integer_, event_key = NA_integer_)
   expect_no_error(guard_with(trimmed))
 })
+
+test_that("an edition class slot carries only the judge columns, never an attribute the recount does not read", {
+  # The recount judges by birth weight, total gestation days and the
+  # gestational-age text alone. `sex` rides on the returned patients table
+  # but is no judge column, so a slot that carries it re-exposes an attribute
+  # the public finding tables deliberately lose. A guardian that shadows the
+  # whole patients table admits this; one that keeps the four judge columns
+  # the returned table also carries refuses it.
+  leaked <- base_ds
+  leaked$editionClassValues <- tibble::tibble(
+    patient_key = 1L, birth_weight = 1500L,
+    total_gestation_days = 210L, gest_age = "30+0", sex = "M")
+  expect_error(guard_with(leaked), "editionClassValues")
+
+  # The four judge columns pass in any order, since the slot's own column
+  # order is what the recount's shape gate names.
+  judges <- base_ds
+  judges$editionClassValues <- tibble::tibble(
+    gest_age = "30+0", patient_key = 1L,
+    birth_weight = 1500L, total_gestation_days = 210L)
+  expect_no_error(guard_with(judges))
+})

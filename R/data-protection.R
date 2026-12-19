@@ -335,9 +335,11 @@ assert_serializable_dataset_options <- function(opts, allow_department_filter)
 #' the public findings lost, patients the pass removed, repairs counted
 #' away. Each is kept trimmed — the exempted findings to rule and keys,
 #' because an exempted record's context holds the malformed value its
-#' exception is taken on; `editionClassValues` to the columns the returned
-#' patients table carries, because a class value of an attribute the
-#' caller did not select is the attribute the caller opted out of; the log
+#' exception is taken on; `editionClassValues` to the four judge columns —
+#' patient key, birth weight, total gestation days and the gestational-age
+#' text — the three attributes among them only when the returned patients
+#' table carries them, because a column beyond them is a value the recount
+#' never reads and an attribute the caller did not ask for; the log
 #' to reconciliation, action, and keys, because a repaired value or an
 #' audit field beside a pseudonymized key describes what the dataset no
 #' longer states. The recount's own gate refuses a wrongly shaped slot for
@@ -348,7 +350,12 @@ assert_serializable_dataset_options <- function(opts, allow_department_filter)
   allowed <- list(
     validationExempted = c("rule_id", "patient_key", "enrollment_key",
                            "event_key"),
-    editionClassValues = c("patient_key", names(x$patients)),
+    # The key sits outside the intersection so a slot is never refused for
+    # carrying its own key, even a patients table that omits it.
+    editionClassValues = c(
+      "patient_key",
+      intersect(c("birth_weight", "total_gestation_days", "gest_age"),
+                names(x$patients))),
     reconciliationLog  = c("reconciliation_id", "action", "patient_key",
                            "enrollment_key", "event_key"))
   leaks <- character()

@@ -596,6 +596,47 @@ edition_recount_import <- function(...) {
   import_dhis2(conn, edition_recount_opts(...))
 }
 
+# A dedicated fixture holding one infant the eligibility filter would drop:
+# 1600 g and 252 days, both at or above the thresholds, its rule-58 finding
+# exempted so the finding's patient and its class values stay for the
+# recount. The ten-infant set leaves no bound that encloses such an infant,
+# so it stands in its own fixture files beside that set.
+edition_recount_ineligible_fx <- function() list(
+  me                = read_fixture_text("me-nested.json"),
+  metadata          = build_metadata_response("2.40.12.0",
+                                              patient_eligibility = TRUE,
+                                              surveillance_end    = TRUE),
+  organisationUnits = read_fixture_text("orgunits-departments.json"),
+  trackedEntities   = read_fixture_text("tracker-trackedEntities-edition-recount-ineligible.json"),
+  enrollments       = read_fixture_text("tracker-enrollments-edition-recount-ineligible.json"),
+  events            = read_fixture_text("tracker-events-edition-recount-ineligible.json"))
+
+edition_recount_ineligible_exceptions <- tibble::tibble(
+  RULE_ID           = 58L,
+  NEOIPC_PATIENT_ID = "PAT_INEL",
+  ENROLMENT_DATE    = as.Date(NA),
+  EVENT_TYPE        = NA_character_,
+  EVENT_DATE        = as.Date(NA))
+
+edition_recount_ineligible_opts <- function(...) {
+  defaults <- list(
+    include_patient             = "full",
+    patient_columns             = c("id", "birth_weight", "gestational_age"),
+    include_enrollment          = "full",
+    include_event               = "full",
+    include_department          = "pseudo",
+    include_ineligible_patients = TRUE,
+    include_invalid_patients    = edition_recount_ineligible_exceptions)
+  do.call(dhis2_dataset_options, utils::modifyList(defaults, list(...)))
+}
+
+edition_recount_ineligible_import <- function(...) {
+  conn <- dhis2_connection_options(
+    session_id = "test", hostname = "dhis2.example.org")
+  httr2::local_mocked_responses(new_dhis2_mock(edition_recount_ineligible_fx())$mock)
+  import_dhis2(conn, edition_recount_ineligible_opts(...))
+}
+
 test_that("an import keeps what an edition's recount of its summaries reads from", {
   whole <- edition_recount_import()
   # The whole-range summaries the parts recount down: rule 58 removes two
@@ -692,6 +733,33 @@ test_that("an edition's recount equals the summaries of an import at its bounds"
     whole, list(gestational_age_from = 20L, gestational_age_to = 45L))
   expect_equal(wide$validationSummary, whole$validationSummary)
   expect_equal(wide$reconciliationSummary, whole$reconciliationSummary)
+})
+
+test_that("the recount keeps an ineligible finding's patient an import at its bounds keeps", {
+  # The eligibility filter would drop this infant at 1600 g and 252 days,
+  # both at or above the thresholds; the options keep it, and a bound that
+  # encloses it counts its rule-58 exemption the same as an import at those
+  # bounds. A recount that forced the flag to FALSE leaves the part below
+  # the bounded import.
+  whole <- edition_recount_ineligible_import()
+  # The slot's own key is the import's integer patient id, not the id string
+  # the exception list names, so the single named patient is the whole slot;
+  # judge it by the values the recount filters on, not by a key.
+  slot <- whole$editionClassValues
+  expect_equal(nrow(slot), 1L)
+  expect_type(slot$patient_key, "integer")
+  expect_equal(slot$birth_weight, 1600L)
+  expect_equal(slot$total_gestation_days, 252L)
+  # Ineligible on both criteria the eligibility filter reads.
+  expect_gte(slot$birth_weight, 1500L)
+  expect_gte(slot$total_gestation_days, 224L)
+
+  bounds <- list(birth_weight_from = 1000L, birth_weight_to = 2000L,
+                 gestational_age_from = 20L, gestational_age_to = 40L)
+  narrowed <- neoipcr:::.narrow_edition_import(whole, bounds)
+  bounded  <- do.call(edition_recount_ineligible_import, bounds)
+  expect_equal(narrowed$validationSummary, bounded$validationSummary)
+  expect_gt(sum(bounded$validationSummary$n_exempted), 0L)
 })
 
 test_that("a reconciliation the options did not run is neither recounted nor asked for", {
