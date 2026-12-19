@@ -315,8 +315,8 @@ day_denominator_columns <- c("patient_days", "vs_days",
 # the ventilatory support, and the exposure factors the exposure tables count.
 # Each is read as the table that prints its rows reads it, which the
 # withholding protects: a department whose every stay stands open at the
-# cut-off has no risk-time row, and its stay days read as 0 as the rate
-# tables join them (R/calc-rates.R:170-171), while the device, support, and
+# cut-off has no risk-time row, and its stay days read as 0 as
+# `get_incidence_density_rates()` joins them, while the device, support, and
 # factor days stand as they are — `get_dev_ass_incidence_density_rates()`
 # and `get_usage_density_rate_table()` keep a missing or blank day as none,
 # which prints no figure; only the exposed-patients table reads known days
@@ -427,9 +427,9 @@ day_denominator_columns <- c("patient_days", "vs_days",
 # The denominators one case-mix figure of a division stands on: the
 # division's denominators over only the records that carry the figure's
 # variable, which is what the figure reads (API-DESIGN.md §13.11.1). A
-# gestational age counts as carried under the rule the eligibility filter
-# judges by: the stored total, and where it is missing a text the client
-# computes from (R/filter.R:185-196).
+# gestational age counts as carried under the rule `filter_patients()`
+# applies: the stored total, and where it is missing the text
+# `.gestation_days_from_text()` computes it from.
 .figure_denominators <- function(x, division, figure) {
   patients <- x$patients
   recorded <- switch(
@@ -945,6 +945,23 @@ day_denominator_columns <- c("patient_days", "vs_days",
       as.logical(cores[[u]][[answer]]), logical(length(parts)),
       USE.NAMES = FALSE)
     dimnames(mat) <- list(parts, aware_levels)
+    # Whether the cascade has already taken a further row in the report.
+    # §13.11.2's first further row is unconditional where the report's
+    # withheld categories meet the department test on their own days there
+    # — they stand withheld by the joint rule alone, and withheld as they
+    # stand their figures come back through the Access share's total. A
+    # category withheld by its own failing rule takes further rows only
+    # while the withheld ones meet the rule together no shorter, and a
+    # cascade takes the unconditional row at most once in one report.
+    extended <- stats::setNames(rep(FALSE, length(parts)), parts)
+    # The joint rule's never-alone clause can draw a further report in
+    # mid-round; there the withheld categories then stand withheld by the
+    # joint rule alone. Where every withheld day-holding category of that
+    # report meets the department test on its own days there, the cascade
+    # has taken no further row in it yet, and the report still prints its
+    # Access row — and, on the whole report's pass, its Access share too —
+    # the next round takes that report's further row, which is why the loop
+    # repeats until the joint rule's pass leaves every decision unchanged.
     repeat {
       shared <- lapply(aware_levels, function(u)
         if (!identical(u, "a") && all(mat[, u]))
@@ -958,14 +975,22 @@ day_denominator_columns <- c("patient_days", "vs_days",
         withheld <- withheld[days_in_part(withheld, part) > 0]
         printed <- setdiff(colnames(mat), colnames(mat)[mat[part, ]])
         printed <- printed[days_in_part(printed, part) > 0]
+        # Do the withheld categories all meet the department test on their
+        # own days in this report? Then their withholding here comes from
+        # the joint rule alone, the shape §13.11.2 gives the unconditional
+        # first further row.
+        own_meets <- length(withheld) > 0L &&
+          all(vapply(withheld, side_meets, logical(1), part = part))
         while (printed_here && !mat[part, "a"] && length(withheld) >= 1L &&
-               length(printed) >= 1L && !side_meets(withheld, part)) {
+               length(printed) >= 1L &&
+               (!side_meets(withheld, part) || (own_meets && !extended[part]))) {
           victim <- .shared_row_for(shared, mat, aware_levels, part)
           if (is.null(victim) || !victim %in% printed)
             victim <- printed[which.min(days_in_part(printed, part))]
           mat[part, victim] <- TRUE
           withheld <- c(withheld, victim)
           printed <- setdiff(printed, victim)
+          extended[part] <- TRUE
         }
       }
       before <- mat

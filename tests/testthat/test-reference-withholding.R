@@ -86,6 +86,9 @@ test_that("an edition with NULL bounds reports the whole import", {
                    gestational_age_from = NULL, gestational_age_to = NULL),
     use_cache = FALSE)
   plain <- calculate_reference_data(x, use_cache = FALSE)
+  # An edition that bounds nothing narrows nothing, so it records nothing —
+  # even over an import that carries a bound of its own.
+  expect_null(with_nulls$metadata$effective_analysis_period_is_whole_range_import)
   with_nulls$metadata$calculated <- NULL
   plain$metadata$calculated <- NULL
   expect_identical(with_nulls, plain)
@@ -116,9 +119,41 @@ test_that("an edition states the whole-range import's effective analysis period"
     use_cache = FALSE)
   expect_identical(ds$metadata$effective_analysis_period,
                    list(from = as.Date("2024-01-15"), to = as.Date("2024-01-20")))
+  # A reader cannot tell the edition's stamped narrowing from one applied at
+  # the import, so the edition records that its period is the whole-range
+  # import's; a run without an edition states its own span and carries no record.
+  expect_true(ds$metadata$effective_analysis_period_is_whole_range_import)
   plain <- calculate_reference_data(x, use_cache = FALSE)
   expect_identical(ds$metadata$effective_analysis_period,
                    plain$metadata$effective_analysis_period)
+  expect_null(plain$metadata$effective_analysis_period_is_whole_range_import)
+})
+
+test_that("an edition bounding one side records that its period is the import's", {
+  # The record stands wherever an edition bounded at least one side, not only
+  # where it bounded both: 1000 g alone is a narrowing of the whole range.
+  raw <- make_calc_test_ds()
+  x <- neoipcr:::filter_dataset(raw, raw$metadata$dataset_options)
+  ds <- calculate_reference_data(
+    x, edition = list(birth_weight_from = 1000), use_cache = FALSE)
+  expect_true(ds$metadata$effective_analysis_period_is_whole_range_import)
+})
+
+test_that("the record survives the metadata's serialization", {
+  # The record tells the consumer of `write_json()` output whose period is the
+  # whole-range import's, so it must survive the JSON round trip — as `true`
+  # where an edition bounded a side, and as a key a run without an edition's
+  # metadata does not hold at all.
+  raw <- make_calc_test_ds()
+  x <- neoipcr:::filter_dataset(raw, raw$metadata$dataset_options)
+  ds <- calculate_reference_data(
+    x, edition = list(birth_weight_from = 1000, birth_weight_to = 1200),
+    use_cache = FALSE)
+  parsed <- jsonlite::fromJSON(as.character(write_json(ds$metadata)))
+  expect_identical(parsed$effective_analysis_period_is_whole_range_import, TRUE)
+  plain <- calculate_reference_data(x, use_cache = FALSE)
+  parsed_plain <- jsonlite::fromJSON(as.character(write_json(plain$metadata)))
+  expect_null(parsed_plain$effective_analysis_period_is_whole_range_import)
 })
 
 test_that("the unknown-code warning runs on the narrowed import", {
@@ -184,7 +219,7 @@ test_that("narrowing a whole-range import to a class equals importing at that cl
   # The engine builds a class dataset by narrowing a whole-range import.
   # This proves that narrowing reads the same as importing the class directly: the
   # class 1000-1499 g keeps the 1200 g patient (PAT_1) and drops the 900 g one
-  # (PAT_2), and every survivor's enrollments, events and forms are those of the
+  # (PAT_2), and every survivor's enrolments, events, and forms are those of the
   # kept patient on both paths. Keys are per-import pseudonyms, so the comparison
   # is on the stable public patient ids and the surviving row counts.
   conn <- dhis2_connection_options(
@@ -264,14 +299,17 @@ test_that("calculate_unwithheld_reference_data narrows to an edition exactly as 
   # The two paths state the surveillance run of the import each ran on, and
   # only the edition can state the whole range: the edition states the
   # whole-range import's effective analysis period, computed before the
-  # narrowing, where the hand import states its own shorter one. That slot is
-  # asserted on its own below; every other slot must match.
+  # narrowing, where the hand import states its own shorter one, and only the
+  # edition records that its period is the import's. Those slots are asserted
+  # on their own below; every other slot must match.
   expect_identical(via_edition$metadata$effective_analysis_period,
                    neoipcr:::get_effective_analysis_period(x))
   expect_identical(by_hand$metadata$effective_analysis_period,
                    neoipcr:::get_effective_analysis_period(hand_import))
+  expect_true(via_edition$metadata$effective_analysis_period_is_whole_range_import)
   via_edition$metadata$effective_analysis_period <- NULL
   by_hand$metadata$effective_analysis_period <- NULL
+  via_edition$metadata$effective_analysis_period_is_whole_range_import <- NULL
   expect_identical(via_edition, by_hand)
 
   # A class report states its range: the result's stamped options carry the
@@ -526,14 +564,17 @@ test_that("a joint edition bounds both sides and the result stamps both", {
   by_hand <- calculate_reference_data(hand_import, use_cache = FALSE)
   via_edition$metadata$calculated <- NULL
   by_hand$metadata$calculated <- NULL
-  # The period is the one slot the two paths state differently by design:
-  # the edition's is the whole-range import's, computed before the narrowing.
+  # The period and the record beside it are the slots the two paths state
+  # differently by design: the edition's period is the whole-range import's,
+  # computed before the narrowing, and only the edition records that.
   expect_identical(via_edition$metadata$effective_analysis_period,
                    neoipcr:::get_effective_analysis_period(x))
   expect_identical(by_hand$metadata$effective_analysis_period,
                    neoipcr:::get_effective_analysis_period(hand_import))
+  expect_true(via_edition$metadata$effective_analysis_period_is_whole_range_import)
   via_edition$metadata$effective_analysis_period <- NULL
   by_hand$metadata$effective_analysis_period <- NULL
+  via_edition$metadata$effective_analysis_period_is_whole_range_import <- NULL
   expect_identical(via_edition, by_hand)
   stamped <- via_edition$metadata$dataset_options
   expect_identical(stamped$birth_weight_from, 500L)
@@ -561,14 +602,17 @@ test_that("calculate_unwithheld_reference_data narrows a gestational-age edition
   by_hand <- calculate_reference_data(hand_import, use_cache = FALSE)
   via_edition$metadata$calculated <- NULL
   by_hand$metadata$calculated <- NULL
-  # The period is the one slot the two paths state differently by design:
-  # the edition's is the whole-range import's, computed before the narrowing.
+  # The period and the record beside it are the slots the two paths state
+  # differently by design: the edition's period is the whole-range import's,
+  # computed before the narrowing, and only the edition records that.
   expect_identical(via_edition$metadata$effective_analysis_period,
                    neoipcr:::get_effective_analysis_period(x))
   expect_identical(by_hand$metadata$effective_analysis_period,
                    neoipcr:::get_effective_analysis_period(hand_import))
+  expect_true(via_edition$metadata$effective_analysis_period_is_whole_range_import)
   via_edition$metadata$effective_analysis_period <- NULL
   by_hand$metadata$effective_analysis_period <- NULL
+  via_edition$metadata$effective_analysis_period_is_whole_range_import <- NULL
   expect_identical(via_edition, by_hand)
 
   # A range report states its range on the way out, as the class report does.
@@ -772,6 +816,11 @@ test_that("a dataset with a range stores no infection counts", {
 
   via_edition <- calculate_reference_data(x, edition = class_bounds, use_cache = FALSE)
   expect_null(via_edition$n_infections)
+  # A named `NULL` slot is still a slot: it stays among the names, gets
+  # stamped into `metadata$rate_definitions` as a carried table, and travels
+  # with the dataset's JSON, so a range stores no slot at all.
+  expect_false("n_infections" %in% names(via_edition))
+  expect_false("n_infections" %in% via_edition$metadata$rate_definitions$table)
 
   opts <- x$metadata$dataset_options
   opts$birth_weight_from <- 1000L
@@ -780,11 +829,15 @@ test_that("a dataset with a range stores no infection counts", {
   hand$metadata$dataset_options <- opts
   by_hand <- calculate_reference_data(hand, use_cache = FALSE)
   expect_null(by_hand$n_infections)
+  expect_false("n_infections" %in% names(by_hand))
+  expect_false("n_infections" %in% by_hand$metadata$rate_definitions$table)
 
   # The whole range keeps the slot with the departments' distribution.
   whole <- calculate_reference_data(x, use_cache = FALSE)
   expect_s3_class(whole$n_infections, "data.frame")
   expect_true(all(c("pooled_mean", "q1", "q2", "q3") %in% names(whole$n_infections)))
+  expect_true("n_infections" %in% names(whole))
+  expect_true("n_infections" %in% whole$metadata$rate_definitions$table)
 })
 
 test_that("an edition run carries the import's country filter under the pseudo tier", {

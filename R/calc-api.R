@@ -69,7 +69,12 @@
 #'   A malformed `edition` aborts with class `neoipcr_invalid_edition` whatever
 #'   its bounds. An edition that bounds at least one side runs the reference
 #'   calculation over `x` narrowed to those bounds on a fresh cache, states the
-#'   whole-range import's effective analysis period, and requires a
+#'   whole-range import's effective analysis period, records beside it in
+#'   `metadata$effective_analysis_period_is_whole_range_import` that this
+#'   period is the whole-range import's — the result's stamped options, being
+#'   the narrowed ones, cannot tell the edition's narrowing from one applied
+#'   at the import, and a dataset without the record states its own span —
+#'   and requires a
 #'   whole-range import (one that carries no range bound of its own), so an
 #'   already-bound import aborts with the same class; an edition that bounds
 #'   nothing runs the plain calculation over `x` whatever bounds `x` carries.
@@ -179,12 +184,17 @@ calculate_unwithheld_reference_data <- function(x, edition = NULL, use_cache = T
   range_bound <- .import_has_range_bound(x)
 
   pd <- get_risk_time(x, use_cache = use_cache)$patient_days
-  # pd_dept stands under quartile_departments whatever the range; its quantile
-  # and pooled mean only for the whole range.
+  # The departments with a known patient-day total stand under
+  # quartile_departments whatever the range; their quantile and pooled mean
+  # only for the whole range.
   pd_dept <- get_risk_time(
     x,
     group_cols = "enrollment_department_key",
     use_cache = use_cache)$patient_days
+  # A department whose stays record no patient days carries a missing
+  # total: it enters neither the quartiles nor the pooled mean, standing
+  # out of them rather than coalescing to 0 (§13.2).
+  pd_kept <- pd_dept[!is.na(pd_dept)]
   pd_q <- NULL
 
   rp <- x |>
@@ -193,7 +203,7 @@ calculate_unwithheld_reference_data <- function(x, edition = NULL, use_cache = T
   pat_q <- NULL
   enr_q <- NULL
   if (!range_bound) {
-    pd_q <- pd_dept |>
+    pd_q <- pd_kept |>
       stats::quantile(probs = quartile_probs) |>
       as.integer()
     rp_dept <- x |>
@@ -263,10 +273,10 @@ calculate_unwithheld_reference_data <- function(x, edition = NULL, use_cache = T
   # pooled mean are the departments' distribution of the counts per infection
   # type, and with the few departments a narrowing leaves they give those
   # departments' infection counts back.
-  n_infections <- if (range_bound) {
-    NULL
+  infection_fields <- if (range_bound) {
+    list()
   } else {
-    dplyr::bind_rows(
+    list(n_infections = dplyr::bind_rows(
       dplyr::bind_cols(
         tibble::tibble(event_type_key = "overall"),
         x |>
@@ -294,7 +304,7 @@ calculate_unwithheld_reference_data <- function(x, edition = NULL, use_cache = T
             tidyr::unnest_wider(q, names_sep = "", transform = as.integer) |>
             ensure_quartile_cols(),
           dplyr::join_by("event_type_key"))) |>
-      dplyr::rename(inf_type = "event_type_key", total = "n")
+      dplyr::rename(inf_type = "event_type_key", total = "n"))
   }
 
   # A class or range report prints only §13.3, §13.4, and §13.6, so its reference
@@ -308,7 +318,7 @@ calculate_unwithheld_reference_data <- function(x, edition = NULL, use_cache = T
   # and the figures it keeps stand unmarked.
   unprinted <- function(build) if (range_bound) NULL else build()
 
-  tables <- list(
+  tables <- rlang::list2(
       birth_weight_figure = x|> get_birthweight_figure_data(reference = TRUE),
       gestational_age_figure = x|> get_gestational_age_figure_data(reference = TRUE),
       n_departments = x$enrollments$department_key |> unique() |> length(),
@@ -320,9 +330,9 @@ calculate_unwithheld_reference_data <- function(x, edition = NULL, use_cache = T
         !!!distribution_fields(rp_dept$n_enrollments, enr_q)),
       n_patient_days = tibble::tibble(
         total = pd,
-        !!!distribution_fields(pd_dept, pd_q),
+        !!!distribution_fields(pd_kept, pd_q),
         quartile_departments = sum(
-          pd_dept >= quartile_minimum_denominator[["days"]])),
+          pd_kept >= quartile_minimum_denominator[["days"]])),
       n_surgical_departments = nrow(surgery_counts_by_dept),
       n_surgical_patients = tibble::tibble(
         total = surgery_counts$n_patients_operated,
@@ -331,7 +341,7 @@ calculate_unwithheld_reference_data <- function(x, edition = NULL, use_cache = T
       n_surgical_procedures = tibble::tibble(
         total = surgery_counts$n_operations,
         !!!distribution_fields(surgery_by_dept$n_operations, sur_proc_q)),
-      n_infections = n_infections,
+      !!!infection_fields,
       n_patients_with_severe_infection =
         .get_severe_infection_patient_count(x, use_cache),
       validationSummary = x$validationSummary,
@@ -390,23 +400,33 @@ calculate_unwithheld_reference_data <- function(x, edition = NULL, use_cache = T
   )
   # The stamping stamps each table the result carries (see the "Versions of
   # the rate definitions" section); `.carried_tables()` lists the tables a result
-  # stores, and a table this calculation stores as `NULL` under §13.11.2 is not
-  # among them, so the stamping covers exactly the tables a reader finds. The
-  # metadata stands first in the result, ahead of the tables it describes.
+  # stores except those it stores as `NULL` (§13.11.2), and a table this
+  # calculation does not store at all — the infections table of a range-bound
+  # dataset — is stamped nowhere, so the stamping covers exactly the tables a
+  # reader finds. The metadata stands first in the result, ahead of the tables
+  # it describes.
   structure(
     c(
       list(
-        metadata = list(
-          calculated = lubridate::now("UTC"),
-          neoipcr_version = .neoipcr_version(),
-          rate_definitions = .rate_definitions(
-            substances = x$metadata$antimicrobialSubstances,
-            carried = .carried_tables(tables)),
-          infectious_agent_tables = .infectious_agent_tables(),
-          dataset_options = ds_opts,
-          data_up_to = x$metadata$system$date,
-          effective_analysis_period = effective_analysis_period,
-          countries = get_countries_with_wb_class(x))),
+        metadata = c(
+          list(
+            calculated = lubridate::now("UTC"),
+            neoipcr_version = .neoipcr_version(),
+            rate_definitions = .rate_definitions(
+              substances = x$metadata$antimicrobialSubstances,
+              carried = .carried_tables(tables)),
+            infectious_agent_tables = .infectious_agent_tables(),
+            dataset_options = ds_opts,
+            data_up_to = x$metadata$system$date,
+            effective_analysis_period = effective_analysis_period),
+          # An edition's stamped options are indistinguishable from an import
+          # bound at the import; where the edition bounded at least one side,
+          # this record is what tells the two apart, and the period above is
+          # then the whole-range import's, computed before the narrowing. A
+          # dataset without the record states its own span.
+          if (!is.null(edition_bounds))
+            list(effective_analysis_period_is_whole_range_import = TRUE),
+          list(countries = get_countries_with_wb_class(x)))),
       tables),
     class = c("neoipcr_ref_ds", "neoipcr_rep_ds", "list"))
 }
@@ -566,11 +586,12 @@ calculate_department_data <- function(x, use_cache = TRUE) {
   # Kish's effective number of the department's patients over their
   # patient-days, which a backfilled 0 of the antibiotic table's rows
   # takes as the dataset's own 0 does (§13.1.3, API design §13.1.4
-  # item 3); the benchmark reads it from the metadata. No patient-day
-  # leaves no number to estimate.
-  kish_effective_patients <- if (rt$patient_days > 0)
-    .kish_effective_number(get_risk_time(
-      x, group_cols = "patient_key", use_cache = use_cache)$patient_days)
+  # item 3); the benchmark reads it from the metadata. Without a known
+  # patient-day total, whether recorded or left blank, there is no number
+  # to estimate.
+  kish_effective_patients <- if (!is.na(rt$patient_days) && rt$patient_days > 0)
+    .kish_effective_number(.known_day_totals(get_risk_time(
+      x, group_cols = "patient_key", use_cache = use_cache)$patient_days))
   else
     NA_real_
 
@@ -2131,9 +2152,15 @@ rate_definition_columns <- c(
 
 # Warn once where the findings of `x` hold codes the bundled
 # infectious-agent list lacks, which the infectious-agent tables count in
-# their Totals only.
+# their Totals only. The stored attribution's carried findings name codes
+# the tables count the same way (`.counted_infectious_agent_findings()`), so
+# this reads them too; a carried code the list lacks warns like an in-period
+# one.
 .warn_unknown_infectious_agent_codes <- function(x) {
-  codes <- as.integer(x$infectiousAgentFindings$pathogen_key)
+  carry <- .ssi_carried_findings(x)
+  codes <- as.integer(c(
+    x$infectiousAgentFindings$pathogen_key,
+    if (!is.null(carry) && nrow(carry)) carry$pathogen_key))
   codes <- sort(unique(codes[
     !is.na(codes) &
       !codes %in% internal_infectious_agent_classification$input_id]))
