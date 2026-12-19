@@ -353,9 +353,11 @@ section above it for the next changes.
   every grouping column from the side its name names: an `event_` column counts and frames on the events, a plain
   or `enrollment_` column counts each event's own stay side and frames on the enrolments, so a department with stays
   but no infection shows a zero. A dataset stored by an older neoipcr has no pair to calculate over where its import
-  tiers materialize the pair: the calculations refuse it and name the re-import that replaces it rather than
-  recalculating on the old keys, so it must be imported again when a benchmark spanning the change needs its tables
-  recalculated; tables already computed in a stored dataset keep being served.
+  tiers materialize the pair: the calculations refuse it and name re-import from a live instance as recomputation's
+  remedy rather than recalculating on the old keys — a raw dataset stored before the pair cannot be recalculated, and
+  must be imported again when a benchmark spanning the change needs its tables. The refusal of a dataset that lacks
+  its validation summary names the same remedy in the same sentence, so the two refusals of an older stored dataset
+  read as one rule and the catalogue holds the sentence once.
 * `read_token()`, and with it the `token` argument of `dhis2_connection_options()` and the
   `NEOIPC_DHIS2_TOKEN` environment variable, now accepts a DHIS2 personal access token of either
   version by its shape: version 1 (`d2pat_`, 48 characters), which only DHIS2 2.40 and earlier
