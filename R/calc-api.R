@@ -59,16 +59,16 @@
 #' the version of neoipcr that calculated the result.
 #'
 #' @param x The neoipcr_ds object containing the data
-#' @param edition A named list of range options (`birth_weight_from`,
-#'   `birth_weight_to`, `gestational_age_from`, `gestational_age_to`), each a
-#'   whole number within R's integer range given as an integer, a whole double,
-#'   or a numeric string, or
-#'   `NULL` naming the side that stays unbounded,
-#'   naming the birth-weight class or gestational-age range to
-#'   report; `NULL` (the default) reports the whole import. A malformed
-#'   `edition` aborts with class `neoipcr_invalid_edition` whatever its bounds.
-#'   An edition that bounds at least one side runs the reference calculation
-#'   over `x` narrowed to those bounds on a fresh cache, states the
+#' @param edition The birth-weight class or gestational-age range to report:
+#'   one of the published edition names (`"500–999 g"`, `"1000–1499 g"`,
+#'   `"24–27 weeks"`, `"28–31 weeks"`), or a named list of range options
+#'   (`birth_weight_from`, `birth_weight_to`, `gestational_age_from`,
+#'   `gestational_age_to`), each a whole number within R's integer range given
+#'   as an integer, a whole double, or a numeric string, or `NULL` naming the
+#'   side that stays unbounded; `NULL` (the default) reports the whole import.
+#'   A malformed `edition` aborts with class `neoipcr_invalid_edition` whatever
+#'   its bounds. An edition that bounds at least one side runs the reference
+#'   calculation over `x` narrowed to those bounds on a fresh cache, states the
 #'   whole-range import's effective analysis period, records beside it in
 #'   `metadata$effective_analysis_period_is_whole_range_import` that this
 #'   period is the whole-range import's — the result's stamped options, being
@@ -78,6 +78,14 @@
 #'   whole-range import (one that carries no range bound of its own), so an
 #'   already-bound import aborts with the same class; an edition that bounds
 #'   nothing runs the plain calculation over `x` whatever bounds `x` carries.
+#'   Of these, only the bounds of the four published reports — a name's, or a
+#'   list matching one of them, whichever order it names its options in — are
+#'   a part of their division as API-DESIGN.md §13.11.2 names it, the part the
+#'   joint withholding rules of that section judge; any other bounds name no
+#'   such part. The narrowing itself applies to every bounds, published or
+#'   not, and this calculation stores no withholding either way: the joint
+#'   rules of §13.11.2 stand beside it, in code that judges the part a
+#'   published edition names.
 #'   Every run, `edition` or none, aborts with class
 #'   `neoipcr_unmet_import_options` when the patient table lacks `birth_weight`
 #'   or `total_gestation_days`, which the reference calculation reads for every
@@ -387,7 +395,10 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
 #' `include_event = "full"` (see [dhis2_dataset_options()]): the
 #' infectious-agent figures read the findings' `pathogen_key`, which the
 #' `"pseudo"` tier leaves out. Another dataset is refused with an error of
-#' class `neoipcr_unmet_import_options`.
+#' class `neoipcr_unmet_import_options`. Every run, on any tier, likewise
+#' aborts with that class when the patient table lacks `birth_weight` or
+#' `total_gestation_days`, which the department calculation reads for every
+#' dataset it builds; the patient table decides, not the options.
 #'
 #' Where the findings hold codes the NeoIPC infectious-agent list lacks, a
 #' warning of class `neoipcr_unknown_infectious_agent_code` is raised once,
@@ -416,6 +427,10 @@ calculate_department_data <- function(x, use_cache = TRUE) {
   assert_validation_summary(x, fn_name = "calculate_department_data")
   assert_reconciliation_summary(x, fn_name = "calculate_department_data")
   assert_hierarchy_pair(x, fn_name = "calculate_department_data")
+  # The department calculation reads the birth-weight and gestational-age
+  # columns of the patient table on every run, as the reference calculation
+  # does (reference-withholding.R).
+  .assert_reference_import_columns(x, fn_name = "calculate_department_data")
   .warn_unknown_infectious_agent_codes(x)
 
   rt <- x |>
