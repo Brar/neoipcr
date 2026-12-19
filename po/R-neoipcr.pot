@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: neoipcr 0.0.0.9008\n"
 "Report-Msgid-Bugs-To: https://github.com/NeoIPC/neoipcr/issues\n"
-"POT-Creation-Date: 2026-12-19 15:53+0100\n"
+"POT-Creation-Date: 2026-12-19 21:42+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -278,41 +278,41 @@ msgstr ""
 msgid "Not yet categorized"
 msgstr ""
 
-#: R/calc-tables.R:407
-#: R/calc-tables.R:2025
+#: R/calc-tables.R:454
+#: R/calc-tables.R:2072
 msgid "The calculated dataset has no table %s."
 msgstr ""
 
-#: R/calc-tables.R:409
-#: R/calc-tables.R:2027
+#: R/calc-tables.R:456
+#: R/calc-tables.R:2074
 msgid "It was calculated by a version of neoipcr that did not compute this table; calculate it again from its raw dataset."
 msgstr ""
 
-#: R/calc-tables.R:1289
+#: R/calc-tables.R:1336
 msgid "No ATC group"
 msgstr ""
 
-#: R/calc-tables.R:2320
+#: R/calc-tables.R:2367
 msgid "%s must be a data frame."
 msgstr ""
 
-#: R/calc-tables.R:2325
+#: R/calc-tables.R:2372
 msgid "%s lacks a required column:"
 msgstr ""
 
-#: R/calc-tables.R:2327
+#: R/calc-tables.R:2374
 msgid "%s lacks required columns:"
 msgstr ""
 
-#: R/calc-tables.R:2331
+#: R/calc-tables.R:2378
 msgid "%s and %s must be %s columns."
 msgstr ""
 
-#: R/calc-tables.R:2334
+#: R/calc-tables.R:2381
 msgid "Every window needs %s, with neither date missing."
 msgstr ""
 
-#: R/calc-tables.R:2337
+#: R/calc-tables.R:2384
 msgid "Every window must have a non-missing %s."
 msgstr ""
 
@@ -445,15 +445,23 @@ msgstr ""
 msgid "Invalid DHIS2 metadata. The %s list is missing."
 msgstr ""
 
-#: R/dhis2-metadata-orgunits.R:418
+#: R/dhis2-metadata-orgunits.R:165
+msgid "%s outside capture unit %s"
+msgstr ""
+
+#: R/dhis2-metadata-orgunits.R:174
+msgid "The import stops rather than read beyond the account's scope."
+msgstr ""
+
+#: R/dhis2-metadata-orgunits.R:517
 msgid "%s (%d)"
 msgstr ""
 
-#: R/dhis2-metadata-orgunits.R:423
+#: R/dhis2-metadata-orgunits.R:522
 msgid "A custom attribute value that does not parse under its attribute's value type was set to %s:"
 msgstr ""
 
-#: R/dhis2-metadata-orgunits.R:426
+#: R/dhis2-metadata-orgunits.R:525
 msgid "Custom attribute values that do not parse under their attribute's value type were set to %s:"
 msgstr ""
 
@@ -490,20 +498,20 @@ msgstr ""
 msgid "Invalid DHIS2 metadata. The %s list does not contain elements with code %s."
 msgstr ""
 
-#: R/dhis2-metadata.R:66
-msgid "DHIS2 %s (the %s test-unit lookup) could not be performed: %s"
+#: R/dhis2-metadata.R:106
+msgid "DHIS2 %s (the %s test-unit lookup for capture unit %s) could not be performed: %s"
 msgstr ""
 
-#: R/dhis2-metadata.R:69
+#: R/dhis2-metadata.R:109
 #: R/import-dhis2.R:372
 msgid "unknown"
 msgstr ""
 
-#: R/dhis2-metadata.R:70
-msgid "DHIS2 %s (the %s test-unit lookup) returned HTTP %s."
+#: R/dhis2-metadata.R:110
+msgid "DHIS2 %s (the %s test-unit lookup for capture unit %s) returned HTTP %s."
 msgstr ""
 
-#: R/dhis2-metadata.R:482
+#: R/dhis2-metadata.R:514
 msgid "Invalid DHIS2 metadata. The %s tracked-entity type is missing."
 msgstr ""
 
@@ -1095,6 +1103,16 @@ msgstr[1]    ""
 
 msgid        "%d table was calculated under other rate definitions, or from another release of the NeoIPC infectious-agent list, than in the first dataset that holds it, and is not joined."
 msgid_plural "%d tables were calculated under other rate definitions, or from another release of the NeoIPC infectious-agent list, than in the first dataset that holds them, and are not joined."
+msgstr[0]    ""
+msgstr[1]    ""
+
+msgid        "DHIS2 returned an organisation unit outside the capture unit the read was scoped to."
+msgid_plural "DHIS2 returned organisation units outside the capture unit the read was scoped to."
+msgstr[0]    ""
+msgstr[1]    ""
+
+msgid        "%d further unit."
+msgid_plural "%d further units."
 msgstr[0]    ""
 msgstr[1]    ""
 

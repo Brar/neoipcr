@@ -11,24 +11,55 @@ get_metadata <- function(d2_req_base, user_info, dataset_options)
       httr2::req_url_query(
         locale = dataset_options$locale)
 
-  resps <- list(
-    get_metadata_request(md_req_base, user_info, dataset_options),
-    get_organisationUnit_request(md_req_base, user_info, dataset_options)) |>
+  # The department read is scoped to one capture unit per request (see
+  # `get_organisationUnit_request()`); the account's capture-unit roots
+  # come from the `/me` read that also drives the user tables.
+  capture_roots <- .capture_unit_roots(user_info)
+  if (length(capture_roots) == 0L)
+    logger::log_warn(
+      "The account's /me read carries no capture units, so the organisation-unit read has no subtree to scope to and is not asked.",
+      namespace = "neoipcr")
+
+  resps <- c(
+    list(get_metadata_request(md_req_base, user_info, dataset_options)),
+    lapply(capture_roots, \(uid)
+      get_organisationUnit_request(md_req_base, uid, dataset_options))) |>
     httr2::req_perform_parallel(on_error = "continue")
 
-  endpoints <- c("metadata", "organisationUnits")
-  purrr::iwalk(resps, \(resp, i) log_dhis2_request(resp, endpoints[[i]]))
+  log_dhis2_request(resps[[1]], "metadata")
+  for (resp in resps[-1])
+    log_dhis2_request(resp, "organisationUnits")
 
-  metadata <- resps |>
-    lapply(read_metadata_reponse, dataset_options) |>
-    unlist(recursive = FALSE)
+  metadata <- read_metadata(
+    httr2::resp_body_json(resps[[1]]), dataset_options)
+
+  # Each answer is checked against the capture unit its own request named
+  # before the answers combine, so an answer outside its scope names the
+  # capture unit it contradicts. The `path` travelled for that check
+  # alone and is dropped here, as a unit's ancestors by uid are no column
+  # of the dataset.
+  answers <- list()
+  for (i in seq_along(capture_roots)) {
+    units <- httr2::resp_body_json(resps[[i + 1L]])$organisationUnits %||%
+      list()
+    .assert_org_units_within_capture_unit(
+      units, capture_roots[[i]], rlang::names2(capture_roots)[[i]])
+    answers[[i]] <- lapply(
+      units, \(unit) unit[setdiff(names(unit), "path")])
+  }
+
+  metadata <- c(
+    metadata,
+    read_organisationUnits(
+      list(organisationUnits = .join_org_unit_answers(answers)),
+      dataset_options))
 
   # The second test-unit source needs the `IsTestunit` definition from the
   # metadata response, so it is a follow-up request.
   metadata$testUnitIds <- union(
     metadata$testUnitIds,
     get_test_unit_attribute_ids(
-      md_req_base, metadata$.orgUnitAttributes_internal_map))
+      md_req_base, metadata$.orgUnitAttributes_internal_map, capture_roots))
 
   assemble_metadata(metadata, user_info, dataset_options)
 }
@@ -38,16 +69,20 @@ get_metadata <- function(d2_req_base, user_info, dataset_options)
 # `filter=<attribute uid>:eq:<value>`: dhis2-core's query parser turns a
 # path that is no schema property but a valid uid into an attribute
 # restriction (`DefaultJpaQueryParser.getRestriction()` → `asAttribute()`),
-# and because `withinUserHierarchy` preselects the org units and sets them on
-# the query, `DefaultQueryService.queryObjects()` hands the whole query to the
-# in-memory engine, where `InMemoryQueryEngine.getValue()` reads
-# `getAttributeValue(uid)` and every restriction is AND-ed (identical on 2.40
-# and 2.41). So the flag is fetched as ids alone and no other attribute value
-# travels on behalf of a caller who did not opt into custom attributes. The
-# uid is resolved by code from the definitions of the same import; a caller
-# who cannot read the definition gets no flag from this source and falls back
-# to group membership.
-get_test_unit_attribute_ids <- function(req_base, definitions_map)
+# and the server combines that restriction with the group and path filters
+# with AND: on 2.40 and 2.41 `DefaultQueryService.queryObjects()` hands the
+# non-persisted attribute criterion to the in-memory engine, where
+# `InMemoryQueryEngine.getValue()` reads `getAttributeValue(uid)` and every
+# restriction is AND-ed; 2.42 and 2.43 route the attribute through their
+# gist pipeline (`GistPlanner`). So the flag is fetched as ids and paths
+# alone and no other attribute value travels on behalf of a caller who did
+# not opt into custom attributes. Like the department read itself the
+# question is scoped to one capture unit per request and its answer checked
+# against that capture unit's path (see `get_organisationUnit_request()`).
+# The uid is resolved by code from the definitions of the same import; a
+# caller who cannot read the definition gets no flag from this source and
+# falls back to group membership.
+get_test_unit_attribute_ids <- function(req_base, definitions_map, capture_roots)
 {
   if (is.null(definitions_map))
     return(character())
@@ -55,24 +90,34 @@ get_test_unit_attribute_ids <- function(req_base, definitions_map)
   if (length(uid) != 1L)
     return(character())
 
-  resp <- tryCatch(
-    get_test_unit_attribute_request(req_base, uid) |> httr2::req_perform(),
-    httr2_error = function(e) e)
-  log_dhis2_request(resp, "organisationUnits")
-  if (rlang::is_error(resp)) {
-    # A connection failure carries no response; an HTTP error carries the
-    # one that was answered.
-    failure <- if (is.null(resp$resp))
-      gettextf("DHIS2 %s (the %s test-unit lookup) could not be performed: %s",
-               "organisationUnits", "IsTestunit", conditionMessage(resp))
-    else {
-      status <- tryCatch(httr2::resp_status(resp$resp), error = \(e) gettext("unknown"))
-      gettextf("DHIS2 %s (the %s test-unit lookup) returned HTTP %s.",
-               "organisationUnits", "IsTestunit", status)
+  root_names <- rlang::names2(capture_roots)
+  flagged <- character()
+  for (i in seq_along(capture_roots)) {
+    root <- capture_roots[[i]]
+    resp <- tryCatch(
+      get_test_unit_attribute_request(req_base, uid, root) |>
+        httr2::req_perform(),
+      httr2_error = function(e) e)
+    log_dhis2_request(resp, "organisationUnits")
+    if (rlang::is_error(resp)) {
+      # A connection failure carries no response; an HTTP error carries the
+      # one that was answered.
+      failure <- if (is.null(resp$resp))
+        gettextf("DHIS2 %s (the %s test-unit lookup for capture unit %s) could not be performed: %s",
+                 "organisationUnits", "IsTestunit", root, conditionMessage(resp))
+      else {
+        status <- tryCatch(httr2::resp_status(resp$resp), error = \(e) gettext("unknown"))
+        gettextf("DHIS2 %s (the %s test-unit lookup for capture unit %s) returned HTTP %s.",
+                 "organisationUnits", "IsTestunit", root, status)
+      }
+      rlang::abort(failure, parent = resp)
     }
-    rlang::abort(failure, parent = resp)
+    units <- httr2::resp_body_json(resp)$organisationUnits %||% list()
+    .assert_org_units_within_capture_unit(units, root, root_names[[i]])
+    flagged <- union(flagged, read_test_unit_attribute_ids(
+      list(organisationUnits = units)))
   }
-  read_test_unit_attribute_ids(httr2::resp_body_json(resp))
+  flagged
 }
 
 # Creates the overall query to get most of the NeoIPC-related metadata that
@@ -183,7 +228,7 @@ assemble_metadata <- function(metadata, user_info, dataset_options)
   # just before the final dataset is assembled.
 
   # Users are read via one of two paths depending on caller authorities:
-  # the full metadata endpoint (earlier in `read_metadata_reponse()`) or
+  # the full metadata endpoint (read earlier in `get_metadata()`) or
   # the fallback `/me` single-row path below. Either way, the reader
   # returns `list(public, internal_map)` — the public tibble matches
   # `users_cols`, the internal map carries `user_key + username + user`
@@ -451,19 +496,6 @@ assemble_metadata <- function(metadata, user_info, dataset_options)
   metadata$testUnitIds <- NULL
 
   metadata
-}
-
-read_metadata_reponse <- function(resp, dataset_options)
-{
-  path <- httr2::resp_url_path(resp)
-  json <- httr2::resp_body_json(resp)
-
-  if(stringr::str_ends(path, "/metadata"))
-    return(json |> read_metadata(dataset_options))
-  else if(stringr::str_ends(path, "/organisationUnits"))
-    return(json |> read_organisationUnits(dataset_options))
-
-  rlang::abort("Unexpected DHIS2 metadata response.", .internal = TRUE)
 }
 
 read_metadata <- function(metadata, dataset_options)
