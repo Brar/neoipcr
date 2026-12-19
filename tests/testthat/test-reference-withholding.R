@@ -764,13 +764,15 @@ test_that("calculate_reference_data refuses an import whose patient column it la
 # its 161 stored days below the range, one outside the class and inside the
 # range; two its exception list exempts, one inside both bounds at 1200 g
 # and 210 days and one inside the same 210 days at 1600 g outside the
-# class; two patients rule 73 warns about for want of a birth weight, one
-# inside the range and outside the class with its 210 stored days and one
-# inside the same range with no stored total at all, its 182 days standing
-# only in its 26+0 text; and three gestation totals reconciliation 3 computes
-# from valid text, two stored totals that disagree with it — one landing into
-# the range at 203 days and one staying out of it at 252 — and the missing
-# one of the text-only infant.
+# class; three patients rule 73 warns about for want of a birth weight, one
+# inside the range and outside the class with its 210 stored days, one inside
+# the same range with no stored total at all, its 182 days standing only in
+# its 26+0 text, and one whose stored 300 days reconciliation 3 lands into
+# the range at 203 from its 29+0 text, so this infant's class values stand in
+# the kept content only at the reconciled days; and three gestation totals
+# reconciliation 3 computes from valid text, two stored totals that disagree
+# with it — one landing into the range at 203 days and one staying out of it
+# at 252 — and the missing one of the text-only infant.
 
 edition_recount_fx <- function() list(
   me                = read_fixture_text("me-nested.json"),
@@ -854,7 +856,7 @@ edition_recount_ineligible_import <- function(...) {
 test_that("an import keeps what an edition's recount of its summaries reads from", {
   whole <- edition_recount_import()
   # The whole-range summaries the parts recount down: rule 58 removes two
-  # patients and the exception list exempts two, rule 73 warns about two,
+  # patients and the exception list exempts two, rule 73 warns about three,
   # and reconciliation 3 computes three gestation totals from the texts.
   # `which()`, not the mask: the totals rows' `rule_id` is `NA`, and a
   # logical `NA` in a row mask selects a row of `NA`s.
@@ -862,7 +864,7 @@ test_that("an import keeps what an edition's recount of its summaries reads from
   rule_58 <- vs[which(vs$rule_id == 58L), ]
   expect_equal(rule_58$n_removed, 2L)
   expect_equal(rule_58$n_exempted, 2L)
-  expect_equal(vs$n_warned[which(vs$rule_id == 73L)], 2L)
+  expect_equal(vs$n_warned[which(vs$rule_id == 73L)], 3L)
   rs <- whole$reconciliationSummary
   expect_equal(rs$n_repaired[which(rs$reconciliation_id == 3L)], 3L)
 
@@ -882,7 +884,7 @@ test_that("an import keeps what an edition's recount of its summaries reads from
                c("patient_key", "birth_weight", "total_gestation_days", "gest_age"))
   named <- unique(c(whole$validationResults$patient_key,
                     whole$validationExempted$patient_key))
-  expect_length(named, 6L)
+  expect_length(named, 7L)
   expect_setequal(whole$editionClassValues$patient_key, named)
   # The two patients the pass removed stand in it though no public table
   # holds them, judged by the 1200 g and the 1600 g the class reads and by
@@ -892,6 +894,14 @@ test_that("an import keeps what an edition's recount of its summaries reads from
   expect_equal(nrow(removed), 2L)
   expect_equal(sort(removed$birth_weight), c(1200L, 1600L))
   expect_equal(sort(removed$total_gestation_days), c(161L, 210L))
+  # The infant reconciliation 3 carried across a bound stands in the kept
+  # content at its reconciled days: judged by the stored 300 its warning
+  # would fall outside every recount of the range its 203 days place it in.
+  # The text identifies the row; the slot's key is the import's integer id.
+  repaired <- dplyr::filter(whole$editionClassValues,
+                            .data$gest_age == "29+0")
+  expect_equal(nrow(repaired), 1L)
+  expect_equal(repaired$total_gestation_days, 203L)
   # A bare judge's frame, not a patient table wearing the class of the
   # table its columns were read from.
   expect_false(inherits(whole$editionClassValues, "neoipcr_pat"))
@@ -922,10 +932,10 @@ test_that("an edition's recount equals the summaries of an import at its bounds"
   }
   # The parts are not vacuous on any count the bounds move: the
   # birth-weight class counts one removal (PAT_DEL), one exemption
-  # (PAT_EXC), and two warnings (PAT_NOWEIGHT and PAT_TEXT, neither with a
-  # birth weight) fewer than the whole range; the gestational-age range
-  # holds PAT_DEL out of its findings by the 161 days and PAT_REPAIR_OUT
-  # out of its repairs by the 252.
+  # (PAT_EXC), and three warnings (PAT_NOWEIGHT, PAT_TEXT, and
+  # PAT_REPAIR_IN, none with a birth weight) fewer than the whole range;
+  # the gestational-age range holds PAT_DEL out of its findings by the
+  # 161 days and PAT_REPAIR_OUT out of its repairs by the 252.
   # Totals of the summary's own count columns, not `all.equal` over the
   # whole tables: a table of a different length compares through the
   # factor's levels and warns about recycling on the way.
