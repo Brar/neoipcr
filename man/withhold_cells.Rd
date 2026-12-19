@@ -25,7 +25,9 @@ which names the row whose key is unrecorded. A factor is taken by its label.}
 \code{ds} with the coordinate recorded in \code{ds$withheld} and the cell's
 figures blanked, together with the coordinates and figures a mark of the
 SSI rate table's overall row, or of the whole table, carries with it
-(§13.10.4) — the rows such a mark takes whole removed from their tables.
+(§13.10.4) — the rows such a mark takes whole removed from their tables
+and, where the take runs, the resistance and completeness tables removed
+whole.
 }
 \description{
 Records a withheld coordinate in the dataset's withheld index and blanks the
@@ -54,22 +56,29 @@ quartiles with the intervals and the number of departments entering them,
 and the infectious agents counted in the Total only — as are the Tested
 share, denominators, rates, and intervals of both resistance-rate tables,
 and as is the whole table of the completeness of antimicrobial susceptibility
-testing. A node of the infectious-agent tables whose other infection
-types' counts all stand recorded at 0 stands on its SSI detections alone
-and leaves the edition whole: its rows are removed from the detection,
-resistance-rate, and antibiotic-resistance tables alike and recorded as
-removed, a coordinate told from the row-wide mark of a standing blanked row
-by its \code{part}. A mark of another row of the table, or of one measure of the
-overall cell, starts no cascade. The take reads the detection tables'
-counts and removes the paired tables' rows with them, so any mark of the
+testing, where the cascade takes no node. A node of the infectious-agent
+tables whose other infection types' counts all stand recorded at 0 stands on
+its SSI detections alone and is taken out of its detection table and
+recorded as removed, a coordinate told from the row-wide mark of a
+standing blanked row by its \code{part}. Where the take runs, the four
+resistance tables and the completeness table go whole with it: every row
+leaves each of them, recorded as the removal of the whole table under no
+keys, which leaves the taken nodes unnamed in them. A mark of another
+row of the table, or of one measure of the overall cell, starts no
+cascade. The take reads the detection tables' counts and takes the
+paired tables whole with it, so any mark of the
 six infectious-agent tables the caller placed before the overall cell
 would exempt a node the take reaches or stand on a row the edition no
 longer has: marking the overall cell, or the whole table, is refused with
 \code{neoipcr_withheld_order} over an earlier mark of those tables, row-wide,
 of a part, or whole-table alike. Withhold the overall cell first and
-place the marks of those tables after it. A slot or column the dataset
-lacks gains no coordinate, a row already removed stands nowhere to be
-removed again, and once the take has run a repeated mark of the overall
+place the marks of those tables after it. A mark of the completeness
+table placed before the overall cell is allowed: its blanking covers no
+removal, and the take removes that table over it all the same. A slot or
+column the dataset
+lacks gains no coordinate; a mark of a coordinate the index already covers
+— a row the take removed, a table it removed whole — is absorbed and
+records nothing; and once the take has run a repeated mark of the overall
 cell, by its full key or over the whole table, records its coordinate and
 starts no second cascade.
 }
