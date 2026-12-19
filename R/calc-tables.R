@@ -14,9 +14,11 @@ get_birthweight_figure_data <- function(x, reference = FALSE) {
     mean() |>
     as.integer()
 
-  # A department's axis runs from its exact extremes. A reference axis runs from
-  # the edges of its outermost bins, never its exact extremes, so no figure singles
-  # out an infant closer than its bin: the lowest bin's first gram to the gram past
+  # A department's axis runs from the last multiple of 50 g at least 50 g below
+  # its lowest record to the first multiple of 50 g more than 50 g above its
+  # highest, so its outermost bars stand clear of both ends. A reference axis
+  # runs from the edges of its outermost bins, so no figure singles out an
+  # infant closer than its bin: the lowest bin's first gram to the gram past
   # the highest bin.
   if (reference) {
     if (length(birth_weight) == 0L) {
@@ -59,14 +61,39 @@ get_birthweight_figure_data <- function(x, reference = FALSE) {
       trimmed <- .density_in_trim(bw_density$x, bw_density$y,
                                   trim$lower, trim$upper)
       if (length(trimmed$x)) {
+        # Stored as the mass on its grid point, the density times the grid
+        # step, over the whole curve's span: a kept value stands at the
+        # height the whole curve has there, and the kept values sum to the
+        # mass their grid points cover. Drawn beside the department's
+        # records, the curve stands at its true height over the kept span.
+        # Each tail beyond the trim points passes the department test, and
+        # the kept mass is a smoothed function of all the records, so it
+        # discloses nothing the test withholds.
         density_bw <- trimmed$x
-        density_val <- trimmed$y / sum(trimmed$y)
+        density_val <- trimmed$y * (bw_density$x[2] - bw_density$x[1])
       }
     } else {
+      # Two ways the fallback rule misplaces the curve beside the bars: over
+      # a single distinct value it widens to 0.9 times that value times
+      # n^-0.2, hundreds of grams here, and the curve flattens far below its
+      # bar; over near-equal values it narrows to well under a gram, and a
+      # Gaussian that fine stands tens of times above the bar it smooths. As
+      # the reference branch keeps its width at one bin's floor, the
+      # department takes one bin's width over a single distinct value and
+      # never less than 50 g elsewhere.
       bw_density <- birth_weight |>
-        stats::density(from = bw_scale_min, to = bw_scale_max)
+        stats::density(
+          bw = if (length(unique(birth_weight)) == 1L) 50
+               else max(stats::bw.nrd0(birth_weight), 50),
+          from = bw_scale_min, to = bw_scale_max)
       density_bw <- bw_density$x
-      density_val <-  bw_density$y / sum(bw_density$y)
+      # The mass on its grid point, as on the reference side. The kept width
+      # is never below the axis's grid step, so the midpoint-rule values sum
+      # to the mass their grid points cover; the axis clears the records by
+      # 50 to 100 g and the kernel spreads past that clearance, so that mass
+      # stays below one and the curve stands beside the reference's at
+      # its true height.
+      density_val <- bw_density$y * (bw_density$x[2] - bw_density$x[1])
     }
   }
 
@@ -140,10 +167,13 @@ get_gestational_age_figure_data <- function(x, reference = FALSE) {
     mean() |>
     as.integer()
 
-  # A department's axis runs from its exact extremes. A reference axis runs from
-  # the outermost week edges, not its exact extremes, the first day of the lowest
-  # week to the day past the highest, as the birth-weight axis takes its edges from
-  # bw50(); ga7 gives the week's middle, so the edges lie 3.5 days either side.
+  # A department's axis runs from the last multiple of 7 days at least 7 days
+  # below its lowest record to the first multiple of 7 days more than 7 days
+  # above its highest, so its outermost bars stand clear of both ends. A
+  # reference axis runs from the outermost week edges, the first day of the
+  # lowest week to the day past the highest, as the birth-weight axis takes its
+  # edges from bw50(); ga7 gives the week's middle, so the edges lie 3.5 days
+  # either side.
   if (reference) {
     if (length(total_gestation_days) == 0L) {
       ga_scale_min <- NA_real_
@@ -184,14 +214,31 @@ get_gestational_age_figure_data <- function(x, reference = FALSE) {
       trimmed <- .density_in_trim(ga_density$x, ga_density$y,
                                   trim$lower, trim$upper)
       if (length(trimmed$x)) {
+        # The mass on its grid point, as in get_birthweight_figure_data: the
+        # kept values sum to the mass their grid points cover, each tail
+        # beyond them passes the department test, and the kept mass is a
+        # smoothed function of all the records, so it discloses nothing the
+        # test withholds.
         density_ga <- trimmed$x
-        density_val <- trimmed$y / sum(trimmed$y)
+        density_val <- trimmed$y * (ga_density$x[2] - ga_density$x[1])
       }
     } else {
+      # The guards of the birth-weight twin: 7 days over a single distinct
+      # gestational age, where the fallback would spread the curve over
+      # months, and never less than a week else, where it would stand the
+      # curve above the bars of a run of near-equal days.
       ga_density <- total_gestation_days |>
-        stats::density(from = ga_scale_min, to = ga_scale_max)
+        stats::density(
+          bw = if (length(unique(total_gestation_days)) == 1L) 7
+               else max(stats::bw.nrd0(total_gestation_days), 7),
+          from = ga_scale_min, to = ga_scale_max)
       density_ga <- ga_density$x
-      density_val <-  ga_density$y / sum(ga_density$y)
+      # The mass on its grid point, as in the reference branch and the
+      # birth-weight twin: the kept width is never below the axis's grid
+      # step, so the values sum to the mass their grid points cover, and
+      # the axis clears the records by 7 to 14 days and the kernel spreads
+      # past that clearance, so that mass stays below one.
+      density_val <- ga_density$y * (ga_density$x[2] - ga_density$x[1])
     }
   }
 
@@ -943,16 +990,16 @@ get_patients_exposed_table <- function(
   # rows without a design effect divide their days by; the reference edition
   # gives those rows no interval, so only the department edition asks for
   # this number.
-  kish <- if (!reference && patient_days > 0)
-    .kish_effective_number(get_risk_time(
-      x, group_cols = "patient_key", use_cache = use_cache)$patient_days)
+  kish <- if (!reference && !is.na(patient_days) && patient_days > 0)
+    .kish_effective_number(.known_day_totals(get_risk_time(
+      x, group_cols = "patient_key", use_cache = use_cache)$patient_days))
   joined <- rows |>
     dplyr::left_join(effects, by = "row_id", na_matches = "na")
   purrr::pmap(
     joined[c("row_type", "n", "ratio_ok", "ratio_effect",
              "share_ok", "share_effect")],
     function(row_type, n, ratio_ok, ratio_effect, share_ok, share_effect) {
-      if (patient_days == 0L)
+      if (is.na(patient_days) || patient_days == 0L)
         return(tibble::tibble(ci_lower = NA_real_, ci_upper = NA_real_))
       if (identical(as.character(row_type), "atc5")) {
         if (!isTRUE(ratio_ok) && reference)
@@ -1976,8 +2023,18 @@ get_ssi_rate_table <- function(x, use_cache = TRUE) {
 #' (§13.1.2). It adds, last, the CR2 design effect of the
 #' row's SSIs clustering in the network's patients (§13.1.4 item 4), the
 #' effect a department's own figure takes as its fallback. The disclosure
-#' control of §13.10.4 — the minimum cell and its pooling — stands in
-#' `R/calc-ssi-rate.R` and is not carried here. `design_effect` stores none
+#' control of §13.10.4 stands carried here: a cell below the minimum is
+#' suppressed — its row stands blanked, every measure `NA`, its coordinates
+#' recorded in the calculated dataset's withheld index — and the groups below
+#' the minimum gain one row of their own, `row_kind` `"pooled"`, standing
+#' ahead of the earliest of them, holding the union of their counts and
+#' naming them in the order of §13.9.2 in `pooled_groups`; its interval is
+#' the pooled figure's over the departments contributing to those counts.
+#' A suppressed overall row withholds every row beneath it; a pool that would
+#' hold every group with procedures forms no row, its members standing
+#' withheld. A dataset counting procedures on stays that carry no department is
+#' refused (`neoipcr_unmapped_departments`), since every cell is judged by
+#' department. The dataset edition prints what it holds. `design_effect` stores none
 #' wherever the patients' estimate does not stand — the row holds no
 #' procedures, or no effect can be estimated — and the estimated effect
 #' (at least 1) where it stands.
@@ -1992,10 +2049,12 @@ get_ssi_rate_table <- function(x, use_cache = TRUE) {
 #' @param use_cache Use the cache. Ignored if `ref` is a `neoipcr_ref_ds` object
 #'
 #' @returns A tibble with the columns of [get_ssi_rate_table()] and, added last,
-#'  `design_effect`. `design_effect` is the CR2 design effect of the row's SSIs
+#'  `design_effect` and `pooled_groups`. `design_effect` is the CR2 design effect of the row's SSIs
 #'  clustering in the network's patients — the effect a department's own figure
 #'  takes as its fallback (§13.1.4 item 4), not the department-clustered effect
-#'  the row's own pooled interval rests on (item 2). The table carries the
+#'  the row's own pooled interval rests on (item 2). `pooled_groups` names the
+#'  pooled row's member groups, comma-separated in the order of §13.9.2, and is
+#'  `NA` on every other row. The table carries the
 #'  classes `neoipcr_tbl_ssi_ref` and `neoipcr_tbl_ssi`: a consumer that wants
 #'  the reference edition selects `neoipcr_tbl_ssi_ref`, and every reader of
 #'  the rate table's own class sees this edition too.
@@ -2029,21 +2088,39 @@ get_ref_ssi_rate_table <- function(ref, use_cache = TRUE) {
     include_department = c("pseudo", "full")
   ), fn_name = "get_ref_ssi_rate_table")
 
-  cache_key <- paste0("ref_ssi_rate_table.v", .surgical_definitions_version(),
-                     ".", rate_definition_versions[["ssi_rate_table"]])
-  if (use_cache && !is.null(r <- get_cached(ref, cache_key)))
-    return(r)
-
   assert_hierarchy_pair(ref, fn_name = "get_ref_ssi_rate_table")
 
-  .ssi_rate_measures(ref, use_cache = use_cache, reference = TRUE) |>
+  .ref_ssi_rate_pair(ref, use_cache)$table
+}
+
+# The reference SSI rate table together with the coordinates it withholds
+# (§13.10.4): the table as the accessor builds it, and the suppressed cells'
+# row coordinates read from the disclosure decision that blanked them. The
+# pair is cached under the accessors' key; `calculate_reference_data()` takes
+# the withheld coordinates from here to record them in the dataset's index,
+# and the public accessor hands out the table alone. The accessor runs the
+# import-tier and hierarchy guards above before it. The dataset pipeline's own
+# guard admits a lower enrolment tier, but its risk-population read errors on
+# the pseudonymized enrolments that tier imports, so no dataset below those
+# four tiers reaches this builder from either caller.
+.ref_ssi_rate_pair <- function(ref, use_cache) {
+  # The ".pair" names the shape of the cached value: only this builder writes
+  # under the key, so a table cached by any other shape can never answer here.
+  cache_key <- paste0("ref_ssi_rate_table.pair.v",
+                      .surgical_definitions_version(), ".",
+                      rate_definition_versions[["ssi_rate_table"]])
+  if (use_cache && !is.null(r <- get_cached(ref, cache_key)))
+    return(r)
+  tbl <- .ssi_rate_measures(ref, use_cache = use_cache, reference = TRUE) |>
     add_class("neoipcr_tbl_ssi") |>
     # Each add_class prepends: base class first, then the edition's, so the
     # reference table stands as neoipcr_tbl_ssi_ref to consumers that select the
     # edition and as neoipcr_tbl_ssi to every reader of the rate table, as the
     # patients-exposed reference edition does.
-    add_class("neoipcr_tbl_ssi_ref") |>
-    cache(ref, cache_key)
+    add_class("neoipcr_tbl_ssi_ref")
+  pair <- list(table = tbl, withheld = attr(tbl, "ssi_withheld"))
+  attr(pair$table, "ssi_withheld") <- NULL
+  cache(pair, ref, cache_key)
 }
 
 #' Get the table with incidence density rates of the infections with time
@@ -2221,6 +2298,12 @@ get_dev_ass_incidence_density_rate_table <- function(
 #' incidence density tables, which relate infections to patient days rather
 #' than to the admitted cohort, and is the measure a trial asks for when its
 #' study periods are calendar windows per site.
+#'
+#' Where `event_types` includes `"ssi"`, an SSI the import carried from a stay
+#' outside the period is dated at the operation it is attributed to, not at its
+#' own onset, so it counts in the window holding that operation even where the
+#' infection's onset falls after the window's end — an SSI is placed by its
+#' operation for the window as it is for the period and the department.
 #'
 #' The default `event_types`, primary sepsis/BSI plus pneumonia, is the
 #' "severe infection" composite (`si`) that
@@ -2693,11 +2776,17 @@ get_abr_infection_rate_table <- function(
   # infections `n` there, 0 where it has none.
   over_patient_days <- function(counts, keys)
     keys |>
-    dplyr::cross_join(patient_days) |>
+    dplyr::cross_join(patient_days |> dplyr::mutate(.has_days = TRUE)) |>
     dplyr::full_join(counts, by = c(names(keys), "department_key")) |>
     dplyr::mutate(
       n = dplyr::coalesce(.data$n, 0L),
-      total = dplyr::coalesce(.data$patient_days, 0L)) |>
+      # A department standing in the counts but not in the risk time has no
+      # form and counts over 0 patient-days, as in the incidence grid; a
+      # joined department whose stays recorded no days keeps its total
+      # missing, which says unknown days, not none (§13.2).
+      total = dplyr::if_else(
+        is.na(.data$.has_days), 0L, .data$patient_days),
+      .has_days = NULL) |>
     dplyr::select(!"patient_days")
 
   block <- function(category) {

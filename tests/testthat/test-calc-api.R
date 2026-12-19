@@ -67,6 +67,24 @@ test_that("both calculation functions carry the count of patients with a severe 
   expect_equal(joined$n_ref, 2L)
 })
 
+test_that("the unknown-code warning reads a code the stored attribution carries", {
+  # The infectious-agent tables fold a carried SSI's findings back in
+  # (`.counted_infectious_agent_findings()`), so a carried code the bundled
+  # list lacks is counted in their Totals — and the warning that announces a
+  # code counted in Totals only must see it too. The dataset's own findings
+  # name no code the list lacks; the carried slot row alone names 99999999,
+  # so the warning can fire only on the code the stored attribution carries.
+  ds <- attrib_ds(procedures = list(attrib_procedure(day = 10L)))
+  ds$ssiAttribution <- attrib_slot_row(event_key = 2L, day = 15L,
+                                       attributed_key = 1L,
+                                       named_agent_keys = 99999999L,
+                                       named_agent_secondary = FALSE)
+  cnd <- expect_warning(
+    neoipcr:::.warn_unknown_infectious_agent_codes(ds),
+    class = "neoipcr_unknown_infectious_agent_code")
+  expect_true(99999999L %in% cnd$codes)
+})
+
 test_that("the benchmark keeps the unclassified count NA on the rows other than the sepsis", {
   # The table's `n_agent_unclassified` stands on the sepsis row alone by
   # documentation; the benchmark's zero fill of rows one side lacks must
@@ -99,6 +117,20 @@ test_that("the incidence-density table is stamped at rate definitions version 1"
     class = "neoipcr_unknown_infectious_agent_code")
   expect_identical(own$metadata$rate_definitions$version[
     own$metadata$rate_definitions$table == "incidence_density_rate_table"], 1L)
+})
+
+test_that("both case-mix figures are stamped at rate definitions version 2", {
+  # The figures' definitions stand at version 2: the counts are in
+  # `location_parameters`, the reference dataset holds no `frequency` piece,
+  # and both curves stand on the mass of their grid points; a dataset
+  # calculated on either side of these must not join for a report to draw the
+  # two curves side by side. Any further change to the figures' definitions
+  # changes this test with it.
+  ds <- make_calc_test_ds()
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  for (figure in c("birth_weight_figure", "gestational_age_figure"))
+    expect_identical(own$metadata$rate_definitions$version[
+      own$metadata$rate_definitions$table == figure], 2L, label = figure)
 })
 
 test_that("both calculation functions carry both versions of the table of the infectious agents detected", {
@@ -474,9 +506,9 @@ test_that("the calculation functions abort on a dataset without a validation sum
 })
 
 test_that("the calculation functions abort on a dataset stored before the hierarchy pair", {
-  # A dataset saved by an older neoipcr cannot be recalculated at all:
+  # A dataset saved by an older neoipcr has no pair to calculate over:
   # its events hold the pre-pair keys, so the refusal names the
-  # re-import that replaces it.
+  # re-import from a live instance that recomputation needs.
   ds <- make_stale_import_ds()
   cnd <- expect_error(calculate_department_data(ds),
                      class = "neoipcr_missing_hierarchy_pair")
@@ -736,4 +768,48 @@ test_that("the calculation pipeline leaves a split stay's infection and days in 
     ds, group_cols = "enrollment_department_key", use_cache = FALSE)
   expect_equal(risk_time$enrollment_department_key, 2L)
   expect_equal(risk_time$patient_days, 100L)
+})
+
+test_that("a reference dataset on a range stores the totals of the overview counts alone", {
+  # §13.2: with the few departments that survive a narrowing, the pooled mean
+  # and the quartiles of the counts over the departments give the departments'
+  # sizes back. Six departments of one stay each, every infant at 30+0 (210
+  # days) and so all standing in the 24-to-31-week range: the narrowing drops
+  # nothing and the totals agree across the runs; what stands or falls is the
+  # distribution beside them. `quartile_departments` is a department count,
+  # not a distribution over the departments, and stands; the surgical counts
+  # store their totals alone as well (§13.9.4 beside §13.2). The manual path
+  # decides from the dataset's own options and stores the same fields.
+  ds <- make_patient_entry_test_ds(
+    n_dep = 6L, patients_per_department = 1L,
+    stay_days = c(60L, 90L, 100L, 110L, 120L, 150L))
+  ga_range <- list(gestational_age_from = 24L, gestational_age_to = 31L)
+
+  ref_range <- calculate_reference_data(ds, edition = ga_range, use_cache = FALSE)
+  expect_identical(names(ref_range$n_patients), "total")
+  expect_identical(names(ref_range$n_enrollments), "total")
+  expect_identical(names(ref_range$n_patient_days),
+                   c("total", "quartile_departments"))
+  expect_equal(ref_range$n_patients$total, 6L)
+  expect_identical(names(ref_range$n_surgical_patients), "total")
+  expect_identical(names(ref_range$n_surgical_procedures), "total")
+
+  ref_whole <- calculate_reference_data(ds, use_cache = FALSE)
+  for (counts in c("n_patients", "n_enrollments", "n_patient_days",
+                   "n_surgical_patients", "n_surgical_procedures"))
+    expect_true(
+      all(c("pooled_mean", "q1", "q2", "q3") %in% names(ref_whole[[counts]])),
+      label = paste0("`", counts, "` keeps the distribution on the whole range"))
+  expect_equal(ref_range$n_patients$total, ref_whole$n_patients$total)
+  expect_equal(ref_range$n_patient_days$total, ref_whole$n_patient_days$total)
+
+  bound <- ds
+  bound$metadata$dataset_options$gestational_age_from <- 24L
+  bound$metadata$dataset_options$gestational_age_to <- 31L
+  ref_bound <- calculate_reference_data(bound, use_cache = FALSE)
+  expect_identical(names(ref_bound$n_patients), "total")
+  expect_identical(names(ref_bound$n_patient_days),
+                   c("total", "quartile_departments"))
+  expect_identical(names(ref_bound$n_surgical_patients), "total")
+  expect_identical(names(ref_bound$n_surgical_procedures), "total")
 })

@@ -42,6 +42,20 @@
 # warnings' context rows can name procedures of the stays it does not hold.
 .wide_pass_rules <- c(19L, 49L, 70L, 71L, 72L)
 
+# The error rules registered for SSI forms that the import judges over the wide
+# read too, so a carried SSI — one the wide read attributed to a procedure of the
+# period from a stay the period dropped — is gated by every error rule that judges
+# an in-period SSI's own findings, not by rule 61 alone. Rules 19 and 49 are read
+# from the main wide pass's verdicts and applied separately, and rule 11 (form
+# completion) is left out here because the wide read holds completed events only,
+# so it can never fire. A finding on the wide read
+# flags the attribution row and the SSI counts nowhere, as an in-period SSI the
+# narrow pass removes counts nowhere. Rule 20 is the unknown infectious-agent
+# name, rules 41 and 42 the day of life and the length of stay recorded on the SSI
+# form against the values its dates give, rule 55 the secondary-BSI item against
+# its secondary-BSI infectious agents, and rule 61 the SSI case definition.
+.ssi_attribution_error_rules <- c(20L, 41L, 42L, 55L, 61L)
+
 # The error rules whose finding removes the infection it names, together
 # with that infection's forms, infectious agents, and secondary BSI in the
 # post-filter, and keeps the patient record: removing the whole
@@ -1075,7 +1089,7 @@ validation_summary <- function(findings)
 #' | 4 | `enrollment_key` | `admOccurredAt`, `endOccurredAt` |
 #' | 5, 6 | `enrollment_key` | `status` |
 #' | 7, 8, 9, 10, 11 | `event_key` | `enrollment_status`, `end_status`, and the form's own status as `bsi_status`, `nec_status`, `hap_status`, `pro_status` or `ssi_status` |
-#' | 12, 13, 14, 15 | `event_key` | `enrolledAt`, `admOccurredAt`, `endOccurredAt` (missing when the stay has no surveillance-end date), and the event's date as `bsiOccurredAt`, `necOccurredAt`, `hapOccurredAt`, or `proOccurredAt` |
+#' | 12, 13, 14, 15 | `event_key` | `enrolledAt`, `admOccurredAt` (missing when the stay has no admission date), `endOccurredAt` (missing when the stay has no surveillance-end date), and the event's date as `bsiOccurredAt`, `necOccurredAt`, `hapOccurredAt`, or `proOccurredAt` |
 #' | 17 | `enrollment_key` | `enrolledAt_this`, `endOccurredAt_this`, `enrolledAt_other`, `endOccurredAt_other` — one finding for each enrolment of an overlapping pair, naming the other's dates, so each overlap appears once from either side and an enrolment that overlaps two others appears twice |
 #' | 18 | `enrollment_key` | `patient_days`, `patient_days_calculated` |
 #' | 19 | `event_key` | `infection_type` |
