@@ -212,13 +212,13 @@ filter_patients <- function(
   # week: `to = 31` keeps 31+0 through 31+6 (days 217 to 223) and drops 32+0.
   # The arithmetic stays in double, with no `1L` or `7L`. Integer arithmetic
   # overflows from week 306783378 up, turning the bound into `NA_integer_` and
-  # emptying the cohort behind an integer-overflow warning. A double holds the
-  # product exactly for every bound that can move a comparison: the option
-  # validator takes whole numbers up to 2^52, and past week 1286742750677283
-  # its double product exceeds 2^53 and can round by a day, but that cutoff
-  # already stands past the largest day count the integer-class
-  # `total_gestation_days` can hold, so such a bound keeps the whole cohort and
-  # the rounding drops no row.
+  # emptying the cohort behind an integer-overflow warning. That overflow point
+  # stands below the largest bound the validator accepts (R's integer maximum,
+  # 2147483647), so a double is needed: it holds every accepted bound's product
+  # exactly, since that bound's `(to + 1) * 7` is at most 15032385536, well
+  # under 2^53. That largest product already stands past the largest day count
+  # the integer-class `total_gestation_days` can hold, so a bound that high
+  # keeps the whole cohort and no rounding can drop a row.
   if(!is.null(gestational_age_to))
     patients <- patients |>
       dplyr::filter((!!gestation_days) < ((gestational_age_to + 1) * 7))
@@ -358,10 +358,14 @@ apply_postfilter <- function(x)
   if (!("enrollment_key" %in% names(x$enrollments)))
     return(x)
 
-  # (a) admission-form invariant: an enrollment without an admission form is
-  # what rule 26 reports, so `include_invalid_patients = TRUE`, which asks
-  # for the records the validation pass would remove, keeps it for a
-  # `validate()` on the returned dataset instead of dropping it here.
+  # (a) admission-form invariant: a stay whose admission form the eligibility
+  # filter `filter_admissions()` removed has no form here and leaves with no
+  # finding; rule 26 reports an enrolment without an admission *event*, which
+  # is a different thing, and no rule reports a form the eligibility filter
+  # removed (as `filter_admissions()`'s own comment says). So
+  # `include_invalid_patients = TRUE`, which asks for the records the
+  # validation pass would remove, keeps it for a `validate()` on the returned
+  # dataset instead of dropping it here.
   keep_invalid <- isTRUE(x$metadata$dataset_options$include_invalid_patients)
   if (!keep_invalid &&
       "event_key" %in% names(x$events) &&
@@ -460,6 +464,29 @@ apply_postfilter <- function(x)
       "enrollment_key" %in% names(x$enrollments))
     x$enrollment_notes <- x$enrollment_notes |>
       dplyr::semi_join(x$enrollments, dplyr::join_by("enrollment_key"))
+
+  # ssiAttribution ← events and patients. A stored row stands on its attributed
+  # procedure and its patient, or — the reverse direction — carries
+  # `attributed_outside_period`: its own SSI form is an event of this dataset
+  # while its attributed procedure stands in another period, so the row survives
+  # to tell the period's event-based readers to leave that event out (§13.1.5).
+  # Where the form stood on a stay this dataset holds — the `from_other_period`
+  # flag down — the form's own event leaves it with the rest of that event's
+  # children. The guard on the column, not the member: a dataset the pass did
+  # not run carries the slot as 0×0, which is shape, not rows to cascade.
+  if ("attributed_key" %in% names(x$ssiAttribution) &&
+      "event_key" %in% names(x$events) &&
+      "patient_key" %in% names(x$patients)) {
+    # The schema declares `attributed_outside_period` on the slot, so a slot the
+    # gate above admits carries it.
+    outside <- x$ssiAttribution$attributed_outside_period
+    x$ssiAttribution <- x$ssiAttribution |>
+      dplyr::filter(
+        .data$attributed_key %in% x$events$event_key | .env$outside,
+        .data$patient_key %in% x$patients$patient_key,
+        .data$from_other_period |
+          .data$event_key %in% x$events$event_key)
+  }
 
   # Upward prune: enrollments with no surviving patient.
   if ("patient_key" %in% names(x$enrollments) &&
@@ -641,7 +668,7 @@ apply_postfilter <- function(x)
     "admissionData", "surveillanceEndData", "sepsisData", "necData",
     "pneumoniaData", "surgeryData", "ssiData",
     "infectiousAgentFindings", "unknownPathogenNames", "substanceDays",
-    "eventNotes", "enrollment_notes")
+    "eventNotes", "enrollment_notes", "ssiAttribution")
   md_tbls <- c("worldBankClasses", "countries", "hospitals", "departments")
 
   c(
