@@ -482,10 +482,22 @@ test_that("the reference SSI rate table counts a carried SSI from the stored att
   # edition places the SSI by the slot's verdict, as the dataset edition and
   # every other SSI figure do; recomputing the attribution over the dataset's
   # events would miss it, since the SSI's own event is no longer there.
-  ds <- attrib_ds(procedures = list(
-    attrib_procedure(day = 10L, main = "PAK.FC.AA")))
+  # The reference edition withholds every figure of a cell below §13.10.4's
+  # minimum cell, and a withheld cell cannot tell a counted SSI from a missed
+  # one, so the fixture holds what the minimum asks of the overall cell: 16
+  # procedures over three departments, no department above half of them, and
+  # the departments beyond the two largest together at a tenth of the
+  # largest. All 16 procedures stand in that code's group at wound class I
+  # not closed primarily, so its row and its remainder ride the same open
+  # cell and no other group holds procedures.
+  ds <- make_ssi_min_ds(
+    code = rep("PAK.FC.AA", 16L),
+    department = c(rep(1L, 6L), rep(2L, 5L), rep(3L, 5L)))
+  # The dataset's own events run over keys 1 to 48 - the admission, surgery
+  # and end form of each case - so key 49 names the SSI form that left with
+  # the readmission stay of case 1, attributed to that case's procedure.
   ds$ssiAttribution <- attrib_slot_row(
-    event_key = 2L, day = 15L, attributed_key = 1L)
+    event_key = 49L, day = 10L, attributed_key = 17L, attributed_day = 5L)
 
   ref <- get_ref_ssi_rate_table(ds, use_cache = FALSE)
   expect_identical(unname(ref$n_ssi[ref$row_kind == "overall"]), 1L)
