@@ -96,13 +96,19 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
   # event denominators, and hierarchy metadata for the country-level
   # joins all feed into the computed reference data. The `"pseudo"` event
   # tier supplies the dates, types, and links these read, and the findings'
-  # infectious-agent keys.
+  # infectious-agent keys. The reference route additionally reads
+  # `birth_weight` and `total_gestation_days` from the patient records on
+  # every run, so `include_patient` cannot be `"no"`; the pseudonymized
+  # tier carries both through `patient_columns` (reference-withholding.R).
   assert_options_for(x, required = list(
     include_department = c("pseudo", "full"),
     include_patient    = c("pseudo", "full"),
     include_enrollment = c("pseudo", "full"),
     include_event      = c("pseudo", "full")
-  ), fn_name = "calculate_reference_data")
+  ), fn_name = "calculate_reference_data", reasons = list(
+    include_patient = gettext(
+      "The reference calculation reads `birth_weight` and `total_gestation_days` from the patient records on every run.")
+  ))
   assert_validation_summary(x, fn_name = "calculate_reference_data")
   assert_reconciliation_summary(x, fn_name = "calculate_reference_data")
   assert_hierarchy_pair(x, fn_name = "calculate_reference_data")

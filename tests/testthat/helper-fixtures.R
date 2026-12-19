@@ -1333,10 +1333,17 @@ make_pseudo_calc_test_ds <- function(enrollment_department_key = c(1L, 1L, 2L)) 
     include_incomplete       = "events")
 
   md <- read_test_metadata(dataset_options = dsopt)
-  md$departments      <- make_test_metadata_departments()
-  md$hospitals        <- make_test_metadata_hospitals()
-  md$countries        <- make_test_metadata_countries()
-  md$worldBankClasses <- make_test_metadata_wb_classes()
+  md$departments      <- make_test_metadata_departments(
+    include_department = "pseudo", include_hospital = "pseudo",
+    include_country = "pseudo", include_world_bank_class = "pseudo",
+    include_dhis2_ids = character())
+  md$hospitals        <- make_test_metadata_hospitals(
+    include_hospital = "pseudo", include_country = "pseudo",
+    include_world_bank_class = "pseudo", include_dhis2_ids = character())
+  md$countries        <- make_test_metadata_countries(
+    include_country = "pseudo", include_world_bank_class = "pseudo")
+  md$worldBankClasses <- make_test_metadata_wb_classes(
+    include_world_bank_class = "pseudo")
   md$eventTypes       <- make_test_metadata_event_types()
   md$dataset_options  <- dsopt
 
