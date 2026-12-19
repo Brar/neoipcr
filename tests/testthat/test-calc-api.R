@@ -67,6 +67,24 @@ test_that("both calculation functions carry the count of patients with a severe 
   expect_equal(joined$n_ref, 2L)
 })
 
+test_that("the unknown-code warning reads a code the stored attribution carries", {
+  # The infectious-agent tables fold a carried SSI's findings back in
+  # (`.counted_infectious_agent_findings()`), so a carried code the bundled
+  # list lacks is counted in their Totals — and the warning that announces a
+  # code counted in Totals only must see it too. The dataset's own findings
+  # name no code the list lacks; the carried slot row alone names 99999999,
+  # so the warning can fire only on the code the stored attribution carries.
+  ds <- attrib_ds(procedures = list(attrib_procedure(day = 10L)))
+  ds$ssiAttribution <- attrib_slot_row(event_key = 2L, day = 15L,
+                                       attributed_key = 1L,
+                                       named_agent_keys = 99999999L,
+                                       named_agent_secondary = FALSE)
+  cnd <- expect_warning(
+    neoipcr:::.warn_unknown_infectious_agent_codes(ds),
+    class = "neoipcr_unknown_infectious_agent_code")
+  expect_true(99999999L %in% cnd$codes)
+})
+
 test_that("the benchmark keeps the unclassified count NA on the rows other than the sepsis", {
   # The table's `n_agent_unclassified` stands on the sepsis row alone by
   # documentation; the benchmark's zero fill of rows one side lacks must
