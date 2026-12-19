@@ -169,9 +169,9 @@
 #'  `"full"`. `surgeryData` keeps its free-text `procedure_description` and
 #'  `infection_signs` under "pseudo", though no calculation reads them and the
 #'  validation rules and the SSI attribution that quote them take "full". `isTest` is the one exception:
-#'  where `include_test_data`
-#'  opts in, the pseudo event tier carries it, since the import needs that flag
-#'  to mark a test unit. [calculate_department_data()] and
+#'  where `include_test_data` opts in, it rides every tier, the pseudonymized
+#'  one included — a unit's test status names no patient; see
+#'  `include_test_data`. [calculate_department_data()] and
 #'  [calculate_reference_data()], whose infectious-agent figures read the
 #'  findings, run on "pseudo".
 #' @param include_dhis2_ids Include the DHIS2 ids into the dataset.
@@ -223,6 +223,11 @@
 #'  every patient with no enrollment, the validation pass having flagged it
 #'  first where it runs.
 #' @param include_test_data Include data from test departments into the dataset.
+#'  When `TRUE`, the test-unit records stay in, and each kept table of
+#'  `patients`, `enrollments`, and `events` carries the `isTest` marker -- an
+#'  `isTest` column naming each record's test-unit status, at every tier the
+#'  entity is kept, the pseudonymized one included -- so the caller can tell
+#'  the test-unit records apart and drop them.
 #' @param include_invalid_patients Include data from patient records that
 #'  could have validation errors: `FALSE` (the default) makes the validation
 #'  pass remove each patient an error flags a record of — an error of rules

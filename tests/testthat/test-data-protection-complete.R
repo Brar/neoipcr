@@ -279,3 +279,39 @@ test_that("patients schema carries no patient_id at the pseudo tier without an e
     expect_true("patient_id" %in% full_cols, info = info)
   }
 })
+
+# The test-unit marker is a final-net invariant: whenever the caller opted
+# into test data and a fact tier keeps its entity, the patients, enrollments,
+# and events tables must carry `isTest` — at the pseudonymized tier as much
+# as at full, since a unit's test status names no patient. A reader
+# regression that dropped the marker would leave a consumer no way to tell
+# test-unit records apart and drop them, so test data would stand among the
+# real; the guardian refuses that. Each tier's iteration guards itself:
+# dropping a column the schema never carried removes nothing, and the
+# expected abort would then fail to fire.
+test_that("assert_data_protection requires isTest on every fact tier under include_test_data", {
+  for (tier in c("pseudo", "full")) {
+    opts <- dhis2_dataset_options(
+      include_patient    = tier,
+      include_enrollment = tier,
+      include_event      = tier,
+      include_test_data  = TRUE)
+    ds <- .schema_compliant_ds(opts)
+
+    # Schema-compliant shape carries the marker; the guardian passes.
+    expect_error(
+      neoipcr:::assert_data_protection(ds, opts), NA,
+      info = sprintf("%s tier, marker present", tier))
+
+    # A reader that dropped the marker on any fact table is refused.
+    for (tbl in c("patients", "enrollments", "events")) {
+      broken <- ds
+      broken[[tbl]] <- dplyr::select(broken[[tbl]],
+                                     -tidyselect::any_of("isTest"))
+      expect_error(
+        neoipcr:::assert_data_protection(broken, opts),
+        "isTest",
+        info = sprintf("%s tier, marker dropped on `%s`", tier, tbl))
+    }
+  }
+})

@@ -5,7 +5,7 @@
 #' the readers own every tibble's shape, so this function's job is to
 #' **assert invariants** -- not to scrub columns.
 #'
-#' Scope is currently narrow: six invariant families are asserted here
+#' Scope is currently narrow: seven invariant families are asserted here
 #' as a final net.
 #'
 #' 1. **Hierarchy keys** under `include_<level> == "no"` -- the key
@@ -34,6 +34,11 @@
 #' 6. **SSI attribution columns** -- `ssiAttribution` must carry no column
 #'    its compiled schema lacks, since a carried row stands on no stay the
 #'    dataset holds and no other table's guard reaches it.
+#' 7. **Test-unit marker** under `include_test_data` -- `patients`,
+#'    `enrollments`, and `events` must carry `isTest` on every tier that
+#'    keeps the entity, the pseudonymized one included: without the
+#'    marker no caller can tell test-unit records apart and drop them,
+#'    and test data stands among the real.
 #'
 #' Everything else (per-entity id / link / patient narrowing, factor
 #' levels, metadata-tibble nulling) is owned by the schemas + readers
@@ -131,6 +136,11 @@ assert_data_protection <- function(x, dataset_options)
   # returned dataset and the options refuse selecting it there, and this is
   # the final net for a reader that re-attaches it at the pseudonymized tier.
   .assert_patient_id_absent(x, dataset_options)
+
+  # The test-unit marker, the caller's means of dropping test records at
+  # any tier. A reader or schema regression that loses it would leave test
+  # data standing among the real, so this is the final net for that too.
+  .assert_is_test_present(x, dataset_options)
 
   x
 }
@@ -261,6 +271,52 @@ assert_serializable_dataset_options <- function(opts, allow_department_filter)
     "i" = paste0("`patient_id` is the patient's DHIS2 tracked-entity id. ",
                  "Fix the reader that emits it -- this guardian asserts, it ",
                  "does not scrub.")
+  ), .internal = TRUE)
+}
+
+
+#' Assert that every fact table kept under `include_test_data` carries
+#' `isTest`.
+#'
+#' The test-unit marker names no patient, so the schemas carry it on the
+#' patients, enrollments, and events tables at every tier that keeps the
+#' entity -- the pseudonymized one included. It is the caller's only means
+#' of telling test-unit records apart and dropping them, so a reader or
+#' schema regression that loses the column leaves test data standing among
+#' the real. The guard checks the tables that are present; an absent table
+#' is a different defect and passes (its comment says why). Reports every
+#' affected table in one message.
+#'
+#' @noRd
+.assert_is_test_present <- function(x, opts) {
+  if (!isTRUE(opts$include_test_data))
+    return(invisible(NULL))
+
+  tiers <- list(patients      = "include_patient",
+                enrollments   = "include_enrollment",
+                events        = "include_event")
+  missing <- character()
+  for (tbl in names(tiers)) {
+    if (identical(opts[[tiers[[tbl]]]], "no"))
+      next
+    t <- x[[tbl]]
+    # An absent table passes: a table that is not there is a different
+    # defect than a marker dropped from a table that is, and the marker
+    # rides only a table that is there -- the guard checks the marker, not
+    # the table's presence.
+    if (!is.null(t) && !("isTest" %in% names(t)))
+      missing <- c(missing, paste0("x$", tbl))
+  }
+  if (length(missing) == 0L)
+    return(invisible(NULL))
+
+  rlang::abort(c(
+    "Data-protection violation: `include_test_data` is set but `isTest` is missing from a fact table that keeps its entity.",
+    "x" = paste(missing, collapse = ", "),
+    "i" = paste0("Without the marker, test-unit records cannot be told ",
+                 "apart and stand among the real ones. Fix the schema or ",
+                 "reader that drops it -- this guardian asserts, it does ",
+                 "not scrub.")
   ), .internal = TRUE)
 }
 

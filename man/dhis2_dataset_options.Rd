@@ -209,9 +209,9 @@ at full; \code{substanceDays} is the exception, gating its audit companions on
 \code{"full"}. \code{surgeryData} keeps its free-text \code{procedure_description} and
 \code{infection_signs} under "pseudo", though no calculation reads them and the
 validation rules and the SSI attribution that quote them take "full". \code{isTest} is the one exception:
-where \code{include_test_data}
-opts in, the pseudo event tier carries it, since the import needs that flag
-to mark a test unit. \code{\link[=calculate_department_data]{calculate_department_data()}} and
+where \code{include_test_data} opts in, it rides every tier, the pseudonymized
+one included — a unit's test status names no patient; see
+\code{include_test_data}. \code{\link[=calculate_department_data]{calculate_department_data()}} and
 \code{\link[=calculate_reference_data]{calculate_reference_data()}}, whose infectious-agent figures read the
 findings, run on "pseudo".}
 
@@ -232,7 +232,12 @@ this option and never appears in the values tables.}
 \item{include_timestamps}{Include the createdAt and modifiedAt timestamps
 into the dataset.}
 
-\item{include_test_data}{Include data from test departments into the dataset.}
+\item{include_test_data}{Include data from test departments into the dataset.
+When \code{TRUE}, the test-unit records stay in, and each kept table of
+\code{patients}, \code{enrollments}, and \code{events} carries the \code{isTest} marker -- an
+\code{isTest} column naming each record's test-unit status, at every tier the
+entity is kept, the pseudonymized one included -- so the caller can tell
+the test-unit records apart and drop them.}
 
 \item{include_ineligible_patients}{Include data from patients that don't meet
 the NeoIPC core case eligibility criteria into the dataset. The validation

@@ -14,6 +14,15 @@ section above it for the next changes.
 
 # neoipcr (development version)
 
+* The test-unit marker `isTest` now rides the `patients`, `enrollments`,
+  and `events` tables at every tier, the pseudonymized one included,
+  whenever `include_test_data` is set — a unit's test status names no
+  patient — so a pseudonymized dataset can still tell test records apart
+  and drop them. Tables that reach those parents through their key (the
+  per-event-type data, the findings, substance days, and the notes)
+  inherit the marker there instead of carrying it directly, and
+  `assert_data_protection()` now refuses an import whose kept fact table
+  lost it.
 * `dhis2_dataset_options()` now refuses `include_deleted = TRUE` wherever a
   kept entity sits at the pseudonymized tier, and the two surgery-table
   builders now check the tiers they read at their entry. A pseudonymized

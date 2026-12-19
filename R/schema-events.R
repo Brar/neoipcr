@@ -58,8 +58,9 @@ NULL
 # `infection_rank`, the two links, and the hierarchy keys — gate on
 # `include_event != "no"` so they survive "pseudo", as does `status` when the
 # caller opts in to incomplete event forms. The DHIS2 id,
-# `isTest`, user fields, timestamps, `followup`, and `deleted`
-# keep `== "full"` and stay out. The entity gate closes "no" mode.
+# user fields, timestamps, `followup`, and `deleted`
+# keep `== "full"` and stay out; `isTest` gates on `include_test_data`
+# alone, so it rides "pseudo" too. The entity gate closes "no" mode.
 
 # Direct-materialization helper for event hierarchy keys.
 #
@@ -181,11 +182,11 @@ events_cols <- with_entity_gate(
 
     # `isTest` — populated by the reader via the departments fat-lookup
     # under `include_test_data = TRUE`, same pattern as enrollments.
-    # Direct materialization on the same fat-lookup rationale.
+    # Direct materialization on the same fat-lookup rationale. The
+    # marker rides every tier: a unit's test status names no patient.
     schema_col(
       "isTest", logical(),
-      include_when = \(opts) opts$include_event == "full" &&
-                             isTRUE(opts$include_test_data)
+      include_when = \(opts) isTRUE(opts$include_test_data)
     ),
 
     # Entity-level user fields. All four are gated by
