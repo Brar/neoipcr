@@ -145,7 +145,7 @@ The four main classes span two shapes: dataset lists (`neoipcr_ds`, `neoipcr_rep
 
 ### §4.1. `neoipcr_ds`
 
-**Constructor site**: [R/import-dhis2.R:614](R/import-dhis2.R#L614) — `structure(..., class = c("neoipcr_ds", "list"))`.
+**Constructor site**: [R/import-dhis2.R:624](R/import-dhis2.R#L624) — `structure(..., class = c("neoipcr_ds", "list"))`.
 
 **Shape**: list of tibbles (member slots) + `metadata` + `.cache`.
 
@@ -311,8 +311,8 @@ The four cryptic-slug sub-classes below are all pending rename under task 1.2. E
 
 | Current slug | Post-1.2 candidate | Parent shape | Construction site | Represents |
 |---|---|---|---|---|
-| `neoipcr_iaf` | `neoipcr_agent_finding` | tibble slot on `neoipcr_ds` | [R/import-dhis2.R:582](R/import-dhis2.R#L582) | Per-event infectious-agent findings + resistance categories. |
-| `neoipcr_sbd` | `neoipcr_substance_day` | tibble slot on `neoipcr_ds` | [R/import-dhis2.R:581](R/import-dhis2.R#L581) | Antibiotic-substance-day exposures per event/enrollment. |
+| `neoipcr_iaf` | `neoipcr_agent_finding` | tibble slot on `neoipcr_ds` | [R/import-dhis2.R:620](R/import-dhis2.R#L620) | Per-event infectious-agent findings + resistance categories. |
+| `neoipcr_sbd` | `neoipcr_substance_day` | tibble slot on `neoipcr_ds` | [R/import-dhis2.R:619](R/import-dhis2.R#L619) | Antibiotic-substance-day exposures per event/enrollment. |
 | `neoipcr_tbl_udr` | `neoipcr_usage_density_rate_table` | result tibble | the `add_class(r, "neoipcr_tbl_udr")` call of `get_usage_density_rate_table()` in [R/calc-tables.R](R/calc-tables.R) | Usage-density rate table (pooled rates per therapeutic category). |
 | `neoipcr_tbl_udr_ref` | `neoipcr_usage_density_rate_table_ref` | result tibble | the `add_class(r, "neoipcr_tbl_udr_ref")` call of `get_usage_density_rate_table()` in [R/calc-tables.R](R/calc-tables.R) | Reference variant with quartile statistics. |
 
