@@ -2401,10 +2401,9 @@ tested_quartile_cols <- c(
 # Each department has `size` pneumonias: `tested[d]` of department d are
 # tested, `positive[d]` of these positive with an infectious agent in an own
 # slot, and every pneumonia is followed up for a secondary BSI and answered
-# No. `keys` gives the departments' keys and defaults to 1, 2, 4, 5, and so
-# on — department 3 has no infections and enters no quartiles — so leaving it
-# out keeps the fixture every earlier caller built; it exists for variants
-# whose keys enumerate in another order.
+# No. `keys` gives the departments' keys; its default numbers them 1, 2, 4,
+# 5, and so on, and a variant enumerates its departments in another order by
+# passing keys.
 hap_departments <- function(tested, positive, size = 20L,
                         keys = seq_along(tested) + (seq_along(tested) >= 3L)) {
   size <- rep_len(size, length(tested))
@@ -2546,31 +2545,42 @@ test_that("the reference per-type table gives each share the departments' quarti
 })
 
 test_that("the per-type table's share quartiles stand on the departments in the builder's key order", {
-  # Six departments with 20 pneumonias each, all tested positive with 0, 0, 1,
-  # 2, 3, and 4 infectious agents, enumerated under the keys 10, 9, 8, 7, 2,
-  # and 1: all six enter the positive share's quartiles, and the keys sort
-  # into the exact reverse of the enumeration. There the endpoint quantiles of
-  # the bootstrap quantiles respond to the feed order — where the spread
-  # stands, not at the flat steps of an all-equal share — so the key-sorted
-  # recomputation reproduces the builder's realized interval and the
-  # enumeration order does not.
+  # Six departments with 20 pneumonias each, all tested, finding an
+  # infectious agent in 9, 0, 18, 1, 4, and 14 of them — shares of 45, 0,
+  # 90, 5, 20, and 70% — enumerated under the keys 4, 10, 1, 11, 3, and 2.
+  # All six enter the positive share's quartiles, at 8.75, 32.5, and 63.75.
+  # These shares stand far enough apart that the seeded bootstrap's interval
+  # limits respond to the feed order in all three quartile intervals, and
+  # the key order is no order of the events or the shares — not ascending,
+  # not descending, not the enumeration's — so an arrangement feeding the
+  # departments in another order pairs the seeded draws differently.
   tested   <- rep(20L, 6L)
-  positive <- c(0L, 0L, 1L, 2L, 3L, 4L)
-  keys     <- c(10L, 9L, 8L, 7L, 2L, 1L)
+  positive <- c(9L, 0L, 18L, 1L, 4L, 14L)
+  keys     <- c(4L, 10L, 1L, 11L, 3L, 2L)
   hap <- (\(r) r[r$inf == "hap", ])(
     get_infectious_agent_detection_rate_per_inf_type_table(
       hap_departments(tested, positive, keys = keys), use_cache = FALSE))
   expect_identical(hap$quartile_departments, 6L)
+  expect_equal(quartiles(hap), c(8.75, 32.5, 63.75))
   # The premise this pin rests on: these keys sort out of their enumeration
-  # order, so the builder's order and the fixture's enumeration cannot
-  # quietly coincide again.
+  # order, so the builder's feed is an order the fixture itself does not
+  # present.
   pos <- builder_row_order(keys)
   expect_false(identical(pos, seq_along(keys)))
   expect_equal(intervals(hap), binomial_intervals(positive[pos], tested[pos]))
-  # The variant separates the two orders: fed in the fixture's enumeration
-  # order, the same seeded bootstrap gives different limits.
+  # Three orders a dropped or wrong arrangement would feed instead, each
+  # realizing other limits: 1 the fixture's enumeration, 2 an arrangement
+  # by descending events, and 3 the same keys sorted as character.
   expect_false(isTRUE(all.equal(intervals(hap),
                                binomial_intervals(positive, tested))))
+  pos_desc <- order(positive, decreasing = TRUE)
+  expect_false(isTRUE(all.equal(intervals(hap),
+                               binomial_intervals(positive[pos_desc],
+                                                  tested[pos_desc]))))
+  pos_char <- order(as.character(keys))
+  expect_false(isTRUE(all.equal(intervals(hap),
+                               binomial_intervals(positive[pos_char],
+                                                  tested[pos_char]))))
 })
 
 # --- Infectious agents detected: golden tests --------------------------------
