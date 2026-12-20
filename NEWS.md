@@ -180,6 +180,53 @@ section above it for the next changes.
   even for an absurd week: the completed week is multiplied by seven in double,
   whose day count never overflows to the `NA` that integer arithmetic produced
   near its ceiling, which emptied the cohort behind an integer-overflow warning.
+* A reference dataset now carries, beside its tables, the contributors of
+  every pooled table (API design §13.1.6) in a `table_contributors` slot,
+  keyed by `table`, `abr`, and `row`: the departments `n_departments` and the
+  patients `n_patients` that contribute to a pooled figure — a positive
+  denominator in at least one of the rows it pools over, each patient record
+  once for the table. Each table keeps one whole-table entry (`abr` and `row`
+  `NA`) counting each patient once across its rows, and an entry per row
+  besides, counting that row's own contributors: a row whose figure pools over
+  the table's whole denominator carries the table's counts under its row id,
+  and a row that pools over fewer — a device, an infection type, an SSI rate
+  row over the procedures of its own scope, a
+  resistance-rate node, a completeness test, a per-agent node over its in-tree
+  detections, the usage table's Access-share row over the substance-days or its
+  patient-day rows over the day contributors its own entry joins with the
+  patients holding substance-days, or a density row of §13.8.5 over its
+  leave-out — carries those fewer. The SSI rate table keys
+  those row entries by the `row_id` column its rows print, a token built from
+  the row's `row_kind`, `level`, and `parent_group`, so the overall row and its
+  depths ride on every procedure while each group, stratum, and remainder row
+  counts its own. A usage patient-day row, the
+  table's mixed-denominator case with no single whole denominator, counts no
+  contributors (`0` departments and `0` patients) where the day column that is
+  its numerator holds a blank day count or the pooled patient-days it divides is
+  blank; a device no stay entered sums to `0`, not a blank, so its row prints
+  `0` and keeps its contributors. The slot names no
+  department and neither number lists departments or patients; a
+  `withhold_cells()` coordinate blanks an entry's whole pair or, with part
+  `n_patients`, the number of patients alone, so a report can state its
+  departments while withholding its patients. A whole-row or whole-table mark of
+  a pooled table carries to its contributors entries beside the row's figures —
+  the table's own entry beside a withheld row goes with it wherever that entry
+  states the scope the row divides: the SSI rate table's overall row, and the
+  per-agent detection-rate tables' `Total` row, whose contributors are the
+  patients that row counts. The §13.8.5 density tables' `Total` rows keep the
+  entry, whose count of every patient-day contributor is wider than the row's
+  leave-out remainder. So a
+  withheld row never leaves an entry of its own scope standing, and a mark that
+  leaves one holding a number is refused (`neoipcr_withheld_value`). The SSI
+  rate table's cache keys carry a layout token, so a table cached before it
+  gained the `row_id` column that keys its row entries is computed again rather
+  than answered from the cache without that column. No benchmark joins the
+  counts
+  into a compared table; `get_benchmark_data()` carries the reference's frame
+  unjoined under its name, withheld marks included, and now refuses a dataset
+  passed without a name where it carries a withheld index or these
+  contributors (`neoipcr_unnamed_benchmark_dataset`), since every reference
+  dataset now carries contributors.
 * The incidence-density table now carries the sepsis/BSI and the NEC by kind.
   The rows `bsi_recognized`, `bsi_commensal`, and `bsi_clinical` divide the
   sepsis by its blood culture and by the infectious agent its own slots name:
