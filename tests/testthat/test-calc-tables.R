@@ -3,12 +3,15 @@
 
 calc_ds <- make_calc_test_ds()
 
-# A reference-figure dataset: patient i has birth weight bw[i] and stays in
-# department dept[i], with one enrolment per patient. Departments are given
-# explicitly so several patients can share one, which is what a concentrated
-# (failing) tail needs. Where ga is given, patient i also carries that
-# gestational age in days, its gest_age text set to the completed week.
-make_fig_trim_ds <- function(bw, dept = seq_along(bw), ga = NULL) {
+# A reference-figure dataset: patient i has birth weight bw[i] and a patient
+# record naming department dept[i], with one enrolment per patient. Departments
+# are given explicitly so several patients can share one, which is what a
+# concentrated (failing) tail needs. Where ga is given, patient i also carries that
+# gestational age in days, its gest_age text set to the completed week. The
+# stay's department, which the figure's department tests read, is stay[i]; an
+# NA there is the import's unimported department: the record is drawn and
+# counted, and no test reads it (§13.10.4).
+make_fig_trim_ds <- function(bw, dept = seq_along(bw), ga = NULL, stay = dept) {
   n <- length(bw)
   n_dep <- max(dept)
   md <- read_test_metadata(
@@ -28,8 +31,21 @@ make_fig_trim_ds <- function(bw, dept = seq_along(bw), ga = NULL) {
     patients = do.call(make_test_patients, c(
       list(n, department_key = dept, birth_weight = bw), ga_arg)),
     enrollments = make_test_enrollments(n,
-      patient_keys = seq_len(n), department_key = dept,
+      patient_keys = seq_len(n), department_key = stay,
       enrolledAt = rep(as.Date("2024-01-01"), n)))
+}
+
+# The mass a Gaussian-kernel curve of the records holds between lo and hi:
+# the mean over the records of the share of each record's kernel that falls
+# between them. A curve stored as the mass on each grid point approximates
+# this mass over the interval its grid points cover: the value at a grid
+# point is the height of the midpoint-rule rectangle around it, accurate
+# to the rule's second order on a curve this smooth. The scale pin of the
+# figure tests derives from this, with lo and hi the outer grid points
+# extended by half the grid step each.
+ref_interval_mass <- function(records, bandwidth, lo, hi) {
+  mean(stats::pnorm((hi - records) / bandwidth) -
+         stats::pnorm((lo - records) / bandwidth))
 }
 
 # --- Figure data builders ---
@@ -88,7 +104,7 @@ test_that("the figure counts the records it reads, and reads the text when the t
   expect_equal(ga$location_parameters$n_unrecorded, 0L)
 })
 
-test_that("the reference axis runs from the outermost bin edges; the department axis stays exact", {
+test_that("the reference axis runs from the outermost bin edges; the department axis stands clear of its records", {
   # birth_weight = c(800, 1200, 2500); total_gestation_days = c(175, 210, 252).
   # Reference birth weight: lowest bin's first gram (800 - 25) to the gram past
   # the highest bin (2500 + 25); a 50 g bin holds centre - 25 to centre + 24.
@@ -102,10 +118,66 @@ test_that("the reference axis runs from the outermost bin edges; the department 
   expect_equal(ga_ref$scale$min, 175L)
   expect_equal(ga_ref$scale$max, 259L)
 
-  # The department's own axis is unchanged: quartile-derived, not bin edges.
+  # A department's axis takes its record extremes and rounds outward to the
+  # 50 g grid — the last multiple at least 50 g below the lowest and the
+  # first more than 50 g above the highest.
+  # These records run 800 to 2500 g; the reference side is pinned above.
   bw_dept <- neoipcr:::get_birthweight_figure_data(calc_ds)
   expect_equal(bw_dept$scale$min, 750L)
   expect_equal(bw_dept$scale$max, 2600L)
+})
+
+test_that("the department's axis anchors on the grid, not on its records' extremes", {
+  # Records at 810 and 2517 g sit between the grid multiples, so an axis
+  # anchored to the exact extremes (810 - 50, 2517 + 100) gives 760 and 2617
+  # where the rule of rounding outward to the grid gives 750 and 2600.
+  off_grid <- make_fig_trim_ds(c(810L, 810L, 2517L, 2517L))
+  bw_dept <- neoipcr:::get_birthweight_figure_data(off_grid)
+  expect_equal(bw_dept$scale$min, 750L)
+  expect_equal(bw_dept$scale$max, 2600L)
+
+  # The gestational-age twin: 180 and 250 days lie inside their weeks, so an
+  # exact-extremes anchor gives 173 and 264 where the grid rule gives 168
+  # and 259.
+  ga_dept <- neoipcr:::get_gestational_age_figure_data(
+    make_fig_trim_ds(c(810L, 810L, 2517L, 2517L),
+                     ga = c(180L, 180L, 250L, 250L)))
+  expect_equal(ga_dept$scale$min, 168L)
+  expect_equal(ga_dept$scale$max, 259L)
+})
+
+test_that("a department's near-equal records keep the curve within the bars' height", {
+  # Nine records at 1000 g and one at 1001 g: the fallback rule takes its
+  # width from the spread, here well under a gram, and a Gaussian that fine
+  # stands tens of times above the bar it smooths. One bin's width as floor,
+  # as on the reference side, holds the curve within its records' height:
+  # the conversion of §13.11.1 turns the stored values back into counts per
+  # bin, and no bin's curve may exceed the figure's own record count.
+  tight <- make_fig_trim_ds(c(rep(1000L, 9), 1001L), dept = rep(1L, 10L))
+  dep <- neoipcr:::get_birthweight_figure_data(tight)
+  step <- dep$density$birth_weight[2] - dep$density$birth_weight[1]
+  expect_lte(max(dep$density$density / step * 50 * dep$location_parameters$n), 10)
+  expect_lte(sum(dep$density$density), 1.001)
+
+  # A tight middle half beside one distant record widens the axis without
+  # widening the fallback's rule: there the stored values, each a mass
+  # overstated by the grid's coarseness against the width, summed to several
+  # ones. The floored width resolves on this axis, so the values stay within
+  # the kernel mass the axis holds.
+  tight_out <- make_fig_trim_ds(c(1000L, 1000L, 1000L, 1001L, 1001L, 3500L),
+                                dept = rep(1L, 6L))
+  out_dep <- neoipcr:::get_birthweight_figure_data(tight_out)
+  expect_lte(sum(out_dep$density$density), 1.001)
+
+  # The gestational-age twin: nine records at 180 days and one at 181.
+  ga_dep <- neoipcr:::get_gestational_age_figure_data(
+    make_fig_trim_ds(rep(800L, 10L), dept = rep(1L, 10L),
+                     ga = c(rep(180L, 9), 181L)))
+  ga_step <- ga_dep$density$gestational_age[2] -
+    ga_dep$density$gestational_age[1]
+  expect_lte(max(ga_dep$density$density / ga_step * 7 *
+                   ga_dep$location_parameters$n), 10)
+  expect_lte(sum(ga_dep$density$density), 1.001)
 })
 
 test_that("the reference curve is computed from binned values; the department stays exact", {
@@ -251,7 +323,9 @@ test_that("a reference curve is stored only between its trim points, where each 
   expect_gt(max(curve$birth_weight), 1175)
   expect_true(any(curve$birth_weight >= 950 & curve$birth_weight <= 1150))
 
-  # The department's own curve is untrimmed, reaching its exact extremes.
+  # The department's own curve is untrimmed, its axis a bin's width below the
+  # last 50 g multiple at or below its lowest record and two past that of its
+  # highest, clear of both ends.
   dept_curve <- neoipcr:::get_birthweight_figure_data(trim_ds)$density
   expect_lt(min(dept_curve$birth_weight), 525)
   expect_gt(max(dept_curve$birth_weight), 1475)
@@ -295,42 +369,50 @@ test_that("a reference curve whose trim points cross stores no curve", {
 
 test_that("a reference curve keeps the 50 g bandwidth floor below bw.nrd0", {
   # make_fig_trim_ds(bw, dept): patient i in department dept[i]. A tight weight cluster
-  # spread over four departments passes the trim on both tails, so a curve is stored,
+  # spread over three departments passes the trim on both tails, so a curve is stored,
   # yet its binned weights are concentrated enough that Silverman's rule gives a
   # bandwidth of 40.86 g, below the 50 g floor. The floor then sets the bandwidth, and
-  # with it the curve's shape: a wider kernel makes a lower, broader peak. The peak
-  # density pins that bandwidth, and the trim points (set by the records, not the
-  # bandwidth) fix its place.
+  # with it the curve's shape. The stored curve gives the curve's mass per grid point,
+  # so its greatest kept point pins the bandwidth the floor set; the trim points
+  # (set by the records, not the bandwidth) fix its place.
+  weights <- c(650L, 900L, 900L, 1000L, 600L, 750L, 900L, 1000L, 850L, 1000L, 850L, 850L)
   floor_ds <- make_fig_trim_ds(
-    c(650L, 900L, 900L, 1000L, 600L, 750L, 900L, 1000L, 850L, 1000L, 850L, 850L),
+    weights,
     dept = c(3L, 1L, 2L, 2L, 1L, 2L, 3L, 1L, 2L, 1L, 1L, 3L))
   curve <- neoipcr:::get_birthweight_figure_data(floor_ds, reference = TRUE)$density
   # The Silverman bandwidth is below the floor, so the test exercises the floor, not the
   # rule: without the floor, the bandwidth of the weights at their bw50 bins is 40.86 g.
-  weights <- c(650, 900, 900, 1000, 600, 750, 900, 1000, 850, 1000, 850, 850)
   expect_lt(stats::bw.nrd0(neoipcr:::bw50(weights, as_factor = FALSE)), 50)
-  # The stored curve peaks at the floor's 50 g bandwidth: the same binned weights
-  # under a wider kernel would stand lower and broader, so this peak holds the
-  # bandwidth the floor set.
-  expect_equal(max(curve$density), 0.012407, tolerance = 1e-3)
+  # The greatest kept point is the whole curve's at the floor's 50 g bandwidth,
+  # times the grid step; the same binned weights under the rule's narrower
+  # 40.86 g kernel stand higher over the kept span, well clear of this at the
+  # tolerance.
+  expect_equal(max(curve$density), 0.00320125006021821, tolerance = 1e-3)
 })
 
 test_that("a reference gestational-age curve keeps the one-week floor below bw.nrd0", {
   # The gestational-age twin of the 50 g floor test above: the same records by bin,
   # one completed week per bin, so Silverman's rule is scale-invariant at 7/50 of the
   # birth-weight bandwidth, 5.72 days, below the one-week (7 day) floor. The floor
-  # then sets the curve's shape. A build that dropped the floor would draw the curve
-  # at the rule's 5.72-day bandwidth, whose stored peak is 0.01364 — well clear of
-  # the 0.012407 the floor's wider kernel gives, which this pins.
+  # then sets the curve's shape. The stored value is the curve's mass per grid
+  # point: the same distribution on a grid 7/50 of the gram's stands at the same
+  # mass per point, the density's 50/7 gain cancelled by the step's 7/50, so this
+  # twin's greatest kept point is the birth-weight floor's number again. A build
+  # that dropped the floor would draw the curve at the rule's 5.72-day bandwidth,
+  # which stands higher over the kept span, well clear of the 0.003201250 this
+  # pins at the tolerance.
   days <- c(196L, 231L, 231L, 245L, 189L, 210L, 231L, 245L, 224L, 245L, 224L, 224L)
   dept <- c(3L, 1L, 2L, 2L, 1L, 2L, 3L, 1L, 2L, 1L, 1L, 3L)
   curve <- neoipcr:::get_gestational_age_figure_data(
     make_fig_trim_ds(days, dept, ga = days), reference = TRUE)$density
   expect_gt(nrow(curve), 0L)
   # The rule's bandwidth is below the floor, so the test exercises the floor: the
-  # completed weeks would otherwise sit at 5.72 days.
+  # completed weeks would otherwise sit at 5.72 days. The greatest kept point is
+  # the whole curve's at the floor's one-week bandwidth, times the grid step;
+  # the rule's narrower kernel stands higher over the kept span, well clear of
+  # this at the tolerance.
   expect_lt(stats::bw.nrd0(neoipcr:::ga7(days)), 7)
-  expect_equal(max(curve$density), 0.0124069, tolerance = 1e-3)
+  expect_equal(max(curve$density), 0.00320125006021821, tolerance = 1e-3)
 })
 
 test_that("a reference gestational-age curve is drawn from completed weeks, not exact days", {
@@ -407,6 +489,149 @@ test_that("a reference gestational-age curve is stored only between its trim poi
   expect_lt(min(curve$gestational_age), 241.5)
   expect_lte(max(curve$gestational_age), 262.5)
   expect_gt(max(curve$gestational_age), 255.5)
+})
+
+test_that("a trimmed reference birth-weight curve keeps its values where trim points differ", {
+  # The same fifteen records under two department assignments. The narrow
+  # assignment trims to 875.7 to 1225 g, dropping the 500 and 1500 g runs;
+  # the wide assignment spreads those runs over more departments, passes the
+  # department test deeper into both tails, and trims wider, to 826.4 to
+  # 1274.3 g. Both curves hold every grid point of the narrower span, and
+  # those points carry the same records' kernel mass in either run, so the
+  # curves agree on all of them. A curve rescaled to sum one over its own
+  # kept span would store one grid point at two heights, one per run, by the
+  # ratio of the runs' kept sums. The equality on the shared grid points
+  # holds for any scale that reads the record set as a whole, so each run's
+  # kept values are further pinned to the mass of the records' kernel
+  # mixture over the interval the kept grid points cover: a rescaling to any
+  # share, of the kept span, the whole axis, or the dataset, moves the sum
+  # off that mass.
+  bw <- c(500L, 500L, 800L, 850L, 900L, 950L, 1000L, 1050L,
+          1100L, 1150L, 1200L, 1250L, 1300L, 1500L, 1500L)
+  dep_narrow <- c(1L, 1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L, 11L, 12L, 10L, 10L)
+  dep_wide <- c(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L, 11L, 12L, 1L, 2L, 3L)
+  narrow <- neoipcr:::get_birthweight_figure_data(
+    make_fig_trim_ds(bw, dep_narrow), reference = TRUE)$density
+  wide <- neoipcr:::get_birthweight_figure_data(
+    make_fig_trim_ds(bw, dep_wide), reference = TRUE)$density
+  expect_gt(nrow(narrow), 0L)
+  expect_gt(nrow(wide), 0L)
+  # The trims genuinely differ, at both ends.
+  expect_lt(min(wide$birth_weight), min(narrow$birth_weight))
+  expect_gt(max(wide$birth_weight), max(narrow$birth_weight))
+  shared <- intersect(narrow$birth_weight, wide$birth_weight)
+  expect_gt(length(shared), 0L)
+  expect_equal(
+    narrow$density[match(shared, narrow$birth_weight)],
+    wide$density[match(shared, wide$birth_weight)])
+  binned <- neoipcr:::bw50(bw, as_factor = FALSE)
+  bandwidth <- if (length(unique(binned)) > 1L) max(stats::bw.nrd0(binned), 50) else 50
+  expect_lt(sum(narrow$density), 1 - sqrt(.Machine$double.eps))
+  expect_lt(sum(wide$density), 1 - sqrt(.Machine$double.eps))
+  for (curve in list(narrow, wide)) {
+    step <- curve$birth_weight[2] - curve$birth_weight[1]
+    expect_equal(
+      sum(curve$density),
+      ref_interval_mass(binned, bandwidth,
+                        min(curve$birth_weight) - step / 2,
+                        max(curve$birth_weight) + step / 2),
+      tolerance = 1e-3)
+  }
+})
+
+test_that("a trimmed reference gestational-age curve keeps its values where trim points differ", {
+  # The gestational-age twin of the test above: the same eleven records. The
+  # narrow assignment trims to the core weeks; the wide assignment spreads
+  # the runs near each end over more departments and trims wider, into both.
+  # The curves agree on every grid point of the narrower span, and each
+  # run's kept values are pinned to the kernel mixture's mass over the
+  # interval they cover, as in the test above.
+  ga <- c(210L, 210L, 224L, 231L, 238L, 245L, 252L, 259L, 266L, 273L, 273L)
+  dep_narrow <- c(1L, 1L, 2L, 3L, 4L, 5L, 6L, 7L, 2L, 1L, 1L)
+  dep_wide <- c(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 1L, 2L)
+  narrow <- neoipcr:::get_gestational_age_figure_data(
+    make_fig_trim_ds(ga, dep_narrow, ga = ga), reference = TRUE)$density
+  wide <- neoipcr:::get_gestational_age_figure_data(
+    make_fig_trim_ds(ga, dep_wide, ga = ga), reference = TRUE)$density
+  expect_gt(nrow(narrow), 0L)
+  expect_gt(nrow(wide), 0L)
+  expect_lt(min(wide$gestational_age), min(narrow$gestational_age))
+  expect_gt(max(wide$gestational_age), max(narrow$gestational_age))
+  shared <- intersect(narrow$gestational_age, wide$gestational_age)
+  expect_gt(length(shared), 0L)
+  expect_equal(
+    narrow$density[match(shared, narrow$gestational_age)],
+    wide$density[match(shared, wide$gestational_age)])
+  binned <- neoipcr:::ga7(ga)
+  bandwidth <- if (length(unique(binned)) > 1L) max(stats::bw.nrd0(binned), 7) else 7
+  expect_lt(sum(narrow$density), 1 - sqrt(.Machine$double.eps))
+  expect_lt(sum(wide$density), 1 - sqrt(.Machine$double.eps))
+  for (curve in list(narrow, wide)) {
+    step <- curve$gestational_age[2] - curve$gestational_age[1]
+    expect_equal(
+      sum(curve$density),
+      ref_interval_mass(binned, bandwidth,
+                        min(curve$gestational_age) - step / 2,
+                        max(curve$gestational_age) + step / 2),
+      tolerance = 1e-3)
+  }
+})
+
+test_that("a department's case-mix curves store their mass per grid point", {
+  # The Gaussian kernel reaches several bandwidths past the records, beyond
+  # the axis's clearance of 50 to 100 g or 7 to 14 days, so the axis holds
+  # only part of the kernel mass: over the records below it keeps 0.92 of
+  # the birth-weight mass of the fifteen and 0.91 of the gestational-age
+  # mass of the eleven (observed on this dataset). Stored as the mass on
+  # its grid point, as the reference curve is, the department's curve sums
+  # to that part, below one, stands beside the reference curve on the same
+  # scale, and is pinned to the kernel mixture's mass over the interval its
+  # grid points cover, as the reference tests pin the trimmed curve.
+  bw <- c(500L, 500L, 800L, 850L, 900L, 950L, 1000L, 1050L,
+          1100L, 1150L, 1200L, 1250L, 1300L, 1500L, 1500L)
+  curve_bw <- neoipcr:::get_birthweight_figure_data(
+    make_fig_trim_ds(bw))$density
+  step_bw <- curve_bw$birth_weight[2] - curve_bw$birth_weight[1]
+  expect_lt(sum(curve_bw$density), 1 - sqrt(.Machine$double.eps))
+  expect_equal(
+    sum(curve_bw$density),
+    ref_interval_mass(bw, stats::bw.nrd0(bw),
+                      min(curve_bw$birth_weight) - step_bw / 2,
+                      max(curve_bw$birth_weight) + step_bw / 2),
+    tolerance = 1e-3)
+
+  ga <- c(210L, 210L, 224L, 231L, 238L, 245L, 252L, 259L, 266L, 273L, 273L)
+  curve_ga <- neoipcr:::get_gestational_age_figure_data(
+    make_fig_trim_ds(ga, ga = ga))$density
+  step_ga <- curve_ga$gestational_age[2] - curve_ga$gestational_age[1]
+  expect_lt(sum(curve_ga$density), 1 - sqrt(.Machine$double.eps))
+  expect_equal(
+    sum(curve_ga$density),
+    ref_interval_mass(ga, stats::bw.nrd0(ga),
+                      min(curve_ga$gestational_age) - step_ga / 2,
+                      max(curve_ga$gestational_age) + step_ga / 2),
+    tolerance = 1e-3)
+})
+
+test_that("a department whose records share one value keeps one bin's bandwidth", {
+  # Where every record of the department holds the same value, the default
+  # bandwidth falls back to 0.9 times that value times n^-0.2 — 783 g for two
+  # infants of 1000 g, 141 days for two of 180 days — and the curve flattens
+  # to a few hundredths beside its bar. The department branch takes one bin's
+  # width there, as the reference branch does where its records fall into one
+  # bin; smoothing two equal records over one bin peaks at 2 times
+  # dnorm(0), 0.8 records per bin, beside the bar of two.
+  ds <- make_fig_trim_ds(c(1000L, 1000L), dept = c(1L, 1L),
+                         ga = c(180L, 180L))
+  curve_bw <- neoipcr:::get_birthweight_figure_data(ds)$density
+  step_bw <- curve_bw$birth_weight[2] - curve_bw$birth_weight[1]
+  peak_bw <- max(curve_bw$density) / step_bw * 50 * 2
+  expect_equal(peak_bw, 2 * stats::dnorm(0), tolerance = 1e-2)
+
+  curve_ga <- neoipcr:::get_gestational_age_figure_data(ds)$density
+  step_ga <- curve_ga$gestational_age[2] - curve_ga$gestational_age[1]
+  peak_ga <- max(curve_ga$density) / step_ga * 7 * 2
+  expect_equal(peak_ga, 2 * stats::dnorm(0), tolerance = 1e-2)
 })
 
 test_that("a record sitting on a bin's edge counts in the upper tail, not the lower", {
@@ -496,6 +721,293 @@ test_that(".figure_record_departments joins records to their stay departments", 
       dplyr::mutate(enrollment_key = 3L, department_key = 2L))
   joined3 <- neoipcr:::.figure_record_departments(both, both$patients$birth_weight)
   expect_equal(sum(joined3$patient_key == 1L), 2L)
+
+  # A stay without a department is dropped the same way: its record draws the
+  # curve and counts in n, and the frame the department tests read never
+  # carries it (§13.10.4).
+  unkeyed <- make_fig_trim_ds(c(500L, 600L, 700L), stay = c(1L, NA, 3L))
+  joined4 <- neoipcr:::.figure_record_departments(unkeyed, unkeyed$patients$birth_weight)
+  expect_equal(sum(joined4$patient_key == 2L), 0L)
+  expect_equal(nrow(joined4), 2L)
+
+  # A patient with one named stay and one stay without a department keeps the
+  # named row: the drop takes the join row, not the whole record (§13.10.4).
+  mixed <- make_fig_trim_ds(c(500L, 600L), dept = c(1L, 2L))
+  mixed$enrollments <- dplyr::bind_rows(
+    mixed$enrollments,
+    mixed$enrollments[1, ] |>
+      dplyr::mutate(enrollment_key = 3L, department_key = NA_integer_))
+  joined5 <- neoipcr:::.figure_record_departments(mixed, mixed$patients$birth_weight)
+  expect_equal(sum(joined5$patient_key == 1L), 1L)
+  expect_equal(nrow(joined5), 2L)
+})
+
+# The unknown stay department, which the import leaves where the stay's
+# organisation unit is not among the imported departments and validation
+# warnings 64 and 65 skip without a word, reaches the reference build. The
+# figures draw and count such a record as they do a record whose patient has
+# no enrolment at all; the trim and marks tests read only the records with a
+# known department (§13.10.4).
+
+test_that("a stay without a department draws the curve and never a department test", {
+  # The trim fixture of "a reference curve is stored only between its trim
+  # points, where each tail passes" beside one more record at 450 g whose stay
+  # carries no department. The reference axis takes the outermost bin edges of
+  # all the records: with the added record the lowest centre is the 450 g bin,
+  # so the axis min sits 25 g below it, and the record counts in n.
+  named <- c(1L, 1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L, 11L, 12L, 10L, 10L)
+  ref <- neoipcr:::get_birthweight_figure_data(
+    make_fig_trim_ds(c(450L, 500L, 500L, 800L, 850L, 900L, 950L, 1000L,
+                       1050L, 1100L, 1150L, 1200L, 1250L, 1300L, 1500L, 1500L),
+                     dept = c(1L, named), stay = c(NA, named)),
+    reference = TRUE)
+  expect_equal(ref$location_parameters$n, 16L)
+  expect_equal(ref$scale$min, 425)
+  # The trim tests see the fifteen records with a department: the lower tail
+  # is the baseline's, passing at the 875 g edge, so the stored curve keeps
+  # the baseline's bounds.
+  curve <- ref$density
+  expect_gt(nrow(curve), 0L)
+  expect_gte(min(curve$birth_weight), 875)
+  expect_lt(min(curve$birth_weight), 925)
+  expect_lte(max(curve$birth_weight), 1225)
+  expect_gt(max(curve$birth_weight), 1175)
+
+  # The tail the record cannot open, read on its own: the 450 and 800 g
+  # records beside the two 500 g ones. Out of the test, the tail lies in
+  # departments 1 and 2, spans no 3 departments, and stays trimmed.
+  below <- tibble::tibble(
+    patient_key = c(1L, 2L, 3L, 4L),
+    value = c(450, 500, 500, 800),
+    enrollment_department_key = c(NA, 1L, 1L, 2L))
+  known <- below[!is.na(below$enrollment_department_key), ]
+  expect_false(neoipcr:::.tail_department_test(known))
+  # Read into the test as a department of its own, the same tail spans three
+  # departments, its largest at half of its 4 records and the 1 beyond the
+  # two largest past 10% of that: the test would pass, and a build that let
+  # the record stand there would trim from 825 g, one edge lower.
+  bucketed <- below
+  bucketed$enrollment_department_key <- as.character(below$enrollment_department_key)
+  bucketed$enrollment_department_key[is.na(below$enrollment_department_key)] <-
+    "no department"
+  expect_true(neoipcr:::.tail_department_test(bucketed))
+})
+
+test_that("a stay without a department does not open its mark's bin", {
+  # Three 1010 g records, their stays in departments 1, 2 and no department,
+  # above a 710 g and a 1310 g record: the quartiles and the mean all sit at
+  # 1010 g, in the 1000 g bin, whose known records span 2 departments. The
+  # bucket read as a third department would open the bin and keep every mark
+  # exact; out of the test, all four marks round to the bin's centre (§13.10.4).
+  marks <- neoipcr:::get_birthweight_figure_data(
+    make_fig_trim_ds(c(710L, 1010L, 1010L, 1010L, 1310L),
+                     dept = c(3L, 1L, 2L, 4L, 5L),
+                     stay = c(3L, 1L, 2L, NA, 5L)),
+    reference = TRUE)$location_parameters
+  expect_equal(marks$n, 5L)
+  expect_equal(marks$q1, 1000)
+  expect_equal(marks$q2, 1000)
+  expect_equal(marks$q3, 1000)
+  expect_equal(marks$mean, 1000)
+})
+
+test_that("a stay without a department does not open its gestational-age mark's bin", {
+  # Three 210-day records, their stays in departments 1, 2 and no department,
+  # above a 150-day and a 270-day record: the quartiles and the mean all sit
+  # at 210 days, inside the 30-week bin, whose known records span 2
+  # departments. The stay read as a third department would open the bin and
+  # keep every mark exact at 210 days; out of the test, all four marks round
+  # to the middle of their completed week, 213.5 days (§13.10.4).
+  marks <- neoipcr:::get_gestational_age_figure_data(
+    make_fig_trim_ds(rep(2800L, 5L), ga = c(150L, 210L, 210L, 210L, 270L),
+                     dept = c(3L, 1L, 2L, 4L, 5L),
+                     stay = c(3L, 1L, 2L, NA, 5L)),
+    reference = TRUE)$location_parameters
+  expect_equal(marks$n, 5L)
+  expect_equal(marks$q1, 213.5)
+  expect_equal(marks$q2, 213.5)
+  expect_equal(marks$q3, 213.5)
+  expect_equal(marks$mean, 213.5)
+})
+
+test_that("the whole reference build completes over a stay without a department holding no procedure", {
+  # The min-cell pool fixture beside one more record: patient 33 carries
+  # 450 g and 150 days, its only stay stands without a department and holds
+  # no procedure, so §13.10.4's refusal of a dataset counting a procedure on
+  # an unmapped stay stands aside and the build runs. The record counts in
+  # `n` and extends both figures' axes down to its bins; the marks stay exact
+  # on the named records' 1500 g and 210 days, no curve is stored where the
+  # pool's records store none, and the stored table stays the pool's — the
+  # record's stay adds no procedure to any cell (§13.10.4).
+  ds <- make_ssi_min_ds(
+    code = c(rep("MAA.FA.AA", 16L), rep("PAK.FC.AA", 10L), rep("PAM.MK.AA", 6L)),
+    department = c(rep(1L, 6L), rep(2L, 5L), rep(3L, 5L),
+                   rep(1L, 5L), rep(2L, 3L), rep(3L, 2L),
+                   rep(1L, 3L), rep(2L, 2L), rep(3L, 1L)),
+    ssi_cases = c(17L, 18L, 22L, 27L, 30L))
+  pool_table <- get_ref_ssi_rate_table(ds, use_cache = FALSE)
+  ds$patients <- dplyr::bind_rows(
+    ds$patients,
+    make_test_patients(1L, patient_key = 33L, trackedEntity = "TE_33",
+                       patient_id = "PAT_33", birth_weight = 450L,
+                       total_gestation_days = 150L, gest_age = "21+0"))
+  ds$enrollments <- dplyr::bind_rows(
+    ds$enrollments,
+    make_test_enrollments(1L, patient_keys = 33L, enrollment_key = 33L,
+                          enrollment = "ENR_33",
+                          department_key = NA_integer_))
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  bw <- ref$birth_weight_figure
+  expect_identical(bw$location_parameters$n, 33L)
+  # The axis takes the outermost bin edges of all the records: with the
+  # added record the lowest centre is the 450 g bin, so the min sits 25 g
+  # below it; the marks read the named records alone and stay exact.
+  expect_equal(bw$scale$min, 425)
+  expect_equal(bw$location_parameters$q1, 1500)
+  expect_equal(bw$location_parameters$q2, 1500)
+  expect_equal(bw$location_parameters$q3, 1500)
+  expect_equal(nrow(bw$density), 0L)
+  ga <- ref$gestational_age_figure
+  expect_identical(ga$location_parameters$n, 33L)
+  # The 150 days draw the axis down to the day its completed week starts,
+  # less the days from its middle.
+  expect_equal(ga$scale$min, 147)
+  expect_equal(ga$location_parameters$q2, 210)
+  expect_equal(nrow(ga$density), 0L)
+  expect_identical(ref$ssi_rate_table, pool_table)
+})
+
+test_that("the whole reference build completes when no stay carries a department", {
+  # The five-procedure fixture emptied of its procedures and of every stay's
+  # department: no procedure is counted on any unmapped stay, so the refusal
+  # stands aside and the build completes. The records stand in the figures
+  # with no department test reading them: their marks round to the centres of
+  # their bins — the 210 days print at the middle of their completed week,
+  # 213.5 days — and no curve is stored (§13.10.4).
+  ds <- make_ssi_min_ds(code = rep("PAK.FC.AA", 5L), department = rep(1L, 5L),
+                        ssi_cases = c(1L, 2L))
+  ds$events <- ds$events[ds$events$event_type_key %in% c("adm", "end"), ]
+  ds$surgeryData <- ds$surgeryData[0L, ]
+  ds$ssiData <- ds$ssiData[0L, ]
+  ds$enrollments$department_key[] <- NA_integer_
+  ds$events$event_department_key[] <- NA_integer_
+  ds$events$enrollment_department_key[] <- NA_integer_
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  bw <- ref$birth_weight_figure
+  expect_identical(bw$location_parameters$n, 5L)
+  expect_equal(nrow(bw$density), 0L)
+  ga <- ref$gestational_age_figure
+  expect_identical(ga$location_parameters$n, 5L)
+  expect_equal(ga$location_parameters$q2, 213.5)
+  # No department stands in the dataset counts either: these stays record
+  # their days, but the build leaves every blank key out of the per-department
+  # patient-day distribution, so nothing enters its quartiles.
+  expect_identical(ref$n_patient_days$quartile_departments, 0L)
+  expect_identical(ref$n_patient_days$pooled_mean, NA_integer_)
+})
+
+test_that("a stay without a department stands in none of the build's department counts", {
+  # The min-cell pool fixture once as built and once with patient 33's stay
+  # added without a department: the record counts in the totals that are not
+  # per department, as it counts in `n`, and stands in none of the build's
+  # per-department counts and distributions (§13.10.4, §13.11.1) — it opens
+  # no count of the departments, shifts no pooled mean and no quartile, and
+  # adds no row to the surgical join.
+  base <- make_ssi_min_ds(
+    code = c(rep("MAA.FA.AA", 16L), rep("PAK.FC.AA", 10L), rep("PAM.MK.AA", 6L)),
+    department = c(rep(1L, 6L), rep(2L, 5L), rep(3L, 5L),
+                   rep(1L, 5L), rep(2L, 3L), rep(3L, 2L),
+                   rep(1L, 3L), rep(2L, 2L), rep(3L, 1L)),
+    ssi_cases = c(17L, 18L, 22L, 27L, 30L))
+  with <- base
+  with$patients <- dplyr::bind_rows(
+    with$patients,
+    make_test_patients(1L, patient_key = 33L, trackedEntity = "TE_33",
+                       patient_id = "PAT_33", birth_weight = 450L,
+                       total_gestation_days = 150L, gest_age = "21+0"))
+  with$enrollments <- dplyr::bind_rows(
+    with$enrollments,
+    make_test_enrollments(1L, patient_keys = 33L, enrollment_key = 33L,
+                          enrollment = "ENR_33",
+                          department_key = NA_integer_))
+  ref <- calculate_reference_data(with, use_cache = FALSE)
+  ref_without <- calculate_reference_data(base, use_cache = FALSE)
+  dist <- c("pooled_mean", "q1", "q2", "q3")
+  expect_identical(ref$n_departments, 3L)
+  expect_identical(ref$n_departments, ref_without$n_departments)
+  expect_identical(ref$n_surgical_departments, ref_without$n_surgical_departments)
+  expect_identical(ref$n_patients[dist], ref_without$n_patients[dist])
+  expect_identical(ref$n_enrollments[dist], ref_without$n_enrollments[dist])
+  expect_identical(
+    ref$n_patient_days[c(dist, "quartile_departments")],
+    ref_without$n_patient_days[c(dist, "quartile_departments")])
+  expect_identical(ref$n_surgical_patients[dist],
+                   ref_without$n_surgical_patients[dist])
+  expect_identical(ref$n_surgical_procedures[dist],
+                   ref_without$n_surgical_procedures[dist])
+  expect_identical(ref$n_infections, ref_without$n_infections)
+  # The stay stands in the totals that hold it: one patient and one
+  # enrolment more than the same dataset without the stay.
+  expect_identical(ref$n_patients$total, ref_without$n_patients$total + 1L)
+  expect_identical(ref$n_enrollments$total, ref_without$n_enrollments$total + 1L)
+})
+
+test_that("a procedure on a cancelled stay without a department stands in none of the build's surgical department counts", {
+  # The min-cell pool fixture once as built and once with patient 33's
+  # cancelled stay added without a department, carrying one procedure — a
+  # stay a dataset can hold outright, and one an import can hold as
+  # completed when it does not keep the incomplete enrolments that report
+  # their status (R/calc-tables.R, `.ssi_rate_option_check`). The procedure
+  # counts in the totals: `get_surgery_counts()` reads no enrolment status,
+  # and §13.9 takes the totals from that denominator's overall row. It
+  # stands in no department count and no distribution: the stay records no
+  # department, and the §13.10.1 denominator behind the SSI rate table
+  # skips a cancelled stay's procedure outright.
+  base <- make_ssi_min_ds(
+    code = c(rep("MAA.FA.AA", 16L), rep("PAK.FC.AA", 10L), rep("PAM.MK.AA", 6L)),
+    department = c(rep(1L, 6L), rep(2L, 5L), rep(3L, 5L),
+                   rep(1L, 5L), rep(2L, 3L), rep(3L, 2L),
+                   rep(1L, 3L), rep(2L, 2L), rep(3L, 1L)),
+    ssi_cases = c(17L, 18L, 22L, 27L, 30L))
+  with <- base
+  with$patients <- dplyr::bind_rows(
+    with$patients,
+    make_test_patients(1L, patient_key = 33L, trackedEntity = "TE_33",
+                       patient_id = "PAT_33"))
+  with$enrollments <- dplyr::bind_rows(
+    with$enrollments,
+    make_test_enrollments(1L, patient_keys = 33L, enrollment_key = 33L,
+                          enrollment = "ENR_33", department_key = NA_integer_,
+                          status = factor("CANCELLED",
+                            levels = c("ACTIVE", "COMPLETED", "CANCELLED"))))
+  stay_event <- make_test_events(
+    1L, enrollment_keys = 33L, patient_keys = 33L,
+    event_type_keys = "pro", occurredAt = as.Date("2024-01-06"),
+    department_key = NA_integer_)
+  stay_event$event_key <- 200L
+  stay_event$event <- "EVT_200"
+  with$events <- dplyr::bind_rows(with$events, stay_event)
+  with$surgeryData <- dplyr::bind_rows(
+    with$surgeryData,
+    make_test_surgery_data(
+      200L, main_procedure_code = "PAM.MK.AA",
+      wound_class = factor("1", levels = c("1", "2", "3", "4")),
+      primary_closure = FALSE, implant = FALSE))
+  ref <- calculate_reference_data(with, use_cache = FALSE)
+  ref_without <- calculate_reference_data(base, use_cache = FALSE)
+  dist <- c("pooled_mean", "q1", "q2", "q3")
+  expect_identical(ref$n_surgical_departments,
+                   ref_without$n_surgical_departments)
+  expect_identical(ref$n_surgical_patients[dist],
+                   ref_without$n_surgical_patients[dist])
+  expect_identical(ref$n_surgical_procedures[dist],
+                   ref_without$n_surgical_procedures[dist])
+  # The procedure keeps its place in the totals that count it apart from the
+  # departments' distribution: one operated patient and one operation more.
+  expect_identical(ref$n_surgical_patients$total,
+                   ref_without$n_surgical_patients$total + 1L)
+  expect_identical(ref$n_surgical_procedures$total,
+                   ref_without$n_surgical_procedures$total + 1L)
 })
 
 # The counts form `.passes_department_test` and the record form are tested together in
@@ -2176,37 +2688,53 @@ tested_quartile_cols <- c(
   "tested_q3_ci_lower", "tested_q3_ci_upper",
   "tested_quartile_departments")
 
-test_that("the reference per-type table gives each share the departments' quartiles over its own denominator", {
-  # Each department has `size` pneumonias: `tested[d]` of department d are
-  # tested, `positive[d]` of these positive with an infectious agent in an own
-  # slot, and every pneumonia is followed up for a secondary BSI and answered
-  # No. The departments take the keys 1, 2, 4, 5, and so on: department 3 has
-  # no infections and enters no quartiles.
-  departments <- function(tested, positive, size = 20L) {
-    size <- rep_len(size, length(tested))
-    forms <- dplyr::bind_rows(lapply(seq_along(tested), \(d) tibble::tibble(
-      department_key              = d + (d >= 3L),
-      microbiological_test_result = rep(
-        c("1", "0", "-1"),
-        c(positive[d], tested[d] - positive[d], size[d] - tested[d])),
-      sec_bsi                     = "0")))
-    make_infection_calc_test_ds(
-      forms    = dplyr::mutate(forms, event_type_key = "hap"),
-      findings = tibble::tibble(
-        form          = which(forms$microbiological_test_result == "1"),
-        secondary_bsi = FALSE,
-        pathogen_key  = 1L))
-  }
-  quartiles <- function(row, prefix = "")
-    unlist(row[paste0(prefix, c("q1", "q2", "q3"))], use.names = FALSE)
-  intervals <- function(row, prefix = "")
-    unlist(row[paste0(prefix, c("q1_ci_lower", "q1_ci_upper", "q2_ci_lower",
-                                "q2_ci_upper", "q3_ci_lower", "q3_ci_upper"))],
-           use.names = FALSE)
-  binomial_intervals <- function(events, denominators)
-    unlist(bootstrap_quantile_ci(events, denominators, type = "binomial",
-                                 multiplier = 100), use.names = FALSE)
+# Each department has `size` pneumonias: `tested[d]` of department d are
+# tested, `positive[d]` of these positive with an infectious agent in an own
+# slot, and every pneumonia is followed up for a secondary BSI and answered
+# No. `keys` gives the departments' keys; its default numbers them 1, 2, 4,
+# 5, and so on, and a variant enumerates its departments in another order by
+# passing keys.
+hap_departments <- function(tested, positive, size = 20L,
+                        keys = seq_along(tested) + (seq_along(tested) >= 3L)) {
+  size <- rep_len(size, length(tested))
+  forms <- dplyr::bind_rows(lapply(seq_along(tested), \(d) tibble::tibble(
+    department_key              = keys[[d]],
+    microbiological_test_result = rep(
+      c("1", "0", "-1"),
+      c(positive[d], tested[d] - positive[d], size[d] - tested[d])),
+    sec_bsi                     = "0")))
+  make_infection_calc_test_ds(
+    forms    = dplyr::mutate(forms, event_type_key = "hap"),
+    findings = tibble::tibble(
+      form          = which(forms$microbiological_test_result == "1"),
+      secondary_bsi = FALSE,
+      pathogen_key  = 1L))
+}
+quartiles <- function(row, prefix = "")
+  unlist(row[paste0(prefix, c("q1", "q2", "q3"))], use.names = FALSE)
+intervals <- function(row, prefix = "")
+  unlist(row[paste0(prefix, c("q1_ci_lower", "q1_ci_upper", "q2_ci_lower",
+                              "q2_ci_upper", "q3_ci_lower", "q3_ci_upper"))],
+         use.names = FALSE)
+binomial_intervals <- function(events, denominators)
+  unlist(bootstrap_quantile_ci(events, denominators, type = "binomial",
+                               multiplier = 100), use.names = FALSE)
 
+# The positions of `department_keys` in the order the builder feeds its
+# department rows to the quartile bootstrap: `.infectious_agent_rate_columns()`
+# summarizes the counts per department and `dplyr::arrange()`s ascending over
+# the integer `department_key` before handing the events and denominators to
+# `.department_quartiles()`. `bootstrap_quantile_ci()` pairs its seeded
+# per-replicate draws with the departments by position, so its realized limits
+# depend on that order and a recomputation must be fed in it. The permutation
+# covers every key given, so it is the feed order only where all those
+# departments enter the quartiles; a test using it pins the entering count.
+builder_row_order <- function(department_keys) {
+  (data.frame(pos = seq_along(department_keys), key = department_keys) |>
+     dplyr::arrange(key))$pos
+}
+
+test_that("the reference per-type table gives each share the departments' quartiles over its own denominator", {
   # Departments 1-5 have 20 pneumonias each and test 25, 50, 75, 100, and
   # 100% of them, and find an infectious agent in 40, 0, 60, 25, and 100% of
   # the tested, department 2 entering the positive share's quartiles at 0.
@@ -2217,7 +2745,7 @@ test_that("the reference per-type table gives each share the departments' quarti
   # median of 20 pneumonias and of 15 tested ones.
   tested   <- c(5L, 10L, 15L, 20L, 20L, 4L)
   positive <- c(2L, 0L, 9L, 5L, 20L, 4L)
-  ds <- departments(tested, positive, size = c(rep(20L, 5), 4L))
+  ds <- hap_departments(tested, positive, size = c(rep(20L, 5), 4L))
   r <- get_infectious_agent_detection_rate_per_inf_type_table(
     ds, use_cache = TRUE)
   expect_equal(
@@ -2253,7 +2781,7 @@ test_that("the reference per-type table gives each share the departments' quarti
   # their number given all the same.
   hap <- (\(r) r[r$inf == "hap", ])(
     get_infectious_agent_detection_rate_per_inf_type_table(
-      departments(c(5L, 10L, 15L, 20L, 0L), c(2L, 0L, 9L, 5L, 0L)),
+      hap_departments(c(5L, 10L, 15L, 20L, 0L), c(2L, 0L, 9L, 5L, 0L)),
       use_cache = FALSE))
   expect_equal(quartiles(hap, "tested_"), c(25, 50, 75))
   expect_equal(hap$tested_quartile_departments, 5L)
@@ -2266,7 +2794,7 @@ test_that("the reference per-type table gives each share the departments' quarti
   # exceed them, though all 5 enter.
   hap <- (\(r) r[r$inf == "hap", ])(
     get_infectious_agent_detection_rate_per_inf_type_table(
-      departments(rep(8L, 5), rep(1L, 5), size = 8L), use_cache = FALSE))
+      hap_departments(rep(8L, 5), rep(1L, 5), size = 8L), use_cache = FALSE))
   expect_equal(quartiles(hap, "tested_"), c(100, 100, 100))
   expect_true(all(is.na(c(quartiles(hap), intervals(hap)))))
   expect_equal(hap$quartile_departments, 5L)
@@ -2274,7 +2802,7 @@ test_that("the reference per-type table gives each share the departments' quarti
   # 4 departments are too few for either share's quartiles.
   hap <- (\(r) r[r$inf == "hap", ])(
     get_infectious_agent_detection_rate_per_inf_type_table(
-      departments(tested[1:4], positive[1:4]), use_cache = FALSE))
+      hap_departments(tested[1:4], positive[1:4]), use_cache = FALSE))
   expect_true(all(is.na(c(quartiles(hap), intervals(hap)))))
   expect_true(all(is.na(unlist(hap[tested_quartile_cols[1:9]]))))
   expect_equal(c(hap$quartile_departments, hap$tested_quartile_departments),
@@ -2304,6 +2832,45 @@ test_that("the reference per-type table gives each share the departments' quarti
   expect_true(all(is.na(unlist(bsi[c("tested_pooled", "tested_ci_lower",
                                      "tested_ci_upper",
                                      tested_quartile_cols)]))))
+})
+
+test_that("the per-type table's share quartiles stand on the departments in the builder's key order", {
+  # Six departments with 20 pneumonias each, all tested, finding an
+  # infectious agent in 9, 0, 18, 1, 4, and 14 of them — shares of 45, 0,
+  # 90, 5, 20, and 70% — enumerated under the keys 4, 10, 1, 11, 3, and 2.
+  # All six enter the positive share's quartiles, at 8.75, 32.5, and 63.75.
+  # These shares stand far enough apart that the seeded bootstrap's interval
+  # limits respond to the feed order in all three quartile intervals, and
+  # the key order is no order of the events or the shares — not ascending,
+  # not descending, not the enumeration's — so an arrangement feeding the
+  # departments in another order pairs the seeded draws differently.
+  tested   <- rep(20L, 6L)
+  positive <- c(9L, 0L, 18L, 1L, 4L, 14L)
+  keys     <- c(4L, 10L, 1L, 11L, 3L, 2L)
+  hap <- (\(r) r[r$inf == "hap", ])(
+    get_infectious_agent_detection_rate_per_inf_type_table(
+      hap_departments(tested, positive, keys = keys), use_cache = FALSE))
+  expect_identical(hap$quartile_departments, 6L)
+  expect_equal(quartiles(hap), c(8.75, 32.5, 63.75))
+  # The premise this pin rests on: these keys sort out of their enumeration
+  # order, so the builder's feed is an order the fixture itself does not
+  # present.
+  pos <- builder_row_order(keys)
+  expect_false(identical(pos, seq_along(keys)))
+  expect_equal(intervals(hap), binomial_intervals(positive[pos], tested[pos]))
+  # Three orders a dropped or wrong arrangement would feed instead, each
+  # realizing other limits: 1 the fixture's enumeration, 2 an arrangement
+  # by descending events, and 3 the same keys sorted as character.
+  expect_false(isTRUE(all.equal(intervals(hap),
+                               binomial_intervals(positive, tested))))
+  pos_desc <- order(positive, decreasing = TRUE)
+  expect_false(isTRUE(all.equal(intervals(hap),
+                               binomial_intervals(positive[pos_desc],
+                                                  tested[pos_desc]))))
+  pos_char <- order(as.character(keys))
+  expect_false(isTRUE(all.equal(intervals(hap),
+                               binomial_intervals(positive[pos_char],
+                                                  tested[pos_char]))))
 })
 
 # --- Infectious agents detected: golden tests --------------------------------

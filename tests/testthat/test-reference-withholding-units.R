@@ -345,6 +345,91 @@ test_that("the withheld categories meeting the rule together stops the further r
   expect_equal(unname(as.logical(access$access_share)), c(FALSE, FALSE))
 })
 
+test_that("a category withheld by the joint rule alone gets its further row too", {
+  # The Watch days pass the department test in the 500–999 g report on their
+  # own (10 in each of 5 departments), so only the joint rule withholds them
+  # there: the rest's Watch days (30, 1, 1) meet the test nowhere, and adding
+  # the 500–999 g report — the smaller of the two that would meet it — does.
+  # §13.11.2 gives a withheld category its further row unconditionally:
+  # withheld as it stands at the head, the Watch row comes back as the Access
+  # share's total less the three printed rows, and that less the overall
+  # report's row leaves the rest's days the rule withheld it for. So the
+  # not-classified row — the printed category with the fewest days there —
+  # falls with it, and the cascade stops: the Watch and not-classified days,
+  # combined per department, meet the rule. Access, Reserve, and the share
+  # print, and the 1000–1499 g report holds its rows.
+  x <- make_row_test_ds(1:13,
+                        birth_weights = c(rep(700L, 5), rep(1200L, 5), rep(300L, 3)))
+  x$substanceDays <- make_test_substance_days(
+    rep(14L + 0:12L, times = 4L),
+    substance_code = rep(c("J01XA02", "J01CA04", "J01DI03", "J01CF04"),
+                         each = 13L),
+    days = c(c(10L, 10L, 10L, 10L, 10L, 20L, 20L, 20L, 20L, 20L, 30L, 1L, 1L),
+             c(20L, 10L, 10L, 10L, 10L, 20L, 10L, 10L, 10L, 10L, 8L, 12L, 10L),
+             c(15L, 10L, 10L, 10L, 5L, 15L, 10L, 10L, 10L, 5L, 8L, 10L, 12L),
+             c(8L, 5L, 5L, 5L, 3L, 15L, 10L, 10L, 5L, 5L, 6L, 8L, 6L)))
+  counts <- c("500–999 g" = FALSE, "1000–1499 g" = FALSE)
+  watch <- neoipcr:::.unit_withheld_decisions(x, "birth_weight", "w", counts)
+  nc <- neoipcr:::.unit_withheld_decisions(x, "birth_weight", "nc", counts)
+  access <- neoipcr:::.unit_withheld_decisions(x, "birth_weight", "a", counts)
+  reserve <- neoipcr:::.unit_withheld_decisions(x, "birth_weight", "r", counts)
+  expect_equal(unname(as.logical(watch$whole)), c(TRUE, FALSE))
+  expect_equal(unname(as.logical(watch$exposure)), c(TRUE, FALSE))
+  expect_equal(unname(as.logical(nc$whole)), c(TRUE, FALSE))
+  expect_equal(unname(as.logical(nc$exposure)), c(TRUE, FALSE))
+  expect_equal(unname(as.logical(access$whole)), c(FALSE, FALSE))
+  expect_equal(unname(as.logical(access$exposure)), c(FALSE, FALSE))
+  expect_equal(unname(as.logical(reserve$whole)), c(FALSE, FALSE))
+  expect_equal(unname(as.logical(reserve$exposure)), c(FALSE, FALSE))
+  expect_equal(unname(as.logical(access$access_share)), c(FALSE, FALSE))
+})
+
+test_that("the report the joint rule draws in takes its further row in the next round", {
+  # The Reserve days stand in both per-class reports (6 in each of five
+  # departments) and in none of the rest. In the 500–999 g report the Watch
+  # days (20, 20) stand in two departments and fall; the cascade takes the
+  # further row and with it the Reserve row. The joint rule then holds the
+  # Reserve across the reports: the side of its withheld reports never
+  # completes — one
+  # withheld report stands the only one not printing it and the rest holds
+  # none of its days — so the 1000–1499 g report comes in. Its withheld
+  # category meets the department test on its own days there, so the next
+  # round takes that report's further row: in the exposure report the
+  # Access row falls and the Access share falls with it. The whole report
+  # takes no further row there: a whole report's cascade runs only while
+  # its Access share prints, and that share is now withheld. A loop cut to
+  # one round leaves the Reserve withheld in the 1000–1499 g report beside
+  # a printing Access share and exposure row, from whose total the withheld
+  # days come back by subtraction. The Watch days in the rest (20, 15, 15)
+  # give no further row: the Watch stands withheld in the 500–999 g report
+  # alone. The not-classified category holds no day
+  # anywhere and prints its whole rows throughout.
+  x <- make_row_test_ds(1:13,
+                        birth_weights = c(rep(700L, 5), rep(1200L, 5), rep(300L, 3)))
+  x$substanceDays <- make_test_substance_days(
+    rep(14L + 0:12L, times = 4L),
+    substance_code = rep(c("J01CA04", "J01XA02", "J01DI03", "J01CF04"),
+                         each = 13L),
+    days = c(c(20L, 10L, 10L, 10L, 10L, 20L, 10L, 10L, 10L, 10L, 10L, 10L, 10L),
+             c(20L, 20L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 20L, 15L, 15L),
+             c(6L, 6L, 6L, 6L, 6L, 6L, 6L, 6L, 6L, 6L, 0L, 0L, 0L),
+             rep(0L, 13L)))
+  counts <- c("500–999 g" = FALSE, "1000–1499 g" = FALSE)
+  watch <- neoipcr:::.unit_withheld_decisions(x, "birth_weight", "w", counts)
+  reserve <- neoipcr:::.unit_withheld_decisions(x, "birth_weight", "r", counts)
+  access <- neoipcr:::.unit_withheld_decisions(x, "birth_weight", "a", counts)
+  not_classified <- neoipcr:::.unit_withheld_decisions(
+    x, "birth_weight", "nc", counts)
+  expect_equal(unname(as.logical(watch$whole)), c(TRUE, FALSE))
+  expect_equal(unname(as.logical(watch$exposure)), c(TRUE, FALSE))
+  expect_equal(unname(as.logical(reserve$whole)), c(TRUE, TRUE))
+  expect_equal(unname(as.logical(reserve$exposure)), c(TRUE, TRUE))
+  expect_equal(unname(as.logical(access$whole)), c(FALSE, FALSE))
+  expect_equal(unname(as.logical(access$exposure)), c(FALSE, TRUE))
+  expect_equal(unname(as.logical(access$access_share)), c(FALSE, TRUE))
+  expect_equal(unname(as.logical(not_classified$whole)), c(FALSE, FALSE))
+})
+
 test_that("a category cascade that withholds the Access row withholds the share and stops", {
   # The Watch days again fall in the 1000–1499 g part, and their combined
   # side still meets the rule nowhere. Of the printed categories the Access
@@ -428,6 +513,61 @@ test_that("the exposure answer keeps the further rows the whole answer chose", {
   expect_equal(unname(as.logical(inv$exposure)), c(TRUE, TRUE))
   expect_equal(unname(as.logical(niv$whole)), c(TRUE, TRUE))
   expect_equal(unname(as.logical(niv$exposure)), c(TRUE, TRUE))
+})
+
+test_that("the family rule takes the exposure answer by the exposed patients' side where the days' side meets", {
+  # The exposure answer of the joint rule stands on both populations it
+  # prints (API-DESIGN.md §13.11.2). Here 500–999 g concentrates eight
+  # patients with one invasive-ventilation day each in one department and
+  # four with ten days in four more: the side of the days over the rest's
+  # 30 days in three departments meets the pooled rule, while the side of
+  # the exposed patients — the eight of that one department, four beside,
+  # and three of the rest, 15 together, more than half of them one
+  # department's — falls short of it, so the exposure answer draws in
+  # 1000–1499 g as well. The whole answer, which stands on the days alone,
+  # prints on.
+  x <- make_row_test_ds(
+    departments = 1:13,
+    patients_per_department = c(8L, rep(1L, 4L), rep(1L, 5L), rep(1L, 3L)),
+    birth_weights = c(rep(700L, 8), rep(700L, 4), rep(1200L, 5), rep(300L, 3)),
+    days = rep(60L, 20L),
+    end_data_overrides = list(
+      inv_days = c(rep(1L, 8), rep(10L, 4), rep(10L, 5), rep(30L, 3))))
+  den <- neoipcr:::.division_denominators(x, "birth_weight")
+  exposed <- neoipcr:::.exposure_by_department(x, "birth_weight")
+  parts <- c("500–999 g", "1000–1499 g")
+  withheld <- c("500–999 g" = TRUE, "1000–1499 g" = FALSE)
+  expect_equal(unname(as.logical(neoipcr:::.family_joint_rule(
+    den, exposed, parts, withheld, "inv", "exposure"))), c(TRUE, TRUE))
+  expect_equal(unname(as.logical(neoipcr:::.family_joint_rule(
+    den, exposed, parts, withheld, "inv", "whole"))), c(TRUE, FALSE))
+})
+
+test_that("the family rule ranks the exposure choice by known days, which a blank leaves above the unit days", {
+  # Department 2's stay with the blank invasive-ventilation field leaves
+  # that department out of the denominator days, as the device tables read
+  # them, and adds no day to the exposure table's known days: 500–999 g
+  # stands on 50 days over three departments while its known days stand on
+  # 90 over four. The rest's 10 days over two departments meet the rule
+  # nowhere, and either class report would complete the side; the exposure
+  # answer withholds the report the known days rank smaller — 1000–1499 g
+  # with 60 — where the whole answer, ranked by the denominator days,
+  # takes 500–999 g with 50 (API-DESIGN.md §13.11.2).
+  x <- make_row_test_ds(
+    departments = 1:12,
+    patients_per_department = c(1L, 2L, 1L, 1L, 1L, 1L, 1L, 0L, 0L, 0L, 1L, 1L),
+    birth_weights = c(rep(700L, 5), rep(1200L, 3), rep(300L, 2)),
+    days = rep(60L, 10L),
+    end_data_overrides = list(
+      inv_days = c(30L, NA_integer_, 40L, 10L, 10L, 20L, 20L, 20L, 5L, 5L)))
+  den <- neoipcr:::.division_denominators(x, "birth_weight")
+  exposed <- neoipcr:::.exposure_by_department(x, "birth_weight")
+  parts <- c("500–999 g", "1000–1499 g")
+  withheld <- c("500–999 g" = FALSE, "1000–1499 g" = FALSE)
+  expect_equal(unname(as.logical(neoipcr:::.family_joint_rule(
+    den, exposed, parts, withheld, "inv", "exposure"))), c(FALSE, TRUE))
+  expect_equal(unname(as.logical(neoipcr:::.family_joint_rule(
+    den, exposed, parts, withheld, "inv", "whole"))), c(TRUE, FALSE))
 })
 
 test_that("a printed member with no day holds the further rows to a member with days", {

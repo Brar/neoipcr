@@ -211,6 +211,7 @@
   opts <- x$metadata$dataset_options
   for (column in names(bounds))
     opts[[column]] <- bounds[[column]]
+  .assert_edition_recount_slots(x)
   # The import applied `country_filter` when it read the countries; re-running
   # it here would filter nothing, and under the pseudonymized country tier the
   # countries table carries no `code` to filter on, so the re-run would abort.
@@ -219,7 +220,83 @@
   applied$country_filter <- NULL
   out <- new_cache(filter_dataset(x, applied))
   out$metadata$dataset_options <- opts
+  # The whole-range import counted its summaries over every patient it
+  # read, removed patients and repairs outside the part included. Recount
+  # both from the content the import kept beside the public tables, so the
+  # part states its own counts and an edition reads as an import at its
+  # bounds. The gates are the import's own, so a summary its options left
+  # 0×0 stays 0×0 here.
+  if (.validation_pass_runs(opts))
+    out$validationSummary <- .recount_validation_summary(x, opts)
+  if (.reconciliation_runs(opts))
+    out$reconciliationSummary <- .reconciliation_summary(
+      x$reconciliationLog, out)
   out
+}
+
+# The validation summary of the patients the edition's bounds keep.
+# Every rule judges its own record, so a patient inside the bounds carries
+# the findings an import at those bounds would record, and the membership
+# is the same judgment the bounded import makes at the read — it is taken
+# from the class values the import kept, which hold the removed patients
+# the public tables no longer show.
+.recount_validation_summary <- function(x, opts) {
+  kept <- filter_patients(
+    x$editionClassValues,
+    birth_weight_from             = opts$birth_weight_from,
+    birth_weight_to               = opts$birth_weight_to,
+    gestational_age_from          = opts$gestational_age_from,
+    gestational_age_to            = opts$gestational_age_to,
+    include_ineligible_patients   = opts$include_ineligible_patients)
+  in_part <- function(findings)
+    findings[findings$patient_key %in% kept$patient_key, ]
+  v <- in_part(x$validationResults)
+  warned <- v$rule_id %in% .warning_rule_ids()
+  .validation_summary(
+    v[!warned, ], in_part(x$validationExempted), v[warned, ],
+    patient_rules = setdiff(validation_rule_ids(), .infection_removal_rules))
+}
+
+# The content an edition's recount of the summaries reads from, which an
+# import predating it does not carry. Recounting without it — or from a
+# slot of another shape, whose missing judge column `filter_patients()`
+# would silently answer differently from the bounded import's read — would
+# publish the whole range's counts as the part's, so the dataset is refused
+# for an edition and the message names the re-import that replaces it;
+# without an edition the same dataset reads as it always did. The recount
+# runs, and the slots are asked for, only where the import's own options
+# ran the pass or the reconciliation.
+#
+# NEOIPC-PERMANENT(dataset-format): never retire this refusal. A stored
+# file outlives the code that wrote it, and no recomputation from the
+# public tables restores exempted findings or removed patients.
+.assert_edition_recount_slots <- function(x) {
+  opts <- x$metadata$dataset_options
+  kept <- function(slot, cols) {
+    value <- x[[slot]]
+    !is.null(value) && identical(names(value), cols)
+  }
+  missing <- character()
+  if (.validation_pass_runs(opts))
+    missing <- c(missing, c("validationExempted", "editionClassValues")[
+      !c(kept("validationExempted",
+              c("rule_id", "patient_key", "enrollment_key", "event_key")),
+         kept("editionClassValues",
+              c("patient_key", "birth_weight", "total_gestation_days",
+                "gest_age")))])
+  if (.reconciliation_runs(opts) &&
+      !kept("reconciliationLog",
+            c("reconciliation_id", "action", "patient_key", "enrollment_key",
+              "event_key")))
+    missing <- c(missing, "reconciliationLog")
+  if (length(missing) == 0L)
+    return(invisible(TRUE))
+  rlang::abort(
+    c(gettext("An edition's recount needs a dataset imported by this version of neoipcr."),
+      "x" = gettextf("The dataset carries no usable %s for the recount.",
+                     paste0("`", missing, "`", collapse = ", ")),
+      "i" = gettext("Import the dataset again at the whole range to build editions from it.")),
+    class = "neoipcr_edition_needs_kept_slots")
 }
 
 # The whole reference as its import's own options serve it. The parts of a
@@ -315,8 +392,8 @@ day_denominator_columns <- c("patient_days", "vs_days",
 # the ventilatory support, and the exposure factors the exposure tables count.
 # Each is read as the table that prints its rows reads it, which the
 # withholding protects: a department whose every stay stands open at the
-# cut-off has no risk-time row, and its stay days read as 0 as the rate
-# tables join them (R/calc-rates.R:170-171), while the device, support, and
+# cut-off has no risk-time row, and its stay days read as 0 as
+# `get_incidence_density_rates()` joins them, while the device, support, and
 # factor days stand as they are — `get_dev_ass_incidence_density_rates()`
 # and `get_usage_density_rate_table()` keep a missing or blank day as none,
 # which prints no figure; only the exposed-patients table reads known days
@@ -427,9 +504,9 @@ day_denominator_columns <- c("patient_days", "vs_days",
 # The denominators one case-mix figure of a division stands on: the
 # division's denominators over only the records that carry the figure's
 # variable, which is what the figure reads (API-DESIGN.md §13.11.1). A
-# gestational age counts as carried under the rule the eligibility filter
-# judges by: the stored total, and where it is missing a text the client
-# computes from (R/filter.R:185-196).
+# gestational age counts as carried under the rule `filter_patients()`
+# applies: the stored total, and where it is missing the text
+# `.gestation_days_from_text()` computes it from.
 .figure_denominators <- function(x, division, figure) {
   patients <- x$patients
   recorded <- switch(
@@ -945,6 +1022,23 @@ day_denominator_columns <- c("patient_days", "vs_days",
       as.logical(cores[[u]][[answer]]), logical(length(parts)),
       USE.NAMES = FALSE)
     dimnames(mat) <- list(parts, aware_levels)
+    # Whether the cascade has already taken a further row in the report.
+    # §13.11.2's first further row is unconditional where the report's
+    # withheld categories meet the department test on their own days there
+    # — they stand withheld by the joint rule alone, and withheld as they
+    # stand their figures come back through the Access share's total. A
+    # category withheld by its own failing rule takes further rows only
+    # while the withheld ones meet the rule together no shorter, and a
+    # cascade takes the unconditional row at most once in one report.
+    extended <- stats::setNames(rep(FALSE, length(parts)), parts)
+    # The joint rule's never-alone clause can draw a further report in
+    # mid-round; there the withheld categories then stand withheld by the
+    # joint rule alone. Where every withheld day-holding category of that
+    # report meets the department test on its own days there, the cascade
+    # has taken no further row in it yet, and the report still prints its
+    # Access row — and, on the whole report's pass, its Access share too —
+    # the next round takes that report's further row, which is why the loop
+    # repeats until the joint rule's pass leaves every decision unchanged.
     repeat {
       shared <- lapply(aware_levels, function(u)
         if (!identical(u, "a") && all(mat[, u]))
@@ -958,14 +1052,22 @@ day_denominator_columns <- c("patient_days", "vs_days",
         withheld <- withheld[days_in_part(withheld, part) > 0]
         printed <- setdiff(colnames(mat), colnames(mat)[mat[part, ]])
         printed <- printed[days_in_part(printed, part) > 0]
+        # Do the withheld categories all meet the department test on their
+        # own days in this report? Then their withholding here comes from
+        # the joint rule alone, the shape §13.11.2 gives the unconditional
+        # first further row.
+        own_meets <- length(withheld) > 0L &&
+          all(vapply(withheld, side_meets, logical(1), part = part))
         while (printed_here && !mat[part, "a"] && length(withheld) >= 1L &&
-               length(printed) >= 1L && !side_meets(withheld, part)) {
+               length(printed) >= 1L &&
+               (!side_meets(withheld, part) || (own_meets && !extended[part]))) {
           victim <- .shared_row_for(shared, mat, aware_levels, part)
           if (is.null(victim) || !victim %in% printed)
             victim <- printed[which.min(days_in_part(printed, part))]
           mat[part, victim] <- TRUE
           withheld <- c(withheld, victim)
           printed <- setdiff(printed, victim)
+          extended[part] <- TRUE
         }
       }
       before <- mat
