@@ -952,6 +952,64 @@ test_that("a stay without a department stands in none of the build's department 
   expect_identical(ref$n_enrollments$total, ref_without$n_enrollments$total + 1L)
 })
 
+test_that("a procedure on a cancelled stay without a department stands in none of the build's surgical department counts", {
+  # The min-cell pool fixture once as built and once with patient 33's
+  # cancelled stay added without a department, carrying one procedure — a
+  # stay a dataset can hold outright, and one an import can hold as
+  # completed when it does not keep the incomplete enrolments that report
+  # their status (R/calc-tables.R, `.ssi_rate_option_check`). The procedure
+  # counts in the totals: `get_surgery_counts()` reads no enrolment status,
+  # and §13.9 takes the totals from that denominator's overall row. It
+  # stands in no department count and no distribution: the stay records no
+  # department, and the §13.10.1 denominator behind the SSI rate table
+  # skips a cancelled stay's procedure outright.
+  base <- make_ssi_min_ds(
+    code = c(rep("MAA.FA.AA", 16L), rep("PAK.FC.AA", 10L), rep("PAM.MK.AA", 6L)),
+    department = c(rep(1L, 6L), rep(2L, 5L), rep(3L, 5L),
+                   rep(1L, 5L), rep(2L, 3L), rep(3L, 2L),
+                   rep(1L, 3L), rep(2L, 2L), rep(3L, 1L)),
+    ssi_cases = c(17L, 18L, 22L, 27L, 30L))
+  with <- base
+  with$patients <- dplyr::bind_rows(
+    with$patients,
+    make_test_patients(1L, patient_key = 33L, trackedEntity = "TE_33",
+                       patient_id = "PAT_33"))
+  with$enrollments <- dplyr::bind_rows(
+    with$enrollments,
+    make_test_enrollments(1L, patient_keys = 33L, enrollment_key = 33L,
+                          enrollment = "ENR_33", department_key = NA_integer_,
+                          status = factor("CANCELLED",
+                            levels = c("ACTIVE", "COMPLETED", "CANCELLED"))))
+  stay_event <- make_test_events(
+    1L, enrollment_keys = 33L, patient_keys = 33L,
+    event_type_keys = "pro", occurredAt = as.Date("2024-01-06"),
+    department_key = NA_integer_)
+  stay_event$event_key <- 200L
+  stay_event$event <- "EVT_200"
+  with$events <- dplyr::bind_rows(with$events, stay_event)
+  with$surgeryData <- dplyr::bind_rows(
+    with$surgeryData,
+    make_test_surgery_data(
+      200L, main_procedure_code = "PAM.MK.AA",
+      wound_class = factor("1", levels = c("1", "2", "3", "4")),
+      primary_closure = FALSE, implant = FALSE))
+  ref <- calculate_reference_data(with, use_cache = FALSE)
+  ref_without <- calculate_reference_data(base, use_cache = FALSE)
+  dist <- c("pooled_mean", "q1", "q2", "q3")
+  expect_identical(ref$n_surgical_departments,
+                   ref_without$n_surgical_departments)
+  expect_identical(ref$n_surgical_patients[dist],
+                   ref_without$n_surgical_patients[dist])
+  expect_identical(ref$n_surgical_procedures[dist],
+                   ref_without$n_surgical_procedures[dist])
+  # The procedure keeps its place in the totals that count it apart from the
+  # departments' distribution: one operated patient and one operation more.
+  expect_identical(ref$n_surgical_patients$total,
+                   ref_without$n_surgical_patients$total + 1L)
+  expect_identical(ref$n_surgical_procedures$total,
+                   ref_without$n_surgical_procedures$total + 1L)
+})
+
 # The counts form `.passes_department_test` and the record form are tested together in
 # `test-calc-ssi-rate.R`, the file of §13.10.4's one department test.
 

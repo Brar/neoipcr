@@ -201,10 +201,17 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
   # overview slots below).
   surgery_counts <- x |>
     get_surgery_counts(use_cache = use_cache)
+  # The grouped counts stand keyed by the stay leg's department, so a stay
+  # recorded under none contributes a row the blank key alone identifies;
+  # every per-department count here leaves the blank key out, as in the
+  # patient-day and enrolment counts above. The totals above keep such a
+  # stay's procedures: §13.9 counts them apart from the departments'
+  # distribution.
   surgery_counts_by_dept <- x |>
     get_surgery_counts(
       group_cols = "enrollment_department_key",
-      use_cache = use_cache)
+      use_cache = use_cache) |>
+    dplyr::filter(!is.na(.data$enrollment_department_key))
   surgery_by_dept <- NULL
   sur_pat_q <- NULL
   sur_proc_q <- NULL
