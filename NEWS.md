@@ -755,7 +755,7 @@ section above it for the next changes.
   severe-infection count, §13.4 device-associated incidence density, §13.6.1
   antibiotic usage density with its AWaRe groups and Access share, and §13.6.2
   exposed patients. A whole-range reference still builds every table; a class or
-   range one stores none of the rest, because its report prints no row of them.
+  range one stores none of the rest, because its report prints no row of them.
 * `calculate_reference_data()` reports one birth-weight class or gestational-age range on its
   `edition` argument, and such an edition's report now counts its own part in the validation and
   reconciliation summaries. The whole-range import keeps, beside the public tables, what that
@@ -773,7 +773,7 @@ section above it for the next changes.
   an edition reads as an import at its bounds. A dataset missing a slot its populated summary
   recounts from, or carrying one in a shape the import does not write, is refused for an edition
   (`neoipcr_edition_needs_kept_slots`); it reads unchanged for a run without one, and re-importing
-   at the whole range is the way to an edition over it.
+  at the whole range is the way to an edition over it.
 * The patient-day totals sum the days of the stays that record them (§13.2): the totals a dataset
   builds stand on its stays' recorded days, Kish's effective number of the patients weighs the
   patients whose days are known, and a department whose stays carry forms that record no days
