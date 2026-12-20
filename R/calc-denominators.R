@@ -183,11 +183,18 @@ get_risk_time <- function(x, group_cols = NULL, use_cache = TRUE) {
   if(use_cache && !is.null(r <- get_cached(x, cache_key)))
       return(r)
 
+  # Defence in depth. Every exported path into here guards the two columns at
+  # its own entry — `calculate_reference_data()` and
+  # `calculate_department_data()` in R/calc-api.R, and the exported getters in
+  # R/calc-tables.R that reach `get_risk_time()` without passing either of those
+  # — so a caller's refusal names the function they called. This copy names
+  # `get_risk_time()` and fires only when such a path has missed its guard.
   # The newborn and preterm bins below read the patients' birth weight and
   # total gestation days, which a pseudonymized import carries only where its
   # `patient_columns` select them — birth weight by `birth_weight`, the total
   # gestation days by `gestational_age`. Refuse before the join reads them.
-  assert_eligibility_columns(x, "get_risk_time")
+  .assert_reference_import_columns(x, fn_name = "get_risk_time",
+                                   call = environment())
 
   enrollments <- .enrollment_hierarchy_cols(x$enrollments)
   x$patients |>

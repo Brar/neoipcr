@@ -103,4 +103,9 @@ without such detections stays in the row or Total. A row shows its
 quartiles where at least 5 departments enter and their median patient-days
 exceed the patient-days in which the pooled density gives 1 infection; the
 bootstrap of their intervals takes the same departments.
+
+Every run reads \code{birth_weight} and \code{total_gestation_days} from the patient
+table; a dataset whose patient table lacks either is refused with an error of
+class \code{neoipcr_unmet_import_options}, naming this function and the
+\code{patient_columns} attribute to re-import.
 }

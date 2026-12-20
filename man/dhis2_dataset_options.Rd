@@ -179,10 +179,10 @@ selected; a later \code{\link[=validate]{validate()}} on a dataset without them 
 that reads them. Rules 56 and 58 record the value they compared in their
 finding's context, \code{siblings} and the gestational-age text \code{gest_age},
 and \code{validationResults} keeps that value only where the returned
-patients carry the attribute: under \code{include_patient = "pseudo"}, or
-with the attribute left out of the selection, the field is \code{NA}. So the
-dataset holds only the patient attributes that were asked for. Ignored
-when \code{include_patient} is "no".}
+patients carry the attribute: where the selection leaves it out the
+field is \code{NA}, and a pseudonymized import carries it only once the
+selection asks for it. So the dataset holds only the patient attributes
+that were asked for. Ignored when \code{include_patient} is "no".}
 
 \item{include_enrollment}{Include the enrollment tibble into the dataset
 and expose the \code{enrollment_key} link column on downstream tibbles. Same
@@ -200,7 +200,10 @@ agent (\code{pathogen_key}) and whether a finding is a secondary BSI's; the
 output protects those through the minimum-cell and withholding rules.
 "pseudo" never carries the DHIS2 event id, user fields, timestamps,
 \code{followup}, \code{deleted}, or the free-text infectious-agent names, which stay
-gated on "full". \code{isTest} is the one exception: where \code{include_test_data}
+gated on "full". \code{surgeryData} keeps its free-text \code{procedure_description}
+under "pseudo", though no calculation reads it and the validation rules and
+the SSI attribution that quote it take "full". \code{isTest} is the one exception:
+where \code{include_test_data}
 opts in, the pseudo event tier carries it, since the import needs that flag
 to mark a test unit. \code{\link[=calculate_department_data]{calculate_department_data()}} and
 \code{\link[=calculate_reference_data]{calculate_reference_data()}}, whose infectious-agent figures read the
@@ -341,9 +344,10 @@ where named, since it runs no pass.}
 cancelled, \code{CANCELLED}, and their events, into the dataset. A cancelled
 stay is close to a deleted one, so the import leaves it out by default.
 Where the import's validation pass runs it judges no cancelled stay
-whatever this option names, and the calculations keep a cancelled stay out
-of their denominators, so this option serves the reports that read the stay
-itself — the Validation Report and the Patient Data Report set it.}
+whatever this option names, and a calculation refuses a dataset that still
+carries one with a \code{neoipcr_unmet_import_options} error, so this option
+serves the callers that read the cancelled stay itself rather than
+calculate over it.}
 
 \item{include_notes}{Include notes into the dataset. Possible values are
 "enrollments" and "events"}

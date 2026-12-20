@@ -14,6 +14,25 @@ section above it for the next changes.
 
 # neoipcr (development version)
 
+* Rule 56's `siblings`, the number of infants the finding records, is `NA` in the import's
+  `validationResults` wherever the returned patients do not carry it, which is wherever
+  `patient_columns` does not select `"siblings"`: the validation pass reads the attribute whatever the
+  selection, but the dataset now holds only the patient attributes that were asked for, so a result
+  that would name a number the dataset does not carry stands `NA`.
+* `include_cancelled_enrollments = TRUE` asks for the stays a cancellation ended on its own, and the
+  import reads what that ask needs of the other tables: it sends its patient request without the
+  completed-program-status narrowing, so a patient held only by a cancelled stay is read rather than
+  left out, and it returns no stay still open among the completed and cancelled ones it was asked for,
+  whether the validation pass ran or not.
+* `patient_columns = "sex"` returns the sex of the patients under `include_patient = "pseudo"` as under
+  `"full"`: the pseudonymized tier reads the sex attribute into its wide patient read rather than only
+  at the full tier.
+* `include_incomplete = "enrollments"` now names the open stays alone: a `CANCELLED` stay no longer
+  comes back under it, where a cancelled enrolment once rode in with the open ones. Ask for cancelled
+  stays with `include_cancelled_enrollments = TRUE`, which brings them with their events, forms, and
+  notes. This is a breaking change for a reader of what an incomplete-enrolments import returns, and
+  the pre-alpha package offers no compatibility path for the old, wider reading.
+* Every calculation that reads records now refuses a dataset whose stays still carry a stay a cancellation ended, a deleted record, or records whose cancellation or deletion cannot be told, aborting with class `neoipcr_unmet_import_options` and, where a cancelled or a deleted record actually stands, naming `filter_for_calculation()`, the new export that drops the records its `status` or `deleted` columns mark together with the events, forms, and notes keyed to them so the calculations accept the import — a pseudonymized import asked for with `include_deleted = TRUE` carries no `deleted` column, so its deleted records stay and the gate keeps refusing it until a re-import at the full tier. A caller who imported with `include_cancelled_enrollments = TRUE` or a full-tier `include_deleted = TRUE` runs it once before any rate, table, or figure. `validate()` shares the ask and refuses a patient table imported with `include_deleted = TRUE` that carries no `deleted` column, naming the `include_patient` tier that brings it and the `include_deleted` ask. This is a breaking change for a caller who read a calculation straight from such an import: the records a cancellation or a deletion ended once left a result silently and now stop it, and the pre-alpha package offers no compatibility path for the old reading.
 * `calculate_reference_data()` gains the `edition` argument: a named list of
   the four range options (`birth_weight_from`, `birth_weight_to`,
   `gestational_age_from`, `gestational_age_to`), each a whole number within
@@ -23,10 +42,11 @@ section above it for the next changes.
   recomputes its part over the whole-range import narrowed to its bounds on a
   fresh cache; a malformed `edition` aborts with class
   `neoipcr_invalid_edition`, and so does a bound edition over an import that
-  already carries a range bound. The reference calculation now demands
-  `include_patient = "full"` — which it accepted pseudonymized tiers without —
-  and a patient table carrying `birth_weight` and `total_gestation_days`,
-  refusing either lack with class `neoipcr_unmet_import_options` whatever the
+  already carries a range bound. The reference calculation now reads
+  `birth_weight` and `total_gestation_days` from the patient table on every run,
+  so its `include_patient` gate excludes only `"no"` and a pseudonymized import
+  serves the calculation through `patient_columns`; it refuses a patient table
+  missing either column with class `neoipcr_unmet_import_options` whatever the
   edition. A reference dataset bound to a range, by an edition or by options
   set at the import, keeps its overview and surgical counts as totals alone
   and stores no `n_infections` (§13.9.4).
@@ -93,9 +113,9 @@ section above it for the next changes.
   procedures in no stratum beneath it. The
   procedure on the date a surveillance end records the patient's death, and the
   one to which an SSI present at surgery is attributed, leave the rate with
-  their SSI; a procedure on a stay a cancellation ended leaves too, and a
+  their SSI; the calculation refuses a dataset that still carries a stay a cancellation ended, and a
   surgery form not yet completed stands in no cell, as the attribution reads
-  only the completed forms of stays a cancellation did not end. The SSIs present
+  only the completed forms. The SSIs present
   at surgery that leave the rate with their procedure stand in
   `n_present_at_surgery`, the pair a death-date procedure takes included
   whatever its codes; an SSI not present at surgery that leaves with its
@@ -166,6 +186,12 @@ section above it for the next changes.
   `neoipcr_unmet_import_options` names the missing columns and the patient attributes whose
   addition to `patient_columns` brings them. Before, the department calculation died
   unclassed on the missing column inside the first denominator read.
+* The exported getters that read the denominators directly — `get_usage_density_rate_table()`,
+  `get_antibiotic_utilization_table()`, `get_abr_infection_rate_table()`,
+  `get_incidence_density_rate_table()`, and `get_dev_ass_incidence_density_rate_table()` — now refuse
+  an import whose patient table lacks `birth_weight` or `total_gestation_days` at their own entry,
+  naming the function the caller wrote. Before, the refusal surfaced from the internal
+  `get_risk_time()` these reach and named it rather than the getter.
 * The import's validation pass now judges rules 19 and 49, and the attribution warnings 70 to 72, over the patient's
   every stay the import's org units hold:
   where the pass runs, the import fetches the enrolments and events that are not completed before the reporting period
@@ -778,24 +804,6 @@ section above it for the next changes.
   gestational-age text in the required format, so that under `reconcile = FALSE` a patient whose only
   gestational age is such a text is judged by it; its stored values stay as they are. The import reads
   the text for the filters whatever `patient_columns` selects and drops it again unless selected.
-* Rule 56's `siblings`, the number of infants the finding records, is `NA` in the import's
-  `validationResults` where the returned patients do not carry it, under `include_patient = "pseudo"`
-  or with `"siblings"` left out of `patient_columns`, as rule 58's text is: the pass reads both
-  attributes whatever `patient_columns` selects, and the dataset now holds only the patient attributes
-  that were asked for.
-* `include_cancelled_enrollments = TRUE` asks for the stays a cancellation ended on its own, and the
-  import reads what that ask needs of the other tables: it sends its patient request without the
-  completed-program-status narrowing, so a patient held only by a cancelled stay is read rather than
-  left out, and it returns no stay still open among the completed and cancelled ones it was asked for,
-  whether the validation pass ran or not.
-* `patient_columns = "sex"` returns the sex of the patients under `include_patient = "pseudo"` as under
-  `"full"`: the pseudonymized tier reads the sex attribute into its wide patient read rather than only
-  at the full tier.
-* `include_incomplete = "enrollments"` now names the open stays alone: a `CANCELLED` stay no longer
-  comes back under it, where a cancelled enrolment once rode in with the open ones. Ask for cancelled
-  stays with `include_cancelled_enrollments = TRUE`, which brings them with their events, forms, and
-  notes. This is a breaking change for a reader of what an incomplete-enrolments import returns, and
-  the pre-alpha package offers no compatibility path for the old, wider reading.
 * The documentation of `validate()` names the NeoIPC coordinating centre where it said "the network".
 
 # neoipcr 0.0.0.9006

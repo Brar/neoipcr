@@ -457,6 +457,11 @@ usage_density_access_share_level <- "access_share"
 #' @param include_quartiles Include quartile columns (q1, q2, q3) in the output.
 #'  Set to FALSE for department-level reports to simplify output.
 #'
+#' @details
+#' Every run reads `birth_weight` and `total_gestation_days` from the patient
+#' table; a dataset whose patient table lacks either is refused with an error of
+#' class `neoipcr_unmet_import_options`, naming this function and the
+#' `patient_columns` attribute to re-import.
 #' @returns A table containing usage density rates of the time dependent risk
 #'  factors: one row per factor, at 0 where no stay had it, the Not
 #'  classified (`nc`) row of the substance-days its AWaRe metadata gives
@@ -495,6 +500,8 @@ get_usage_density_rate_table <- function(
     cache_key, use_cache, include_quartiles)))
     return(r)
 
+  .assert_reference_import_columns(x, fn_name = "get_usage_density_rate_table")
+  .assert_fit_for_calculation(x, fn_name = "get_usage_density_rate_table")
   risk_time <- get_risk_time(x, use_cache = use_cache)
   r <- risk_time |>
     dplyr::select(!"patient_days" & tidyselect::ends_with("_days")) |>
@@ -653,6 +660,7 @@ get_patients_exposed_table <- function(
   if(!is.null(r <- x |> check_ds_and_try_get_table(
     cache_key, use_cache, include_quartiles)))
     return(r)
+  .assert_fit_for_calculation(x, fn_name = "get_patients_exposed_table")
 
   patient_days <- get_patient_exposure_days(x, use_cache = use_cache)
   n_patients <- get_risk_population(x, use_cache = use_cache)$n_patients
@@ -1208,6 +1216,11 @@ get_patients_exposed_table <- function(
 #' @param include_quartiles Include quartile columns (q1, q2, q3) in the output.
 #'  Set to FALSE for department-level reports to simplify output.
 #'
+#' @details
+#' Every run reads `birth_weight` and `total_gestation_days` from the patient
+#' table; a dataset whose patient table lacks either is refused with an error of
+#' class `neoipcr_unmet_import_options`, naming this function and the
+#' `patient_columns` attribute to re-import.
 #' @returns A table containing antibiotic use rates per 1000 patient-days,
 #'  per substance and ATC5 group, with hierarchical row structure: every
 #'  substance and group with an entry keeps its row, at 0 known days where
@@ -1262,6 +1275,9 @@ get_antibiotic_utilization_table <- function(
     cache_key, use_cache, include_quartiles)))
     return(r)
 
+  .assert_reference_import_columns(x,
+                                   fn_name = "get_antibiotic_utilization_table")
+  .assert_fit_for_calculation(x, fn_name = "get_antibiotic_utilization_table")
   patient_days <- get_risk_time(x, use_cache = use_cache)$patient_days
 
   # The AWaRe category a row carries: the metadata's option group code, and
@@ -1736,6 +1752,7 @@ get_antibiotic_utilization_table <- function(
 #' @export
 get_surgery_rate_table <- function(x, use_cache = TRUE) {
   check_neoipcr_ds(x)
+  .assert_fit_for_calculation(x, fn_name = "get_surgery_rate_table")
 
   cache_key <- paste0("surgery_rate_table.v", .surgical_definitions_version())
   if(use_cache && !is.null(r <- get_cached(x, cache_key)))
@@ -1791,6 +1808,12 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
 
   if(is_neoipcr_ref_ds(ref))
     return(ref$surgery_rate_table)
+
+  # The reference edition computed from a raw dataset reads the same cells as the
+  # dataset edition, so it carries the same fit gate, naming this function; the
+  # stored-slot path above returns a table already computed for the edition and
+  # stays ungated.
+  .assert_fit_for_calculation(ref, fn_name = "get_ref_surgery_rate_table")
 
   cache_key <- paste0("ref_surgery_rate_table.v",
                       .surgical_definitions_version())
@@ -1932,18 +1955,16 @@ get_ssi_rate_table <- function(x, use_cache = TRUE) {
   # dates); the events `patient_key` the cells carry and the design effect
   # clusters on additionally needs `include_patient` not `"no"`, and the events
   # `enrollment_department_key` the cells key on needs `include_department` not
-  # `"no"`. The cancelled-stay exclusion reads the enrolments' `status`, which
-  # the enrolment tier supplies at `"pseudo"` or `"full"` whenever the import
-  # asked for incomplete or cancelled enrolments — the only case in which a
-  # cancelled stay stands to be excluded. Refuse an import below any tier here,
-  # naming it, rather than fail in the cells on a missing column or count a
-  # cancelled stay's procedures into the denominator.
+  # `"no"`. A cancelled stay never reaches these cells: the gate refuses a
+  # dataset that carries one before any cell is built. Refuse an import below any
+  # tier here, naming it, rather than fail in the cells on a missing column.
   assert_options_for(x, required = list(
     include_patient    = c("pseudo", "full"),
     include_enrollment = c("pseudo", "full"),
     include_event      = c("pseudo", "full"),
     include_department = c("pseudo", "full")
   ), fn_name = "get_ssi_rate_table")
+  .assert_fit_for_calculation(x, fn_name = "get_ssi_rate_table")
 
   # The SSI rate definitions ride `.surgical_definitions_version()` (the SSI
   # table shares the surgical placement denominators) and their own version: a
@@ -2024,6 +2045,7 @@ get_ref_ssi_rate_table <- function(ref, use_cache = TRUE) {
     include_event      = c("pseudo", "full"),
     include_department = c("pseudo", "full")
   ), fn_name = "get_ref_ssi_rate_table")
+  .assert_fit_for_calculation(ref, fn_name = "get_ref_ssi_rate_table")
 
   cache_key <- paste0("ref_ssi_rate_table.v", .surgical_definitions_version(),
                      ".", rate_definition_versions[["ssi_rate_table"]])
@@ -2054,6 +2076,11 @@ get_ref_ssi_rate_table <- function(ref, use_cache = TRUE) {
 #' @param include_quartiles Include quartile columns (q1, q2, q3) in the output.
 #'  Set to FALSE for department-level reports to simplify output.
 #'
+#' @details
+#' Every run reads `birth_weight` and `total_gestation_days` from the patient
+#' table; a dataset whose patient table lacks either is refused with an error of
+#' class `neoipcr_unmet_import_options`, naming this function and the
+#' `patient_columns` attribute to re-import.
 #' @returns A table containing incidence density rates of the infections with
 #'  time dependent risks, one row per infection type and kind: the sepsis
 #'  divided into recognized pathogen, common commensal, and clinical
@@ -2081,6 +2108,9 @@ get_incidence_density_rate_table <- function(
     cache_key, use_cache, include_quartiles)))
     return(r)
 
+  .assert_reference_import_columns(
+    x, fn_name = "get_incidence_density_rate_table")
+  .assert_fit_for_calculation(x, fn_name = "get_incidence_density_rate_table")
   # The pooled rates and the departments' quartiles over patient-days: every
   # department with the minimum of them enters every type's quartiles, at 0
   # where it holds none of the type's infections. The rows are every type and
@@ -2138,6 +2168,11 @@ get_incidence_density_rate_table <- function(
 #' @param include_quartiles Include quartile columns (q1, q2, q3) in the output.
 #'  Set to FALSE for department-level reports to simplify output.
 #'
+#' @details
+#' Every run reads `birth_weight` and `total_gestation_days` from the patient
+#' table; a dataset whose patient table lacks either is refused with an error of
+#' class `neoipcr_unmet_import_options`, naming this function and the
+#' `patient_columns` attribute to re-import.
 #' @returns A table containing device associated incidence density rates of the
 #'  infections with device associated risks, one row per device: `n`, the
 #'  infections; `pooled`, the rate per 1000 device-days, and its Poisson
@@ -2159,6 +2194,9 @@ get_dev_ass_incidence_density_rate_table <- function(
     cache_key, use_cache, include_quartiles)))
     return(r)
 
+  .assert_reference_import_columns(
+    x, fn_name = "get_dev_ass_incidence_density_rate_table")
+  .assert_fit_for_calculation(x, fn_name = "get_dev_ass_incidence_density_rate_table")
   rates <- x |>
     get_dev_ass_incidence_density_rates(use_cache = use_cache)
   r <- rates |>
@@ -2272,6 +2310,7 @@ get_cumulative_incidence_table <- function(
     include_department = c("pseudo", "full")
   ), fn_name = "get_cumulative_incidence_table")
   assert_hierarchy_pair(x, fn_name = "get_cumulative_incidence_table")
+  .assert_fit_for_calculation(x, fn_name = "get_cumulative_incidence_table")
   require_cols(x$patients, "patient_key", "patients")
   require_cols(
     x$enrollments,
@@ -2406,6 +2445,7 @@ get_infectious_agent_detection_rate_per_inf_type_table <- function(
   if(!is.null(r <- x |> check_ds_and_try_get_table(
     cache_key, use_cache, include_quartiles)))
     return(r)
+  .assert_fit_for_calculation(x, fn_name = "get_infectious_agent_detection_rate_per_inf_type_table")
 
   types <- testing_infection_types
   counts <- get_infectious_agent_detection_rates_per_inf_type(
@@ -2535,6 +2575,7 @@ get_infectious_agent_detection_rate_per_agent_table <- function(
   if(!is.null(r <- x |> check_ds_and_try_get_table(
     cache_key, use_cache, include_quartiles)))
     return(r)
+  .assert_fit_for_calculation(x, fn_name = "get_infectious_agent_detection_rate_per_agent_table")
 
   d <- get_infectious_agent_detection_rates(x, rows = rows, use_cache = use_cache)
 
@@ -2669,6 +2710,12 @@ infectious_agent_detection_table_names <- c(
 #'  their bootstrap intervals `q1_ci_lower` to `q3_ci_upper`, and
 #'  `quartile_departments`, the number of departments that enter them; and
 #'  `n_total_only`, on a Total only.
+#'
+#' @details
+#' Every run reads `birth_weight` and `total_gestation_days` from the patient
+#' table; a dataset whose patient table lacks either is refused with an error of
+#' class `neoipcr_unmet_import_options`, naming this function and the
+#' `patient_columns` attribute to re-import.
 #' @export
 get_abr_infection_rate_table <- function(
     x, use_cache = TRUE, include_quartiles = TRUE,
@@ -2679,6 +2726,8 @@ get_abr_infection_rate_table <- function(
     cache_key, use_cache, include_quartiles)))
     return(r)
 
+  .assert_reference_import_columns(x, fn_name = "get_abr_infection_rate_table")
+  .assert_fit_for_calculation(x, fn_name = "get_abr_infection_rate_table")
   d <- get_infectious_agent_resistance_rates(
     x, rows = rows, use_cache = use_cache)
   # The stay leg, renamed to the plain name the resistance counts carry.
@@ -2874,6 +2923,7 @@ get_infectious_agent_resistance_rate_table <- function(
   if(!is.null(r <- x |> check_ds_and_try_get_table(
     cache_key, use_cache, include_quartiles)))
     return(r)
+  .assert_fit_for_calculation(x, fn_name = "get_infectious_agent_resistance_rate_table")
 
   d <- get_infectious_agent_resistance_rates(
     x, rows = rows, use_cache = use_cache)
@@ -2986,6 +3036,7 @@ get_resistance_test_rate_table <- function(
   if(!is.null(r <- x |> check_ds_and_try_get_table(
     cache_key, use_cache, include_quartiles)))
     return(r)
+  .assert_fit_for_calculation(x, fn_name = "get_resistance_test_rate_table")
 
   r <- .infectious_agent_rate_columns(
     get_resistance_test_counts(x, use_cache = use_cache),
@@ -3046,6 +3097,7 @@ get_secondary_bsi_rate_table <- function(
   if(!is.null(r <- x |> check_ds_and_try_get_table(
     cache_key, use_cache, include_quartiles)))
     return(r)
+  .assert_fit_for_calculation(x, fn_name = "get_secondary_bsi_rate_table")
 
   # Calculate pooled rates
   rates <- x |>

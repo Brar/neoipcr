@@ -453,6 +453,24 @@ test_that("get_ref_ssi_rate_table refuses an import below each tier its cells re
   }
 })
 
+test_that("get_ref_ssi_rate_table refuses a dataset that carries a deleted record", {
+  # The reference edition reads the same cells as the dataset edition, so the
+  # same fit gate stands here: a full-tier import that still carries a deleted
+  # patient is refused rather than divided, a deleted record standing in no
+  # numerator and no denominator. `ssi_guard_ds()` is full-tier, so the refusal
+  # is the fit gate, not the tier guard. The stored-slot path of a classed
+  # reference dataset returns a table already computed and stays ungated.
+  ds <- ssi_guard_ds()
+  ds$metadata$dataset_options$include_deleted <- TRUE
+  ds$patients$deleted <- seq_len(nrow(ds$patients)) == 1L
+  cnd <- expect_error(
+    get_ref_ssi_rate_table(ds, use_cache = FALSE),
+    class = "neoipcr_unmet_import_options")
+  expect_match(conditionMessage(cnd), "get_ref_ssi_rate_table", fixed = TRUE)
+  expect_match(conditionMessage(cnd), "include_deleted", fixed = TRUE)
+  expect_match(conditionMessage(cnd), "filter_for_calculation", fixed = TRUE)
+})
+
 test_that("the reference SSI rate table counts a carried SSI from the stored attribution", {
   # The SSI's own event left with its readmission stay and survives only in the
   # stored slot, attributed to the procedure the period kept. The reference

@@ -242,11 +242,16 @@ test_that("assert_data_protection passes at the pseudo patient tier under every 
   }
 })
 
-# The property the import's patient-id guard leans on: the pseudo patient
-# tier never carries the raw patient id, whatever the org-unit tiers. The
-# "full" control keeps the assertion from passing vacuously — the column
-# exists there, so its absence at pseudo is a real gate, not a misnaming.
-test_that("patients schema never carries patient_id at the pseudo tier, under every org-unit tier combination", {
+# The pseudo patient tier carries no raw patient id while no exception list drives
+# one in: the grid varies the org-unit tiers and never sets an exception list, the
+# one route that admits `patient_id` to the pseudo schema (its `also_when` in
+# schema-patients.R), so each cell is the second net behind `dhis2_dataset_options()`'s
+# refusal of the explicit `"id"` token at pseudo. The exception-list case — where
+# `import_dhis2()` reads the id only to resolve the list to record keys and drops it
+# before the dataset returns — is the import's own test. The "full" control keeps
+# the assertion from passing vacuously — the column exists there, so its absence at
+# pseudo is a real gate, not a misnaming.
+test_that("patients schema carries no patient_id at the pseudo tier without an exception list, under every org-unit tier combination", {
   tiers <- c("no", "pseudo", "full")
   grid <- expand.grid(department = tiers, hospital = tiers,
                       country = tiers, world_bank_class = tiers,

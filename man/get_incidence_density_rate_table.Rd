@@ -44,3 +44,9 @@ shown.
 Get the table with incidence density rates of the infections with time
 dependent risks
 }
+\details{
+Every run reads \code{birth_weight} and \code{total_gestation_days} from the patient
+table; a dataset whose patient table lacks either is refused with an error of
+class \code{neoipcr_unmet_import_options}, naming this function and the
+\code{patient_columns} attribute to re-import.
+}

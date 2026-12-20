@@ -7,12 +7,15 @@
 validate(x, rules = NULL, exceptions = NULL, as_of = NULL)
 }
 \arguments{
-\item{x}{A \code{neoipcr_ds} object imported with \code{include_patient} set to
-\code{"pseudo"} or \code{"full"} and \code{include_enrollment} and \code{include_event} set to
-\code{"full"}: the rules read the enrollments' patient link and the events'
-type, which the pseudonymized tiers do not carry. An exception list in
-the form a user writes needs the patient id and a department tier on
-top, as \code{\link[=resolve_validation_exceptions]{resolve_validation_exceptions()}} describes.}
+\item{x}{A \code{neoipcr_ds} object imported with \code{include_enrollment} and
+\code{include_event} set to \code{"full"} and \code{include_patient} set to \code{"pseudo"} or
+\code{"full"}. The rules read the events' per-event-type form data and the value
+columns on the enrolments and events, which the pseudonymized event and
+enrolment tiers narrow away, so those two tiers must be read in full; a
+pseudonymized patient tier stands, because the rules reach the patient only
+through its key. An exception list in the form a user writes needs the
+patient id and a department tier on top, as \code{\link[=resolve_validation_exceptions]{resolve_validation_exceptions()}}
+describes.}
 
 \item{rules}{Integer vector of rule ids to run; \code{NULL} (the default) runs all
 of them. An id outside \code{\link[=validation_rule_ids]{validation_rule_ids()}} is an error. A rule's
@@ -128,7 +131,10 @@ A dataset imported with the enrolments that are not completed but only
 the completed events holds no end form that is not completed, so on it a
 missing form and an open one look alike; rule 43 is skipped on that shape
 (named in \code{rules_skipped}), and an import of that shape with the
-validation pass on refuses. A dataset imported with a surveillance-end
+validation pass on refuses. A cancelled stay alone, asked for
+with \code{include_cancelled_enrollments} and no incomplete enrolment, is no such
+shape — it holds no ACTIVE stay, so rule 43 runs and finds nothing and the
+import completes. A dataset imported with a surveillance-end
 date filter holds no active enrolment without a surveillance-end form,
 such a stay having ended in no window, so rule 43 finds nothing on it,
 while an active enrolment whose surveillance-end form is dated in the

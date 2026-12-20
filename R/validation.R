@@ -723,12 +723,15 @@ validation_summary <- function(findings)
 #' the consumer's, composed from the context fields listed below, so that it
 #' is written and translated where the document is rendered.
 #'
-#' @param x A `neoipcr_ds` object imported with `include_patient` set to
-#'  `"pseudo"` or `"full"` and `include_enrollment` and `include_event` set to
-#'  `"full"`: the rules read the enrollments' patient link and the events'
-#'  type, which the pseudonymized tiers do not carry. An exception list in
-#'  the form a user writes needs the patient id and a department tier on
-#'  top, as [resolve_validation_exceptions()] describes.
+#' @param x A `neoipcr_ds` object imported with `include_enrollment` and
+#'  `include_event` set to `"full"` and `include_patient` set to `"pseudo"` or
+#'  `"full"`. The rules read the events' per-event-type form data and the value
+#'  columns on the enrolments and events, which the pseudonymized event and
+#'  enrolment tiers narrow away, so those two tiers must be read in full; a
+#'  pseudonymized patient tier stands, because the rules reach the patient only
+#'  through its key. An exception list in the form a user writes needs the
+#'  patient id and a department tier on top, as [resolve_validation_exceptions()]
+#'  describes.
 #' @param rules Integer vector of rule ids to run; `NULL` (the default) runs all
 #'  of them. An id outside [validation_rule_ids()] is an error. A rule's
 #'  findings are the same whatever else is selected, so rule 54, which
@@ -822,7 +825,10 @@ validation_summary <- function(findings)
 #' the completed events holds no end form that is not completed, so on it a
 #' missing form and an open one look alike; rule 43 is skipped on that shape
 #' (named in `rules_skipped`), and an import of that shape with the
-#' validation pass on refuses. A dataset imported with a surveillance-end
+#' validation pass on refuses. A cancelled stay alone, asked for
+#'  with `include_cancelled_enrollments` and no incomplete enrolment, is no such
+#'  shape — it holds no ACTIVE stay, so rule 43 runs and finds nothing and the
+#'  import completes. A dataset imported with a surveillance-end
 #' date filter holds no active enrolment without a surveillance-end form,
 #' such a stay having ended in no window, so rule 43 finds nothing on it,
 #' while an active enrolment whose surveillance-end form is dated in the
@@ -1137,14 +1143,42 @@ validation_summary <- function(findings)
 validate <- function(x, rules = NULL, exceptions = NULL, as_of = NULL)
 {
   check_neoipcr_ds(x)
-  # The rules read the enrollments' `patient_key` and the events'
-  # `event_type_key`, which only the "full" tiers carry; a narrower tier
-  # would fail inside a rule with a column-absent error.
+  # The rules read the events' per-event-type form data and the value columns
+  # on the enrolments and events, which only the "full" event and enrolment
+  # tiers materialize; a narrower tier would leave a rule without a column it
+  # reads. The patient tier may stand at "pseudo": the rules reach the patient
+  # through its key, and the columns the patient-level rules add skip when a
+  # pseudonymized read leaves them out.
   assert_options_for(x, required = list(
     include_patient    = c("pseudo", "full"),
     include_enrollment = "full",
     include_event      = "full"
   ), fn_name = "validate")
+
+  # The pass reads deletions from each entity's `deleted` column, which the
+  # pseudonymized patient tier does not carry: a patient read at "pseudo" hides a
+  # deleted patient from every rule, so the pass cannot promise it judges no
+  # deleted record. Refuse the shape it cannot clean rather than judge a deleted
+  # patient unseen; `assert_options_for()` allows "pseudo" for the other rules, so
+  # this is asked here, where the deletion is read. Enrolments and events are
+  # required full, so their `deleted` column is always present to drop by.
+  if (isTRUE(x$metadata$dataset_options$include_deleted) &&
+      !"deleted" %in% names(x$patients))
+    rlang::abort(
+      c(gettext(
+        "`validate()` reads deleted records from the patient table, which the pseudonymized patient tier does not carry."),
+        "i" = gettextf(
+          "Re-import via %s with %s at %s, or with %s unset.",
+          "`import_dhis2(dhis2_dataset_options(...))`",
+          "`include_patient`", "`\"full\"`", "`include_deleted`")),
+      class = "neoipcr_unmet_import_options")
+
+  # The pass judges no deleted record: every deleted patient, enrolment, and
+  # event, with the records keyed to them, leaves the working copy the rules
+  # run on. The import's wide and narrow passes drop them before this point; a
+  # direct call needs the same, so a dataset kept with `include_deleted`
+  # answers as one imported without it.
+  x <- .drop_deleted_records(x)
 
   ids <- validation_rule_ids()
   if (!is.null(rules)) {

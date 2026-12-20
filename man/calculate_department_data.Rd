@@ -35,6 +35,10 @@ department, weight on the patients and enrolments, and read the events'
 dates, types, and links, and under the \code{"pseudo"} event tier the findings
 carry the infectious-agent \code{pathogen_key}. A dataset below any of these
 tiers is refused with an error of class \code{neoipcr_unmet_import_options}.
+Every run, on any tier, likewise aborts with that class when the patient
+table lacks \code{birth_weight} or \code{total_gestation_days}, which the department
+calculation reads for every dataset it builds; the patient table decides,
+not the options.
 
 Where the findings hold codes the NeoIPC infectious-agent list lacks, a
 warning of class \code{neoipcr_unknown_infectious_agent_code} is raised once,

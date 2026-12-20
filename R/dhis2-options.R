@@ -141,10 +141,10 @@
 #'  that reads them. Rules 56 and 58 record the value they compared in their
 #'  finding's context, `siblings` and the gestational-age text `gest_age`,
 #'  and `validationResults` keeps that value only where the returned
-#'  patients carry the attribute: under `include_patient = "pseudo"`, or
-#'  with the attribute left out of the selection, the field is `NA`. So the
-#'  dataset holds only the patient attributes that were asked for. Ignored
-#'  when `include_patient` is "no".
+#'  patients carry the attribute: where the selection leaves it out the
+#'  field is `NA`, and a pseudonymized import carries it only once the
+#'  selection asks for it. So the dataset holds only the patient attributes
+#'  that were asked for. Ignored when `include_patient` is "no".
 #' @param include_enrollment Include the enrollment tibble into the dataset
 #'  and expose the `enrollment_key` link column on downstream tibbles. Same
 #'  three-mode semantics as `include_patient`.
@@ -160,7 +160,10 @@
 #'  output protects those through the minimum-cell and withholding rules.
 #'  "pseudo" never carries the DHIS2 event id, user fields, timestamps,
 #'  `followup`, `deleted`, or the free-text infectious-agent names, which stay
-#'  gated on "full". `isTest` is the one exception: where `include_test_data`
+#'  gated on "full". `surgeryData` keeps its free-text `procedure_description`
+#'  under "pseudo", though no calculation reads it and the validation rules and
+#'  the SSI attribution that quote it take "full". `isTest` is the one exception:
+#'  where `include_test_data`
 #'  opts in, the pseudo event tier carries it, since the import needs that flag
 #'  to mark a test unit. [calculate_department_data()] and
 #'  [calculate_reference_data()], whose infectious-agent figures read the
@@ -292,9 +295,10 @@
 #'  cancelled, `CANCELLED`, and their events, into the dataset. A cancelled
 #'  stay is close to a deleted one, so the import leaves it out by default.
 #'  Where the import's validation pass runs it judges no cancelled stay
-#'  whatever this option names, and the calculations keep a cancelled stay out
-#'  of their denominators, so this option serves the reports that read the stay
-#'  itself — the Validation Report and the Patient Data Report set it.
+#'  whatever this option names, and a calculation refuses a dataset that still
+#'  carries one with a `neoipcr_unmet_import_options` error, so this option
+#'  serves the callers that read the cancelled stay itself rather than
+#'  calculate over it.
 #' @param include_notes Include notes into the dataset. Possible values are
 #'  "enrollments" and "events"
 #' @param include_deleted Include deleted records into the dataset.

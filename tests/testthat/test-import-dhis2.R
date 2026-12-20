@@ -1052,12 +1052,31 @@ test_that("import_dhis2 refuses to validate patients without the full enrollment
     include_invalid_patients = exceptions))
   expect_true(is.data.frame(ds$validationResults))
   expect_false("patient_id" %in% names(ds$patients))
+  # The pseudonymized options echo the marker, not the list: the ids it holds
+  # are exactly what this tier promises to return none of.
+  expect_identical(ds$metadata$dataset_options$include_invalid_patients,
+                   "exception_list_applied")
   ds <- import_dhis2(test_conn(), import_test_opts(
     include_patient          = "full",
     patient_columns          = character(),
     include_invalid_patients = exceptions))
   expect_true(is.data.frame(ds$validationResults))
   expect_true("patient_id" %in% names(ds$patients))
+  # The full tier keeps the list itself.
+  expect_true(is.data.frame(ds$metadata$dataset_options$include_invalid_patients))
+
+  # The no-patient tier echoes the marker too, not the list: the scrub that
+  # keeps the patient ids out of the echoed options covers every tier below the
+  # full one, because the no-patient tier promises to return no id just as the
+  # pseudonymized one does. A scrub keyed to "pseudo" alone leaks the list here.
+  ds <- import_dhis2(test_conn(), dhis2_dataset_options(
+    include_patient          = "no",
+    include_enrollment       = "no",
+    include_event            = "no",
+    include_department       = "pseudo",
+    include_invalid_patients = exceptions))
+  expect_identical(ds$metadata$dataset_options$include_invalid_patients,
+                   "exception_list_applied")
 
   # The list's columns must be of the types the records join on, and an
   # event type outside the stage vocabulary would silently match nothing.
@@ -4616,6 +4635,33 @@ test_that("include_cancelled_enrollments = TRUE returns a cancelled stay and its
 
   ds <- import_dhis2(test_conn(), pass_opts(
     include_incomplete = c("enrollments", "events"),
+    include_cancelled_enrollments = TRUE,
+    surveillance_end_from = NULL))
+
+  expect_equal(nrow(ds$enrollments), 2L)
+  expect_true(any(as.character(ds$enrollments$status) == "CANCELLED"))
+})
+
+test_that("import_dhis2 runs its pass with include_cancelled_enrollments = TRUE alone", {
+  # A cancelled stay is its own ask, so asking for it with the validation pass
+  # on — and no `include_incomplete` — must complete, not abort. That shape
+  # leaves the events completed-only with no status column, but no ACTIVE stay
+  # stands among the completed and cancelled ones, so rule 43 has nothing to
+  # misjudge: it runs and finds nothing rather than skipping, and the import's
+  # check for a skipped rule stays silent.
+  record <- list(
+    enrolments = list(
+      pass_enrolment("ENR_1", "TE_1", "2024-01-01"),
+      pass_enrolment("ENR_0", "TE_1", "2023-12-15", status = "CANCELLED")),
+    events = list(
+      pass_admission("EVT_A1", "ENR_1", "TE_1", "2024-01-01", 1),
+      pass_bsi("EVT_B1", "ENR_1", "TE_1", "2024-01-05"),
+      pass_end("EVT_E1", "ENR_1", "TE_1", "2024-01-10"),
+      pass_admission("EVT_A0", "ENR_0", "TE_1", "2023-12-15", 1)))
+  m <- new_dhis2_mock(pass_fixtures(record$enrolments, record$events))
+  httr2::local_mocked_responses(m$mock)
+
+  ds <- import_dhis2(test_conn(), pass_opts(
     include_cancelled_enrollments = TRUE,
     surveillance_end_from = NULL))
 

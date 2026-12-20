@@ -54,28 +54,16 @@ test_that("get_risk_time refuses a dataset without the eligibility columns", {
   # gestation days only where its `patient_columns` name them. Without them the
   # newborn and preterm bins cannot be computed, so `get_risk_time()` refuses
   # with the classed refusal that names the re-import, rather than failing deep
-  # inside the join.
+  # inside the join. This is the defence-in-depth copy: every exported getter
+  # guards the columns at its own entry (test-calc-tables.R), so this one names
+  # get_risk_time() and stands only for a path that missed its own guard.
   ds <- make_test_ds()
   ds$patients <- tibble::tibble(patient_key = 1L)
-  # Through get_risk_time() itself, not assert_eligibility_columns() directly:
-  # asserting the helper alone would stay green if get_risk_time stopped
-  # calling it and let the join read the missing columns.
   cnd <- expect_error(
     neoipcr:::get_risk_time(ds, use_cache = FALSE),
     class = "neoipcr_unmet_import_options")
   expect_match(conditionMessage(cnd), "birth_weight", fixed = TRUE)
   expect_match(conditionMessage(cnd), "total_gestation_days", fixed = TRUE)
-})
-
-test_that("assert_eligibility_columns takes a dataset that carries the eligibility columns", {
-  # The guard's accept branch on its own: every get_risk_time() call in this
-  # file on a fixture that names the columns exercises it end to end, so it is
-  # checked directly here rather than through a whole denominator build.
-  ds <- make_test_ds()
-  ds$patients <- tibble::tibble(
-    patient_key = 1L, birth_weight = 1200L, total_gestation_days = 180L)
-  expect_no_error(
-    neoipcr:::assert_eligibility_columns(ds, "get_risk_time"))
 })
 
 # --- Each patient's days of exposure ---

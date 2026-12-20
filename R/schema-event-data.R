@@ -39,22 +39,22 @@ NULL
 # slot's values.
 #
 # Entity gate: every per-event-type tibble is gated on
-# `include_event != "no"`. Under pseudo events (events has only
-# `event_key`), per-event-type data tibbles still carry their payload
-# plus `event_key` — matches the plan's "pseudo event enables group-
-# by-external-classification without individual-event traceability"
-# shape.
+# `include_event != "no"`. Under pseudo events, per-event-type data
+# tibbles still carry their payload plus `event_key`, and reach the
+# link and hierarchy keys through the one hop `event_key → events`,
+# which carries them even under "pseudo" (see `schema-events.R`) —
+# the "pseudo event enables group-by-external-classification without
+# individual-event traceability" shape.
 #
 # Hierarchy and link keys inherit strictly from `events_cols` via
-# `col_inherited_from()`: events already materializes every hierarchy
-# key, `patient_key`, `enrollment_key`, and `isTest` directly under
-# the fat-lookup design, so the child tibble carries them only when
-# the parent schema doesn't. In practice that means the per-event-
-# type tibbles do NOT materialize hierarchy / link keys directly
-# under normal options — they reach them via one-hop `event_key →
-# events`. Under pseudo events (events has only event_key), the
-# inheritance rule kicks in and the child tibble materializes the
-# hierarchy keys directly.
+# `col_inherited_from()`, which materializes a child column only when
+# the compiled parent schema lacks it. `events_cols` materializes every
+# hierarchy key, `patient_key`, and `enrollment_key` directly under the
+# fat-lookup design at both "full" and "pseudo" (each gated
+# `include_event != "no"` together with its own level option), so
+# within the child tibble's own gate the parent always carries them and
+# the child never materializes them directly — it reaches each through
+# the one hop `event_key → events`.
 
 # ---- Internal helpers -----------------------------------------------------
 
@@ -404,9 +404,10 @@ event_data_cols_for <- function(event_type_key)
 # `split_unknown_pathogen_names()` before `finalize_to_schema()` drops it as
 # a scratch column.
 #
-# Link / hierarchy keys inherit strictly from `events_cols` (lean
-# children under fat-events, directly materialized under pseudo
-# events — same pattern as per-event-type data).
+# Link / hierarchy keys inherit strictly from `events_cols`, which
+# materializes them directly at both "full" and "pseudo"; the findings
+# tibble stays lean and reaches each via the one hop `event_key →
+# events` (same as the per-event-type data tibbles).
 
 findings_cols <- with_entity_gate(
   c(

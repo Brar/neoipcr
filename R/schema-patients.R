@@ -122,8 +122,10 @@ patient_attribute_cols <- function(name, type,
 # Inherited hierarchy key on patients — carried directly only when the
 # parent (`departments_cols`) doesn't carry it under the current opts.
 # Matches `col_inherited_from()` in schema-cols-shared.R but adds the
-# `include_patient == "full"` prefix so pseudo mode stays strictly
-# `patient_key`-only regardless of upstream hierarchy state.
+# `include_patient == "full"` prefix so a pseudonymized patient table
+# carries no inherited hierarchy key regardless of upstream hierarchy
+# state (its `patient_columns`-selected attributes, gated separately,
+# are unaffected — see the file header).
 patient_inherited_from <- function(col_name, opts_key, type = integer())
 {
   schema_col(

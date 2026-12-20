@@ -557,6 +557,43 @@ for (entry in table_fns) {
   })
 }
 
+# The exported getters below reach get_risk_time() without passing either
+# calculate_* entry point, so each guards the patient eligibility columns at its
+# own entry: the classed refusal must then name the getter the caller wrote, not
+# the internal get_risk_time() it reaches, because that getter is the function
+# whose help the reader opens. Removing a getter's entry guard sends the refusal
+# back to get_risk_time() and turns that getter's test red.
+
+guard_entry_fns <- list(
+  list(name = "get_usage_density_rate_table", fn = get_usage_density_rate_table),
+  list(name = "get_antibiotic_utilization_table", fn = get_antibiotic_utilization_table),
+  list(name = "get_abr_infection_rate_table", fn = get_abr_infection_rate_table),
+  list(name = "get_incidence_density_rate_table", fn = get_incidence_density_rate_table),
+  list(name = "get_dev_ass_incidence_density_rate_table",
+       fn = get_dev_ass_incidence_density_rate_table)
+)
+
+for (entry in guard_entry_fns) {
+  local({
+    nm <- entry$name
+    fn <- entry$fn
+    test_that(paste0(
+      nm,
+      " refuses a dataset lacking the eligibility columns, naming itself"), {
+      ds <- calc_ds
+      ds$patients <- dplyr::select(
+        ds$patients, -"birth_weight", -"total_gestation_days")
+      cnd <- expect_error(
+        fn(ds, use_cache = FALSE, include_quartiles = FALSE),
+        class = "neoipcr_unmet_import_options")
+      msg <- conditionMessage(cnd)
+      expect_match(msg, nm, fixed = TRUE)
+      expect_match(msg, "birth_weight", fixed = TRUE)
+      expect_match(msg, "total_gestation_days", fixed = TRUE)
+    })
+  })
+}
+
 test_that("every table builder takes a pseudonymized event tier", {
   # Under the "pseudo" tier the findings carry `pathogen_key` and
   # `secondary_bsi` and the events carry the dates, types, and links, and a rare

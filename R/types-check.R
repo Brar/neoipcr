@@ -163,36 +163,101 @@ assert_options_for <- function(x, required, fn_name, reasons = list()) {
     class = "neoipcr_unmet_import_options")
 }
 
+# A cancelled stay and a deleted record are one defect for a calculation: each
+# stands in no numerator and no denominator, and the calculations do not single
+# them out — they take the dataset as they find it.
+# `filter_for_calculation()` removes them and the records keyed to them,
+# leaving a dataset these functions accept. So every rate calculation refuses a
+# dataset that still carries a cancelled stay or a deleted record rather than
+# divide a numerator that counts it by a denominator that leaves it out
+# (§13.10.1). The check reads the data, not the options alone:
+#   1. an enrolment table carrying a cancelled row, or a patient, enrolment, or
+#      event table carrying a deleted row;
+#   2. a dataset whose options say the import kept cancelled stays yet whose
+#      enrolments carry no `status` column, or say it kept deleted records yet
+#      whose patients, enrolments, or events carry no `deleted` column, in either
+#      case unable to tell the two apart. A table the import left with no records
+#      is not judged: it has none whose cancellation or deletion could go untold.
+# A dataset that asked for incomplete enrolments but not cancelled stays is not
+# refused. The read fetches every program status whenever an open or a cancelled
+# stay is requested, but the return-side filter drops a cancelled stay whenever
+# `include_cancelled_enrollments` is unset, and the incomplete request gave the
+# enrolments a `status` column all the same, so the dataset holds no cancelled stay
+# and could tell one apart. Likewise a dataset that did not ask for deleted records
+# is not case 2 for a deletion: the Tracker request sends
+# `includeDeleted = tolower(include_deleted)`, an explicit `false` by default,
+# which makes DHIS2 return only live records, so such a dataset carries neither a
+# deleted record nor the `deleted` column that would flag one.
+# NEOIPC-PERMANENT(cancelled-stay-legacy-serialized-dataset): a dataset
+# serialized by a build predating case 2 outlives every deployment, so this
+# branch is never removed; without it that dataset would be calculated as though
+# it held no cancelled stay. The remedy is a re-import, which is why the refusal
+# names `filter_for_calculation()` only for the dataset that can use it.
+.assert_fit_for_calculation <- function(x,
+                                            fn_name = "calculate_reference_data",
+                                            call = rlang::caller_env()) {
+  check_neoipcr_ds(x)
+  opts <- x$metadata$dataset_options
+  has_cancelled <-
+    "status" %in% names(x$enrollments) &&
+    any(.with_status(x$enrollments, .enrollment_status_levels)$status == "CANCELLED",
+        na.rm = TRUE)
+  has_deleted <-
+    .any_deleted(x$patients) ||
+    .any_deleted(x$enrollments) ||
+    .any_deleted(x$events)
+  # Case 2 judges only a table that holds records. An entity the import left at
+  # "no" holds none, so there is no cancellation or deletion its absent flag
+  # column could tell apart, and its empty table must not refuse the dataset. A
+  # table that does hold records but cannot carry the flag — the pseudonymized
+  # tier, below the full one that adds the `deleted` column — is still judged.
+  cannot_tell_cancelled <-
+    !has_cancelled &&
+    nrow(x$enrollments) > 0 &&
+    isTRUE(opts$include_cancelled_enrollments) &&
+    !"status" %in% names(x$enrollments)
+  # The schema carries a `deleted` column only on a table whose entity stands at
+  # the full tier with `include_deleted` set; when the options say the import kept
+  # deleted records yet a table that holds records has no such column, that table
+  # cannot tell a deleted record from a live one.
+  cannot_tell_deleted <-
+    !has_deleted &&
+    isTRUE(opts$include_deleted) &&
+    any(
+      nrow(x$patients) > 0 && !"deleted" %in% names(x$patients),
+      nrow(x$enrollments) > 0 && !"deleted" %in% names(x$enrollments),
+      nrow(x$events) > 0 && !"deleted" %in% names(x$events))
+  if (!has_cancelled && !has_deleted &&
+      !cannot_tell_cancelled && !cannot_tell_deleted)
+    return(invisible(NULL))
+  hints <- c(
+    "i" = gettext(
+      "It holds a cancelled stay or a deleted record, or cannot tell them apart."),
+    if (has_cancelled || has_deleted)
+      c("i" = gettextf("Drop them with %s first.",
+                       "`filter_for_calculation()`")))
+  rlang::abort(
+    c(
+      c(gettextf(
+        "`%s()` needs an import with no cancelled stays and no deleted records.",
+        fn_name), hints),
+      "i" = gettextf(
+        "Re-import via %s with %s and %s unset.",
+        "`import_dhis2(dhis2_dataset_options(...))`",
+        "`include_cancelled_enrollments`", "`include_deleted`")),
+    class = "neoipcr_unmet_import_options", call = call)
+}
+
+# Whether a table's `deleted` column flags any row. A table imported without the
+# column carries no deleted record.
+.any_deleted <- function(df)
+  "deleted" %in% names(df) && any(df$deleted %in% TRUE)
+
 # Option values as `assert_options_for()` shows them: a string in double
 # quotes, any other value as code, so that the flag `TRUE` does not read as
 # the string "TRUE".
 .shown_option_values <- function(values)
   if (is.character(values)) paste0('"', values, '"') else paste0("`", values, "`")
-
-# Assert that a dataset carries the patient columns `get_risk_time()` needs to
-# bin the newborn and preterm denominators: `birth_weight` and
-# `total_gestation_days`. These are not read at the pseudonymized tier on their
-# own: there they are opt-in through `patient_columns`, so a pseudonymized
-# import carries them only when its `patient_columns` name them. Where they are
-# absent, `get_risk_time()` refuses with the class
-# `neoipcr_unmet_import_options` and names the re-import that selects them,
-# rather than failing deep inside the join. `fn_name` names the caller in the
-# message, as above.
-assert_eligibility_columns <- function(x, fn_name) {
-  needed <- c("birth_weight", "total_gestation_days")
-  absent <- needed[!needed %in% names(x$patients)]
-  if (length(absent) == 0L) return(invisible(x))
-  rlang::abort(
-    c(
-      gettextf("%s() needs the patients' %s.", fn_name,
-               paste0("`", needed, "`", collapse = "` and `")),
-      "x" = gettextf("Its patients table lacks %s.",
-                     paste0("`", absent, "`", collapse = ", ")),
-      "i" = gettextf("Re-import via %s selecting these in %s (the total gestation days come from `gestational_age`).",
-                     "`import_dhis2(dhis2_dataset_options(...))`",
-                     "`patient_columns`")),
-    class = "neoipcr_unmet_import_options")
-}
 
 # Assert that a dataset imported at the event tier carries the
 # hierarchy pair wherever the schema materializes it: `event_hierarchy_col()`

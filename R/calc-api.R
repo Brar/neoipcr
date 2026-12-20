@@ -127,6 +127,7 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
   # every run, edition or no edition (reference-withholding.R).
   edition_bounds <- .edition_to_bounds(edition)
   .assert_reference_import_columns(x)
+  .assert_fit_for_calculation(x)
   # The effective analysis period is the whole-range import's: the few
   # surveillance-end dates a small part holds must not shrink the period the
   # dataset states, so it is computed before the narrowing.
@@ -436,6 +437,7 @@ calculate_department_data <- function(x, use_cache = TRUE) {
   # columns of the patient table on every run, as the reference calculation
   # does (reference-withholding.R).
   .assert_reference_import_columns(x, fn_name = "calculate_department_data")
+  .assert_fit_for_calculation(x, fn_name = "calculate_department_data")
   .warn_unknown_infectious_agent_codes(x)
 
   rt <- x |>

@@ -1320,6 +1320,16 @@ make_calc_test_ds <- function(include = character()) {
 # without that opt-in the same dataset makes `get_risk_time()` refuse.
 # `enrollment_department_key` places the three stays' departments, defaulting to
 # the imported departments 1, 1, 2; a caller moves one stay elsewhere.
+#
+# No `import_dhis2()` call produces this dataset: its options leave
+# `include_invalid_patients` at its default `FALSE`, which asks for validation,
+# while its enrolment and event tiers stand at "pseudo", and a validated import
+# needs those tiers at "full" and refuses the pseudonymized ones before any
+# request with class `neoipcr_validation_needs_facts`. So these options name a validated
+# pseudonymized dataset no import can emit; `make_test_ds` fills the
+# validation slots with the empty results a validated pass that found nothing
+# leaves. It is a calculation fixture hand-built at the pseudonymized fact tiers,
+# not an import output.
 make_pseudo_calc_test_ds <- function(enrollment_department_key = c(1L, 1L, 2L)) {
   dsopt <- dhis2_dataset_options(
     include_department       = "pseudo",
