@@ -31,7 +31,10 @@ columns stand in the overall row alone, \code{NA} in every other row
 (§13.10.3), and a suppressed overall row holds none of them (§13.10.4).
 \code{design_effect} is the CR2 design
 effect of the row's SSIs clustering in the network's patients — the effect a
-department's own figure takes as its fallback (§13.1.4 item 4), not the
+department's own figure takes as its fallback, or, where this table's
+§13.10.4 blanking reaches it, the effect item 4 gives in its place: that of
+a pooled row naming the row's own name or the group above it, else of the
+nearest standing ancestor (§13.1.4 item 4), not the
 department-clustered effect the row's own pooled interval rests on
 (item 2). \code{pooled_groups} names the
 pooled row's member groups, comma-separated in the order of §13.9.2, and is
@@ -48,7 +51,9 @@ interval where fewer than two departments contribute to the row or none can
 be estimated (§13.1.4 item 2); such a row without an interval is flagged
 (§13.1.2). It adds, after the dataset edition's columns, the CR2 design
 effect of the row's SSIs clustering in the network's patients (§13.1.4
-item 4), the effect a department's own figure takes as its fallback, and
+item 4), the effect a department's own figure takes as its fallback — or,
+where the disclosure control below blanks it, the effect that item 4 gives
+in its place — and
 after it the overall row's quartiles of the departments' own overall rates
 (§13.10.3): the departments that reach the five-procedure minimum enter,
 the overall row shows its quartiles where at least five of them enter and

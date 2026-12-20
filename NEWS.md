@@ -135,11 +135,13 @@ section above it for the next changes.
   new `ref` argument, a row keeps that own effect at 8 degrees of freedom or more
   and, below that, widens its interval to at least the effect the reference
   stored for the row, or takes that effect outright where its own cannot be
-  estimated, falling back to 1 where the reference stores none (§13.1.4 item 4);
-  without a `ref` it keeps each row's own effect or 1. A reference dataset whose
-  import bounds birth weight or gestational age is refused, naming the bound, as
-  §13.1.4 item 4 needs the design effect the reference stores for a row over its
-  whole range. A department dataset imported below the enrolment tier its table
+  estimated, falling back to the effect that stands in place of one the
+  reference's §13.10.4 control blanked, or to 1 where neither stands (§13.1.4
+  item 4); without a `ref` it keeps each row's own effect or 1. A reference
+  dataset whose import bounds birth weight or gestational age is refused, naming
+  the bound, as §13.1.4 item 4 needs the design effect the reference stores for a
+  row over its whole range. A department dataset imported below the enrolment
+  tier its table
   reads is refused too, naming `calculate_department_data` rather than the inner
   `get_ssi_rate_table()`: below `include_enrollment = "full"` once
   `include_incomplete` names `"enrollments"`, since only the full tier's `status`
@@ -164,6 +166,17 @@ section above it for the next changes.
    department.
    `get_ssi_rate_table()` prints what it holds: the dataset edition is
    unaffected.
+* Where the reference's §13.10.4 control blanks a row's stored effect, the
+  department rows of `calculate_department_data()` no longer fall back to 1: a
+  row whose own name, or the name of the group above it, a pooled row lists in
+  `pooled_groups` takes that pooled row's effect — its counts went into the
+  pool with the group's — and any other withheld row the effect of the nearest
+  row above it whose own stands — a stratum or remainder that of its group row,
+  failing which the overall row's — and 1 stands only where none of these does
+  (§13.1.4 item 4). Because that fallback changes what a build answers for a
+  reference that withholds a row, the department build's cache key now carries
+  the reference table's `pooled_groups` and the coordinates of its withheld
+  rows beside its published effects.
 * The upper bound of a gestational-age range now filters as the day count it is,
   even for an absurd week: the completed week is multiplied by seven in double,
   whose day count never overflows to the `NA` that integer arithmetic produced

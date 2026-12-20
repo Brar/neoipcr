@@ -65,8 +65,10 @@ infection rate of API design §13.10. Where \code{ref} is given, each row's inte
 follows §13.1.4 item 4's ladder: a row keeps its own design effect where it
 rests on 8 or more degrees of freedom; below that it widens its interval to at
 least the design effect the reference's \code{ssi_rate_table} stored for the row,
-or takes that effect outright where its own cannot be estimated, falling back
-to a design effect of 1 where the reference stores none.
+or takes that effect outright where its own cannot be estimated; where the
+reference's §13.10.4 control withheld that effect, the effect item 4 stands in
+its place (that of a pooled row naming the row's own name or the group above
+it, else of the nearest standing ancestor); and 1 where none of these stands.
 Without \code{ref} the table keeps each row's own design effect or 1, as
 \code{\link[=get_ssi_rate_table]{get_ssi_rate_table()}} does.
 }
