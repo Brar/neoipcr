@@ -273,47 +273,47 @@ section above it for the next changes.
   detected — beside them the columns over all infection types of those tables,
   the measures `n`, `total`, `pooled`, `ci_lower`, and `ci_upper`, the quartiles
   `q1` to `q3` with their intervals, `quartile_departments`, and `n_total_only`.
-  It marks and blanks, where no node is taken, the Tested share `tested_n`,
-  `tested_total`, `tested_pooled`, `tested_ci_lower`, and `tested_ci_upper` of
-  both versions of the resistance-rate table with the block's denominator
-  `total`, rate `pooled`, and interval `ci_lower` and `ci_upper`, since the
-  other types' counts give the denominator back beside the numerator that
-  prints, and every figure of `resistance_test_rate_table`, the completeness of
-  antimicrobial susceptibility testing. Every
+  Every
   row of either version of the table of the infectious agents detected whose
   `n_bsi`, `n_hap`, and `n_nec` all stand recorded at 0 is taken whole: such a
   node states an SSI with that infectious agent by standing at all, so its row
   leaves the detection table and the index records it as removed under the part
   `row_removed`, told apart from the caller's row-wide mark, which keeps the
-  rows the cascade left standing blanked. Where the take runs, the four
-  resistance tables — `infectious_agent_resistance_rate_table` and its ontology
-  version, `abr_infection_rate_table` and its ontology version — and
-  `resistance_test_rate_table` go whole with it: the resistant counts of the
-  nodes taken stand on the rows above them, no standing detection row holds
-  another agent those counts can belong to, and a row naming such a count
-  states the SSI's agent, so every row leaves each of the five tables and the
-  index records each as the removal of the whole table under no keys, which
-  leaves the taken nodes unnamed in them. Those figures count the SSIs apart,
-  hold them among
-  all infection types, or count detections of every type in their
-  denominators, which the still-printing columns of the other types give back
-  by subtraction. A benchmark keeps such a taken reference row figureless in
+  rows the cascade left standing blanked. Whenever the overall cell stands
+  withheld, the two resistance-rate tables — `infectious_agent_resistance_rate_table`
+  and its ontology version — the two antibiotic-resistance infection tables —
+  `abr_infection_rate_table` and its ontology version — and
+  `resistance_test_rate_table`, the completeness of antimicrobial susceptibility
+  testing, go whole: every row leaves each of the five tables and the index
+  records each as the removal of the whole table under no keys, taken node or
+  not — a category's resistant counts beside the agent's printed detections of
+  the other infection types state the SSI the withheld cell hides, and every
+  figure of the completeness table counts detections of every infection type —
+  which also leaves the taken nodes unnamed in them. The Tested share `tested_n`,
+  `tested_total`, `tested_pooled`, `tested_ci_lower`, and `tested_ci_upper` of
+  both versions of the resistance-rate table with the block's denominator
+  `total`, rate `pooled`, and interval `ci_lower` and `ci_upper`, and every
+  figure of the completeness table, are gone with the rows, their coordinates
+  covered by the whole-table cells. A benchmark keeps such a taken reference row figureless in
   every reference column of its row, and a whole-removed reference table
   figureless in every row:
   the department's own figures show with no reference figure
-  beside them, never the zero a join would read into an absent row. A mark
+  beside them, never the zero a join would read into an absent row. A table the
+  edition removes whole counts, for the benchmark, as carried rather than absent,
+  so its reference columns join and stand missing instead of the table leaving
+  the join. A mark
   of another row, or of one measure of the overall cell, starts no cascade; a
-  slot or column the dataset lacks gains no coordinate, a removed row stands
-  nowhere to be marked again — a later mark of it, or of a table the take
-  removed whole, meets the index's coverage and is absorbed, recording nothing
-  — and a repeated overall-cell mark leaves one set
-  of cascade marks, the whole-table mark widening an already-withheld cell
-  recording its coordinate and taking nothing further, as does a full-key
-  overall mark placed after a whole-table one. Marking the overall
+  slot or column the dataset lacks gains no coordinate, and a mark of a
+  coordinate the index already covers is absorbed, recording nothing — a row
+  the take removed, a table removed whole, and a whole-table mark beside an
+  earlier whole-table mark of the same table alike — while a repeated full-key
+  mark of the overall cell records its coordinate again and starts no second
+  cascade. Marking the overall
   cell, or the whole table, over any mark of the infectious-agent tables the
   caller placed before it, whether row-wide, of one measure, or whole-table,
   is refused with class `neoipcr_withheld_order`: the take reads the detection
-  tables' counts, so the overall cell is withheld first and the marks on those
+  tables' counts and the cascade removes the five tables whole, so the overall
+  cell is withheld first and the marks on those
   tables go after it.
 * The import's validation pass gains 2 department warnings: an event recorded under a department other than its
   stay's (rule 64), and a patient whose record sits in a department none of the patient's stays stands under (65).

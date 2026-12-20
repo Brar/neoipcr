@@ -1678,20 +1678,21 @@ pretty_names.neoipcr_tbl_sr_ref <- function(x, ...) {
 #' beside it, as are the SSI columns and the columns over all infection types
 #' of both tables of the infectious agents detected — their measures, the
 #' quartiles with the intervals and the number of departments entering them,
-#' and the infectious agents counted in the Total only — as are the Tested
-#' share, denominators, rates, and intervals of both resistance-rate tables,
-#' and as is the whole table of the completeness of antimicrobial susceptibility
-#' testing, where the cascade takes no node. A node of the infectious-agent
-#' tables whose other infection types' counts all stand recorded at 0 stands on
-#' its SSI detections alone and is taken out of its detection table and
-#' recorded as removed, a coordinate told from the row-wide mark of a
-#' standing blanked row by its `part`. Where the take runs, the four
-#' resistance tables and the completeness table go whole with it: every row
-#' leaves each of them, recorded as the removal of the whole table under no
-#' keys, which leaves the taken nodes unnamed in them. A mark of another
+#' and the infectious agents counted in the Total only. A node of the
+#' infectious-agent tables whose other infection types' counts all stand
+#' recorded at 0 stands on its SSI detections alone and is taken out of its
+#' detection table and recorded as removed, a coordinate told from the row-wide
+#' mark of a standing blanked row by its `part`. Whenever the overall cell
+#' stands withheld, the two resistance-rate tables, the two
+#' antibiotic-resistance infection tables, and the table of the completeness
+#' of antimicrobial susceptibility testing go whole: every row leaves each of
+#' them, recorded as the removal of the whole table under no keys, which leaves
+#' the taken nodes unnamed in them — the resistant counts beside the printed
+#' detections of the other infection types state the SSI the withheld cell
+#' hides, taken node or not. A mark of another
 #' row of the table, or of one measure of the overall cell, starts no
-#' cascade. The take reads the detection tables' counts and takes the
-#' paired tables whole with it, so any mark of the
+#' cascade. The take reads the detection tables' counts and the cascade
+#' removes the four paired tables whole, so any mark of the
 #' six infectious-agent tables the caller placed before the overall cell
 #' would exempt a node the take reaches or stand on a row the edition no
 #' longer has: marking the overall cell, or the whole table, is refused with
@@ -1699,13 +1700,18 @@ pretty_names.neoipcr_tbl_sr_ref <- function(x, ...) {
 #' of a part, or whole-table alike. Withhold the overall cell first and
 #' place the marks of those tables after it. A mark of the completeness
 #' table placed before the overall cell is allowed: its blanking covers no
-#' removal, and the take removes that table over it all the same. A slot or
+#' removal, and the cascade removes that table over it all the same. A mark
+#' of one of that table's rows by its keys, placed before the overall cell, is
+#' allowed as well: it records its own coordinate, which the whole-table removal
+#' leaves standing beside it, since the whole-table removal never retracts a
+#' coordinate the dataset already recorded; it only covers a later mark of that
+#' table. A slot or
 #' column the dataset
 #' lacks gains no coordinate; a mark of a coordinate the index already covers
-#' — a row the take removed, a table it removed whole — is absorbed and
-#' records nothing; and once the take has run a repeated mark of the overall
-#' cell, by its full key or over the whole table, records its coordinate and
-#' starts no second cascade.
+#' — a row the take removed, a table the cascade removed whole, or the whole
+#' table under an earlier whole-table mark — is absorbed and records nothing;
+#' and once the cascade has run a repeated mark of the overall cell by its
+#' full key records its coordinate and starts no second cascade.
 #'
 #' @param ds A calculated dataset, a report or a reference dataset.
 #' @param table A single string naming the slot: a result table, a figure, or a
@@ -1721,8 +1727,8 @@ pretty_names.neoipcr_tbl_sr_ref <- function(x, ...) {
 #'   figures blanked, together with the coordinates and figures a mark of the
 #'   SSI rate table's overall row, or of the whole table, carries with it
 #'   (§13.10.4) — the rows such a mark takes whole removed from their tables
-#'   and, where the take runs, the resistance and completeness tables removed
-#'   whole.
+#'   and the resistance and completeness tables removed whole on every such
+#'   mark.
 #' @export
 withhold_cells <- function(ds, table, part = "", keys = character()) {
   check_neoipcr_rep_ds(ds)
@@ -1765,17 +1771,28 @@ withhold_cells <- function(ds, table, part = "", keys = character()) {
         class = "neoipcr_withheld_keys")
     # A key that names no row records a mark that blanks nothing, so the row
     # meant keeps its figures while the index claims a cell is withheld. The
-    # index's own coverage is read first: a row the cascade took out is
-    # recorded as removed there, and a mark of its coordinate asks for no
-    # figure the edition does not already withhold and stands nowhere to
-    # blank — it is absorbed and records nothing.
-    if (length(keys) > 0L && !any(.withheld_row_matches(slot, keys))) {
-      if (withheld_is_withheld(ds$withheld, table, part = part, keys = keys))
-        return(ds)
-      rlang::abort(
-        gettextf("The withheld coordinate of %s names no row of that slot.",
-                 paste0("`", table, "`")),
-        class = "neoipcr_withheld_no_row")
+    # index's own coverage is read where the coordinate names no row: a row
+    # the cascade took out is recorded as removed there, and a mark of its
+    # coordinate asks for no figure the edition does not already withhold and
+    # stands nowhere to blank — it is absorbed and records nothing. A keyless
+    # mark meets the same coverage in its own branch: only a keyless
+    # coordinate of the same slot answers a keyless query, so a mark of a row
+    # never absorbs a whole-table mark, while a whole-table removal or
+    # blanking absorbs the keyless marks of that table. A keyed mark of a
+    # standing row is recorded afresh each time.
+    if (length(keys) > 0L) {
+      if (!any(.withheld_row_matches(slot, keys))) {
+        if (withheld_is_withheld(ds$withheld, table, part = part,
+                                 keys = keys))
+          return(ds)
+        rlang::abort(
+          gettextf("The withheld coordinate of %s names no row of that slot.",
+                   paste0("`", table, "`")),
+          class = "neoipcr_withheld_no_row")
+      }
+    } else if (withheld_is_withheld(ds$withheld, table, part = part,
+                                    keys = keys)) {
+      return(ds)
     }
   } else if (is.list(slot)) {
     if (part != "" && !part %in% names(slot))
@@ -1790,15 +1807,22 @@ withhold_cells <- function(ds, table, part = "", keys = character()) {
                  paste0("`", table, "`"),
                  paste0("`", paste(slot_keys, collapse = "`, `"), "`")),
         class = "neoipcr_withheld_keys")
-    if (length(keys) > 0L && !any(vapply(slot, function(piece)
-      all(names(keys) %in% names(piece)) && any(.withheld_row_matches(piece, keys)),
-      logical(1)))) {
-      if (withheld_is_withheld(ds$withheld, table, part = part, keys = keys))
-        return(ds)
-      rlang::abort(
-        gettextf("The withheld coordinate of %s names no row of that figure.",
-                 paste0("`", table, "`")),
-        class = "neoipcr_withheld_no_row")
+    if (length(keys) > 0L) {
+      if (!any(vapply(slot, function(piece)
+        all(names(keys) %in% names(piece)) &&
+          any(.withheld_row_matches(piece, keys)),
+        logical(1)))) {
+        if (withheld_is_withheld(ds$withheld, table, part = part,
+                                 keys = keys))
+          return(ds)
+        rlang::abort(
+          gettextf("The withheld coordinate of %s names no row of that figure.",
+                   paste0("`", table, "`")),
+          class = "neoipcr_withheld_no_row")
+      }
+    } else if (withheld_is_withheld(ds$withheld, table, part = part,
+                                    keys = keys)) {
+      return(ds)
     }
   } else {
     if (length(keys) > 0L)
@@ -1811,23 +1835,31 @@ withhold_cells <- function(ds, table, part = "", keys = character()) {
         gettextf("%s holds a single count; it has no part %s.",
                  paste0("`", table, "`"), paste0("`", part, "`")),
         class = "neoipcr_withheld_part")
+    if (withheld_is_withheld(ds$withheld, table, part = part,
+                             keys = keys))
+      return(ds)
   }
-  # The whole-row take reads the detection tables' counts and, where it
-  # takes a node, removes the four resistance tables and the completeness
-  # table whole. A mark of the two detection tables before this cell would
-  # exempt a node the take reaches, its counts blanked; a mark of the four
-  # resistance tables would stand on a row of a table the take removes
-  # whole. An earlier mark of the completeness table is allowed: a blanking
-  # covers no removal, so the take removes that table all the same and its
-  # whole-table cell then covers the coordinate the caller marked first.
-  # The refusal
+  # The take reads the detection tables' counts and the cascade removes the
+  # two resistance-rate tables, the two antibiotic-resistance infection
+  # tables, and the completeness table whole. A mark of the two detection
+  # tables before this cell would exempt a node the take reaches, its counts
+  # blanked; a mark of the other four tables would stand on a row of a table
+  # the cascade removes whole. An earlier mark of the completeness table is
+  # allowed: a blanking covers no removal, so the cascade removes that table
+  # all the same and its whole-table cell then covers the coordinate the
+  # caller marked first when that mark was a whole-table one. An earlier keyed
+  # mark of one of the table's rows records its own coordinate, which the
+  # whole-table cell leaves standing beside it rather than retracting; that cell
+  # covers any later mark of the table, keyed or keyless, so such a later mark
+  # records no new cell. The refusal
   # covers every earlier mark of those tables — row-wide, of a part, keyed
   # or unkeyed — over the full-key call of this cell and the whole-table
   # call alike. The legal order withholds this cell first and marks those
-  # tables after it. The refusal guards the take's first run only: the take
-  # records this cell before it marks anywhere else, so once it has run, a
-  # repeated mark of this cell, by its full key or over the whole table,
-  # records its own fresh cell and starts no second cascade.
+  # tables after it. The refusal guards the cascade's first run only: the
+  # take records this cell before it marks anywhere else, so once it has
+  # run, a repeated mark of this cell by its full key records its own fresh
+  # cell and starts no second cascade, and a repeated whole-table mark is
+  # absorbed by the whole-table cell the earlier whole-table mark recorded.
   if (identical(table, "ssi_rate_table") && part == "" &&
       .withheld_ssi_trigger_hit(ds[["ssi_rate_table"]], keys) &&
       !.withheld_ssi_overall_marked(ds[["ssi_rate_table"]], ds$withheld) &&
@@ -2287,18 +2319,32 @@ rate_definition_columns <- c(
 }
 
 # Whether the dataset `ds` holds the table `slot` that get_benchmark_data()
-# joins (`.benchmark_table()`): a table without rows of the secondary-BSI
-# rates, the testing by infection type, or the completeness of antimicrobial
-# susceptibility testing, and a table without columns whose rows are
-# infectious agents, count as none.
+# joins (`.benchmark_table()`): a table of the secondary-BSI rates, the testing
+# by infection type, or the completeness of antimicrobial susceptibility testing
+# counts as none without rows, and a table whose rows are infectious agents
+# counts as none without columns. The empty completeness table is the one
+# exception: where the edition removed it whole under the SSI cascade, the
+# dataset's withheld index records that removal, and the benchmark reads the
+# table as carried, so its reference columns join as missing rather than the
+# table vanishing from the output.
 .benchmark_carries <- function(ds, slot) {
   value <- .benchmark_table(ds, slot)
   if (is.null(value))
     return(FALSE)
   if (slot %in% c("secondary_bsi_rate_table",
                   "infectious_agent_detection_rate_per_inf_type_table",
-                  "resistance_test_rate_table"))
-    return(nrow(value) > 0L)
+                  "resistance_test_rate_table")) {
+    if (nrow(value) > 0L)
+      return(TRUE)
+    # An empty completeness table is a table the edition removed whole, not a
+    # dataset that carries none, only where its whole removal stands in the
+    # dataset's withheld index as the keyless removal the cascade writes. A
+    # table of secondary-BSI rates or of testing by infection type without
+    # rows, and a completeness table empty for any other reason, keep the
+    # empty-means-absent rule.
+    return(slot == "resistance_test_rate_table" &&
+             .withheld_removal_recorded(ds$withheld, slot, character()))
+  }
   if (slot %in% .infectious_agent_table_slots())
     return(ncol(value) > 0L)
   TRUE
@@ -3002,7 +3048,7 @@ withheld_is_withheld <- function(index, table, part = "",
 # version, the resistance-rate and antibiotic-resistance infection tables
 # its detection table is paired with. The completeness table is not in the
 # set: a mark of it blanks no count the take reads, and a blanking covers no
-# removal, so the take removes that table over an earlier mark all the same.
+# removal, so the cascade removes that table over an earlier mark all the same.
 .withheld_agent_take_slots <- function()
   c("infectious_agent_detection_rate_per_agent_table",
     "infectious_agent_detection_rate_per_agent_ontology_table",
@@ -3012,11 +3058,12 @@ withheld_is_withheld <- function(index, table, part = "",
     "abr_infection_rate_ontology_table")
 
 # Whether `index` records any mark — row-wide, of a part, keyed or unkeyed —
-# on one of the six infectious-agent tables the whole-row take reads or
-# removes. `withhold_cells()` refuses the withheld overall SSI cell over such
+# on one of the six infectious-agent tables the whole-row take reads and the
+# cascade removes or blanks. `withhold_cells()` refuses the withheld overall
+# SSI cell over such
 # a mark: on the detection tables it blanks the counts the take reads, and on
-# the resistance tables it would stand on a row of a table the take removes
-# whole when it takes a node; the order of the calls would
+# the other four tables it would stand on a row of a table the cascade removes
+# whole; the order of the calls would
 # show in the edition either way.
 .withheld_mark_on_agent_tables <- function(index) {
   if (is.null(index) || !is.data.frame(index) || nrow(index) == 0L)
@@ -3200,27 +3247,22 @@ withheld_is_withheld <- function(index, table, part = "",
 # the columns over all infection types of the tables of the infectious agents
 # detected — their measures, the quartiles with their intervals and the number
 # of departments entering them, and the infectious agents counted in the Total
-# only — any row of those tables standing on SSI detections alone, and, where
-# no node is taken, the Tested share of both resistance-rate tables together
-# with their denominators, rates, and intervals and the whole table of the
-# completeness of antimicrobial susceptibility testing. The all-types figures
-# hold the SSIs themselves, and the other types' columns, which keep printing,
-# give the SSIs back through them; the Tested share and the completeness
-# figures count detections of every infection type in their denominators,
-# which the same subtraction gives back; the rate block of the resistance-rate
-# tables stands on the denominator the other types' counts give back beside a
-# numerator that prints; and a node of the infectious-agent tables whose every
-# other type's count stands at 0 states an SSI with that infectious agent by
-# standing at all, and its row leaves the detection table under the removed-row
-# mark — blanked columns would still say the node was counted. Where the take
-# runs, the four resistance tables and the completeness table go whole with
-# it: the resistant counts of the nodes taken stand on the rows above them,
-# the standing detection rows hold no other agent those counts can belong to,
-# and a row of these tables naming such a count states the agent the edition
-# hides. Their every row leaves the dataset, recorded under the removed-row
-# mark with no keys, which also leaves the taken nodes unnamed in them. All of
-# these would else leave the suppressed cell readable. Called
-# after the mark that triggered it, so it only adds.
+# only — and any row of those tables standing on SSI detections alone. The
+# all-types figures hold the SSIs themselves, and the other types' columns,
+# which keep printing, give the SSIs back through them. A node of the
+# infectious-agent tables whose every other type's count stands at 0 states an
+# SSI with that infectious agent by standing at all, and its row leaves the
+# detection table under the removed-row mark — blanked columns would still say
+# the node was counted. The two resistance-rate tables, the two
+# antibiotic-resistance infection tables, and the table of the completeness of
+# antimicrobial susceptibility testing go whole on every withholding of the
+# overall cell, each recorded under the removed-row mark with no keys: the
+# resistant counts of the taken nodes stand on the rows above them with no
+# other agent they can belong to, and where no node is taken a category's
+# counts state an SSI beside the agent's printed detections of the other
+# infection types, exceeding what those account for. All of these would else
+# leave the suppressed cell readable. Called after the mark that triggered
+# it, so it only adds.
 # NEOIPC-PERMANENT(dataset-format): a dataset serialized before a table or a
 # column joined the edition holds no slot or column for it, and serialized
 # datasets outlive every deployment. A row is marked only where the dataset
@@ -3249,7 +3291,6 @@ withheld_is_withheld <- function(index, table, part = "",
   # cell hides. These rows are read as the tables stand here, before this
   # pass marks or removes anything.
   take_targets <- list()
-  taken_any <- FALSE
   for (slot in c("infectious_agent_detection_rate_per_agent_table",
                  "infectious_agent_detection_rate_per_agent_ontology_table")) {
     agents <- ds[[slot]]
@@ -3268,45 +3309,40 @@ withheld_is_withheld <- function(index, table, part = "",
       take_targets[[length(take_targets) + 1L]] <- list(
         table = slot, part = .withheld_removed_row_part, keys = keys,
         remove = TRUE)
-      taken_any <- TRUE
     }
   }
-  targets <- list(
+  # Whenever the overall cell is withheld, the two resistance-rate tables, the
+  # two antibiotic-resistance infection tables, and the table of the
+  # completeness of antimicrobial susceptibility testing state nothing and
+  # leave the edition whole. Where the take ran, the resistant counts of the
+  # nodes it took stand on the rows above them and the standing detection rows
+  # hold no other agent those counts can belong to. Where the take took no
+  # node, a category's counts still stand beside the agent's printed
+  # detections of the other infection types: MRSA detections more than those
+  # account for state an SSI with MRSA, and every figure of the completeness
+  # table counts detections of every infection type. Every row therefore
+  # leaves each of the five tables, recorded as the removal of the whole table
+  # under no keys — which also leaves the taken nodes unnamed in them. The
+  # marks that follow are for the tables the edition keeps.
+  targets <- list()
+  for (slot in c("infectious_agent_resistance_rate_table",
+                 "infectious_agent_resistance_rate_ontology_table",
+                 "abr_infection_rate_table",
+                 "abr_infection_rate_ontology_table",
+                 "resistance_test_rate_table"))
+    targets[[length(targets) + 1L]] <-
+      list(table = slot, part = .withheld_removed_row_part,
+           keys = character(), remove = TRUE)
+  targets[[length(targets) + 1L]] <-
     list(table = "infectious_agent_detection_rate_per_inf_type_table",
-         part = "", keys = c(inf = "ssi")),
+         part = "", keys = c(inf = "ssi"))
+  targets[[length(targets) + 1L]] <-
     list(table = "secondary_bsi_rate_table",
-         part = "", keys = c(event_type_key = "ssi")),
-    list(table = "n_infections", part = "", keys = c(inf_type = "ssi")),
-    list(table = "n_infections", part = "", keys = c(inf_type = "overall")),
-    # The completeness table holds no figure of one infection type alone:
-    # every count and share of it counts detections of every type, so the
-    # whole table goes with the SSI cell rather than single columns.
-    list(table = "resistance_test_rate_table",
-         part = "", keys = character()))
-  # Once the take has run, the four resistance tables and the table of the
-  # completeness of antimicrobial susceptibility testing state nothing: the
-  # resistant counts of the nodes it took stand on the rows above them, the
-  # standing detection rows hold no other agent those counts can belong to,
-  # and a row of these tables naming such a count states the agent the
-  # edition hides; the completeness table's own rows count the taken nodes'
-  # detections. Every row therefore leaves each of the five tables with the
-  # take, recorded as the removal of the whole table under no keys — which
-  # also leaves the taken nodes unnamed in them. These cells go before the
-  # column marks of the tables below, whose coordinates they cover; without
-  # a taken node the take runs nowhere, the five tables keep their rows, and
-  # those marks do the withholding alone.
-  if (taken_any) {
-    whole <- lapply(
-      c("infectious_agent_resistance_rate_table",
-        "infectious_agent_resistance_rate_ontology_table",
-        "abr_infection_rate_table",
-        "abr_infection_rate_ontology_table",
-        "resistance_test_rate_table"),
-      function(slot)
-        list(table = slot, part = .withheld_removed_row_part,
-             keys = character(), remove = TRUE))
-    targets <- c(whole, targets)
-  }
+         part = "", keys = c(event_type_key = "ssi"))
+  targets[[length(targets) + 1L]] <-
+    list(table = "n_infections", part = "", keys = c(inf_type = "ssi"))
+  targets[[length(targets) + 1L]] <-
+    list(table = "n_infections", part = "", keys = c(inf_type = "overall"))
   for (slot in c("infectious_agent_detection_rate_per_agent_table",
                  "infectious_agent_detection_rate_per_agent_ontology_table"))
     for (column in c("n_ssi", "total_ssi", "pooled_ssi",
@@ -3316,13 +3352,6 @@ withheld_is_withheld <- function(index, table, part = "",
                      "q2_ci_lower", "q2_ci_upper", "q3_ci_lower",
                      "q3_ci_upper", "quartile_departments",
                      "n_total_only"))
-      targets[[length(targets) + 1L]] <-
-        list(table = slot, part = column, keys = character())
-  for (slot in c("infectious_agent_resistance_rate_table",
-                 "infectious_agent_resistance_rate_ontology_table"))
-    for (column in c("tested_n", "tested_total", "tested_pooled",
-                     "tested_ci_lower", "tested_ci_upper",
-                     "total", "pooled", "ci_lower", "ci_upper"))
       targets[[length(targets) + 1L]] <-
         list(table = slot, part = column, keys = character())
   # The taken rows leave their detection tables last: the column marks above
@@ -3341,16 +3370,19 @@ withheld_is_withheld <- function(index, table, part = "",
                (!target$part %in% names(slot) ||
                 !is.numeric(slot[[target$part]])))
       next
-    # A blanking stands over no removal: the coverage of an earlier mark of
-    # the whole table says its figures are withheld, not its rows gone, so
-    # the check answers no removal target and the take removes the table.
-    if (!isTRUE(target$remove) &&
-        withheld_is_withheld(ds$withheld, target$table,
-                             part = target$part, keys = target$keys))
-      next
     if (isTRUE(target$remove)) {
+      # A second pass finds the removal already recorded and mints no
+      # duplicate cell. A blanking stands over no removal — a blanked row
+      # still states the agent the edition hides — so only a recorded
+      # removal answers a removal target.
+      if (.withheld_removal_recorded(ds$withheld, target$table,
+                                     target$keys))
+        next
       ds <- .withheld_remove_rows(ds, target$table, target$keys)
     } else {
+      if (withheld_is_withheld(ds$withheld, target$table,
+                               part = target$part, keys = target$keys))
+        next
       ds <- .withheld_blank_mark(ds, target$table, part = target$part,
                                  keys = target$keys)
     }
@@ -3390,6 +3422,29 @@ withheld_is_withheld <- function(index, table, part = "",
   slot <- ds[[table]]
   ds[[table]] <- slot[!.withheld_row_matches(slot, keys), , drop = FALSE]
   ds
+}
+
+# Whether `index` already records the removal of the rows `keys` names in
+# `table`: a removed-row cell of that table whose key pairs are a subset of
+# `keys`, so the whole-table cell covers every removal of its table and a
+# repeated cascade pass records the removal nowhere twice. A blanking marks
+# no removal and answers no query here.
+.withheld_removal_recorded <- function(index, table, keys) {
+  if (is.null(index) || nrow(index) == 0L)
+    return(FALSE)
+  rows <- !is.na(index$table) & index$table == table &
+    !is.na(index$part) & index$part == .withheld_removed_row_part
+  if (!any(rows))
+    return(FALSE)
+  wanted <- .withheld_signature(names(keys), unname(keys))
+  for (cell in unique(index$cell[rows])) {
+    held <- index$cell == cell
+    mark_keys <- .withheld_signature(index$key_column[held],
+                                     index$key_value[held])
+    if (all(mark_keys %in% wanted))
+      return(TRUE)
+  }
+  FALSE
 }
 
 # The cells `index` marks in `ds`, as the coordinate triples a blanking pass

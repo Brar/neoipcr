@@ -26,8 +26,8 @@ which names the row whose key is unrecorded. A factor is taken by its label.}
 figures blanked, together with the coordinates and figures a mark of the
 SSI rate table's overall row, or of the whole table, carries with it
 (§13.10.4) — the rows such a mark takes whole removed from their tables
-and, where the take runs, the resistance and completeness tables removed
-whole.
+and the resistance and completeness tables removed whole on every such
+mark.
 }
 \description{
 Records a withheld coordinate in the dataset's withheld index and blanks the
@@ -53,20 +53,21 @@ the infection counts' row over all infection types, are marked and blanked
 beside it, as are the SSI columns and the columns over all infection types
 of both tables of the infectious agents detected — their measures, the
 quartiles with the intervals and the number of departments entering them,
-and the infectious agents counted in the Total only — as are the Tested
-share, denominators, rates, and intervals of both resistance-rate tables,
-and as is the whole table of the completeness of antimicrobial susceptibility
-testing, where the cascade takes no node. A node of the infectious-agent
-tables whose other infection types' counts all stand recorded at 0 stands on
-its SSI detections alone and is taken out of its detection table and
-recorded as removed, a coordinate told from the row-wide mark of a
-standing blanked row by its \code{part}. Where the take runs, the four
-resistance tables and the completeness table go whole with it: every row
-leaves each of them, recorded as the removal of the whole table under no
-keys, which leaves the taken nodes unnamed in them. A mark of another
+and the infectious agents counted in the Total only. A node of the
+infectious-agent tables whose other infection types' counts all stand
+recorded at 0 stands on its SSI detections alone and is taken out of its
+detection table and recorded as removed, a coordinate told from the row-wide
+mark of a standing blanked row by its \code{part}. Whenever the overall cell
+stands withheld, the two resistance-rate tables, the two
+antibiotic-resistance infection tables, and the table of the completeness
+of antimicrobial susceptibility testing go whole: every row leaves each of
+them, recorded as the removal of the whole table under no keys, which leaves
+the taken nodes unnamed in them — the resistant counts beside the printed
+detections of the other infection types state the SSI the withheld cell
+hides, taken node or not. A mark of another
 row of the table, or of one measure of the overall cell, starts no
-cascade. The take reads the detection tables' counts and takes the
-paired tables whole with it, so any mark of the
+cascade. The take reads the detection tables' counts and the cascade
+removes the four paired tables whole, so any mark of the
 six infectious-agent tables the caller placed before the overall cell
 would exempt a node the take reaches or stand on a row the edition no
 longer has: marking the overall cell, or the whole table, is refused with
@@ -74,11 +75,16 @@ longer has: marking the overall cell, or the whole table, is refused with
 of a part, or whole-table alike. Withhold the overall cell first and
 place the marks of those tables after it. A mark of the completeness
 table placed before the overall cell is allowed: its blanking covers no
-removal, and the take removes that table over it all the same. A slot or
+removal, and the cascade removes that table over it all the same. A mark
+of one of that table's rows by its keys, placed before the overall cell, is
+allowed as well: it records its own coordinate, which the whole-table removal
+leaves standing beside it, since the whole-table removal never retracts a
+coordinate the dataset already recorded; it only covers a later mark of that
+table. A slot or
 column the dataset
 lacks gains no coordinate; a mark of a coordinate the index already covers
-— a row the take removed, a table it removed whole — is absorbed and
-records nothing; and once the take has run a repeated mark of the overall
-cell, by its full key or over the whole table, records its coordinate and
-starts no second cascade.
+— a row the take removed, a table the cascade removed whole, or the whole
+table under an earlier whole-table mark — is absorbed and records nothing;
+and once the cascade has run a repeated mark of the overall cell by its
+full key records its coordinate and starts no second cascade.
 }
