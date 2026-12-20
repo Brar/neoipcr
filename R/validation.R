@@ -442,12 +442,13 @@ validation_rules <- list(
 
 # The exception records addressed to one rule, in key form with every key
 # column present. A rule anti-joins its findings on its natural key — the
-# key of its level — so a record that is `NA` there exempts nothing. A
-# record in the user's form is written at its rule's level, which
-# `check_exception_list()` enforces, so once it has resolved it carries that
-# key — with the event's key too when it named the form an enrolment-level
-# finding is shown on, which the anti-join does not read; a key form built
-# by hand may name another level and then exempts nothing.
+# key of its level — with `na_matches = "never"`: an exception whose key is
+# `NA` exempts nothing, the contract the `read_validation_exceptions()`
+# documentation states. A record in the user's form is written at its rule's
+# level, which `check_exception_list()` enforces, so once it has resolved it
+# carries that key — with the event's key too when it named the form an
+# enrolment-level finding is shown on, which the anti-join does not read; a
+# key form built by hand may name another level and then exempts nothing.
 .rule_exceptions <- function(exceptions, rule_id)
 {
   if (is.null(exceptions))
@@ -1095,7 +1096,7 @@ validation_summary <- function(findings)
 #' | 4 | `enrollment_key` | `admOccurredAt`, `endOccurredAt` |
 #' | 5, 6 | `enrollment_key` | `status` |
 #' | 7, 8, 9, 10, 11 | `event_key` | `enrollment_status`, `end_status`, and the form's own status as `bsi_status`, `nec_status`, `hap_status`, `pro_status` or `ssi_status` |
-#' | 12, 13, 14, 15 | `event_key` | `enrolledAt`, `admOccurredAt`, `endOccurredAt` (missing when the stay has no surveillance-end date), and the event's date as `bsiOccurredAt`, `necOccurredAt`, `hapOccurredAt`, or `proOccurredAt` |
+#' | 12, 13, 14, 15 | `event_key` | `enrolledAt`, `admOccurredAt` (missing when the stay has no admission date), `endOccurredAt` (missing when the stay has no surveillance-end date), and the event's date as `bsiOccurredAt`, `necOccurredAt`, `hapOccurredAt`, or `proOccurredAt` |
 #' | 17 | `enrollment_key` | `enrolledAt_this`, `endOccurredAt_this`, `enrolledAt_other`, `endOccurredAt_other` — one finding for each enrolment of an overlapping pair, naming the other's dates, so each overlap appears once from either side and an enrolment that overlaps two others appears twice |
 #' | 18 | `enrollment_key` | `patient_days`, `patient_days_calculated` |
 #' | 19 | `event_key` | `infection_type` |

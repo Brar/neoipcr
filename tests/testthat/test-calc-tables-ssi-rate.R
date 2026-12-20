@@ -497,3 +497,34 @@ test_that("get_ssi_rate_table computes from a genuinely narrowed pseudonymized i
   expect_identical(unname(overall$n_ssi), 2L)
   expect_equal(overall$pooled, 2 / 2 * 100)
 })
+
+test_that("get_ssi_rate_table computes on a genuine pseudonymized-enrolment import that keeps no incomplete enrolment", {
+  # The enrolment `status` the cancelled-stay exclusion reads matters only once
+  # the import is set to keep incomplete enrolments. An import not so set has
+  # already dropped every cancelled stay, so its cells count the denominator
+  # without the `status` and the table builds at the pseudonymized enrolment tier
+  # — a report runs on a pseudonymized import (§13.10.1). The enrolments are built
+  # at that tier, so the frame carries no `status` column at all: this is the
+  # absent-status shape the guard accepts, not a full-tier frame relabelled as
+  # pseudonymized.
+  ds <- make_test_ds(
+    patients = make_test_patients(1),
+    enrollments = make_test_enrollments(
+      1, include_enrollment = "pseudo", include_incomplete = character()),
+    events = make_test_events(
+      n = 4, enrollment_keys = rep(1L, 4), patient_keys = rep(1L, 4),
+      event_type_keys = c("pro", "pro", "pro", "ssi"),
+      occurredAt = as.Date("2024-01-01") + c(0L, 1L, 2L, 10L),
+      enrollment_department_key = rep(1L, 4)),
+    surgeryData = make_test_surgery_data(
+      1:3, main_procedure_code = rep("PAK.FC.AA", 3L)),
+    ssiData = make_test_ssi_data(
+      4L, infection_type = attrib_ssi_type("1"), infection_present = FALSE))
+  ds$metadata$dataset_options$include_enrollment <- "pseudo"
+  ds$metadata$dataset_options$include_incomplete <- character()
+  expect_false("status" %in% names(ds$enrollments))
+  tbl <- get_ssi_rate_table(ds, use_cache = FALSE)
+  overall <- tbl[tbl$row_kind == "overall", ]
+  expect_identical(unname(overall$n_procedures), 3L)
+  expect_identical(unname(overall$n_ssi), 1L)
+})

@@ -11,8 +11,12 @@ get_ssi_rate_table(x, use_cache = TRUE)
 \code{include_enrollment}, \code{include_event}, and \code{include_department} each not
 \code{"no"}: the events table's own columns, the stay's department, the
 enrolment status the cancelled-stay exclusion reads, and the patient key
-the rows cluster on are what its cells read; each arrives at the
-pseudonymized tier.}
+the rows cluster on are what its cells read, and each arrives at the
+pseudonymized tier. An import set to keep incomplete enrolments reports
+each stay's status at the pseudonymized tier and drops a cancelled stay on
+return unless it asked to keep cancelled enrolments; a cancelled stay whose
+payload omits the status reads completed and stays in, since a missing
+status reads completed.}
 
 \item{use_cache}{Use the per-dataset cache to short-circuit recomputation.}
 }

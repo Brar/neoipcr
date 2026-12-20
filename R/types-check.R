@@ -259,6 +259,44 @@ assert_options_for <- function(x, required, fn_name, reasons = list()) {
 .shown_option_values <- function(values)
   if (is.character(values)) paste0('"', values, '"') else paste0("`", values, "`")
 
+# Assert that a reference dataset spans the whole clinical range, which the
+# department edition of the surgical site infection rate table needs from its
+# `ref` argument.
+#
+# §13.1.4 item 4 widens a department row's interval to the design effect the
+# reference stores for that row over its whole range, and a birth-weight
+# class's effect only where the reference stores it as that class's own
+# fallback. A reference whose import bounds birth weight or gestational age
+# stores its design effect over that bounded population alone, so its number is
+# not the whole-range effect the ladder reads, and feeding it in moves the
+# department's interval to the wrong effect without an error. Refuse it, naming
+# each option that bounds it and the unbounded re-import that clears it. A
+# `NULL` reference is the no-reference path and passes. The refusal has the
+# class `neoipcr_ref_not_whole_range`.
+assert_whole_range_reference <- function(ref, fn_name) {
+  if (rlang::is_null(ref)) return(invisible(NULL))
+  opts <- ref$metadata$dataset_options
+  bounds <- c("birth_weight_from", "birth_weight_to",
+              "gestational_age_from", "gestational_age_to")
+  bounded <- bounds[!vapply(opts[bounds], rlang::is_null, logical(1))]
+  if (length(bounded) == 0L) return(invisible(NULL))
+
+  violations <- character()
+  for (opt_name in bounded)
+    violations <- c(
+      violations,
+      "x" = gettextf("`%s` is %s.", opt_name, .shown_option_values(opts[[opt_name]])))
+
+  rlang::abort(
+    c(
+      gettextf("%s() needs a reference dataset over the whole range.", fn_name),
+      violations,
+      "i" = gettext("The surgical site infection table widens a department's row to the design effect the reference stores for that row over its whole range, which a reference over a birth-weight class or a gestational-age range does not store."),
+      "i" = gettextf("Re-import via %s without the birth-weight or gestational-age bounds, then recalculate the reference.",
+                     "`import_dhis2(dhis2_dataset_options(...))`")),
+    class = "neoipcr_ref_not_whole_range")
+}
+
 # Assert that a dataset imported at the event tier carries the
 # hierarchy pair wherever the schema materializes it: `event_hierarchy_col()`
 # (R/schema-events.R) keeps the `event_` and the `enrollment_` leg of an
@@ -270,9 +308,10 @@ assert_options_for <- function(x, required, fn_name, reasons = list()) {
 # where the events tier is "no". A dataset
 # stored before the pair existed otherwise dies deep in the
 # calculations, or — for the tables that happen not to read the legs
-# on their path — builds as-is over the pre-pair keys, so every
-# calculation entry refuses it uniformly and names the re-import that
-# replaces it, as `assert_validation_summary()` does for its slot.
+# on their path — builds as-is over the pre-pair keys, so every entry
+# that would recompute refuses it and names the re-import recomputation
+# needs; `assert_validation_summary()` states the same remedy in the
+# same sentence for its slot.
 #
 # NEOIPC-PERMANENT(dataset-format): never retire this refusal. A
 # stored file outlives the code that wrote it, so the calculations
@@ -281,7 +320,7 @@ assert_hierarchy_pair <- function(x, fn_name) {
   opts <- x$metadata$dataset_options
   header <- gettextf("%s() needs a dataset imported by this version of neoipcr.",
                      fn_name)
-  fix <- gettextf("Import the dataset again with this version of neoipcr; see %s.",
+  fix <- gettextf("A raw dataset stored by an older neoipcr cannot be recalculated; it must be imported again from a live instance with this version of neoipcr; see %s.",
                   "`?import_dhis2`")
   refuse <- function(...)
     rlang::abort(c(header, ..., "i" = fix),
@@ -333,7 +372,7 @@ assert_validation_summary <- function(x, fn_name) {
     rlang::abort(c(
       gettextf("%s() needs a dataset that carries its validation summary.", fn_name),
       "x" = gettextf("%s is %s.", "`x$validationSummary`", "`NULL`"),
-      "i" = gettextf("Import the dataset again with this version of neoipcr; see %s.",
+      "i" = gettextf("A raw dataset stored by an older neoipcr cannot be recalculated; it must be imported again from a live instance with this version of neoipcr; see %s.",
                      "`?import_dhis2`")))
   invisible(x)
 }
@@ -367,4 +406,22 @@ assert_reconciliation_summary <- function(x, fn_name) {
         paste0("`", declared, "`", collapse = ", "), "`?import_dhis2`")),
       class = "neoipcr_malformed_reconciliation_summary")
   invisible(x)
+}
+
+# Assert the department precondition of the reference edition of the SSI rate
+# table (§13.10.4): the minimum cell judges every cell by department, so the
+# build refuses a dataset with counted procedures on stays that carry no
+# department rather than leave their cells undecided — it refuses where its
+# decision grid first holds such rows, before the decision reads it, and
+# names the mapping that closes the gap. `n_unmapped` counts the grid rows of
+# stays with no department. The refusal has the class
+# `neoipcr_unmapped_departments`.
+assert_ssi_departments <- function(n_unmapped) {
+  if (n_unmapped == 0L) return(invisible(NULL))
+  rlang::abort(
+    c(
+      gettext("The reference SSI rate table needs every counted procedure's stay to carry a department."),
+      "x" = gettext("The dataset counts procedures whose stay carries no department."),
+      "i" = gettext("The stay's department comes from its organisation unit: import that unit among the imported departments or map it to a department, and recalculate the dataset.")),
+    class = "neoipcr_unmapped_departments")
 }
