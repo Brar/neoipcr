@@ -13,12 +13,21 @@ get_metadata <- function(d2_req_base, user_info, dataset_options)
 
   # The department read is scoped to one capture unit per request (see
   # `get_organisationUnit_request()`); the account's capture-unit roots
-  # come from the `/me` read that also drives the user tables.
+  # come from the `/me` read that also drives the user tables. An account
+  # with no capture unit is refused: every organisation-unit read is
+  # scoped to the account's own hierarchy, and an import without
+  # departments serves no report. On 2.40 and 2.41, where an empty
+  # capture-unit set left `withinUserHierarchy` restricting nothing, such
+  # an account read every department.
   capture_roots <- .capture_unit_roots(user_info)
   if (length(capture_roots) == 0L)
-    logger::log_warn(
-      "The account's /me read carries no capture units, so the organisation-unit read has no subtree to scope to and is not asked.",
-      namespace = "neoipcr")
+    rlang::abort(
+      c(
+        gettext(
+          "The DHIS2 account carries no capture unit, so the organisation-unit read has no hierarchy to read within."),
+        i = gettext(
+          "Every organisation-unit read is scoped to the account's own hierarchy, and an import without departments serves no report.")),
+      class = "neoipcr_account_without_capture_unit")
 
   resps <- c(
     list(get_metadata_request(md_req_base, user_info, dataset_options)),
@@ -26,9 +35,25 @@ get_metadata <- function(d2_req_base, user_info, dataset_options)
       get_organisationUnit_request(md_req_base, uid, dataset_options))) |>
     httr2::req_perform_parallel(on_error = "continue")
 
+  # `req_perform_parallel(on_error = "continue")` leaves the condition a
+  # failed request raised where its response would stand; each answer is
+  # reported before it is read, so a failure names the request that
+  # failed, the capture unit a department read was scoped to, and the
+  # status the server answered.
   log_dhis2_request(resps[[1]], "metadata")
-  for (resp in resps[-1])
-    log_dhis2_request(resp, "organisationUnits")
+  if (rlang::is_error(resps[[1]]))
+    .abort_failed_dhis2_read(
+      resps[[1]], "metadata", gettext("the metadata read"))
+  for (i in seq_along(capture_roots)) {
+    log_dhis2_request(resps[[i + 1L]], "organisationUnits")
+    if (rlang::is_error(resps[[i + 1L]]))
+      .abort_failed_dhis2_read(
+        resps[[i + 1L]], "organisationUnits",
+        gettextf(
+          "the department read for capture unit %s",
+          .capture_unit_desc(capture_roots[[i]],
+                             rlang::names2(capture_roots)[[i]])))
+  }
 
   metadata <- read_metadata(
     httr2::resp_body_json(resps[[1]]), dataset_options)
@@ -64,17 +89,37 @@ get_metadata <- function(d2_req_base, user_info, dataset_options)
   assemble_metadata(metadata, user_info, dataset_options)
 }
 
+# Reports a failed DHIS2 request with the endpoint it asked and what the
+# request was for: the condition raised for it names neither. A connection
+# failure carries no response to report a status from; an HTTP error
+# carries the one that was answered.
+.abort_failed_dhis2_read <- function(resp, endpoint, purpose)
+{
+  if (is.null(resp$resp))
+    rlang::abort(
+      gettextf("DHIS2 %s (%s) could not be performed: %s",
+               endpoint, purpose, conditionMessage(resp)),
+      parent = resp)
+  status <- tryCatch(
+    httr2::resp_status(resp$resp), error = \(e) gettext("unknown"))
+  rlang::abort(
+    gettextf("DHIS2 %s (%s) returned HTTP %s.", endpoint, purpose, status),
+    parent = resp)
+}
+
 # The departments flagged by the `IsTestunit` custom attribute, as org-unit
 # ids. DHIS2 filters metadata objects by the value of one attribute through
 # `filter=<attribute uid>:eq:<value>`: dhis2-core's query parser turns a
 # path that is no schema property but a valid uid into an attribute
-# restriction (`DefaultJpaQueryParser.getRestriction()` → `asAttribute()`),
-# and the server combines that restriction with the group and path filters
-# with AND: on 2.40 and 2.41 `DefaultQueryService.queryObjects()` hands the
-# non-persisted attribute criterion to the in-memory engine, where
-# `InMemoryQueryEngine.getValue()` reads `getAttributeValue(uid)` and every
-# restriction is AND-ed; 2.42 and 2.43 route the attribute through their
-# gist pipeline (`GistPlanner`). So the flag is fetched as ids and paths
+# restriction through `asAttribute()` (`DefaultJpaQueryParser
+# .getRestriction()` on 2.40 and 2.41, `DefaultQueryParser` on 2.42 and
+# 2.43). The `/api/organisationUnits` lists go through
+# `queryService.query()` on every line: `DefaultQueryPlanner` holds the
+# attribute uid to be no persisted property and hands its criterion to the
+# in-memory engine, where `InMemoryQueryEngine` reads the value of that uid
+# (`filterMatchAttribute()` on 2.42 and 2.43, inline in `getValue()` on
+# 2.40 and 2.41) and combines every restriction with AND; `GistPlanner`
+# serves only `/gist`. So the flag is fetched as ids and paths
 # alone and no other attribute value travels on behalf of a caller who did
 # not opt into custom attributes. Like the department read itself the
 # question is scoped to one capture unit per request and its answer checked
@@ -99,19 +144,11 @@ get_test_unit_attribute_ids <- function(req_base, definitions_map, capture_roots
         httr2::req_perform(),
       httr2_error = function(e) e)
     log_dhis2_request(resp, "organisationUnits")
-    if (rlang::is_error(resp)) {
-      # A connection failure carries no response; an HTTP error carries the
-      # one that was answered.
-      failure <- if (is.null(resp$resp))
-        gettextf("DHIS2 %s (the %s test-unit lookup for capture unit %s) could not be performed: %s",
-                 "organisationUnits", "IsTestunit", root, conditionMessage(resp))
-      else {
-        status <- tryCatch(httr2::resp_status(resp$resp), error = \(e) gettext("unknown"))
-        gettextf("DHIS2 %s (the %s test-unit lookup for capture unit %s) returned HTTP %s.",
-                 "organisationUnits", "IsTestunit", root, status)
-      }
-      rlang::abort(failure, parent = resp)
-    }
+    if (rlang::is_error(resp))
+      .abort_failed_dhis2_read(
+        resp, "organisationUnits",
+        gettextf("the %s test-unit lookup for capture unit %s", "IsTestunit",
+                 root))
     units <- httr2::resp_body_json(resp)$organisationUnits %||% list()
     .assert_org_units_within_capture_unit(units, root, root_names[[i]])
     flagged <- union(flagged, read_test_unit_attribute_ids(
