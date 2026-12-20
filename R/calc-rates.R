@@ -1584,8 +1584,12 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
 # row per (row key, patient): the
 # row's SSIs attributed to that patient and the patient's procedures in the
 # row, zero-filled where a patient holds none; `dept` the same per
-# (row key, department), read only by the reference edition.
-.ssi_rate_ci <- function(rows, clusters, dept = NULL) {
+# (row key, department), read only by the reference edition; and `ref_de` the
+# reference edition's stored `design_effect` per row by key, a tibble of `key` and
+# `ref_effect`, read only by the department edition (§13.1.4 item 4): it is the
+# network effect a row falls back to, `NA` for a row the reference stores none for
+# or, with no reference at all, for every row.
+.ssi_rate_ci <- function(rows, clusters, dept = NULL, ref_de = NULL) {
   if (nrow(rows) == 0L)
     return(tibble::tibble(ci_lower = numeric(), ci_upper = numeric(),
                           sparse_data = logical(), design_effect = numeric()))
@@ -1594,7 +1598,7 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
   # patient behind it.
   entered <- clusters |> dplyr::filter(.data$n_procedures > 0L)
   design <- if (nrow(entered) == 0L) tibble::tibble(
-    key = character(), ok = logical(), effect = numeric())
+    key = character(), ok = logical(), effect = numeric(), df = numeric())
   else entered |>
     dplyr::summarise(
       de = list(.design_effect(.data$n_ssi, .data$n_procedures,
@@ -1604,7 +1608,8 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
       .keep = "none",
       key = .data$key,
       ok = purrr::map_lgl(.data$de, ~ identical(.x$status, "ok")),
-      effect = purrr::map_dbl(.data$de, ~ .x$effect))
+      effect = purrr::map_dbl(.data$de, ~ .x$effect),
+      df = purrr::map_dbl(.data$de, ~ .x$df))
   # The reference edition's second estimation, over the departments (item 2);
   # the same zero filter and the same status read as the patients'. A dataset
   # edition passes no `dept` and joins the empty table, so every `dok` reads
@@ -1625,27 +1630,43 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
       key = .data$key,
       dok = purrr::map_lgl(.data$de, ~ identical(.x$status, "ok")),
       deffect = purrr::map_dbl(.data$de, ~ .x$effect))
+  # The department edition's reference effect per row (item 4); the dataset
+  # edition and the reference edition pass no `ref_de` and join the empty table,
+  # so every `ref_effect` reads missing (NA) and the ladder below reduces to the
+  # single-dataset own-or-1 and never touches the reference edition's branch.
+  ref_tbl <- if (is.null(ref_de)) tibble::tibble(
+    key = character(), ref_effect = numeric())
+  else ref_de
   joined <- rows |>
     dplyr::select("key", "n_ssi", "n_procedures") |>
     dplyr::left_join(design, by = "key", na_matches = "na") |>
     dplyr::left_join(dept_design, by = "key", na_matches = "na") |>
-    dplyr::select("n_ssi", "n_procedures", "ok", "effect", "dok", "deffect")
+    dplyr::left_join(ref_tbl, by = "key", na_matches = "na") |>
+    dplyr::select("n_ssi", "n_procedures", "ok", "effect", "dok", "deffect",
+                  "df", "ref_effect")
   reference <- !is.null(dept)
   purrr::pmap(joined,
-    function(n_ssi, n_procedures, ok, effect, dok, deffect) {
+    function(n_ssi, n_procedures, ok, effect, dok, deffect, df, ref_effect) {
       if (is.na(n_procedures) || n_procedures == 0L || is.na(n_ssi))
         return(tibble::tibble(ci_lower = NA_real_, ci_upper = NA_real_,
                               sparse_data = TRUE, design_effect = NA_real_))
-      # Below 8 degrees of freedom §13.1.4 item 4 asks, for a figure of two or
-      # more patients, for the larger of the d = 1 fallback and the row's own
-      # effect. The engine (.cr2_effect) floors every effect at 1 and widens it,
-      # so the row's own is always the larger: the interval divides by the effect
-      # whole at any degrees of freedom, and by 1 only where none is estimable.
-      # The reference edition keeps its own design effect for the stored column
-      # and intervals over the departments instead.
-      d <- 1
+      # §13.1.4 item 4's ladder for the department edition. A row whose own
+      # patient-clustering effect is estimable keeps it: at 8 or more degrees of
+      # freedom outright, and below 8 as the larger of it and the network effect the
+      # reference stored for the row. A 0 and a figure to which a single patient
+      # contributes leave nothing to estimate an effect from, and take that reference
+      # effect too — and where the reference stores none, the SSI rate, which counts
+      # procedures (item 4's "any other"), takes 1. `isTRUE(ok)` already means two or
+      # more patients with a positive denominator and an estimable effect, so the
+      # `max` lands only on estimable rows below 8 degrees of freedom, while a 0 or a
+      # single patient reaches the reference effect or 1. Without a reference
+      # `ref_effect` is NA, the fallback is 1, and .cr2_effect's floor of every effect
+      # at 1 makes max(1, own) the own effect: the ladder is then the single-dataset
+      # own-or-1. The reference edition ignores this `d` and intervals over the
+      # departments instead.
+      d <- if (is.na(ref_effect)) 1 else ref_effect
       if (isTRUE(ok))
-        d <- effect
+        d <- if (.df_below8(df)) max(d, effect) else effect
       bounds <- if (reference) {
         if (!isTRUE(dok))
           list(lower = NA_real_, upper = NA_real_)
@@ -1659,8 +1680,10 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
       # own design effect: the departments' for the reference row, whose
       # non-estimable effect leaves the count `NA` and flags the row — the
       # always-flagged outcome §13.1.4 item 2 gives the figures it leaves
-      # without an interval. The dataset edition divides by its patients'
-      # effect, the one its interval rests on.
+      # without an interval. The department edition divides by the effect its
+      # interval rests on (`d`): its own where it keeps one, and the network's
+      # effect or 1 below 8 degrees of freedom, for a 0, or without a reference
+      # (§13.1.4 item 4).
       flags <- .figure_flags(
         effective_value = n_ssi / if (reference) deffect else d)
       # The stored fallback of item 4 is the patients' estimate or none: the
@@ -1835,9 +1858,11 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
 # leave with their SSI; the SSIs present at surgery that leave stand in their own
 # count (§13.10.3). The interval rests on the patients as clusters in the
 # dataset edition (§13.1.4 item 4); the `reference` edition intervals its
-# pooled figures over the departments as clusters (item 2) and adds the
-# stored patient-clustering effect as `design_effect` (item 4).
-.ssi_rate_measures <- function(x, use_cache = TRUE, reference = FALSE) {
+# pooled figures over the departments as clusters (item 2), adds the
+# stored patient-clustering effect as `design_effect` (item 4) and, after it,
+# the overall row's quartiles over the departments (§13.10.3).
+.ssi_rate_measures <- function(x, use_cache = TRUE, reference = FALSE,
+                              reference_de = NULL) {
   # The attribution is a pure function of `x` and four uses below read it: it is
   # computed here once and passed to each. The slot-aware source returns the
   # stored slot when the dataset carries one, so both the dataset and the
@@ -2082,6 +2107,23 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
       dplyr::mutate(n_ssi = dplyr::coalesce(.data$n_ssi, 0L))
   }
 
+  # §13.1.4 item 4's ladder needs the design effect the reference stored per
+  # row. `reference_de` carries that `design_effect` by the public triple; the
+  # internal `key` the ladder joins on is dropped from the reference's returned
+  # table, so the two are aligned here, where a row's `key` and its triple still
+  # coexist. A row whose triple the reference lacks joins `NA`, which the ladder
+  # reads as a row without a reference. Only the department edition carries a
+  # reference (`reference` false); the reference edition estimates its own effect.
+  ref_de <- NULL
+  if (!reference && !is.null(reference_de)) {
+    ref_de <- (rows[c("key", "row_kind", "level", "parent_group")] |>
+      dplyr::left_join(
+        reference_de[c("row_kind", "level", "parent_group", "design_effect")] |>
+          dplyr::rename(ref_effect = "design_effect"),
+        by = c("row_kind", "level", "parent_group"),
+        na_matches = "na"))[c("key", "ref_effect")]
+  }
+
   # The disclosure control of §13.10.4, the reference edition alone: every
   # cell is decided over its procedures per department, after and before the
   # exclusions, and the decision's suppressed cells stand blanked in the
@@ -2186,12 +2228,48 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
   }
 
   ci <- rows[c("key", "n_ssi", "n_procedures")] |>
-    dplyr::bind_cols(.ssi_rate_ci(rows, patient_grid, dept = dept_grid)) |>
+    dplyr::bind_cols(
+      .ssi_rate_ci(rows, patient_grid, dept = dept_grid, ref_de = ref_de)) |>
     dplyr::select(dplyr::all_of(c("key", "ci_lower", "ci_upper", "sparse_data",
                                   if (reference) "design_effect")))
 
   out <- rows |>
     dplyr::left_join(ci, by = "key", na_matches = "na")
+  if (reference) {
+    # The overall row's quartiles over the departments (§13.10.3): the depths,
+    # groups, strata and remainders show none, so only the overall row's grid
+    # enters, over each department's own procedures with the engine's `count`
+    # minimum of five; §13.1.1's display test over the row's pooled figure is
+    # the engine's own. The intervals are the order-statistic ones on the
+    # entering departments' rates (§13.1.4 item 1), which the engine gives
+    # with `type = "none"` for a table to write over its point quartiles.
+    # Every other row matches no quartile row on `key` and carries `NA` in
+    # the block.
+    quartiles <- .department_quartiles(
+      dept_grid |>
+        dplyr::filter(.data$key == "overall") |>
+        dplyr::mutate(
+          .keep = "none",
+          key = .data$key,
+          department_key = .data$department_key,
+          events = .data$n_ssi,
+          denominator = .data$n_procedures) |>
+        dplyr::arrange(.data$department_key),
+      dplyr::filter(rows, .data$key == "overall"),
+      by = "key", scale = 100, type = "none", denominator = "count")
+    if (!is.na(quartiles$q1[[1L]])) {
+      entering <- dept_grid |>
+        dplyr::filter(.data$key == "overall", .data$n_procedures > 0L,
+                      .data$n_procedures >=
+                        quartile_minimum_denominator[["count"]])
+      quartile_ci <- .order_statistic_quartile_ci(
+        entering$n_ssi, entering$n_procedures, multiplier = 100)
+      for (col in c("q1_ci_lower", "q1_ci_upper", "q2_ci_lower",
+                    "q2_ci_upper", "q3_ci_lower", "q3_ci_upper"))
+        quartiles[[col]] <- quartile_ci[[col]]
+    }
+    out <- out |> dplyr::left_join(quartiles, by = "key", na_matches = "na")
+  }
   withheld_rows <- NULL
   if (reference) {
     out$pooled_groups <- dplyr::if_else(out$key == "pooled",
@@ -2202,10 +2280,13 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
       decision$status[match(out$key, decision$row)]
     held <- which(status_of %in% c("withheld", "pooled"))
     # A suppressed cell keeps its row and its coordinates and holds no
-    # figure: its counts with its rate, its interval with its flags (§13.10.4).
+    # figure: its counts with its rate, its interval with its flags, and the
+    # overall row's quartiles of §13.10.3 with them (§13.10.4).
     out[held, c("n_procedures", "n_ssi", "n_present_at_surgery", "pooled",
                 "ci_lower", "ci_upper", "sparse_data", "design_effect",
-                "pooled_groups")] <- NA
+                "q1", "q2", "q3", "q1_ci_lower", "q1_ci_upper",
+                "q2_ci_lower", "q2_ci_upper", "q3_ci_lower", "q3_ci_upper",
+                "quartile_departments", "pooled_groups")] <- NA
     withheld_rows <- out[held, c("row_kind", "level", "parent_group")]
   }
   out <- out |>

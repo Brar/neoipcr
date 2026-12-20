@@ -14,9 +14,11 @@ get_birthweight_figure_data <- function(x, reference = FALSE) {
     mean() |>
     as.integer()
 
-  # A department's axis runs from its exact extremes. A reference axis runs from
-  # the edges of its outermost bins, never its exact extremes, so no figure singles
-  # out an infant closer than its bin: the lowest bin's first gram to the gram past
+  # A department's axis runs from the last multiple of 50 g at least 50 g below
+  # its lowest record to the first multiple of 50 g more than 50 g above its
+  # highest, so its outermost bars stand clear of both ends. A reference axis
+  # runs from the edges of its outermost bins, so no figure singles out an
+  # infant closer than its bin: the lowest bin's first gram to the gram past
   # the highest bin.
   if (reference) {
     if (length(birth_weight) == 0L) {
@@ -59,14 +61,39 @@ get_birthweight_figure_data <- function(x, reference = FALSE) {
       trimmed <- .density_in_trim(bw_density$x, bw_density$y,
                                   trim$lower, trim$upper)
       if (length(trimmed$x)) {
+        # Stored as the mass on its grid point, the density times the grid
+        # step, over the whole curve's span: a kept value stands at the
+        # height the whole curve has there, and the kept values sum to the
+        # mass their grid points cover. Drawn beside the department's
+        # records, the curve stands at its true height over the kept span.
+        # Each tail beyond the trim points passes the department test, and
+        # the kept mass is a smoothed function of all the records, so it
+        # discloses nothing the test withholds.
         density_bw <- trimmed$x
-        density_val <- trimmed$y / sum(trimmed$y)
+        density_val <- trimmed$y * (bw_density$x[2] - bw_density$x[1])
       }
     } else {
+      # Two ways the fallback rule misplaces the curve beside the bars: over
+      # a single distinct value it widens to 0.9 times that value times
+      # n^-0.2, hundreds of grams here, and the curve flattens far below its
+      # bar; over near-equal values it narrows to well under a gram, and a
+      # Gaussian that fine stands tens of times above the bar it smooths. As
+      # the reference branch keeps its width at one bin's floor, the
+      # department takes one bin's width over a single distinct value and
+      # never less than 50 g elsewhere.
       bw_density <- birth_weight |>
-        stats::density(from = bw_scale_min, to = bw_scale_max)
+        stats::density(
+          bw = if (length(unique(birth_weight)) == 1L) 50
+               else max(stats::bw.nrd0(birth_weight), 50),
+          from = bw_scale_min, to = bw_scale_max)
       density_bw <- bw_density$x
-      density_val <-  bw_density$y / sum(bw_density$y)
+      # The mass on its grid point, as on the reference side. The kept width
+      # is never below the axis's grid step, so the midpoint-rule values sum
+      # to the mass their grid points cover; the axis clears the records by
+      # 50 to 100 g and the kernel spreads past that clearance, so that mass
+      # stays below one and the curve stands beside the reference's at
+      # its true height.
+      density_val <- bw_density$y * (bw_density$x[2] - bw_density$x[1])
     }
   }
 
@@ -140,10 +167,13 @@ get_gestational_age_figure_data <- function(x, reference = FALSE) {
     mean() |>
     as.integer()
 
-  # A department's axis runs from its exact extremes. A reference axis runs from
-  # the outermost week edges, not its exact extremes, the first day of the lowest
-  # week to the day past the highest, as the birth-weight axis takes its edges from
-  # bw50(); ga7 gives the week's middle, so the edges lie 3.5 days either side.
+  # A department's axis runs from the last multiple of 7 days at least 7 days
+  # below its lowest record to the first multiple of 7 days more than 7 days
+  # above its highest, so its outermost bars stand clear of both ends. A
+  # reference axis runs from the outermost week edges, the first day of the
+  # lowest week to the day past the highest, as the birth-weight axis takes its
+  # edges from bw50(); ga7 gives the week's middle, so the edges lie 3.5 days
+  # either side.
   if (reference) {
     if (length(total_gestation_days) == 0L) {
       ga_scale_min <- NA_real_
@@ -184,14 +214,31 @@ get_gestational_age_figure_data <- function(x, reference = FALSE) {
       trimmed <- .density_in_trim(ga_density$x, ga_density$y,
                                   trim$lower, trim$upper)
       if (length(trimmed$x)) {
+        # The mass on its grid point, as in get_birthweight_figure_data: the
+        # kept values sum to the mass their grid points cover, each tail
+        # beyond them passes the department test, and the kept mass is a
+        # smoothed function of all the records, so it discloses nothing the
+        # test withholds.
         density_ga <- trimmed$x
-        density_val <- trimmed$y / sum(trimmed$y)
+        density_val <- trimmed$y * (ga_density$x[2] - ga_density$x[1])
       }
     } else {
+      # The guards of the birth-weight twin: 7 days over a single distinct
+      # gestational age, where the fallback would spread the curve over
+      # months, and never less than a week else, where it would stand the
+      # curve above the bars of a run of near-equal days.
       ga_density <- total_gestation_days |>
-        stats::density(from = ga_scale_min, to = ga_scale_max)
+        stats::density(
+          bw = if (length(unique(total_gestation_days)) == 1L) 7
+               else max(stats::bw.nrd0(total_gestation_days), 7),
+          from = ga_scale_min, to = ga_scale_max)
       density_ga <- ga_density$x
-      density_val <-  ga_density$y / sum(ga_density$y)
+      # The mass on its grid point, as in the reference branch and the
+      # birth-weight twin: the kept width is never below the axis's grid
+      # step, so the values sum to the mass their grid points cover, and
+      # the axis clears the records by 7 to 14 days and the kernel spreads
+      # past that clearance, so that mass stays below one.
+      density_val <- ga_density$y * (ga_density$x[2] - ga_density$x[1])
     }
   }
 
@@ -258,7 +305,10 @@ get_gestational_age_figure_data <- function(x, reference = FALSE) {
 # used. `values` is the figure's own value per patient record (aligned to
 # `x$patients`, NAs for the records that lack it), so a gestational age read
 # through its text fallback joins the same way the curve is computed. Records
-# without the value are left out.
+# without the value are left out, and so is a stay without a department, which
+# the import leaves where the stay's organisation unit is not among the imported
+# ones: like a record without any stay, its value draws the curve and counts in
+# n, but no department test reads it (§13.10.4).
 .figure_record_departments <- function(x, values) {
   present <- !is.na(values)
   records <- tibble::tibble(
@@ -268,7 +318,8 @@ get_gestational_age_figure_data <- function(x, reference = FALSE) {
     return(tibble::tibble(patient_key = integer(), value = double(),
                           enrollment_department_key = integer()))
   }
-  enrollments <- .enrollment_hierarchy_cols(x$enrollments)
+  enrollments <- .enrollment_hierarchy_cols(x$enrollments) |>
+    dplyr::filter(!is.na(.data$enrollment_department_key))
   records |>
     dplyr::inner_join(
       enrollments |> dplyr::select("patient_key", "enrollment_department_key"),
@@ -1886,6 +1937,42 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
     cache(ref, cache_key)
 }
 
+# Assert the import tiers an SSI rate table reads, naming any it is below. The
+# cells read columns gated across four tiers. The surgery form's wound class,
+# closure and codes reach the strata from the per-event-type payload, kept even
+# under a pseudonymized import. The full event tier supplies the events table's
+# own `event_type_key` and `occurredAt` (the SSIs and their dates); the events
+# `patient_key` the cells carry and the design effect clusters on additionally
+# needs `include_patient` not `"no"`, and the events `enrollment_department_key`
+# the cells key on needs `include_department` not `"no"`. The enrolment tier rides
+# `include_incomplete`: the full tier supplies the `status` the cancelled-stay
+# exclusion reads, and only that column lets an import that kept incomplete
+# enrolments drop a cancelled stay, since `.with_status()` (R/validation.R) reads a
+# stay whose `status` column is absent as completed. An import naming
+# `"enrollments"` in `include_incomplete` keeps incomplete enrolments, so below
+# the full tier a cancelled stay among them reads completed and its procedures
+# count into the denominator; an import naming none drops every cancelled stay
+# that reports its status, so the pseudonymized tier counts the denominator on
+# the reported statuses. A cancelled stay whose payload omits the status reports
+# none, and the import reads a missing status as completed and keeps it
+# (R/import-dhis2.R), so its procedures enter the denominator at any tier.
+# Refuse an import below any tier, naming it, rather than miscount a reported
+# cancelled stay or fail in the cells on a missing column.
+.ssi_rate_option_check <- function(x, fn_name) {
+  keeps_incomplete_enrolments <-
+    "enrollments" %in% x$metadata$dataset_options$include_incomplete
+  assert_options_for(x, required = list(
+    include_patient    = c("pseudo", "full"),
+    include_enrollment = if (keeps_incomplete_enrolments) "full" else
+      c("pseudo", "full"),
+    include_event      = "full",
+    include_department = c("pseudo", "full")
+  ), reasons = if (keeps_incomplete_enrolments) list(
+    include_enrollment = gettext(
+      "The import is set to keep incomplete enrolments, so a cancelled stay could enter the denominator as completed below the full enrolment tier and miscount it.")
+  ) else list(), fn_name = fn_name)
+}
+
 #' Get the table of surgical site infections per 100 surgical procedures
 #'
 #' The table of API design §13.10 for one dataset, unsuppressed: per
@@ -1913,11 +2000,17 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
 #' clustering in the patients with a positive denominator of the row, falling
 #' back to a design effect of 1 (§13.1.4 item 4).
 #'
-#' @param x A `neoipcr_ds` imported with `include_enrollment = "full"` and
-#'  `include_event = "full"`, and with `include_patient` and
-#'  `include_department` not `"no"`: the events table's own columns, the stay's
-#'  department, the enrolment status the cancelled-stay exclusion reads and the
-#'  patient key the rows cluster on are what its cells read.
+#' @param x A `neoipcr_ds` imported with `include_event = "full"`, with
+#'  `include_patient` and `include_department` not `"no"`, and with
+#'  `include_enrollment = "full"` wherever `include_incomplete` names
+#'  `"enrollments"`: the events table's own columns, the stay's department and the
+#'  patient key the rows cluster on are what its cells read, and the full enrolment
+#'  tier supplies the `status` the cancelled-stay exclusion needs once the import
+#'  is set to keep incomplete enrolments. An import not so set drops every
+#'  cancelled stay that reports its status, so its cells count the denominator
+#'  on the reported statuses at the pseudonymized tier; a cancelled stay whose
+#'  payload omits the status reads completed and stays in, since a missing
+#'  status reads completed.
 #' @param use_cache Use the per-dataset cache to short-circuit recomputation.
 #'
 #' @returns A tibble with the columns `row_kind`, `level`, `parent_group`,
@@ -1929,25 +2022,7 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
 get_ssi_rate_table <- function(x, use_cache = TRUE) {
   check_neoipcr_ds(x)
 
-  # The cells read columns gated across four import tiers. The surgery form's
-  # wound class, closure and codes reach the strata from the per-event-type
-  # payload, kept even under a pseudonymized import. The full event tier supplies
-  # the events table's own `event_type_key` and `occurredAt` (the SSIs and their
-  # dates); the events `patient_key` the cells carry and the design effect
-  # clusters on additionally needs `include_patient` not `"no"`, and the events
-  # `enrollment_department_key` the cells key on needs `include_department` not
-  # `"no"`. The full enrolment tier supplies the `status` the cancelled-stay
-  # exclusion reads; below it that column is absent, so a cancelled stay an
-  # import kept under `include_incomplete` reads completed and its procedures are
-  # counted into the denominator. Refuse an import below any tier here, naming
-  # it, rather than fail in the cells on a missing column or miscount a cancelled
-  # stay.
-  assert_options_for(x, required = list(
-    include_patient    = c("pseudo", "full"),
-    include_enrollment = "full",
-    include_event      = "full",
-    include_department = c("pseudo", "full")
-  ), fn_name = "get_ssi_rate_table")
+  .ssi_rate_option_check(x, "get_ssi_rate_table")
 
   # The SSI rate definitions ride `.surgical_definitions_version()` (the SSI
   # table shares the surgical placement denominators) and their own version: a
@@ -1966,6 +2041,46 @@ get_ssi_rate_table <- function(x, use_cache = TRUE) {
     cache(x, cache_key)
 }
 
+# The department edition of the surgical site infection rate table (§13.1.4
+# item 4). Without a reference it is the single-dataset edition, unchanged: the
+# row's own design effect, falling back to 1. With a whole-range reference
+# dataset it applies item 4's ladder — a row keeps its own effect where it rests
+# on 8 or more degrees of freedom, takes the larger of its own and the network
+# effect the reference stored below that, and the reference's effect outright
+# where its own is not estimable, falling back to 1 where the reference stores
+# none. `.ssi_rate_measures()` aligns the reference's
+# stored effect to the department's rows on the public triple, since the returned
+# reference table drops the internal key. A reference dataset that predates the
+# table is refused by `get_ref_ssi_rate_table()`, naming it and its recalculation.
+.ssi_rate_department_table <- function(x, ref, use_cache = TRUE) {
+  # The department tiers are checked before the reference is read and before the
+  # delegation below, so a below-tier import refuses naming this entry point in
+  # either edition and no reference table is built for a dataset it refuses.
+  .ssi_rate_option_check(x, "calculate_department_data")
+
+  if (is.null(ref))
+    return(get_ssi_rate_table(x, use_cache = use_cache))
+
+  reference_de <- get_ref_ssi_rate_table(ref)
+
+  # The build caches on the department dataset, so its key carries the reference's
+  # identity: one made against a reference must not answer for another whose
+  # stored effect differs.
+  cache_key <- paste0("ssi_rate_table.dept.v", .surgical_definitions_version(),
+                      ".", rate_definition_versions[["ssi_rate_table"]],
+                      ".", rlang::hash(reference_de[
+                        c("row_kind", "level", "parent_group",
+                          "design_effect")]))
+  if (use_cache && !is.null(r <- get_cached(x, cache_key)))
+    return(r)
+
+  assert_hierarchy_pair(x, fn_name = "calculate_department_data")
+
+  .ssi_rate_measures(x, use_cache = use_cache, reference_de = reference_de) |>
+    add_class("neoipcr_tbl_ssi") |>
+    cache(x, cache_key)
+}
+
 #' Get the reference table of the surgical site infection rate
 #'
 #' The reference edition of [get_ssi_rate_table()]: the same rows and measures
@@ -1973,9 +2088,14 @@ get_ssi_rate_table <- function(x, use_cache = TRUE) {
 #' design effect of its counts' clustering in the departments, with no
 #' interval where fewer than two departments contribute to the row or none can
 #' be estimated (§13.1.4 item 2); such a row without an interval is flagged
-#' (§13.1.2). It adds, last, the CR2 design effect of the
-#' row's SSIs clustering in the network's patients (§13.1.4 item 4), the
-#' effect a department's own figure takes as its fallback. The disclosure
+#' (§13.1.2). It adds, after the dataset edition's columns, the CR2 design
+#' effect of the row's SSIs clustering in the network's patients (§13.1.4
+#' item 4), the effect a department's own figure takes as its fallback, and
+#' after it the overall row's quartiles of the departments' own overall rates
+#' (§13.10.3): the departments that reach the five-procedure minimum enter,
+#' the overall row shows its quartiles where at least five of them enter and
+#' §13.1.1's display test over its pooled figure stands, and every other row
+#' carries none. The disclosure
 #' control of §13.10.4 stands carried here: a cell below the minimum is
 #' suppressed — its row stands blanked, every measure `NA`, its coordinates
 #' recorded in the calculated dataset's withheld index — and the groups below
@@ -1993,19 +2113,30 @@ get_ssi_rate_table <- function(x, use_cache = TRUE) {
 #' (at least 1) where it stands.
 #'
 #' @param ref A `neoipcr_ds` or `neoipcr_ref_ds`. A `neoipcr_ds` must be
-#'  imported with `include_enrollment = "full"` and `include_event = "full"`,
-#'  and with `include_patient` and `include_department` not `"no"`: the events
-#'  table's own columns, the stay's department, the enrolment status the
-#'  cancelled-stay exclusion reads, and the patient key the rows cluster on are
-#'  what its cells read. A classed `neoipcr_ref_ds` needs no tiers: it is
-#'  answered from its stored slot.
+#'  imported with `include_event = "full"`, with `include_patient` and
+#'  `include_department` not `"no"`, and with `include_enrollment = "full"`
+#'  wherever `include_incomplete` names `"enrollments"`: the events table's own
+#'  columns, the stay's department and the patient key the rows cluster on are
+#'  what its cells read, and the full enrolment tier supplies the `status` the
+#'  cancelled-stay exclusion needs once the import is set to keep incomplete
+#'  enrolments. A classed `neoipcr_ref_ds` needs no tiers: it is answered from its
+#'  stored slot.
 #' @param use_cache Use the cache. Ignored if `ref` is a `neoipcr_ref_ds` object
 #'
-#' @returns A tibble with the columns of [get_ssi_rate_table()] and, added last,
-#'  `design_effect` and `pooled_groups`. `design_effect` is the CR2 design effect of the row's SSIs
-#'  clustering in the network's patients — the effect a department's own figure
-#'  takes as its fallback (§13.1.4 item 4), not the department-clustered effect
-#'  the row's own pooled interval rests on (item 2). `pooled_groups` names the
+#' @returns A tibble with the columns of [get_ssi_rate_table()] and, after them,
+#'  `design_effect`, then the overall row's quartiles: `q1`, `q2`, `q3`,
+#'  their order-statistic intervals `q1_ci_lower` to `q3_ci_upper` (§13.1.4
+#'  item 1; a limit whose quartile rank would rest on the lowest or highest
+#'  entering department alone stands `NA`), and `quartile_departments`, the
+#'  number of departments that enter the overall row's quartiles, and last
+#'  `pooled_groups`. The quartile
+#'  columns stand in the overall row alone, `NA` in every other row
+#'  (§13.10.3), and a suppressed overall row holds none of them (§13.10.4).
+#'  `design_effect` is the CR2 design
+#'  effect of the row's SSIs clustering in the network's patients — the effect a
+#'  department's own figure takes as its fallback (§13.1.4 item 4), not the
+#'  department-clustered effect the row's own pooled interval rests on
+#'  (item 2). `pooled_groups` names the
 #'  pooled row's member groups, comma-separated in the order of §13.9.2, and is
 #'  `NA` on every other row. The table carries the
 #'  classes `neoipcr_tbl_ssi_ref` and `neoipcr_tbl_ssi`: a consumer that wants
@@ -2034,12 +2165,7 @@ get_ref_ssi_rate_table <- function(ref, use_cache = TRUE) {
   # naming this function: the tiers are its metadata's own, whether the caller
   # reaches the cells through this accessor or the dataset one. The stored-slot
   # path above needs no tiers and stays unaffected.
-  assert_options_for(ref, required = list(
-    include_patient    = c("pseudo", "full"),
-    include_enrollment = "full",
-    include_event      = "full",
-    include_department = c("pseudo", "full")
-  ), fn_name = "get_ref_ssi_rate_table")
+  .ssi_rate_option_check(ref, "get_ref_ssi_rate_table")
 
   assert_hierarchy_pair(ref, fn_name = "get_ref_ssi_rate_table")
 

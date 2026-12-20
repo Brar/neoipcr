@@ -26,17 +26,22 @@ the narrowed ones, cannot tell the edition's narrowing from one applied
 at the import, and a dataset without the record states its own span —
 and requires a
 whole-range import (one that carries no range bound of its own), so an
-already-bound import aborts with the same class; an edition that bounds
-nothing runs the plain calculation over \code{x} whatever bounds \code{x} carries.
-Of these, only the bounds of the four published reports — a name's, or a
-list matching one of them, whichever order it names its options in — are
-a part of their division as API-DESIGN.md §13.11.2 names it, the part the
-joint withholding rules of that section judge; any other bounds name no
-such part. The narrowing itself applies to every bounds, published or
-not, and a published edition's part then carries the joint rules of
-§13.11.2, which mark and blank the cells its report withholds; any other
-bounds name no such part and store none.
-Every run, \code{edition} or none, aborts with class
+already-bound import aborts with the same class. The narrowed run recounts
+the part's own \code{validationSummary} and \code{reconciliationSummary}, since what
+the whole-range import recorded of the patients the bounds drop says
+nothing about the part; an import missing the kept content its populated
+summary recounts from, or keeping it in a shape this version's import does
+not write, aborts with class \code{neoipcr_edition_needs_kept_slots} — import
+it again at the whole range. An edition that bounds nothing runs the plain
+calculation over \code{x} whatever bounds \code{x} carries. Of these, only the
+bounds of the four published reports — a name's, or a list matching one
+of them, whichever order it names its options in — are a part of their
+division as API-DESIGN.md §13.11.2 names it, the part the joint
+withholding rules of that section judge; any other bounds name no such
+part. The narrowing itself applies to every bounds, published or not, and
+a published edition's part then carries the joint rules of §13.11.2, which
+mark and blank the cells its report withholds; any other bounds name no
+such part and store none. Every run, \code{edition} or none, aborts with class
 \code{neoipcr_unmet_import_options} when the patient table lacks \code{birth_weight}
 or \code{total_gestation_days}, which the reference calculation reads for every
 dataset it builds.
