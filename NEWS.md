@@ -770,7 +770,9 @@ section above it for the next changes.
   parse only `paging` and that defaults to true: such an import took the first 50 records for the
   whole result. The import now sends `paging=false` from 2.41 on and keeps `skipPaging=true` on
   2.40, which parses nothing else; 2.41 parses both parameters and refuses the pair when the two
-  values are equal, so `paging=false` goes alone.
+  values are equal, so `paging=false` goes alone. Unpaged is not uncapped: the server still limits
+  an unpaged tracked-entity query to its tracked-entity max-limit system setting (50,000 by default)
+  with a silent SQL `LIMIT` that raises nothing, so an import past that ceiling reads short.
 
 # neoipcr 0.0.0.9008
 

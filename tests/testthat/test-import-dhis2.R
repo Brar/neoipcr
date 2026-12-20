@@ -645,12 +645,12 @@ tracker_paging_queries_for <- function(version) {
 }
 
 test_that("2.40 tracker requests skip paging with skipPaging", {
-  # This pins the 2.40 side of `dhis2_paging_query()`'s boundary: the new
-  # helper must keep the one parameter the 2.40 tracker endpoints parse
-  # (PagingAndSortingCriteriaAdapter at 2.40.12), where `paging` is
-  # meaningless; the absent second parameter pins the request to the form
-  # the line understands. The request shape itself is kept behaviour,
-  # which read whole on 2.40 already.
+  # NEOIPC-COMPAT(dhis2-240-paging): see `dhis2_paging_query()`; remove this
+  # test once `neoipcr_supported_versions()` lists no DHIS2 2.40 release.
+  # The 2.40 tracker endpoints parse `skipPaging` and nothing else
+  # (PagingAndSortingCriteriaAdapter at 2.40.12); `paging` means nothing to
+  # them. A 2.40 tracker request therefore carries `skipPaging=true` and no
+  # `paging`.
   q <- tracker_paging_queries_for("2.40.12.0")
   for (endpoint in names(q)) {
     expect_equal(q[[endpoint]]$skipPaging, "true", info = endpoint)

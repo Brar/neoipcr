@@ -1267,12 +1267,25 @@ dhis2_ou_dialect <- function(version)
 # parameter and the branch is split only if a future version diverges
 # again.
 #
+# Unpaged is not uncapped. A response that pages nothing back still holds at
+# most the server's tracked-entity ceiling, a system setting (50,000 by
+# default) that silently limits an unpaged tracked-entity query with a SQL
+# LIMIT and raises nothing; only an over-large page size errors. It is
+# `KeyTrackedEntityInstanceMaxLimit` at 2.40.12, `KeyTrackedEntityMaxLimit`
+# from 2.42, applied to the unpaged query in each line's
+# `getFromSubQueryLimitAndOffset`. An import past that ceiling reads short on
+# every line, paging off or on.
+#
 # `version` is a `numeric_version`. Returns the named query parameter.
 dhis2_paging_query <- function(version)
 {
   if (version >= "2.41")
     list(paging = "false")
   else
+    # NEOIPC-COMPAT(dhis2-240-paging): the 2.40 tracker endpoints parse only
+    # `skipPaging` and nothing else; remove this branch once
+    # `neoipcr_supported_versions()` lists no DHIS2 2.40 release, since every
+    # later line takes `paging`.
     list(skipPaging = "true")
 }
 
