@@ -2061,11 +2061,9 @@ get_ssi_rate_table <- function(x, use_cache = TRUE) {
   if (is.null(ref))
     return(get_ssi_rate_table(x, use_cache = use_cache))
 
-  access <- .ref_ssi_rate_access(ref, use_cache = use_cache)
+  access <- .ref_ssi_rate_access(ref)
   reference_de <- access$table
   ref_ssi_cells <- access$withheld
-  if (is.null(ref_ssi_cells))
-    ref_ssi_cells <- withheld_index()
   ref_ssi_cells <- ref_ssi_cells[!is.na(ref_ssi_cells$table) &
                                    ref_ssi_cells$table == "ssi_rate_table", ]
 
@@ -2074,12 +2072,15 @@ get_ssi_rate_table <- function(x, use_cache = TRUE) {
   # another whose stored effect differs, nor for one whose §13.10.4 control
   # withheld different rows — a withheld row's fallback comes from the table's
   # pooled and ancestor rows and the index, not from the row's own blanked
-  # effect.
+  # effect. A table stored before pooled rows existed enters the key over its
+  # absent `pooled_groups` as all `NA`: such a table holds no pool
+  # (`.ref_pooled_groups()`).
+  key_table <- reference_de[
+    c("row_kind", "level", "parent_group", "design_effect")]
+  key_table$pooled_groups <- .ref_pooled_groups(reference_de)
   cache_key <- paste0("ssi_rate_table.dept.v", .surgical_definitions_version(),
                       ".", rate_definition_versions[["ssi_rate_table"]],
-                      ".", rlang::hash(reference_de[
-                        c("row_kind", "level", "parent_group",
-                          "design_effect", "pooled_groups")]),
+                      ".", rlang::hash(key_table),
                       ".", rlang::hash(ref_ssi_cells))
   if (use_cache && !is.null(r <- get_cached(x, cache_key)))
     return(r)
@@ -2101,9 +2102,9 @@ get_ssi_rate_table <- function(x, use_cache = TRUE) {
 #' be estimated (§13.1.4 item 2); such a row without an interval is flagged
 #' (§13.1.2). It adds, after the dataset edition's columns, the CR2 design
 #' effect of the row's SSIs clustering in the network's patients (§13.1.4
-#' item 4), the effect a department's own figure takes as its fallback — or,
-#' where the disclosure control below blanks it, the effect that item 4 gives
-#' in its place — and
+#' item 4), the effect a department's own figure takes as its fallback — a row
+#' the disclosure control below blanks holds none, the substitute item 4 gives
+#' in its place resolving in the department edition — and
 #' after it the overall row's quartiles of the departments' own overall rates
 #' (§13.10.3): the departments that reach the five-procedure minimum enter,
 #' the overall row shows its quartiles where at least five of them enter and
@@ -2120,10 +2121,11 @@ get_ssi_rate_table <- function(x, use_cache = TRUE) {
 #' hold every group with procedures forms no row, its members standing
 #' withheld. A dataset counting procedures on stays that carry no department is
 #' refused (`neoipcr_unmapped_departments`), since every cell is judged by
-#' department. The dataset edition prints what it holds. `design_effect` stores none
-#' wherever the patients' estimate does not stand — the row holds no
-#' procedures, or no effect can be estimated — and the estimated effect
-#' (at least 1) where it stands.
+#' department. The dataset edition prints what it holds. `design_effect` stores
+#' none wherever the patients' estimate does not stand — the row holds no
+#' procedures, or no effect can be estimated — and wherever the blanking of the
+#' disclosure control reaches the row, with its other measures, and the
+#' estimated effect (at least 1) where the estimate stands.
 #'
 #' @param ref A `neoipcr_ds` or `neoipcr_ref_ds`. A `neoipcr_ds` must be
 #'  imported with `include_event = "full"`, with `include_patient` and
@@ -2147,12 +2149,13 @@ get_ssi_rate_table <- function(x, use_cache = TRUE) {
 #'  (§13.10.3), and a suppressed overall row holds none of them (§13.10.4).
 #'  `design_effect` is the CR2 design
 #'  effect of the row's SSIs clustering in the network's patients — the effect a
-#'  department's own figure takes as its fallback, or, where this table's
-#'  §13.10.4 blanking reaches it, the effect item 4 gives in its place: that of
-#'  a pooled row naming the row's own name or the group above it, else of the
-#'  nearest standing ancestor (§13.1.4 item 4), not the
+#'  department's own figure takes as its fallback, not the
 #'  department-clustered effect the row's own pooled interval rests on
-#'  (item 2). `pooled_groups` names the
+#'  (item 2). Where this table's §13.10.4 blanking reaches a row,
+#'  `design_effect` stands `NA` with its other measures; the substitute item 4
+#'  gives in its place — that of a pooled row naming the row's own name or the
+#'  group above it, else of the nearest standing ancestor — the department
+#'  edition resolves it from the standing rows of this table. `pooled_groups` names the
 #'  pooled row's member groups, comma-separated in the order of §13.9.2, and is
 #'  `NA` on every other row. The table carries the
 #'  classes `neoipcr_tbl_ssi_ref` and `neoipcr_tbl_ssi`: a consumer that wants
@@ -2160,17 +2163,6 @@ get_ssi_rate_table <- function(x, use_cache = TRUE) {
 #'  the rate table's own class sees this edition too.
 #' @export
 get_ref_ssi_rate_table <- function(ref, use_cache = TRUE) {
-  .ref_ssi_rate_access(ref, use_cache)$table
-}
-
-# The reference edition's rate table together with the withheld index that goes
-# with it (§13.10.4): a classed dataset's stored table read beside its own
-# index, a raw import's freshly built pair, so the coordinates always belong to
-# the table the caller reads; the pair's suppressed triples are converted to
-# index form. The department edition needs both, since its fallback for a
-# withheld row queries the index (§13.1.4 item 4); the public accessor answers
-# with the table alone.
-.ref_ssi_rate_access <- function(ref, use_cache = TRUE) {
   check_neoipcr_ds_or_ref_ds(ref)
 
   if (is_neoipcr_ref_ds(ref)) {
@@ -2184,33 +2176,51 @@ get_ref_ssi_rate_table <- function(ref, use_cache = TRUE) {
                    paste0("`", "ssi_rate_table", "`")),
           "i" = gettext("It was calculated by a version of neoipcr that did not compute this table; calculate it again from its raw dataset.")),
         class = "neoipcr_table_not_in_dataset")
-    # The stored withheld index is run through the shared gate every other
-    # reader passes, for its refusal alone: its returned triples are the
-    # blanking pass's shape, while the fallback reads the frame itself. A
-    # malformed one must be refused here, not read as no withholdings at all.
-    invisible(.withheld_index_cells(ref[["withheld"]]))
-    return(list(table = ref[["ssi_rate_table"]],
-                withheld = ref[["withheld"]]))
+    return(ref[["ssi_rate_table"]])
   }
 
   # The reference edition computes through the same cells as the dataset
   # edition and reads the same four import tiers, so it carries the same guard,
-  # naming the public accessor: the tiers are its metadata's own, whether the
-  # caller reaches the cells through that accessor or the dataset one. The
-  # stored-slot path above needs no tiers and stays unaffected.
+  # naming this function: the tiers are its metadata's own, whether the caller
+  # reaches the cells through this accessor or the dataset one. The stored-slot
+  # path above needs no tiers and stays unaffected.
   .ssi_rate_option_check(ref, "get_ref_ssi_rate_table")
 
   assert_hierarchy_pair(ref, fn_name = "get_ref_ssi_rate_table")
 
-  pair <- .ref_ssi_rate_pair(ref, use_cache)
-  withheld <- withheld_index()
-  for (j in seq_len(nrow(pair$withheld)))
-    withheld <- withheld_mark(
-      withheld, "ssi_rate_table",
-      keys = c(row_kind = pair$withheld$row_kind[[j]],
-               level = pair$withheld$level[[j]],
-               parent_group = pair$withheld$parent_group[[j]]))
-  list(table = pair$table, withheld = withheld)
+  .ref_ssi_rate_pair(ref, use_cache)$table
+}
+
+# The reference edition's stored rate table together with the withheld index of
+# the dataset that stores it (§13.10.4). The department edition needs both,
+# since its fallback for a withheld row queries the index (§13.1.4 item 4);
+# `calculate_department_data()` admits a classed reference alone, so only a
+# classed dataset reaches here — the pair a raw import builds is read by
+# `calculate_reference_data()` from `.ref_ssi_rate_pair()`, and the public
+# accessor answers a raw import from the same builder.
+.ref_ssi_rate_access <- function(ref) {
+  # NEOIPC-PERMANENT(dataset-format): see check_ds_and_try_get_table(). A
+  # reference dataset serialized before this table existed has no slot for it,
+  # and a reference dataset holds nothing the accessor could compute the table
+  # from, so the same refusal as every other missing table, by class.
+  if (is.null(ref[["ssi_rate_table"]]))
+    rlang::abort(
+      c(gettextf("The calculated dataset has no table %s.",
+                 paste0("`", "ssi_rate_table", "`")),
+        "i" = gettext("It was calculated by a version of neoipcr that did not compute this table; calculate it again from its raw dataset.")),
+      class = "neoipcr_table_not_in_dataset")
+  withheld <- ref[["withheld"]]
+  # NEOIPC-PERMANENT(dataset-format): a stored slot of no marks at all — an
+  # empty index of any shape — is an index that withholds nothing; the frame
+  # the readers of the index navigate only exists once a mark was added.
+  if (is.null(withheld) || length(withheld) == 0L)
+    withheld <- withheld_index()
+  # The stored withheld index is run through the shared gate every other
+  # reader passes, for its refusal alone: its returned triples are the
+  # blanking pass's shape, while the fallback reads the frame itself. A
+  # malformed one must be refused here, not read as no withholdings at all.
+  invisible(.withheld_index_cells(withheld))
+  list(table = ref[["ssi_rate_table"]], withheld = withheld)
 }
 
 # The reference SSI rate table together with the coordinates it withholds

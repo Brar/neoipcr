@@ -545,3 +545,110 @@ test_that("a reference dataset whose stored withheld index is malformed is refus
                               use_cache = FALSE, ref = ref),
     class = "neoipcr_malformed_withheld_index")
 })
+
+test_that("a reference dataset whose withheld slot carries marks in a foreign shape is refused", {
+  # Only a slot holding nothing at all reads as none withheld; a non-empty
+  # slot the package does not write could carry marks, and reading it as an
+  # empty index would drop them and let a withheld reference row fall back to
+  # the independent-procedure 1. The gate that guards every other reader of
+  # the index refuses it, here as well.
+  ref <- calculate_reference_data(make_pool_ds(), use_cache = FALSE)
+  ref$withheld <- list(table = "ssi_rate_table", cell = "SSI")
+  expect_error(
+    calculate_department_data(make_ssi_one_patient_dept_ds(),
+                              use_cache = FALSE, ref = ref),
+    class = "neoipcr_malformed_withheld_index")
+})
+
+test_that("a stored withheld index of no marks in another shape reads as none withheld", {
+  # A slot holding no marks at all is an index that withholds nothing, whether
+  # it is the empty frame the package writes or an empty shape another writer
+  # stored — the frame only exists once a mark was added. The abdominal row
+  # then stands blanked in the published table yet withheld by no one, and the
+  # not-estimated rule keeps it at the 1 fallback.
+  ref <- calculate_reference_data(make_pool_ds(), use_cache = FALSE)
+  expect_true(nrow(ref$withheld) > 0L)
+  ref$withheld <- list()
+  tbl <- calculate_department_data(make_ssi_one_patient_dept_ds(),
+                                   use_cache = FALSE, ref = ref)$ssi_rate_table
+  abd <- which(tbl$row_kind == "group" & tbl$level == "abdominal_surgery")
+  expect_length(abd, 1L)
+  expect_equal(unname(tbl$ci_upper[[abd]]),
+               unname(neoipcr:::.gamma_rate_ci(
+                 tbl$n_ssi[[abd]], tbl$n_procedures[[abd]],
+                 multiplier = 100)$upper),
+               tolerance = 1e-6)
+})
+
+test_that("a reference dataset stored without the pooled groups column builds as a table with no pool", {
+  # A reference dataset calculated between the ladder's stored design effect
+  # and the pooled rows has no `pooled_groups` column; such a table holds no
+  # pool, so the build and the resolver read the absent column as no pool.
+  # The real fixture pools the abdominal group and publishes a pooled effect
+  # apart from the overall one: with the column gone the department's
+  # withheld abdominal row stands outside any pool and walks to the overall
+  # effect — neither the pooled effect the column would name nor the 1.
+  ref <- calculate_reference_data(make_pool_ds(), use_cache = FALSE)
+  ref_tbl <- ref$ssi_rate_table
+  de_pooled <- ref_tbl$design_effect[ref_tbl$row_kind == "pooled"]
+  de_overall <- ref_tbl$design_effect[ref_tbl$row_kind == "overall"]
+  expect_true("pooled_groups" %in% names(ref_tbl))
+  expect_true(is.finite(de_pooled) && de_pooled > 1)
+  expect_true(is.finite(de_overall) && de_overall > 1)
+  expect_false(isTRUE(all.equal(de_pooled, de_overall)))
+
+  ref$ssi_rate_table$pooled_groups <- NULL
+  tbl <- calculate_department_data(make_ssi_one_patient_dept_ds(),
+                                   use_cache = FALSE, ref = ref)$ssi_rate_table
+  abd <- which(tbl$row_kind == "group" & tbl$level == "abdominal_surgery")
+  expect_length(abd, 1L)
+  pin_at <- function(d)
+    neoipcr:::.gamma_rate_ci(tbl$n_ssi[[abd]] / d,
+                             tbl$n_procedures[[abd]] / d, multiplier = 100)
+  expect_equal(unname(tbl$ci_upper[[abd]]), pin_at(de_overall)$upper,
+               tolerance = 1e-6)
+  expect_false(isTRUE(all.equal(unname(tbl$ci_upper[[abd]]),
+                                pin_at(de_pooled)$upper)))
+  expect_false(isTRUE(all.equal(unname(tbl$ci_upper[[abd]]),
+                                pin_at(1)$upper)))
+})
+
+test_that("a part-level mark on the reference row's design_effect withholds the effect", {
+  # A `withhold_cells()` mark naming the stored effect says the same about that
+  # figure as the §13.10.4 control's whole-row mark: the row has no published
+  # effect, and the department row takes the fallback. The fixture's
+  # deep-incisional row is the one the reference never estimated without
+  # withholding it — where nothing withheld it the not-estimated rule keeps
+  # the department row at the 1 (pinned in the test above), so a mark on the
+  # effect must move it to the standing overall effect.
+  ref <- calculate_reference_data(make_ssi_withheld_ref_ds(),
+                                  use_cache = FALSE)
+  ref_tbl <- ref$ssi_rate_table
+  de_overall <- ref_tbl$design_effect[ref_tbl$row_kind == "overall"]
+  deep_key <- c(row_kind = "depth", level = "deep_incisional",
+                parent_group = NA_character_)
+  expect_true(is.na(ref_tbl$design_effect[ref_tbl$row_kind == "depth" &
+                                            ref_tbl$level == "deep_incisional"]))
+  expect_false(neoipcr:::withheld_is_withheld(ref$withheld, "ssi_rate_table",
+                                              "design_effect", keys = deep_key))
+
+  ref <- withhold_cells(ref, "ssi_rate_table", part = "design_effect",
+                        keys = deep_key)
+  expect_true(neoipcr:::withheld_is_withheld(ref$withheld, "ssi_rate_table",
+                                             "design_effect", keys = deep_key))
+  # The mark reaches the effect, not the row: the whole-row query stays false.
+  expect_false(neoipcr:::withheld_is_withheld(ref$withheld, "ssi_rate_table",
+                                              "", keys = deep_key))
+
+  tbl <- calculate_department_data(make_ssi_one_patient_dept_ds(),
+                                   use_cache = FALSE, ref = ref)$ssi_rate_table
+  deep <- which(tbl$row_kind == "depth" & tbl$level == "deep_incisional")
+  expect_length(deep, 1L)
+  pin_at <- function(d)
+    neoipcr:::.gamma_rate_ci(tbl$n_ssi[[deep]] / d,
+                             tbl$n_procedures[[deep]] / d, multiplier = 100)
+  expect_equal(unname(tbl$ci_upper[[deep]]), pin_at(de_overall)$upper,
+               tolerance = 1e-6)
+  expect_false(isTRUE(all.equal(unname(tbl$ci_upper[[deep]]),
+                                pin_at(1)$upper)))
+})

@@ -445,8 +445,9 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
 #' follows §13.1.4 item 4's ladder: a row keeps its own design effect where it
 #' rests on 8 or more degrees of freedom; below that it widens its interval to at
 #' least the design effect the reference's `ssi_rate_table` stored for the row,
-#' or takes that effect outright where its own cannot be estimated; where the
-#' reference's §13.10.4 control withheld that effect, the effect item 4 stands in
+#' or takes that effect outright where its own cannot be estimated; where that
+#' effect is withheld in the reference, by its §13.10.4 control or a
+#' `withhold_cells()` mark on the effect, the effect item 4 stands in
 #' its place (that of a pooled row naming the row's own name or the group above
 #' it, else of the nearest standing ancestor); and 1 where none of these stands.
 #' Without `ref` the table keeps each row's own design effect or 1, as
@@ -458,7 +459,10 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
 #'  network design effect each row falls back to (§13.1.4 item 4). `NULL`, the
 #'  default, leaves each row on its own design effect or 1. A reference dataset
 #'  that predates the surgical site infection table is refused, naming it and its
-#'  recalculation. A reference whose import bounds birth weight or gestational
+#'  recalculation. A reference whose stored withheld index is malformed is
+#'  refused (`neoipcr_malformed_withheld_index`), since an index that lost a
+#'  coordinate could hide a withheld effect from the ladder. A reference whose
+#'  import bounds birth weight or gestational
 #'  age is refused too, naming the bound, as §13.1.4 item 4 needs the design
 #'  effect the reference stores over its whole range.
 #'

@@ -572,6 +572,121 @@ test_that(".ssi_ref_fallback walks a withheld row to the nearest ancestor whose 
   expect_equal(fb$donor_effect, c(NA_real_, 2, 4, NA_real_))
 })
 
+test_that(".ssi_ref_fallback walks a withheld depth row to the overall effect", {
+  # A withheld depth row has no group above it in the cascade: its parent is
+  # the overall row, so it takes the overall row's published effect (§13.1.4
+  # item 4). Dropping `depth` from the chain leaves this row no fallback and
+  # turns this test red.
+  rows <- tibble::tibble(
+    key = "depth:deep_incisional",
+    row_kind = "depth",
+    level = "deep_incisional",
+    parent_group = NA_character_)
+  reference_table <- tibble::tibble(
+    row_kind = c("overall", "depth"),
+    level = c(NA_character_, "deep_incisional"),
+    parent_group = c(NA_character_, NA_character_),
+    design_effect = c(4, NA_real_),
+    pooled_groups = rep(NA_character_, 2L))
+  withheld <- neoipcr:::withheld_mark(
+    neoipcr:::withheld_index(), "ssi_rate_table",
+    keys = c(row_kind = "depth", level = "deep_incisional",
+             parent_group = NA_character_))
+
+  fb <- neoipcr:::.ssi_ref_fallback(rows, reference_table, withheld)
+
+  expect_identical(fb$ref_withheld, TRUE)
+  expect_equal(fb$donor_effect, 4)
+})
+
+test_that(".ssi_ref_fallback reads a factor pooled_groups column by its labels", {
+  # A stored reference table can carry a factor where the package wrote a
+  # character column, and `strsplit()` refuses a factor outright — the member
+  # names must reach it as labels, not codes or an error.
+  rows <- tibble::tibble(
+    key = "group:abdominal_surgery",
+    row_kind = "group",
+    level = "abdominal_surgery",
+    parent_group = NA_character_)
+  reference_table <- tibble::tibble(
+    row_kind = c("overall", "pooled", "group"),
+    level = c(NA_character_, NA_character_, "abdominal_surgery"),
+    parent_group = c(NA_character_, NA_character_, NA_character_),
+    design_effect = c(1.08, 1.18, NA_real_))
+  reference_table$pooled_groups <- factor(c(
+    NA, "abdominal_surgery,inguinal_umbilical_hernia_repair", NA))
+  withheld <- neoipcr:::withheld_mark(
+    neoipcr:::withheld_index(), "ssi_rate_table",
+    keys = c(row_kind = "group", level = "abdominal_surgery",
+             parent_group = NA_character_))
+
+  fb <- neoipcr:::.ssi_ref_fallback(rows, reference_table, withheld)
+
+  expect_equal(fb$donor_effect, 1.18)
+})
+
+test_that(".ssi_ref_fallback reads a reference table without a pooled_groups column as no pool", {
+  # A reference table stored after the ladder's `design_effect` but before the
+  # pooled rows introduced `pooled_groups` has no such column and holds no
+  # pool: the resolver reads the absent column through .ref_pooled_groups() as
+  # no members and walks the withheld row to its ancestor, here the overall
+  # row's 4. The department build reads the same column at its table's cache
+  # key; test-calc-api-ssi-department.R covers its absence there.
+  rows <- tibble::tibble(
+    key = "group:abdominal_surgery",
+    row_kind = "group",
+    level = "abdominal_surgery",
+    parent_group = NA_character_)
+  reference_table <- tibble::tibble(
+    row_kind = c("overall", "group"),
+    level = c(NA_character_, "abdominal_surgery"),
+    parent_group = c(NA_character_, NA_character_),
+    design_effect = c(4, NA_real_))
+  withheld <- neoipcr:::withheld_mark(
+    neoipcr:::withheld_index(), "ssi_rate_table",
+    keys = c(row_kind = "group", level = "abdominal_surgery",
+             parent_group = NA_character_))
+
+  fb <- neoipcr:::.ssi_ref_fallback(rows, reference_table, withheld)
+
+  expect_identical(fb$ref_withheld, TRUE)
+  expect_equal(fb$donor_effect, 4)
+})
+
+test_that(".ssi_ref_fallback takes a whole-row and a design_effect mark alike as withheld", {
+  # The resolver queries the index for the row's design effect: the control's
+  # whole-row mark and a `withhold_cells()` mark on the effect answer it, a
+  # mark on another part of the row does not — its published effect stands.
+  rows <- tibble::tibble(
+    key = c("group:a", "group:b", "group:c"),
+    row_kind = rep("group", 3L),
+    level = c("a", "b", "c"),
+    parent_group = rep(NA_character_, 3L))
+  reference_table <- tibble::tibble(
+    row_kind = c("overall", "group", "group", "group"),
+    level = c(NA_character_, "a", "b", "c"),
+    parent_group = rep(NA_character_, 4L),
+    design_effect = c(4, NA_real_, NA_real_, 2),
+    pooled_groups = rep(NA_character_, 4L))
+  withheld <- neoipcr:::withheld_index()
+  withheld <- neoipcr:::withheld_mark(
+    withheld, "ssi_rate_table",
+    keys = c(row_kind = "group", level = "a", parent_group = NA_character_))
+  withheld <- neoipcr:::withheld_mark(
+    withheld, "ssi_rate_table", part = "design_effect",
+    keys = c(row_kind = "group", level = "b", parent_group = NA_character_))
+  withheld <- neoipcr:::withheld_mark(
+    withheld, "ssi_rate_table", part = "n_ssi",
+    keys = c(row_kind = "group", level = "c", parent_group = NA_character_))
+
+  fb <- neoipcr:::.ssi_ref_fallback(rows, reference_table, withheld)
+
+  # The whole-row and the design_effect marks reach the effect; the mark on
+  # another measure leaves the row's own published effect standing.
+  expect_identical(fb$ref_withheld, c(TRUE, TRUE, FALSE))
+  expect_equal(fb$donor_effect, c(4, 4, NA_real_))
+})
+
 test_that(".ssi_ref_fallback resolves nothing where no effect stands above the row", {
   # The withheld overall row has no ancestor, and a withheld group beneath it
   # has none that stands: both resolve to no fallback, and the 1 is the

@@ -1711,6 +1711,19 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
     purrr::list_rbind()
 }
 
+# The `pooled_groups` column of a stored reference edition's rate table, all
+# `NA` where the table predates pooled rows.
+# NEOIPC-PERMANENT(dataset-format): never retire this fallback. A reference
+# dataset serialized after the ladder's stored `design_effect` but before the
+# pooled rows introduced `pooled_groups` outlives every deployment, and its
+# table holds no pool — the column missing is the column of no members.
+.ref_pooled_groups <- function(reference_table) {
+  if ("pooled_groups" %in% names(reference_table))
+    reference_table$pooled_groups
+  else
+    rep(NA_character_, nrow(reference_table))
+}
+
 # The fallback effect §13.1.4 item 4 gives a department row whose own effect the
 # reference's §13.10.4 control withheld. `rows` are the department edition's
 # rows by their public triple, `reference_table` the reference edition's
@@ -1731,9 +1744,10 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
 # does not cover takes no donor — the reference not estimating an effect is
 # not a withholding, and such a row keeps the ladder's 1 — and a withheld row
 # with nothing standing resolves to no donor, the 1 remaining the ladder's last
-# resort. The index is queried on the whole-row coordinates, the form in which
-# the §13.10.4 control records a suppressed rate row; a part-level mark on the
-# row, which only `withhold_cells()` can add, withholds no effect here.
+# resort. The index is queried on the row's `design_effect` part: the whole-row
+# marks the §13.10.4 control records answer it, and so does a part-level
+# `withhold_cells()` mark on the effect itself — a row whose effect someone
+# withheld has no published effect to take, whoever blanked it.
 .ssi_ref_fallback <- function(rows, reference_table, withheld) {
   ref_effect <- (rows[c("row_kind", "level", "parent_group")] |>
     dplyr::left_join(
@@ -1743,16 +1757,18 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
       by = c("row_kind", "level", "parent_group"),
       na_matches = "na"))$ref_effect
   ref_withheld <- vapply(seq_len(nrow(rows)), function(i) {
-    withheld_is_withheld(withheld, "ssi_rate_table", "", keys = c(
+    withheld_is_withheld(withheld, "ssi_rate_table", "design_effect", keys = c(
       row_kind = rows$row_kind[[i]], level = rows$level[[i]],
       parent_group = rows$parent_group[[i]]))
   }, logical(1))
   # The pooled rows' members by group level, on the effect the pooled row
   # publishes; `pooled_groups` names the members comma-separated (§13.10.4).
+  # Coerced to character because a stored table can carry a factor column,
+  # which `strsplit()` refuses outright.
   member_effect <- stats::setNames(numeric(), character())
-  for (p in which(reference_table$row_kind == "pooled" &
-                    !is.na(reference_table$pooled_groups)))
-    for (m in strsplit(reference_table$pooled_groups[[p]], ",",
+  pooled_groups <- .ref_pooled_groups(reference_table)
+  for (p in which(reference_table$row_kind == "pooled" & !is.na(pooled_groups)))
+    for (m in strsplit(as.character(pooled_groups[[p]]), ",",
                        fixed = TRUE)[[1L]])
       member_effect[[m]] <- reference_table$design_effect[[p]]
   # The published effects by public triple, for the walk: the empty string

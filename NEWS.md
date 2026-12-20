@@ -176,7 +176,12 @@ section above it for the next changes.
   (§13.1.4 item 4). Because that fallback changes what a build answers for a
   reference that withholds a row, the department build's cache key now carries
   the reference table's `pooled_groups` and the coordinates of its withheld
-  rows beside its published effects.
+  rows beside its published effects. The fallback answers any coverage of the
+  row's effect in the reference's withheld index — the control's whole-row
+  marks and a `withhold_cells()` mark on `design_effect` alike — and the build
+  refuses a reference whose stored index is malformed
+  (`neoipcr_malformed_withheld_index`) rather than read its rows as not
+  withheld.
 * The upper bound of a gestational-age range now filters as the day count it is,
   even for an absurd week: the completed week is multiplied by seven in double,
   whose day count never overflows to the `NA` that integer arithmetic produced
