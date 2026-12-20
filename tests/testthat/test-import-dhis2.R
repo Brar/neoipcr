@@ -621,6 +621,63 @@ test_that("2.41+ tracker requests use orgUnitMode/orgUnits with comma-joined ids
   }
 })
 
+# The paging parameters of every tracker endpoint of a department-filtered
+# import, as one parsed query per endpoint (first recorded request of each).
+# Paging rides the shared tracker request builder, but each endpoint is read
+# off its own URL because the lines parse these parameters with different
+# classes of request object.
+tracker_paging_queries_for <- function(version) {
+  m <- new_dhis2_mock(dept_filter_fixtures(version))
+  httr2::local_mocked_responses(m$mock, env = rlang::caller_env())
+  import_dhis2(
+    test_conn(),
+    import_test_opts(department_filter = c("DEPT_01", "DEPT_02")))
+  endpoints <- c("trackedEntities", "enrollments", "events")
+  names(endpoints) <- endpoints
+  lapply(endpoints, function(endpoint) {
+    url <- Find(
+      function(u) grepl(paste0("/tracker/", endpoint), u, fixed = TRUE),
+      m$urls())
+    if (is.null(url))
+      fail(sprintf("No %s request was recorded for DHIS2 %s.", endpoint, version))
+    httr2::url_parse(url)$query
+  })
+}
+
+test_that("2.40 tracker requests skip paging with skipPaging", {
+  # This pins the 2.40 side of `dhis2_paging_query()`'s boundary: the new
+  # helper must keep the one parameter the 2.40 tracker endpoints parse
+  # (PagingAndSortingCriteriaAdapter at 2.40.12), where `paging` is
+  # meaningless; the absent second parameter pins the request to the form
+  # the line understands. The request shape itself is kept behaviour,
+  # which read whole on 2.40 already.
+  q <- tracker_paging_queries_for("2.40.12.0")
+  for (endpoint in names(q)) {
+    expect_equal(q[[endpoint]]$skipPaging, "true", info = endpoint)
+    expect_false("paging" %in% names(q[[endpoint]]), info = endpoint)
+  }
+})
+
+test_that("2.41+ tracker requests skip paging with paging=false", {
+  # From 2.42 on the tracker requests do not know `skipPaging` at all and
+  # ignore it silently (no skipPaging in any 2.42.7 or 2.43.3 tracker-export
+  # request class), while the servers now paginate by default
+  # (`paging = true` in EnrollmentRequestParams at 2.42.7): an import that
+  # keeps sending `skipPaging=true` reads the first page as the whole
+  # result. 2.41 parses both parameters and refuses them when they carry
+  # equal values (RequestParamsValidator at 2.41.11); alone, either one
+  # reads whole there, and `paging=false` is sent from 2.41 on because its
+  # classes honour `paging` too (PageRequestParams.isPaged at 2.41.11).
+  for (v in c("2.41.0", "2.41.9.0", "2.42.5.1", "2.43.0.1")) {
+    q <- without_unsupported_warning(tracker_paging_queries_for(v))
+    for (endpoint in names(q)) {
+      expect_equal(q[[endpoint]]$paging, "false", info = paste(v, endpoint))
+      expect_false("skipPaging" %in% names(q[[endpoint]]),
+                   info = paste(v, endpoint))
+    }
+  }
+})
+
 test_that("import_dhis2 warns when the DHIS2 server line is unsupported", {
   # A line above the declared range still reads (>= 2.41 dialect), but neoipcr
   # flags that it is unverified rather than failing.

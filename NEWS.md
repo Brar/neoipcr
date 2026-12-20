@@ -764,6 +764,13 @@ section above it for the next changes.
   The stay whose days are blank still stands in the numerators the day rates divide, so those rates
   read high for a department that mixes known and blank stays: while any stay stands blank, these
   figures are high wherever the day totals run through them.
+* `import_dhis2()` now asks the tracker endpoints to page nothing back in the form each DHIS2 line
+  parses. One `skipPaging=true` on every request read whole on 2.40, where it is the only paging
+  parameter, and silently returned the first page alone on 2.42 and later, where the tracker requests
+  parse only `paging` and that defaults to true: such an import took the first 50 records for the
+  whole result. The import now sends `paging=false` from 2.41 on and keeps `skipPaging=true` on
+  2.40, which parses nothing else; 2.41 parses both parameters and refuses the pair when the two
+  values are equal, so `paging=false` goes alone.
 
 # neoipcr 0.0.0.9008
 
