@@ -40,8 +40,12 @@ validation_rule_49 <- function(x, exceptions)
     return(.rule_skipped(
       49L, "the infection rank on the events, the items that decide which infectious-agent slots count on the sepsis, NEC, pneumonia, and SSI forms, and the findings' secondary-BSI flag and infectious agent"))
 
+  # Read without the `NA` keys: a counted finding recorded under no event key
+  # confirms no infection, so a keyless event stands unconfirmed like a
+  # keyless exception exempts nothing (`read_validation_exceptions()`).
   confirmed_events <- .counted_infectious_agent_findings(x) |>
     dplyr::distinct(.data$event_key) |>
+    dplyr::filter(!is.na(.data$event_key)) |>
     dplyr::pull("event_key")
 
   # Read without the `NA` keys, which exempt nothing, so the walk never marks

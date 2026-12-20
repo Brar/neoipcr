@@ -23,7 +23,9 @@ section above it for the next changes.
   `read_validation_exceptions()`, and the rules now behave as
   `validation_exception_usage()` has always reported for such a record:
   unmatched, exempting nothing. A dataset built by hand or by a downstream
-  tool is where an `NA` key stands: an import's keys resolve throughout.
+  tool is where an `NA` key stands: an imported dataset's own record keys are
+  row numbers and never `NA`, while an import's exception records can still
+  fail to resolve.
 * `calculate_reference_data()` gains the `edition` argument: a named list of
   the four range options (`birth_weight_from`, `birth_weight_to`,
   `gestational_age_from`, `gestational_age_to`), each a whole number within

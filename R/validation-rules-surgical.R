@@ -343,18 +343,22 @@ validation_rule_69 <- function(x, exceptions)
 # first of its codes, in the order the core listed them.
 .attribution_finding <- function(a, named_keys_col, rule_id, exceptions, x) {
   named <- .attribution_procedure_names(x)
-  contexts <- a |>
-    dplyr::select("event_key",
+  findings <- a |>
+    dplyr::anti_join(.rule_exceptions(exceptions, rule_id),
+                     dplyr::join_by("event_key"), na_matches = "never") |>
+    dplyr::mutate(.finding_row = dplyr::row_number())
+  # The context travels by the finding's row, never by `event_key`: a stay
+  # recorded under no key cannot be identified by one, and joining on it
+  # would let every such stay name the procedures of all of them.
+  contexts <- findings |>
+    dplyr::select(".finding_row",
                   procedure_key = dplyr::all_of(named_keys_col)) |>
     tidyr::unchop(dplyr::all_of("procedure_key")) |>
     dplyr::left_join(named, by = c("procedure_key" = "event_key")) |>
-    dplyr::select("event_key", "procedure_description", "procedure_code") |>
+    dplyr::select(".finding_row", "procedure_description", "procedure_code") |>
     tidyr::nest(context = c("procedure_description", "procedure_code"))
-  a |>
-    dplyr::anti_join(.rule_exceptions(exceptions, rule_id),
-                     dplyr::join_by("event_key"), na_matches = "never") |>
-    dplyr::select("patient_key", "enrollment_key", "event_key") |>
-    dplyr::inner_join(contexts, dplyr::join_by("event_key")) |>
+  findings |>
+    dplyr::inner_join(contexts, dplyr::join_by(".finding_row")) |>
     dplyr::mutate(
       rule_id        = rule_id,
       patient_key    = .data$patient_key,
