@@ -44,7 +44,10 @@ validation_rule_49 <- function(x, exceptions)
     dplyr::distinct(.data$event_key) |>
     dplyr::pull("event_key")
 
+  # Read without the `NA` keys, which exempt nothing, so the walk never marks
+  # an `NA`-keyed event accepted (see `read_validation_exceptions()`).
   excepted_events <- .rule_exceptions(exceptions, 49L) |>
+    dplyr::filter(!is.na(.data$event_key)) |>
     dplyr::pull("event_key")
 
   non_cancelled <- .non_cancelled_enrolment_keys(x)
@@ -69,7 +72,7 @@ validation_rule_49 <- function(x, exceptions)
     dplyr::filter(.data$days_between < .infection_min_interval_days) |>
     dplyr::anti_join(
       .rule_exceptions(exceptions, 49L),
-      dplyr::join_by("event_key")) |>
+      dplyr::join_by("event_key"), na_matches = "never") |>
     tidyr::nest(context = c("occurredAt", "occurredAt_previous", "days_between")) |>
     dplyr::mutate(
       rule_id        = 49L,
@@ -161,7 +164,7 @@ validation_rule_50 <- function(x, exceptions)
     dplyr::filter(is.na(.data$device_days) | .data$device_days == 0L) |>
     dplyr::anti_join(
       .rule_exceptions(exceptions, 50L),
-      dplyr::join_by("event_key")) |>
+      dplyr::join_by("event_key"), na_matches = "never") |>
     tidyr::nest(context = c("device", "device_days")) |>
     dplyr::mutate(
       rule_id        = 50L,
@@ -220,7 +223,7 @@ validation_rule_55 <- function(x, exceptions)
       (!.data$yes & .data$organisms > 0L & .data$event_type_key != "ssi")) |>
     dplyr::anti_join(
       .rule_exceptions(exceptions, 55L),
-      dplyr::join_by("event_key")) |>
+      dplyr::join_by("event_key"), na_matches = "never") |>
     tidyr::nest(context = c("sec_bsi", "organisms")) |>
     dplyr::mutate(
       rule_id        = 55L,

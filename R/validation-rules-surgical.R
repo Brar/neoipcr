@@ -27,7 +27,7 @@ validation_rule_19 <- function(x, exceptions)
     dplyr::filter(!.data$held_by_form) |>
     dplyr::anti_join(
       .rule_exceptions(exceptions, 19L),
-      dplyr::join_by("event_key")) |>
+      dplyr::join_by("event_key"), na_matches = "never") |>
     tidyr::nest(context = "infection_type") |>
     dplyr::mutate(
       rule_id        = 19L,
@@ -62,7 +62,7 @@ validation_rule_19 <- function(x, exceptions)
                   !is_valid_ichi_code(.data$procedure_code)) |>
     dplyr::anti_join(
       .rule_exceptions(exceptions, id),
-      dplyr::join_by("event_key")) |>
+      dplyr::join_by("event_key"), na_matches = "never") |>
     tidyr::nest(context = c("procedure_description", "procedure_code")) |>
     dplyr::mutate(
       rule_id        = id,
@@ -144,7 +144,8 @@ validation_rule_66 <- function(x, exceptions)
   }, character(1))
   df |>
     dplyr::filter(!is.na(.data$found)) |>
-    dplyr::anti_join(.rule_exceptions(exceptions, 66L), dplyr::join_by("event_key")) |>
+    dplyr::anti_join(.rule_exceptions(exceptions, 66L),
+                     dplyr::join_by("event_key"), na_matches = "never") |>
     dplyr::rename(procedure_code = "found") |>
     tidyr::nest(context = c("wound_class", "procedure_code")) |>
     dplyr::mutate(
@@ -194,7 +195,8 @@ validation_rule_67 <- function(x, exceptions)
                      character(1))
   df |>
     dplyr::filter(!is.na(.data$found)) |>
-    dplyr::anti_join(.rule_exceptions(exceptions, 67L), dplyr::join_by("event_key")) |>
+    dplyr::anti_join(.rule_exceptions(exceptions, 67L),
+                     dplyr::join_by("event_key"), na_matches = "never") |>
     dplyr::rename(procedure_code = "found") |>
     tidyr::nest(context = "procedure_code") |>
     dplyr::mutate(
@@ -243,7 +245,8 @@ validation_rule_68 <- function(x, exceptions)
                      character(1))
   df |>
     dplyr::filter(!is.na(.data$found)) |>
-    dplyr::anti_join(.rule_exceptions(exceptions, 68L), dplyr::join_by("event_key")) |>
+    dplyr::anti_join(.rule_exceptions(exceptions, 68L),
+                     dplyr::join_by("event_key"), na_matches = "never") |>
     dplyr::rename(procedure_code = "found") |>
     tidyr::nest(context = "procedure_code") |>
     dplyr::mutate(
@@ -299,7 +302,8 @@ validation_rule_69 <- function(x, exceptions)
   }, character(1))
   df |>
     dplyr::filter(!is.na(.data$found)) |>
-    dplyr::anti_join(.rule_exceptions(exceptions, 69L), dplyr::join_by("event_key")) |>
+    dplyr::anti_join(.rule_exceptions(exceptions, 69L),
+                     dplyr::join_by("event_key"), na_matches = "never") |>
     dplyr::rename(procedure_code = "found") |>
     tidyr::nest(context = c("procedure_description", "procedure_code")) |>
     dplyr::mutate(
@@ -348,7 +352,7 @@ validation_rule_69 <- function(x, exceptions)
     tidyr::nest(context = c("procedure_description", "procedure_code"))
   a |>
     dplyr::anti_join(.rule_exceptions(exceptions, rule_id),
-                     dplyr::join_by("event_key")) |>
+                     dplyr::join_by("event_key"), na_matches = "never") |>
     dplyr::select("patient_key", "enrollment_key", "event_key") |>
     dplyr::inner_join(contexts, dplyr::join_by("event_key")) |>
     dplyr::mutate(
