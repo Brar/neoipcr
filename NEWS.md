@@ -235,14 +235,6 @@ section above it for the next changes.
   named list of the range options those names stand for, so a per-class report is asked
   for by name; `NULL`, the default, reports the whole import, an unrecognized name is
   refused naming the four, and a malformed edition is refused whatever its bounds.
-* `dhis2_dataset_options()` now refuses range options it cannot bound with, so that the
-  option route into a class or range report takes the bounds the `edition` argument of
-  `calculate_reference_data()` takes: each of the four range options must be `NULL` or a
-  whole number — a numeric one or a string naming one — standing at 0 or above and
-  within the whole numbers R reads, a `from` must never stand above its `to`, and equal
-  bounds stand to bound one gram or one completed week. A character `NA`, a string
-  naming no number, and a string that truncates, such as `1000.7`, are refused by name,
-  and the refusals carry the class `neoipcr_invalid_range_options`.
 * `calculate_department_data()` now refuses an import whose patient table lacks
   `birth_weight` or `total_gestation_days`, as `calculate_reference_data()` does; both
   calculations read the two columns on every run, and the refusal of class
