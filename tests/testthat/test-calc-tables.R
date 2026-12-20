@@ -2688,37 +2688,53 @@ tested_quartile_cols <- c(
   "tested_q3_ci_lower", "tested_q3_ci_upper",
   "tested_quartile_departments")
 
-test_that("the reference per-type table gives each share the departments' quartiles over its own denominator", {
-  # Each department has `size` pneumonias: `tested[d]` of department d are
-  # tested, `positive[d]` of these positive with an infectious agent in an own
-  # slot, and every pneumonia is followed up for a secondary BSI and answered
-  # No. The departments take the keys 1, 2, 4, 5, and so on: department 3 has
-  # no infections and enters no quartiles.
-  departments <- function(tested, positive, size = 20L) {
-    size <- rep_len(size, length(tested))
-    forms <- dplyr::bind_rows(lapply(seq_along(tested), \(d) tibble::tibble(
-      department_key              = d + (d >= 3L),
-      microbiological_test_result = rep(
-        c("1", "0", "-1"),
-        c(positive[d], tested[d] - positive[d], size[d] - tested[d])),
-      sec_bsi                     = "0")))
-    make_infection_calc_test_ds(
-      forms    = dplyr::mutate(forms, event_type_key = "hap"),
-      findings = tibble::tibble(
-        form          = which(forms$microbiological_test_result == "1"),
-        secondary_bsi = FALSE,
-        pathogen_key  = 1L))
-  }
-  quartiles <- function(row, prefix = "")
-    unlist(row[paste0(prefix, c("q1", "q2", "q3"))], use.names = FALSE)
-  intervals <- function(row, prefix = "")
-    unlist(row[paste0(prefix, c("q1_ci_lower", "q1_ci_upper", "q2_ci_lower",
-                                "q2_ci_upper", "q3_ci_lower", "q3_ci_upper"))],
-           use.names = FALSE)
-  binomial_intervals <- function(events, denominators)
-    unlist(bootstrap_quantile_ci(events, denominators, type = "binomial",
-                                 multiplier = 100), use.names = FALSE)
+# Each department has `size` pneumonias: `tested[d]` of department d are
+# tested, `positive[d]` of these positive with an infectious agent in an own
+# slot, and every pneumonia is followed up for a secondary BSI and answered
+# No. `keys` gives the departments' keys; its default numbers them 1, 2, 4,
+# 5, and so on, and a variant enumerates its departments in another order by
+# passing keys.
+hap_departments <- function(tested, positive, size = 20L,
+                        keys = seq_along(tested) + (seq_along(tested) >= 3L)) {
+  size <- rep_len(size, length(tested))
+  forms <- dplyr::bind_rows(lapply(seq_along(tested), \(d) tibble::tibble(
+    department_key              = keys[[d]],
+    microbiological_test_result = rep(
+      c("1", "0", "-1"),
+      c(positive[d], tested[d] - positive[d], size[d] - tested[d])),
+    sec_bsi                     = "0")))
+  make_infection_calc_test_ds(
+    forms    = dplyr::mutate(forms, event_type_key = "hap"),
+    findings = tibble::tibble(
+      form          = which(forms$microbiological_test_result == "1"),
+      secondary_bsi = FALSE,
+      pathogen_key  = 1L))
+}
+quartiles <- function(row, prefix = "")
+  unlist(row[paste0(prefix, c("q1", "q2", "q3"))], use.names = FALSE)
+intervals <- function(row, prefix = "")
+  unlist(row[paste0(prefix, c("q1_ci_lower", "q1_ci_upper", "q2_ci_lower",
+                              "q2_ci_upper", "q3_ci_lower", "q3_ci_upper"))],
+         use.names = FALSE)
+binomial_intervals <- function(events, denominators)
+  unlist(bootstrap_quantile_ci(events, denominators, type = "binomial",
+                               multiplier = 100), use.names = FALSE)
 
+# The positions of `department_keys` in the order the builder feeds its
+# department rows to the quartile bootstrap: `.infectious_agent_rate_columns()`
+# summarizes the counts per department and `dplyr::arrange()`s ascending over
+# the integer `department_key` before handing the events and denominators to
+# `.department_quartiles()`. `bootstrap_quantile_ci()` pairs its seeded
+# per-replicate draws with the departments by position, so its realized limits
+# depend on that order and a recomputation must be fed in it. The permutation
+# covers every key given, so it is the feed order only where all those
+# departments enter the quartiles; a test using it pins the entering count.
+builder_row_order <- function(department_keys) {
+  (data.frame(pos = seq_along(department_keys), key = department_keys) |>
+     dplyr::arrange(key))$pos
+}
+
+test_that("the reference per-type table gives each share the departments' quartiles over its own denominator", {
   # Departments 1-5 have 20 pneumonias each and test 25, 50, 75, 100, and
   # 100% of them, and find an infectious agent in 40, 0, 60, 25, and 100% of
   # the tested, department 2 entering the positive share's quartiles at 0.
@@ -2729,7 +2745,7 @@ test_that("the reference per-type table gives each share the departments' quarti
   # median of 20 pneumonias and of 15 tested ones.
   tested   <- c(5L, 10L, 15L, 20L, 20L, 4L)
   positive <- c(2L, 0L, 9L, 5L, 20L, 4L)
-  ds <- departments(tested, positive, size = c(rep(20L, 5), 4L))
+  ds <- hap_departments(tested, positive, size = c(rep(20L, 5), 4L))
   r <- get_infectious_agent_detection_rate_per_inf_type_table(
     ds, use_cache = TRUE)
   expect_equal(
@@ -2765,7 +2781,7 @@ test_that("the reference per-type table gives each share the departments' quarti
   # their number given all the same.
   hap <- (\(r) r[r$inf == "hap", ])(
     get_infectious_agent_detection_rate_per_inf_type_table(
-      departments(c(5L, 10L, 15L, 20L, 0L), c(2L, 0L, 9L, 5L, 0L)),
+      hap_departments(c(5L, 10L, 15L, 20L, 0L), c(2L, 0L, 9L, 5L, 0L)),
       use_cache = FALSE))
   expect_equal(quartiles(hap, "tested_"), c(25, 50, 75))
   expect_equal(hap$tested_quartile_departments, 5L)
@@ -2778,7 +2794,7 @@ test_that("the reference per-type table gives each share the departments' quarti
   # exceed them, though all 5 enter.
   hap <- (\(r) r[r$inf == "hap", ])(
     get_infectious_agent_detection_rate_per_inf_type_table(
-      departments(rep(8L, 5), rep(1L, 5), size = 8L), use_cache = FALSE))
+      hap_departments(rep(8L, 5), rep(1L, 5), size = 8L), use_cache = FALSE))
   expect_equal(quartiles(hap, "tested_"), c(100, 100, 100))
   expect_true(all(is.na(c(quartiles(hap), intervals(hap)))))
   expect_equal(hap$quartile_departments, 5L)
@@ -2786,7 +2802,7 @@ test_that("the reference per-type table gives each share the departments' quarti
   # 4 departments are too few for either share's quartiles.
   hap <- (\(r) r[r$inf == "hap", ])(
     get_infectious_agent_detection_rate_per_inf_type_table(
-      departments(tested[1:4], positive[1:4]), use_cache = FALSE))
+      hap_departments(tested[1:4], positive[1:4]), use_cache = FALSE))
   expect_true(all(is.na(c(quartiles(hap), intervals(hap)))))
   expect_true(all(is.na(unlist(hap[tested_quartile_cols[1:9]]))))
   expect_equal(c(hap$quartile_departments, hap$tested_quartile_departments),
@@ -2816,6 +2832,45 @@ test_that("the reference per-type table gives each share the departments' quarti
   expect_true(all(is.na(unlist(bsi[c("tested_pooled", "tested_ci_lower",
                                      "tested_ci_upper",
                                      tested_quartile_cols)]))))
+})
+
+test_that("the per-type table's share quartiles stand on the departments in the builder's key order", {
+  # Six departments with 20 pneumonias each, all tested, finding an
+  # infectious agent in 9, 0, 18, 1, 4, and 14 of them — shares of 45, 0,
+  # 90, 5, 20, and 70% — enumerated under the keys 4, 10, 1, 11, 3, and 2.
+  # All six enter the positive share's quartiles, at 8.75, 32.5, and 63.75.
+  # These shares stand far enough apart that the seeded bootstrap's interval
+  # limits respond to the feed order in all three quartile intervals, and
+  # the key order is no order of the events or the shares — not ascending,
+  # not descending, not the enumeration's — so an arrangement feeding the
+  # departments in another order pairs the seeded draws differently.
+  tested   <- rep(20L, 6L)
+  positive <- c(9L, 0L, 18L, 1L, 4L, 14L)
+  keys     <- c(4L, 10L, 1L, 11L, 3L, 2L)
+  hap <- (\(r) r[r$inf == "hap", ])(
+    get_infectious_agent_detection_rate_per_inf_type_table(
+      hap_departments(tested, positive, keys = keys), use_cache = FALSE))
+  expect_identical(hap$quartile_departments, 6L)
+  expect_equal(quartiles(hap), c(8.75, 32.5, 63.75))
+  # The premise this pin rests on: these keys sort out of their enumeration
+  # order, so the builder's feed is an order the fixture itself does not
+  # present.
+  pos <- builder_row_order(keys)
+  expect_false(identical(pos, seq_along(keys)))
+  expect_equal(intervals(hap), binomial_intervals(positive[pos], tested[pos]))
+  # Three orders a dropped or wrong arrangement would feed instead, each
+  # realizing other limits: 1 the fixture's enumeration, 2 an arrangement
+  # by descending events, and 3 the same keys sorted as character.
+  expect_false(isTRUE(all.equal(intervals(hap),
+                               binomial_intervals(positive, tested))))
+  pos_desc <- order(positive, decreasing = TRUE)
+  expect_false(isTRUE(all.equal(intervals(hap),
+                               binomial_intervals(positive[pos_desc],
+                                                  tested[pos_desc]))))
+  pos_char <- order(as.character(keys))
+  expect_false(isTRUE(all.equal(intervals(hap),
+                               binomial_intervals(positive[pos_char],
+                                                  tested[pos_char]))))
 })
 
 # --- Infectious agents detected: golden tests --------------------------------
