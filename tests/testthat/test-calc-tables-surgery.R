@@ -554,12 +554,34 @@ test_that("the surgery tables survive empty data", {
 test_that("both editions of the surgery table read a pseudonymized dataset", {
   # The surgery table needs no `pathogen_key`: like the other tables of the
   # pseudonymized tier, it computes over the materialized hierarchy keys of
-  # the form-data tables its measures read.
+  # the form-data tables its measures read. Its entry check asks every tier it
+  # reads from the pseudonymized tier up, so all four stand at "pseudo" here.
   ds <- make_surgery_ds(c(4L, 4L), c(1L, 2L), c(2L, 3L))
-  ds$metadata$dataset_options$include_event <- "pseudo"
+  for (opt in c("include_patient", "include_enrollment",
+                "include_event", "include_department"))
+    ds$metadata$dataset_options[[opt]] <- "pseudo"
   tab <- expect_no_error(get_surgery_rate_table(ds, use_cache = FALSE))
   expect_equal(tab$n_patients_operated[tab$pro_cat == "overall"], 3L)
   expect_no_error(get_ref_surgery_rate_table(ds, use_cache = FALSE))
+})
+
+test_that("both editions of the surgery table refuse an import below a tier they read", {
+  # get_surgery_rate_table() and get_ref_surgery_rate_table() read patients,
+  # events, the enrolments' department linkage, and departments. Given an import
+  # that leaves one of them at "no", they refuse at the entry with the classed
+  # refusal naming the option, as their siblings do, instead of failing deep in
+  # the denominator join. The fixture's tibbles are full, so only the
+  # precondition refuses the dataset.
+  for (fn in list(get_surgery_rate_table, get_ref_surgery_rate_table)) {
+    for (opt in c("include_patient", "include_enrollment",
+                  "include_event", "include_department")) {
+      ds <- make_calc_test_ds()
+      ds$metadata$dataset_options[[opt]] <- "no"
+      cnd <- expect_error(fn(ds, use_cache = FALSE),
+                          class = "neoipcr_unmet_import_options")
+      expect_match(conditionMessage(cnd), opt, fixed = TRUE)
+    }
+  }
 })
 
 test_that("pretty_names renames the reference surgery table's twelve measured columns", {

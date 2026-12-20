@@ -1782,7 +1782,12 @@ get_antibiotic_utilization_table <- function(
 #' operated on below eight, and the fallback alone where no effect can be
 #' estimated; no lower limit of the ratio prints below one operation.
 #'
-#' @param x A `neoipcr_ds` dataset.
+#' @param x A `neoipcr_ds` imported with `include_patient`,
+#'  `include_enrollment`, `include_event`, and `include_department` none `"no"`:
+#'  the patients it counts, the events that carry its procedures, the stay's
+#'  department and the departments the rows group on are what its measures read,
+#'  and an import below the pseudonymized tier of any of these is refused at the
+#'  entry with `neoipcr_unmet_import_options` naming the option.
 #' @param use_cache Use the per-dataset cache to short-circuit recomputation.
 #'
 #' @returns A tibble with the columns `pro_cat`, `n_patients`,
@@ -1793,14 +1798,26 @@ get_antibiotic_utilization_table <- function(
 get_surgery_rate_table <- function(x, use_cache = TRUE) {
   check_neoipcr_ds(x)
 
+  # The tiers the calculation reads (the patients it counts, the events that
+  # carry its procedures, the enrolments' department linkage, and the
+  # departments) are asked at the entry, ahead of the cache, as the options
+  # check in check_ds_and_try_get_table() is: an import below one of them
+  # cannot answer for the surgery data.
+  assert_options_for(x, required = list(
+    include_patient    = c("pseudo", "full"),
+    include_enrollment = c("pseudo", "full"),
+    include_event      = c("pseudo", "full"),
+    include_department = c("pseudo", "full")
+  ), fn_name = "get_surgery_rate_table")
+
   cache_key <- paste0("surgery_rate_table.v", .surgical_definitions_version())
   if(use_cache && !is.null(r <- get_cached(x, cache_key)))
     return(r)
 
-  # Behind the cache lookup, as the refusal in
-  # check_ds_and_try_get_table() is: the refusal guards
-  # recomputation, not a stored result, so a table already computed
-  # for the dataset is served even when its events lack the pair.
+  # Behind the cache lookup, as the hierarchy refusal in
+  # check_ds_and_try_get_table() is: it guards recomputation, not a stored
+  # result, so a table already computed for the dataset is served even when
+  # its events lack the pair.
   assert_hierarchy_pair(x, fn_name = "get_surgery_rate_table")
 
   .surgery_rate_measures(x, reference = FALSE, use_cache = use_cache) |>
@@ -1828,8 +1845,12 @@ get_surgery_rate_table <- function(x, use_cache = TRUE) {
 #' quartiles' intervals are the order-statistic ones (§13.1.4 item 1), and
 #' no lower limit of the operations quartiles prints below one operation.
 #'
-#' @param ref The reference data set which can be either a neoipcr_ref_ds or a
-#'  neoipcr_ds object
+#' @param ref The reference data set, either a `neoipcr_ref_ds` or a
+#'  `neoipcr_ds` object. A `neoipcr_ds` is read as [get_surgery_rate_table()]
+#'  reads it: imported with `include_patient`, `include_enrollment`,
+#'  `include_event`, and `include_department` none `"no"`, and an import below
+#'  the pseudonymized tier of any of these is refused at the entry with
+#'  `neoipcr_unmet_import_options` naming the option.
 #' @param use_cache Use the cache. Ignored if ref is a neoipcr_ref_ds object
 #'
 #' @returns A table containing the reference's surgery measures and, per
@@ -1848,11 +1869,23 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
   if(is_neoipcr_ref_ds(ref))
     return(ref$surgery_rate_table)
 
+  # Ahead of the cache, as the options check in check_ds_and_try_get_table()
+  # is: an import below one of the tiers this calculation reads cannot answer
+  # for the surgery data.
+  assert_options_for(ref, required = list(
+    include_patient    = c("pseudo", "full"),
+    include_enrollment = c("pseudo", "full"),
+    include_event      = c("pseudo", "full"),
+    include_department = c("pseudo", "full")
+  ), fn_name = "get_ref_surgery_rate_table")
+
   cache_key <- paste0("ref_surgery_rate_table.v",
                       .surgical_definitions_version())
   if(use_cache && !is.null(r <- get_cached(ref, cache_key)))
     return(r)
 
+  # Behind the cache lookup, as the hierarchy refusal is in
+  # get_surgery_rate_table(): it guards recomputation only.
   assert_hierarchy_pair(ref, fn_name = "get_ref_surgery_rate_table")
 
   r <- .surgery_rate_measures(ref, reference = TRUE, use_cache = use_cache)

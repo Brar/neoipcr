@@ -181,3 +181,35 @@ test_that("a range option refuses a negative bound and refuses an inverted pair"
     class = "neoipcr_invalid_range_options")
   expect_equal(warns, character())
 })
+
+test_that("dhis2_dataset_options() refuses include_deleted below the full tier on a kept entity", {
+  # include_deleted asks the import for deleted records, whose `deleted` flag
+  # the schema carries only at the full tier; an entity kept at the
+  # pseudonymized tier would import its deleted records with no column to tell
+  # them from live ones, so the combination is refused where it is asked for,
+  # naming the entity and its tier.
+  for (entity in c("include_patient", "include_enrollment", "include_event")) {
+    args <- list(include_deleted = TRUE)
+    args[[entity]] <- "pseudo"
+    cnd <- expect_error(
+      do.call(dhis2_dataset_options, args),
+      class = "neoipcr_unmet_import_options")
+    expect_match(conditionMessage(cnd), entity, fixed = TRUE)
+  }
+})
+
+test_that("dhis2_dataset_options() keeps include_deleted at the full tier, at no, and by default", {
+  # The full tier carries the deleted flag, an entity left at "no" holds no
+  # records, and the default tiers are "no" — none is a reason to refuse.
+  expect_no_error(dhis2_dataset_options(
+    include_deleted = TRUE, include_patient = "full",
+    include_enrollment = "full", include_event = "full"))
+  expect_no_error(dhis2_dataset_options(
+    include_deleted = TRUE, include_patient = "no",
+    include_enrollment = "no", include_event = "no"))
+  expect_no_error(dhis2_dataset_options(include_deleted = TRUE))
+  # A pseudonymized entity that does not ask for deleted records is unaffected.
+  expect_no_error(dhis2_dataset_options(
+    include_patient = "pseudo", include_enrollment = "pseudo",
+    include_event = "pseudo"))
+})

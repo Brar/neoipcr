@@ -7,8 +7,12 @@
 get_ref_surgery_rate_table(ref, use_cache = TRUE)
 }
 \arguments{
-\item{ref}{The reference data set which can be either a neoipcr_ref_ds or a
-neoipcr_ds object}
+\item{ref}{The reference data set, either a \code{neoipcr_ref_ds} or a
+\code{neoipcr_ds} object. A \code{neoipcr_ds} is read as \code{\link[=get_surgery_rate_table]{get_surgery_rate_table()}}
+reads it: imported with \code{include_patient}, \code{include_enrollment},
+\code{include_event}, and \code{include_department} none \code{"no"}, and an import below
+the pseudonymized tier of any of these is refused at the entry with
+\code{neoipcr_unmet_import_options} naming the option.}
 
 \item{use_cache}{Use the cache. Ignored if ref is a neoipcr_ref_ds object}
 }

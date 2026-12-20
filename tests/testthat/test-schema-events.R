@@ -267,9 +267,16 @@ test_that("events_cols: deleted gated by include_deleted × full", {
   s_on <- neoipcr:::compile_schema(
     neoipcr:::events_cols,
     dhis2_dataset_options(include_event = "full", include_deleted = TRUE))
-  s_pseudo <- neoipcr:::compile_schema(
-    neoipcr:::events_cols,
-    dhis2_dataset_options(include_event = "pseudo", include_deleted = TRUE))
+  # `dhis2_dataset_options()` refuses a pseudonymized entity combined with
+  # `include_deleted`. These options stand for one a dataset persisted before
+  # that refusal. NEOIPC-PERMANENT(dataset-format): see the refusal in
+  # `dhis2_dataset_options()`; a dataset an import wrote outlives it, and its
+  # options still read this way. The schema leaves the `deleted` column off
+  # below the full tier.
+  pseudo_opts <- dhis2_dataset_options(
+    include_event = "full", include_deleted = TRUE)
+  pseudo_opts$include_event <- "pseudo"
+  s_pseudo <- neoipcr:::compile_schema(neoipcr:::events_cols, pseudo_opts)
   expect_false("deleted" %in% names(s_off))
   expect_true ("deleted" %in% names(s_on))
   expect_false("deleted" %in% names(s_pseudo))
