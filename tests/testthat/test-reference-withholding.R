@@ -156,6 +156,36 @@ test_that("the record survives the metadata's serialization", {
   expect_null(parsed_plain$effective_analysis_period_is_whole_range_import)
 })
 
+test_that("a trimmed reference dataset serializes its unprinted tables as null and stores no infection counts", {
+  # Readers bind the `write_json()` output, not the in-memory list: a table
+  # the report leaves out stands in the JSON as the `NULL` the dataset stores
+  # (§13.11.2), which the benchmark reads as a table the reference lacks. The
+  # infections table is stored not even as `NULL`, so the JSON holds no key
+  # for it at all; the case-mix figures the report prints must stand.
+  raw <- make_calc_test_ds()
+  x <- neoipcr:::filter_dataset(raw, raw$metadata$dataset_options)
+  trimmed <- calculate_reference_data(
+    x, edition = list(birth_weight_from = 1000, birth_weight_to = 1200),
+    use_cache = FALSE)
+  unprinted <- c(
+    "antibiotic_utilization_table", "surgery_rate_table", "ssi_rate_table",
+    "infectious_agent_detection_rate_per_agent_table",
+    "infectious_agent_detection_rate_per_agent_ontology_table",
+    "abr_infection_rate_table", "abr_infection_rate_ontology_table",
+    "infectious_agent_resistance_rate_table",
+    "infectious_agent_resistance_rate_ontology_table",
+    "secondary_bsi_rate_table",
+    "infectious_agent_detection_rate_per_inf_type_table",
+    "resistance_test_rate_table")
+  parsed <- jsonlite::fromJSON(as.character(write_json(trimmed)),
+                               simplifyVector = FALSE)
+  null_slots <- names(parsed)[vapply(parsed, is.null, logical(1))]
+  expect_setequal(null_slots, unprinted)
+  expect_false("n_infections" %in% names(parsed))
+  expect_true(all(c("birth_weight_figure", "gestational_age_figure") %in%
+                    names(parsed)))
+})
+
 test_that("the unknown-code warning runs on the narrowed import", {
   # A class or range edition answers for its part, so its warning names only
   # codes the part holds: this unknown code hangs off the findings of the
@@ -816,9 +846,8 @@ test_that("a dataset with a range stores no infection counts", {
 
   via_edition <- calculate_reference_data(x, edition = class_bounds, use_cache = FALSE)
   expect_null(via_edition$n_infections)
-  # A named `NULL` slot is still a slot: it stays among the names, gets
-  # stamped into `metadata$rate_definitions` as a carried table, and travels
-  # with the dataset's JSON, so a range stores no slot at all.
+  # A named `NULL` slot is still a slot: it stays among the names. A range
+  # therefore stores no slot at all, and its stamp row leaves with it.
   expect_false("n_infections" %in% names(via_edition))
   expect_false("n_infections" %in% via_edition$metadata$rate_definitions$table)
 
@@ -903,6 +932,56 @@ test_that("an edition run over a warm cache reads the part, not the whole range"
   expect_identical(whole$n_patients$total, 3L)
   expect_identical(part$n_patient_days$total, 16L)
   expect_gt(whole$n_patient_days$total, part$n_patient_days$total)
+})
+
+test_that("the unwithheld route keeps the §13.10.4 suppressed SSI cells blank and recorded", {
+  # The unwithheld route undoes the §13.11.2 edition withholding alone. The
+  # §13.10.4 minimum-cell blanking belongs to the reference SSI rate table itself
+  # and stands in every reference dataset that stores that table, so the audit
+  # route over a
+  # dataset whose SSI cells fall below the minimum keeps those cells blank and
+  # their coordinates in the index. A whole-range run marks no §13.11.2 cell, so
+  # every entry the route records is a §13.10.4 mark and no edition slot stands
+  # among them.
+  ds <- make_ssi_min_ds(
+    code = rep("PAK.FC.AA", 5L), department = rep(1L, 5L),
+    ssi_cases = c(1L, 2L))
+  twin <- calculate_unwithheld_reference_data(ds, use_cache = FALSE)
+  # The suppressed cells stand in the index by their coordinates, six of them:
+  # the overall row beneath the minimum, its three depths, the one group with
+  # procedures, and its remainder, as the shared build records them for the
+  # published route.
+  idx <- twin$withheld[twin$withheld$table == "ssi_rate_table", ]
+  cells <- split(idx, idx$cell)
+  expect_length(cells, 6L)
+  coords <- lapply(cells, function(rows)
+    stats::setNames(rows$key_value, rows$key_column))
+  has <- function(kind, level, parent) any(vapply(coords, function(k)
+    identical(k[["row_kind"]], kind) &&
+      identical(k[["level"]], level) &&
+      identical(k[["parent_group"]], parent), logical(1)))
+  expect_true(has("overall", NA_character_, NA_character_))
+  expect_true(all(vapply(c("superficial_incisional", "deep_incisional",
+                           "organ_space"),
+                         function(depth) has("depth", depth, NA_character_),
+                         logical(1))))
+  expect_true(has("group", "abdominal_surgery", NA_character_))
+  expect_true(has("remainder", NA_character_, "abdominal_surgery"))
+  # The stored table stands blanked of those cells: every measure of a suppressed
+  # row is missing, the empty groups aside, which keep their zeros.
+  tbl <- twin$ssi_rate_table
+  suppressed <- (tbl$row_kind == "overall") |
+    (tbl$row_kind == "depth") |
+    (tbl$row_kind == "group" & as.character(tbl$level) == "abdominal_surgery") |
+    (tbl$row_kind == "remainder" &
+       as.character(tbl$parent_group) == "abdominal_surgery")
+  expect_identical(sum(suppressed), 6L)
+  expect_true(all(is.na(tbl$n_procedures[suppressed])))
+  expect_true(all(is.na(tbl$n_ssi[suppressed])))
+  expect_true(all(is.na(tbl$pooled[suppressed])))
+  # No §13.11.2 mark rides along: the whole-range route records only the SSI
+  # table, so no edition slot the published route would mark stands among them.
+  expect_setequal(unique(twin$withheld$table), "ssi_rate_table")
 })
 
 test_that("a class report marks what §13.11.2 withholds, and its unwithheld twin keeps every cell", {

@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: neoipcr 0.1.0\n"
 "Report-Msgid-Bugs-To: https://github.com/NeoIPC/neoipcr/issues\n"
-"POT-Creation-Date: 2026-12-19 16:00+0100\n"
+"POT-Creation-Date: 2026-12-20 17:48+0100\n"
 "PO-Revision-Date: 2025-05-27 16:56+0200\n"
 "Last-Translator: Brar Piening <brar.piening@charite.de>\n"
 "Language-Team: NeoIPC-Support <NeoIPC-Support@charite.de>\n"
@@ -16,202 +16,202 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-#: R/calc-api.R:144
+#: R/calc-api.R:160
 msgid ""
 "The reference calculation reads %s and %s from the patient table of every "
 "dataset it builds, which the pseudonymized tiers do not carry."
 msgstr ""
 
-#: R/calc-api.R:838
+#: R/calc-api.R:856
 msgid "No dataset to benchmark: pass at least one calculated dataset."
 msgstr ""
 
-#: R/calc-api.R:1632
+#: R/calc-api.R:1650
 msgid "The benchmark still holds a value for the withheld coordinate %s."
 msgstr ""
 
-#: R/calc-api.R:1634
+#: R/calc-api.R:1652
 msgid "The join filled a blanked withheld cell; it must stay missing."
 msgstr ""
 
-#: R/calc-api.R:1659
+#: R/calc-api.R:1677
 msgid "Procedure category"
 msgstr ""
 
-#: R/calc-api.R:1659
+#: R/calc-api.R:1677
 msgid "Patients"
 msgstr ""
 
-#: R/calc-api.R:1659
+#: R/calc-api.R:1677
 msgid "Patients operated on"
 msgstr ""
 
-#: R/calc-api.R:1660
+#: R/calc-api.R:1678
 msgid "Operations"
 msgstr ""
 
-#: R/calc-api.R:1660
+#: R/calc-api.R:1678
 msgid "Patients operated on (%)"
 msgstr ""
 
-#: R/calc-api.R:1661
+#: R/calc-api.R:1679
 msgid "Operations per patient operated on"
 msgstr ""
 
-#: R/calc-api.R:1662
+#: R/calc-api.R:1680
 msgid "Q1 patients operated on (%)"
 msgstr ""
 
-#: R/calc-api.R:1662
+#: R/calc-api.R:1680
 msgid "Q2 patients operated on (%)"
 msgstr ""
 
-#: R/calc-api.R:1663
+#: R/calc-api.R:1681
 msgid "Q3 patients operated on (%)"
 msgstr ""
 
-#: R/calc-api.R:1664
+#: R/calc-api.R:1682
 msgid "Q1 operations per patient operated on"
 msgstr ""
 
-#: R/calc-api.R:1665
+#: R/calc-api.R:1683
 msgid "Q2 operations per patient operated on"
 msgstr ""
 
-#: R/calc-api.R:1666
+#: R/calc-api.R:1684
 msgid "Q3 operations per patient operated on"
 msgstr ""
 
-#: R/calc-api.R:1747
+#: R/calc-api.R:1765
 msgid "%s is not a figure, table, or count and cannot be withheld."
 msgstr ""
 
-#: R/calc-api.R:1750
+#: R/calc-api.R:1768
 msgid "The calculated dataset has no slot %s."
 msgstr ""
 
-#: R/calc-api.R:1762
+#: R/calc-api.R:1780
 msgid "%s has no measure %s."
 msgstr ""
 
-#: R/calc-api.R:1768
+#: R/calc-api.R:1786
 msgid "A withheld coordinate of %s must name its row by key columns among %s."
 msgstr ""
 
-#: R/calc-api.R:1776
+#: R/calc-api.R:1794
 msgid "The withheld coordinate of %s names no row of that slot."
 msgstr ""
 
-#: R/calc-api.R:1782
+#: R/calc-api.R:1800
 msgid "%s has no part %s."
 msgstr ""
 
-#: R/calc-api.R:1788
+#: R/calc-api.R:1806
 msgid "A withheld coordinate of %s names its rows by key columns among %s."
 msgstr ""
 
-#: R/calc-api.R:1796
+#: R/calc-api.R:1814
 msgid "The withheld coordinate of %s names no row of that figure."
 msgstr ""
 
-#: R/calc-api.R:1802
+#: R/calc-api.R:1820
 msgid "%s has no rows to key a withheld cell by."
 msgstr ""
 
-#: R/calc-api.R:1807
+#: R/calc-api.R:1825
 msgid "%s holds a single count; it has no part %s."
 msgstr ""
 
-#: R/calc-api.R:2197 R/infectious-agents.R:43
+#: R/calc-api.R:2215 R/infectious-agents.R:43
 msgid "Not in the list: %s."
 msgstr ""
 
-#: R/calc-api.R:2198
+#: R/calc-api.R:2216
 msgid ""
 "The infectious-agent tables count such a code in their Totals only, and no "
 "resistance category applies to it."
 msgstr ""
 
-#: R/calc-api.R:2340
+#: R/calc-api.R:2358
 msgid "the unnamed dataset"
 msgstr ""
 
-#: R/calc-api.R:2343
+#: R/calc-api.R:2361
 msgid "Left empty for %s: %s."
 msgstr ""
 
-#: R/calc-api.R:2351
+#: R/calc-api.R:2369
 msgid ""
 "%s was calculated before calculated datasets carried the versions of their "
 "rate definitions; calculate it again from its raw dataset to compare it."
 msgstr ""
 
-#: R/calc-api.R:2362
+#: R/calc-api.R:2380
 msgid ""
 "Each such table keeps the rows of the datasets joined into it; a figure "
 "takes no rows from a dataset for which it is left empty, and any other such "
 "table leaves that dataset's columns empty."
 msgstr ""
 
-#: R/calc-api.R:2856
+#: R/calc-api.R:2874
 msgid "A withheld coordinate's `%s` must be one string, not nothing."
 msgstr ""
 
-#: R/calc-api.R:2858
+#: R/calc-api.R:2876
 msgid "A withheld coordinate's `%s` must be one string, not a vector."
 msgstr ""
 
-#: R/calc-api.R:2873
+#: R/calc-api.R:2891
 msgid "Every `keys` element must name its key column, or `keys` must be empty."
 msgstr ""
 
-#: R/calc-api.R:2877
+#: R/calc-api.R:2895
 msgid "Each key column may be named once in `keys`."
 msgstr ""
 
-#: R/calc-api.R:2902
+#: R/calc-api.R:2920
 msgid "A withheld key value must be character, not %s."
 msgstr ""
 
-#: R/calc-api.R:3111
+#: R/calc-api.R:3129
 msgid ""
 "The withheld index is malformed: it is not the index the package writes."
 msgstr ""
 
-#: R/calc-api.R:3113
+#: R/calc-api.R:3131
 msgid "It is not a data frame."
 msgstr ""
 
-#: R/calc-api.R:3115
+#: R/calc-api.R:3133
 msgid "It has the columns %s."
 msgstr ""
 
-#: R/calc-api.R:3117
+#: R/calc-api.R:3135
 msgid "A withheld index has %s."
 msgstr ""
 
-#: R/calc-api.R:3122
+#: R/calc-api.R:3140
 msgid ""
 "The withheld index is malformed: a marked cell has no coordinate, table, or "
 "part."
 msgstr ""
 
-#: R/calc-api.R:3123
+#: R/calc-api.R:3141
 msgid "A row is missing `cell`, `table`, or `part`."
 msgstr ""
 
-#: R/calc-api.R:3124
+#: R/calc-api.R:3142
 msgid ""
 "`withheld_mark()` records all three, so a stored index that lost one was "
 "edited or damaged after it was written."
 msgstr ""
 
-#: R/calc-api.R:3192
+#: R/calc-api.R:3210
 msgid ""
 "The calculated dataset still holds a value under the withheld coordinate %s."
 msgstr ""
 
-#: R/calc-api.R:3194
+#: R/calc-api.R:3212
 msgid ""
 "Drop the stale coordinate from the dataset's `withheld` index, or "
 "recalculate the dataset and blank the cell with `withhold_cells()`."

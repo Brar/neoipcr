@@ -91,6 +91,10 @@
 #'   `neoipcr_unmet_import_options` when the patient table lacks `birth_weight`
 #'   or `total_gestation_days`, which the reference calculation reads for every
 #'   dataset it builds.
+#'   A range bound carried by the import itself makes it a class or range edition
+#'   for §13.11.2's storing rules even when `edition` is `NULL`: the dataset then
+#'   stores none of the tables a bounded report leaves out, so `edition = NULL`
+#'   on a range-bound import yields a dataset trimmed as if it named that bound.
 #' @param use_cache Use the cache
 #'
 #' @returns A NeoIPC reference data set, its report's withheld cells marked.
@@ -100,33 +104,45 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
   .apply_reference_withholding(x, edition, ds)
 }
 
-#' Calculate a NeoIPC reference data set with no cell withheld
+#' Calculate a NeoIPC reference data set before its edition withholding
 #'
 #' This runs the same reference calculation as [calculate_reference_data()] and
-#' returns it with none of its cells withheld: every count, figure, and row
-#' carries its own figures, including those a report would withhold from a small
-#' cell. It exists for the audit of the reference report's withholding, which
-#' compares a published, withheld dataset against what the same data would have
-#' printed without the withholding. Its result holds unwithheld small-cell
-#' figures, and nothing published reads it: no report renders it, no benchmark
-#' joins it, and it is never uploaded, since a Partner Report benchmarked against
-#' it would print the very figures the edition withholds.
-#' [calculate_reference_data()] is the route to a dataset a report or a benchmark
-#' reads. It takes the same arguments as [calculate_reference_data()] and returns
-#' the same dataset before that one marks its cells.
+#' returns it before that route applies a published edition's §13.11.2 joint
+#' withholding: each count, figure, and row a published edition would mark for
+#' its part carries its own figures here. It does not undo the §13.10.4
+#' minimum-cell disclosure control, which belongs to the reference SSI rate table
+#' itself: over a dataset that stores the table, its suppressed cells stand
+#' blanked here and their coordinates stand recorded in `withheld` (see
+#' [calculate_reference_data()]). It exists for the audit of the reference
+#' report's edition withholding, which compares a published, withheld dataset
+#' against what the same data would have printed before that withholding; a
+#' blanked SSI cell stands blank on both sides of that comparison. Nothing
+#' published reads this result: no report renders it, no benchmark joins it, and
+#' it is never uploaded, since a Partner Report benchmarked against it would
+#' print the very figures the edition withholds. [calculate_reference_data()] is
+#' the route to a dataset a report or a benchmark reads. It takes the same
+#' arguments as [calculate_reference_data()] and returns the same dataset before
+#' that one marks its edition's cells.
 #'
 #' @inheritParams calculate_reference_data
-#' @returns A NeoIPC reference data set with no cell withheld.
+#' @returns A NeoIPC reference data set with its edition-withheld cells restored
+#'   and, where it stores the reference SSI rate table, its §13.10.4 cells still
+#'   blanked and recorded.
 #' @export
 calculate_unwithheld_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
-  .build_reference_data(x, edition = edition, use_cache = use_cache)
+  .build_reference_data(x, edition = edition, use_cache = use_cache,
+                        fn_name = "calculate_unwithheld_reference_data")
 }
 
 # The reference build both `calculate_reference_data()` and
-# `calculate_unwithheld_reference_data()` share, returning the dataset before
-# any cell is withheld. `calculate_reference_data()` applies an edition's
-# withholding on top of what this returns.
-.build_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
+# `calculate_unwithheld_reference_data()` share. It applies the §13.10.4
+# minimum-cell blanking of the reference SSI rate table and returns the dataset
+# before the §13.11.2 edition withholding. `calculate_reference_data()` applies
+# an edition's withholding on top of what this returns;
+# `calculate_unwithheld_reference_data()` returns it without that withholding,
+# its §13.10.4 blanking standing as this build left it.
+.build_reference_data <- function(x, edition = NULL, use_cache = TRUE,
+                                  fn_name = "calculate_reference_data") {
   check_neoipcr_ds(x)
   # Three-valued gates all need to be non-"no" for the reference
   # pipeline: department grouping, per-patient / per-enrollment / per-
@@ -144,23 +160,23 @@ calculate_unwithheld_reference_data <- function(x, edition = NULL, use_cache = T
       "The reference calculation reads %s and %s from the patient table of every dataset it builds, which the pseudonymized tiers do not carry.",
       "`birth_weight`", "`total_gestation_days`")
   ),
-  fn_name = "calculate_reference_data")
-  assert_validation_summary(x, fn_name = "calculate_reference_data")
-  assert_reconciliation_summary(x, fn_name = "calculate_reference_data")
-  assert_hierarchy_pair(x, fn_name = "calculate_reference_data")
+  fn_name = fn_name)
+  assert_validation_summary(x, fn_name = fn_name)
+  assert_reconciliation_summary(x, fn_name = fn_name)
+  assert_hierarchy_pair(x, fn_name = fn_name)
   # A class or range edition runs the whole calculation over the import narrowed
   # to its bounds, on a fresh cache so the builders recompute the denominators
   # over the part rather than reuse the whole range's. The reference calculation
   # reads the birth-weight and gestational-age columns of the patient table on
   # every run, edition or no edition (reference-withholding.R).
   edition_bounds <- .edition_to_bounds(edition)
-  .assert_reference_import_columns(x)
+  .assert_reference_import_columns(x, fn_name = fn_name)
   # The effective analysis period is the whole-range import's: the few
   # surveillance-end dates a small part holds must not shrink the period the
   # dataset states, so it is computed before the narrowing.
   effective_analysis_period <- get_effective_analysis_period(x)
   if (!is.null(edition_bounds)) {
-    .assert_whole_range_import(x)
+    .assert_whole_range_import(x, fn_name = fn_name)
     x <- .narrow_edition_import(x, edition_bounds)
   }
   # The unknown-code warning reads the findings the run answers for, so it
@@ -308,8 +324,10 @@ calculate_unwithheld_reference_data <- function(x, edition = NULL, use_cache = T
       dplyr::rename(inf_type = "event_type_key", total = "n"))
   }
 
-  # A class or range report prints only §13.3, §13.4, and §13.6, so its reference
-  # dataset stores none of the other tables (§13.11.2): each such slot stands as
+  # A class or range report prints the overview's counts (§13.2, without the
+  # departments' quartiles), the case-mix figures (§13.11.1), and the tables of
+  # §13.3, §13.4, and §13.6, so its reference dataset stores none of the tables
+  # it leaves out (§13.11.2): each such slot stands as
   # `NULL`, which the benchmark reads as a table the reference lacks and leaves
   # the department's own table standing (§13.1.3). The whole-range reference builds
   # all of them. The gate is the import's own range bound, the §13.2 flag the

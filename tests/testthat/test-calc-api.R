@@ -474,6 +474,65 @@ test_that("the calculation functions refuse pseudonymized events, naming the opt
   }
 })
 
+test_that("the unwithheld route's refusals name calculate_unwithheld_reference_data()", {
+  # The two reference routes share one build, whose guards must name the route
+  # the caller took: the audit reads a refusal of the function it calls. Each
+  # case trips one guard of the shared build on its own.
+  cases <- list(
+    list(
+      "the import options",
+      function(d) {
+        d$metadata$dataset_options$include_event <- "pseudo"
+        d
+      },
+      NULL, "neoipcr_unmet_import_options"
+    ),
+    list("the hierarchy pair", function(d) make_stale_import_ds(),
+         NULL, "neoipcr_missing_hierarchy_pair"),
+    list(
+      "the validation summary",
+      function(d) {
+        d$validationSummary <- NULL
+        d
+      },
+      NULL, NULL
+    ),
+    list(
+      "the reconciliation summary",
+      function(d) {
+        d$reconciliationSummary <- tibble::tibble(reconciliation_id = 1L)
+        d
+      },
+      NULL, "neoipcr_malformed_reconciliation_summary"
+    ),
+    list(
+      "the patient columns",
+      function(d) {
+        d$patients$birth_weight <- NULL
+        d
+      },
+      NULL, "neoipcr_unmet_import_options"
+    ),
+    list(
+      "the whole-range import",
+      function(d) {
+        d$metadata$dataset_options$birth_weight_from <- 1000L
+        neoipcr:::filter_dataset(d, d$metadata$dataset_options)
+      },
+      list(birth_weight_from = 1000L), "neoipcr_invalid_edition"
+    )
+  )
+  for (case in cases) {
+    ds <- case[[2]](make_calc_test_ds())
+    cnd <- expect_error(
+      calculate_unwithheld_reference_data(
+        ds, edition = case[[3]], use_cache = FALSE),
+      class = case[[4]])
+    expect_match(conditionMessage(cnd),
+                 "calculate_unwithheld_reference_data()", fixed = TRUE)
+  }
+})
+
 test_that("calculate_department_data aborts when dataset_options is NULL", {
   ds <- make_calc_test_ds()
   ds$metadata$dataset_options <- NULL

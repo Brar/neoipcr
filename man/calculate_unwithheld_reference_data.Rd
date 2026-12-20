@@ -2,7 +2,7 @@
 % Please edit documentation in R/calc-api.R
 \name{calculate_unwithheld_reference_data}
 \alias{calculate_unwithheld_reference_data}
-\title{Calculate a NeoIPC reference data set with no cell withheld}
+\title{Calculate a NeoIPC reference data set before its edition withholding}
 \usage{
 calculate_unwithheld_reference_data(x, edition = NULL, use_cache = TRUE)
 }
@@ -39,24 +39,35 @@ bounds name no such part and store none.
 Every run, \code{edition} or none, aborts with class
 \code{neoipcr_unmet_import_options} when the patient table lacks \code{birth_weight}
 or \code{total_gestation_days}, which the reference calculation reads for every
-dataset it builds.}
+dataset it builds.
+A range bound carried by the import itself makes it a class or range edition
+for §13.11.2's storing rules even when \code{edition} is \code{NULL}: the dataset then
+stores none of the tables a bounded report leaves out, so \code{edition = NULL}
+on a range-bound import yields a dataset trimmed as if it named that bound.}
 
 \item{use_cache}{Use the cache}
 }
 \value{
-A NeoIPC reference data set with no cell withheld.
+A NeoIPC reference data set with its edition-withheld cells restored
+and, where it stores the reference SSI rate table, its §13.10.4 cells still
+blanked and recorded.
 }
 \description{
 This runs the same reference calculation as \code{\link[=calculate_reference_data]{calculate_reference_data()}} and
-returns it with none of its cells withheld: every count, figure, and row
-carries its own figures, including those a report would withhold from a small
-cell. It exists for the audit of the reference report's withholding, which
-compares a published, withheld dataset against what the same data would have
-printed without the withholding. Its result holds unwithheld small-cell
-figures, and nothing published reads it: no report renders it, no benchmark
-joins it, and it is never uploaded, since a Partner Report benchmarked against
-it would print the very figures the edition withholds.
-\code{\link[=calculate_reference_data]{calculate_reference_data()}} is the route to a dataset a report or a benchmark
-reads. It takes the same arguments as \code{\link[=calculate_reference_data]{calculate_reference_data()}} and returns
-the same dataset before that one marks its cells.
+returns it before that route applies a published edition's §13.11.2 joint
+withholding: each count, figure, and row a published edition would mark for
+its part carries its own figures here. It does not undo the §13.10.4
+minimum-cell disclosure control, which belongs to the reference SSI rate table
+itself: over a dataset that stores the table, its suppressed cells stand
+blanked here and their coordinates stand recorded in \code{withheld} (see
+\code{\link[=calculate_reference_data]{calculate_reference_data()}}). It exists for the audit of the reference
+report's edition withholding, which compares a published, withheld dataset
+against what the same data would have printed before that withholding; a
+blanked SSI cell stands blank on both sides of that comparison. Nothing
+published reads this result: no report renders it, no benchmark joins it, and
+it is never uploaded, since a Partner Report benchmarked against it would
+print the very figures the edition withholds. \code{\link[=calculate_reference_data]{calculate_reference_data()}} is
+the route to a dataset a report or a benchmark reads. It takes the same
+arguments as \code{\link[=calculate_reference_data]{calculate_reference_data()}} and returns the same dataset before
+that one marks its edition's cells.
 }

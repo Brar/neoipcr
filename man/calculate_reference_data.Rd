@@ -39,7 +39,11 @@ bounds name no such part and store none.
 Every run, \code{edition} or none, aborts with class
 \code{neoipcr_unmet_import_options} when the patient table lacks \code{birth_weight}
 or \code{total_gestation_days}, which the reference calculation reads for every
-dataset it builds.}
+dataset it builds.
+A range bound carried by the import itself makes it a class or range edition
+for §13.11.2's storing rules even when \code{edition} is \code{NULL}: the dataset then
+stores none of the tables a bounded report leaves out, so \code{edition = NULL}
+on a range-bound import yields a dataset trimmed as if it named that bound.}
 
 \item{use_cache}{Use the cache}
 }
