@@ -2775,9 +2775,10 @@ prints its rows reads it: stay days, the support's days, the days of the 8 expos
 AWaRe categories, the same per-department risk population and risk time (§13.2) every department's tables stand on. A
 department whose every stay stands open at the cut-off has no risk-time row and reads as 0 stay days where the rate
 tables join them, its figures reading as none wherever the report counts days; a missing or blank day of a device, the
-support, or a factor leaves the department out of its unit's days, and the unit prints no figure there; and the
-exposed-patients rows are read apart from these, as each patient's known days over blanks, so a blank adds none of its
-stay's days and a patient whose day fields all stand blank counts as unexposed. Each
+support, or a factor leaves the department out of its unit's days, and the unit prints no figure there while the
+device-associated counts of its infections, read apart from the days, stand beside the absent rate in the table; and
+the exposed-patients rows are read apart from these, as each patient's known days over blanks, so a blank adds none of
+its stay's days and a patient whose day fields all stand blank counts as unexposed. Each
 per-class run stores the rows its report
 withholds as withheld, and only the tables its report prints, with its own counts of §13.2, its case-mix figures
 (§13.11.1), and the numbers of patients of its contributors' statements (§13.1.6), stored as withheld where its report
