@@ -811,21 +811,23 @@ test_that("a stay without a department does not open its mark's bin", {
   expect_equal(marks$mean, 1000)
 })
 
-test_that("the gestational-age figure reads a stay without a department the same way", {
-  # Two spread records at 240 and 300 days beside one at 150 days whose stay
-  # carries no department: the value draws the reference axis down to the day
-  # its completed week starts, 150.5 days less the 3.5 to its middle, and
-  # counts in n. The two named records let no trim point pass either side, and
-  # even where the third stood as a department of its own, the passing edges
-  # would only cross, so no curve is stored.
-  ga_named <- c(240L, 300L)
-  ref <- neoipcr:::get_gestational_age_figure_data(
-    make_fig_trim_ds(rep(2800L, 3L), ga = c(150L, ga_named),
-                     stay = c(NA, 2L, 3L)),
-    reference = TRUE)
-  expect_equal(ref$location_parameters$n, 3L)
-  expect_equal(ref$scale$min, 147)
-  expect_equal(nrow(ref$density), 0L)
+test_that("a stay without a department does not open its gestational-age mark's bin", {
+  # Three 210-day records, their stays in departments 1, 2 and no department,
+  # above a 150-day and a 270-day record: the quartiles and the mean all sit
+  # at 210 days, inside the 30-week bin, whose known records span 2
+  # departments. The stay read as a third department would open the bin and
+  # keep every mark exact at 210 days; out of the test, all four marks round
+  # to the middle of their completed week, 213.5 days (§13.10.4).
+  marks <- neoipcr:::get_gestational_age_figure_data(
+    make_fig_trim_ds(rep(2800L, 5L), ga = c(150L, 210L, 210L, 210L, 270L),
+                     dept = c(3L, 1L, 2L, 4L, 5L),
+                     stay = c(3L, 1L, 2L, NA, 5L)),
+    reference = TRUE)$location_parameters
+  expect_equal(marks$n, 5L)
+  expect_equal(marks$q1, 213.5)
+  expect_equal(marks$q2, 213.5)
+  expect_equal(marks$q3, 213.5)
+  expect_equal(marks$mean, 213.5)
 })
 
 test_that("the whole reference build completes over a stay without a department holding no procedure", {
@@ -888,6 +890,8 @@ test_that("the whole reference build completes when no stay carries a department
   ds$surgeryData <- ds$surgeryData[0L, ]
   ds$ssiData <- ds$ssiData[0L, ]
   ds$enrollments$department_key[] <- NA_integer_
+  ds$events$event_department_key[] <- NA_integer_
+  ds$events$enrollment_department_key[] <- NA_integer_
   ref <- calculate_reference_data(ds, use_cache = FALSE)
   bw <- ref$birth_weight_figure
   expect_identical(bw$location_parameters$n, 5L)
@@ -895,6 +899,57 @@ test_that("the whole reference build completes when no stay carries a department
   ga <- ref$gestational_age_figure
   expect_identical(ga$location_parameters$n, 5L)
   expect_equal(ga$location_parameters$q2, 213.5)
+  # No department stands in the dataset counts either: these stays record
+  # their days, but the build leaves every blank key out of the per-department
+  # patient-day distribution, so nothing enters its quartiles.
+  expect_identical(ref$n_patient_days$quartile_departments, 0L)
+  expect_identical(ref$n_patient_days$pooled_mean, NA_integer_)
+})
+
+test_that("a stay without a department stands in none of the build's department counts", {
+  # The min-cell pool fixture once as built and once with patient 33's stay
+  # added without a department: the record counts in the totals that are not
+  # per department, as it counts in `n`, and stands in none of the build's
+  # per-department counts and distributions (§13.10.4, §13.11.1) — it opens
+  # no count of the departments, shifts no pooled mean and no quartile, and
+  # adds no row to the surgical join.
+  base <- make_ssi_min_ds(
+    code = c(rep("MAA.FA.AA", 16L), rep("PAK.FC.AA", 10L), rep("PAM.MK.AA", 6L)),
+    department = c(rep(1L, 6L), rep(2L, 5L), rep(3L, 5L),
+                   rep(1L, 5L), rep(2L, 3L), rep(3L, 2L),
+                   rep(1L, 3L), rep(2L, 2L), rep(3L, 1L)),
+    ssi_cases = c(17L, 18L, 22L, 27L, 30L))
+  with <- base
+  with$patients <- dplyr::bind_rows(
+    with$patients,
+    make_test_patients(1L, patient_key = 33L, trackedEntity = "TE_33",
+                       patient_id = "PAT_33", birth_weight = 450L,
+                       total_gestation_days = 150L, gest_age = "21+0"))
+  with$enrollments <- dplyr::bind_rows(
+    with$enrollments,
+    make_test_enrollments(1L, patient_keys = 33L, enrollment_key = 33L,
+                          enrollment = "ENR_33",
+                          department_key = NA_integer_))
+  ref <- calculate_reference_data(with, use_cache = FALSE)
+  ref_without <- calculate_reference_data(base, use_cache = FALSE)
+  dist <- c("pooled_mean", "q1", "q2", "q3")
+  expect_identical(ref$n_departments, 3L)
+  expect_identical(ref$n_departments, ref_without$n_departments)
+  expect_identical(ref$n_surgical_departments, ref_without$n_surgical_departments)
+  expect_identical(ref$n_patients[dist], ref_without$n_patients[dist])
+  expect_identical(ref$n_enrollments[dist], ref_without$n_enrollments[dist])
+  expect_identical(
+    ref$n_patient_days[c(dist, "quartile_departments")],
+    ref_without$n_patient_days[c(dist, "quartile_departments")])
+  expect_identical(ref$n_surgical_patients[dist],
+                   ref_without$n_surgical_patients[dist])
+  expect_identical(ref$n_surgical_procedures[dist],
+                   ref_without$n_surgical_procedures[dist])
+  expect_identical(ref$n_infections, ref_without$n_infections)
+  # The stay stands in the totals that hold it: one patient and one
+  # enrolment more than the same dataset without the stay.
+  expect_identical(ref$n_patients$total, ref_without$n_patients$total + 1L)
+  expect_identical(ref$n_enrollments$total, ref_without$n_enrollments$total + 1L)
 })
 
 # The counts form `.passes_department_test` and the record form are tested together in
