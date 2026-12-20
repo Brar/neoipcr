@@ -229,6 +229,17 @@ section above it for the next changes.
   `neoipcr_unmet_import_options` names the missing columns and the patient attributes whose
   addition to `patient_columns` brings them. Before, the department calculation died
   unclassed on the missing column inside the first denominator read.
+* The reference birth-weight and gestational-age figures now take a record whose
+  stay carries no department: its value draws the density curve, extends the
+  axis, and counts in `n`, and only the department tests of the trim and the
+  marks drop it, never counted as a department of its own: the build's dataset
+  counts and the departments' distributions behind its summary slots leave such
+  a stay's department out, while the totals that are not per department hold
+  the record. The whole reference
+  build completes over such stays as long as none of them counts a procedure,
+  where it aborted with `neoipcr_department_test_count`; a dataset counting a
+  procedure on a stay without a department is refused with
+  `neoipcr_unmapped_departments` (§13.10.4).
 * The import's validation pass now judges rules 19 and 49, and the attribution warnings 70 to 72, over the patient's
   every stay the import's org units hold:
   where the pass runs, the import fetches the enrolments and events that are not completed before the reporting period
