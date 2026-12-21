@@ -1311,6 +1311,17 @@ test_that("a damaged withheld index is refused, not read as marking nothing", {
   miss_part$part <- NA_character_
   expect_error(neoipcr:::.withheld_index_cells(miss_part),
                class = "neoipcr_malformed_withheld_index")
+  # A stored coordinate column of no character type is not the column of names
+  # the package writes: integer codes name no table by `==`, a list answers the
+  # `NA` checks elementwise with no `NA`, so the type check must refuse both.
+  code_table <- idx
+  code_table$table <- 1L
+  expect_error(neoipcr:::.withheld_index_cells(code_table),
+               class = "neoipcr_malformed_withheld_index")
+  list_part <- idx
+  list_part$part <- as.list(idx$part)
+  expect_error(neoipcr:::.withheld_index_cells(list_part),
+               class = "neoipcr_malformed_withheld_index")
 })
 
 test_that("a damaged withheld index is refused wherever a dataset is checked", {
@@ -1370,6 +1381,18 @@ test_that("a damaged contributors slot is refused, not read as naming nothing", 
   na_table <- slot
   na_table$table <- NA_character_
   expect_error(neoipcr:::.contributors_slot(na_table),
+               class = "neoipcr_malformed_contributors_slot")
+  # A `table` column of integer codes matches no table name by `==` and is no
+  # `NA`, hiding every entry from the marks; a list column, which is what a
+  # JSON `[]` read back leaves, answers the `NA` check elementwise with no `NA`.
+  # Neither is the character vector the package writes, so the type check refuses it.
+  code_table <- slot
+  code_table$table <- c(1L, 2L)
+  expect_error(neoipcr:::.contributors_slot(code_table),
+               class = "neoipcr_malformed_contributors_slot")
+  list_table <- slot
+  list_table$table <- as.list(slot$table)
+  expect_error(neoipcr:::.contributors_slot(list_table),
                class = "neoipcr_malformed_contributors_slot")
 })
 
@@ -1434,7 +1457,8 @@ test_that("a withheld mark over a slot whose entries lost their table is refused
   # The backstop that refuses a mark whose contributors entry still holds a
   # number asks the slot's `table` column with `na.rm` whether it holds the
   # marked table's entries; a row whose table name was lost never answers, so
-  # a mark over exactly such entries was accepted with its entry unchecked.
+  # the slot itself must refuse such damage: a mark over a row that lost its
+  # table name is never passed with its entry unchecked.
   # The slot of the marked table must hold the mark's entries before the
   # damage, or the silent pass proves nothing.
   ds <- withhold_cells(
@@ -1527,4 +1551,91 @@ test_that("the backstop refuses a withheld row whose contributors entry stands",
   bad$table_contributors$n_patients[bi] <- 3L
   expect_error(neoipcr:::.assert_withheld_cells_blank(bad),
                class = "neoipcr_withheld_value")
+})
+
+test_that("a damaged contributors slot is refused even by a dataset that marks nothing", {
+  # The slot is validated at the head of the backstop, before the empty-index
+  # return: a dataset that marks nothing must not pass the check or the write
+  # with entries the lookups below could not reach.
+  ds <- calculate_reference_data(make_calc_test_ds(), use_cache = FALSE)
+  ti <- which(ds$table_contributors$table == "incidence_density_rate_table")
+  expect_gt(length(ti), 0L)
+  ds$table_contributors$table[ti[1]] <- NA_character_
+  ds$withheld <- ds$withheld[0L, , drop = FALSE]
+  expect_error(neoipcr:::check_neoipcr_rep_ds(ds),
+               class = "neoipcr_malformed_contributors_slot")
+  expect_error(write_json(ds),
+               class = "neoipcr_malformed_contributors_slot")
+  ds$withheld <- NULL
+  expect_error(neoipcr:::check_neoipcr_rep_ds(ds),
+               class = "neoipcr_malformed_contributors_slot")
+  damaged <- tibble::tibble(
+    table = c("incidence_density_rate_table", NA_character_),
+    abr = NA_character_, row = "total",
+    n_departments = 2L, n_patients = 3L)
+  expect_error(
+    neoipcr:::.assert_withheld_cells_blank(
+      list(withheld = neoipcr:::withheld_index(),
+           table_contributors = damaged)),
+    class = "neoipcr_malformed_contributors_slot")
+})
+
+test_that("a contributors slot whose `table` column holds codes is refused as the dataset is checked", {
+  # Integer codes match no table name by `==` and are no `NA`: beside the name
+  # and NA checks the validator requires the character type the package writes,
+  # or such a slot hides every entry from the marks while passing them all.
+  ds <- calculate_reference_data(make_calc_test_ds(), use_cache = FALSE)
+  expect_gt(nrow(ds$table_contributors), 0L)
+  ds$table_contributors$table <- as.integer(factor(ds$table_contributors$table))
+  expect_error(neoipcr:::check_neoipcr_rep_ds(ds),
+               class = "neoipcr_malformed_contributors_slot")
+  expect_error(write_json(ds),
+               class = "neoipcr_malformed_contributors_slot")
+})
+
+test_that("the blanking pass refuses a damaged slot under a row mark", {
+  # `get_benchmark_data()` runs no dataset check, but its blanking resolves the
+  # entries of every mark over a table through `.contributors_rows_marked()`,
+  # which validates the slot first: a benchmark must not carry a damaged slot
+  # its own blanking passed.
+  ds <- calculate_reference_data(make_calc_test_ds(), use_cache = FALSE)
+  ds <- withhold_cells(ds, "incidence_density_rate_table", keys = c(inf = "bsi"))
+  ti <- which(ds$table_contributors$table == "incidence_density_rate_table")
+  expect_gt(length(ti), 0L)
+  ds$table_contributors$table[ti] <- NA_character_
+  expect_error(suppressWarnings(get_benchmark_data(own = ds)),
+               class = "neoipcr_malformed_contributors_slot")
+})
+
+test_that("a contributors mark blanks the entries it names", {
+  # §13.11.2: `withhold_cells()` over the slot withholds `n_patients` of the
+  # named table's entries alone. The entries must hold their numbers before the
+  # mark, or the `NA`s below prove nothing.
+  ds <- calculate_reference_data(make_calc_test_ds(), use_cache = FALSE)
+  ti <- which(ds$table_contributors$table == "incidence_density_rate_table")
+  expect_gt(length(ti), 0L)
+  expect_false(any(is.na(ds$table_contributors$n_patients[ti])))
+  other <- which(ds$table_contributors$table != "incidence_density_rate_table")
+  before <- ds$table_contributors$n_patients
+  ds <- withhold_cells(ds, "table_contributors", part = "n_patients",
+                       keys = c(table = "incidence_density_rate_table"))
+  expect_true(all(is.na(ds$table_contributors$n_patients[ti])))
+  expect_equal(ds$table_contributors$n_patients[other], before[other])
+})
+
+test_that("the blanking pass refuses a damaged slot under a contributors mark", {
+  # A mark may name the contributors slot itself, and a whole-figure mark names
+  # no entry at all; both reach `.contributors_rows_marked()`, which validates
+  # the slot before its returns, so the benchmark refuses the dataset rather
+  # than carry the damaged slot and the entry it still holds.
+  ds <- calculate_reference_data(make_calc_test_ds(), use_cache = FALSE)
+  ti <- which(ds$table_contributors$table == "incidence_density_rate_table")
+  expect_gt(length(ti), 0L)
+  expect_false(any(is.na(ds$table_contributors$n_patients[ti])))
+  ds$table_contributors$table[ti] <- NA_character_
+  ds$withheld <- neoipcr:::withheld_mark(
+    NULL, "table_contributors", part = "n_patients",
+    keys = c(table = "incidence_density_rate_table"))
+  expect_error(suppressWarnings(get_benchmark_data(own = ds)),
+               class = "neoipcr_malformed_contributors_slot")
 })

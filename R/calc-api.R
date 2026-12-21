@@ -3374,17 +3374,21 @@ withheld_is_withheld <- function(index, table, part = "",
 # of the table for a whole-table mark, and the entry each data row the coordinate
 # matches names for a row mark. `NULL` when the mark names a single figure (`part`,
 # which withholds no whole row), the dataset carries no contributors slot, or the
-# table is the slot itself; a stored slot of a malformed shape is refused by
-# `.contributors_slot()`, not read as none. The blanking and the check both
-# resolve the entries through this one route, so they never name different ones —
+# table is the slot itself; the slot is validated by `.contributors_slot()`
+# before any of these returns, so a stored slot of a malformed shape is refused
+# even where the mark names no entry, not read as none. The blanking and the
+# check both resolve the entries through this one route, so they never name
+# different ones —
 # which keeps a mark from being checked against other entries than it blanks, but
 # also means neither can tell a right entry from a wrong one: a wrong
 # `.contributors_row_of` moves both together. The per-row carry test pins that
 # mapping.
 .contributors_rows_marked <- function(ds, table, part, keys) {
+  # The validation runs before the returns below, so the blanking pass refuses a
+  # damaged slot on every pass through here, even where the mark names no entry.
+  contrib <- .contributors_slot(ds[["table_contributors"]])
   if (part != "" || identical(table, "table_contributors"))
     return(NULL)
-  contrib <- .contributors_slot(ds[["table_contributors"]])
   if (is.null(contrib))
     return(NULL)
   if (length(keys) == 0L)
@@ -3441,9 +3445,11 @@ withheld_is_withheld <- function(index, table, part = "",
 # takes: one row per marked cell. An index that holds no cell marks nothing and
 # returns none, whatever its shape; the blanking pass, the benchmark mask, and
 # the check before `write_json()` all read a non-empty index through here, so a
-# stored one of a foreign shape, or whose rows lost a coordinate, table, or part,
-# is refused at this one point: split by `cell` would drop such a row and read it
-# as marking nothing, letting a withheld figure stand.
+# stored one of a foreign shape, whose rows lost a coordinate, table, or part, or
+# whose `table` or `part` column holds codes rather than the names the package
+# writes, is refused at this one point: split by `cell` would drop a row and read
+# it as marking nothing, and a code reads no table, letting a withheld figure
+# stand.
 .withheld_index_cells <- function(index) {
   if (is.null(index))
     return(NULL)
@@ -3454,14 +3460,17 @@ withheld_is_withheld <- function(index, table, part = "",
     return(NULL)
   }
   declared <- c("cell", "table", "part", "key_column", "key_value")
-  if (!is.data.frame(index) || !identical(names(index), declared))
+  if (!is.data.frame(index) || !identical(names(index), declared) ||
+      !is.character(index$table) || !is.character(index$part))
     rlang::abort(c(
       gettext("The withheld index is malformed: it is not the index the package writes."),
       "x" = if (!is.data.frame(index))
         gettext("It is not a data frame.")
-      else
+      else if (!identical(names(index), declared))
         gettextf("It has the columns %s.",
-                 paste0("`", names(index), "`", collapse = ", ")),
+                 paste0("`", names(index), "`", collapse = ", "))
+      else
+        gettext("Its `table` or `part` column is not character."),
       "i" = gettextf("A withheld index has %s.",
                      paste0("`", declared, "`", collapse = ", "))),
       class = "neoipcr_malformed_withheld_index")
@@ -3486,14 +3495,16 @@ withheld_is_withheld <- function(index, table, part = "",
 # reading it, so either reads a damaged slot as one holding no entry of any table
 # and lets a withheld mark pass with its entry unchecked while the entry's number
 # stands. The check, the write-time backstop, and the blanking pass all come
-# through here, so a stored one of a foreign shape, or whose rows lost their table
-# name, is refused at this one point. A slot
-# of no rows holds no entry that could state a withheld number and passes whatever
-# its shape; an absent slot reads as the files saved before it existed always have,
-# owed to the dataset-format tolerance stated in `.assert_withheld_cells_blank()`
-# (NEOIPC-PERMANENT(dataset-format): see there). Only `table` is checked for `NA`:
-# `abr` and `row` store `NA` as the builder's own meanings — a whole table's entry,
-# an entry without a marker.
+# through here, so a stored one of a foreign shape, or whose rows lost their
+# table name or its character type, is refused at this one point: an integer code
+# or a JSON `[]` read back as a list element matches no table name by `==` and is
+# no `NA` either, so the name and `NA` checks alone would pass such a slot while
+# every entry hides. A slot of no rows holds no entry that could state a withheld
+# number and passes whatever its shape; an absent slot reads as the files saved
+# before it existed always have, owed to the dataset-format tolerance stated in
+# `.assert_withheld_cells_blank()` (NEOIPC-PERMANENT(dataset-format): see there).
+# Only `table` is checked for type and `NA`: `abr` and `row` store `NA` as the
+# builder's own meanings — a whole table's entry, an entry without a marker.
 .contributors_slot <- function(contrib) {
   if (is.null(contrib))
     return(NULL)
@@ -3504,14 +3515,17 @@ withheld_is_withheld <- function(index, table, part = "",
     return(NULL)
   }
   declared <- c("table", "abr", "row", "n_departments", "n_patients")
-  if (!is.data.frame(contrib) || !identical(names(contrib), declared))
+  if (!is.data.frame(contrib) || !identical(names(contrib), declared) ||
+      !is.character(contrib$table))
     rlang::abort(c(
       gettext("The contributors slot is malformed: it is not the slot the package writes."),
       "x" = if (!is.data.frame(contrib))
         gettext("It is not a data frame.")
-      else
+      else if (!identical(names(contrib), declared))
         gettextf("It has the columns %s.",
-                 paste0("`", names(contrib), "`", collapse = ", ")),
+                 paste0("`", names(contrib), "`", collapse = ", "))
+      else
+        gettext("Its `table` column is not character."),
       "i" = gettextf("A `table_contributors` slot has %s.",
                      paste0("`", declared, "`", collapse = ", "))),
       class = "neoipcr_malformed_contributors_slot")
@@ -3536,11 +3550,12 @@ withheld_is_withheld <- function(index, table, part = "",
 }
 
 # `ds` with an error where any coordinate `ds$withheld` marks still covers a
-# value: the invariant that a withheld coordinate carries none, checked wherever
-# a calculated dataset is checked and where it is serialized. The dataset's
-# `table_contributors` slot is validated first, before the empty-index return, so
-# the refusal reaches every dataset that is checked or serialized, marked or not:
-# a damaged slot hides entries from the marks' entry checks below.
+# value: the invariant that a withheld coordinate carries none, asserted by
+# `withhold_cells()`, by the reporting-dataset check `check_neoipcr_rep_ds()`,
+# and before `write_json()` serializes. The dataset's `table_contributors` slot
+# is validated first, before the empty-index return, so the refusal reaches every
+# dataset these three take, marked or not: a damaged slot hides entries from the
+# marks' entry checks below.
 .assert_withheld_cells_blank <- function(ds, call = rlang::caller_env()) {
   .contributors_slot(ds[["table_contributors"]])
   index <- ds[["withheld"]]
