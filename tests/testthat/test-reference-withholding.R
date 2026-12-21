@@ -1261,16 +1261,19 @@ test_that("the kept class values hold only the attributes the returned patients 
       edition = list(birth_weight_from = 1000L, birth_weight_to = 1499L),
       use_cache = FALSE),
     class = "neoipcr_unmet_import_options")
-  # The pseudonymized import below asks for `birth_weight` and
-  # `gestational_age` in its `patient_columns`, so the returned patients
-  # carry the class attributes and the kept slot holds them beside the
-  # patient key; the slot shadows the returned patients table, never a third
-  # source. The pass still runs — only the exception list needs the full tier.
+  # The pseudonymized import asks for `birth_weight` and `gestational_age`
+  # in its `patient_columns`, so the returned patients carry the class
+  # attributes. The kept slot holds exactly those attributes beside the
+  # patient key — a set drawn from the returned patients, never a third
+  # source. The pass still runs; only the exception list needs the full tier.
   pseudo <- edition_recount_import(include_patient = "pseudo",
                                    patient_columns = c("birth_weight", "gestational_age"),
                                    include_invalid_patients = FALSE)
-  # The kept slot holds the patient key and exactly the class attributes the
-  # returned patients carry, read from that table.
+  # Pin first that the returned patients carry the class attributes the slot
+  # follows, so the check below cannot collapse to the key alone when the
+  # projection drops a column; the slot keeps them in its own order.
+  expect_true(all(c("birth_weight", "total_gestation_days", "gest_age") %in%
+                    names(pseudo$patients)))
   kept_attrs <- c("patient_key",
                   intersect(c("birth_weight", "total_gestation_days", "gest_age"),
                             names(pseudo$patients)))
