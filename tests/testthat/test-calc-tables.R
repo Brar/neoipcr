@@ -952,17 +952,16 @@ test_that("a stay without a department stands in none of the build's department 
   expect_identical(ref$n_enrollments$total, ref_without$n_enrollments$total + 1L)
 })
 
-test_that("a procedure on a cancelled stay without a department stands in none of the build's surgical department counts", {
-  # The min-cell pool fixture once as built and once with patient 33's
-  # cancelled stay added without a department, carrying one procedure — a
-  # stay a dataset can hold outright, and one an import can hold as
-  # completed when it does not keep the incomplete enrolments that report
-  # their status (R/calc-tables.R, `.ssi_rate_option_check`). The procedure
-  # counts in the totals: `get_surgery_counts()` reads no enrolment status,
-  # and §13.9 takes the totals from that denominator's overall row. It
-  # stands in no department count and no distribution: the stay records no
-  # department, and the §13.10.1 denominator behind the SSI rate table
-  # skips a cancelled stay's procedure outright.
+test_that("a procedure on a form not yet completed on a stay without a department stands in none of the build's surgical department counts", {
+  # The min-cell pool fixture once as built and once with patient 33's stay
+  # added without a department, its procedure on a form not yet completed — a
+  # stay a dataset can hold outright, on a form its own status leaves open.
+  # The procedure counts in the totals: `get_surgery_counts()` reads every
+  # event, with no form status and no enrolment status, and §13.9 takes the
+  # totals from that denominator's overall row. It stands in no department
+  # count and no distribution: §13.10.1's denominator behind the SSI rate
+  # table reads only completed forms, so this open one reaches it as neither a
+  # department's procedure nor the blank-department procedure its check names.
   base <- make_ssi_min_ds(
     code = c(rep("MAA.FA.AA", 16L), rep("PAK.FC.AA", 10L), rep("PAM.MK.AA", 6L)),
     department = c(rep(1L, 6L), rep(2L, 5L), rep(3L, 5L),
@@ -978,12 +977,14 @@ test_that("a procedure on a cancelled stay without a department stands in none o
     with$enrollments,
     make_test_enrollments(1L, patient_keys = 33L, enrollment_key = 33L,
                           enrollment = "ENR_33", department_key = NA_integer_,
-                          status = factor("CANCELLED",
+                          status = factor("COMPLETED",
                             levels = c("ACTIVE", "COMPLETED", "CANCELLED"))))
   stay_event <- make_test_events(
     1L, enrollment_keys = 33L, patient_keys = 33L,
     event_type_keys = "pro", occurredAt = as.Date("2024-01-06"),
-    department_key = NA_integer_)
+    department_key = NA_integer_,
+    status = factor("SCHEDULE",
+      levels = c("ACTIVE", "COMPLETED", "VISITED", "SCHEDULE", "OVERDUE", "SKIPPED")))
   stay_event$event_key <- 200L
   stay_event$event <- "EVT_200"
   with$events <- dplyr::bind_rows(with$events, stay_event)

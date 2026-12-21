@@ -1261,12 +1261,20 @@ test_that("the kept class values hold only the attributes the returned patients 
       edition = list(birth_weight_from = 1000L, birth_weight_to = 1499L),
       use_cache = FALSE),
     class = "neoipcr_unmet_import_options")
-  # The pseudonymized tier carries no patient attribute at all, so the
-  # slot keeps none — the pass still runs, just without an exception
-  # list, which needs the full tier.
+  # The pseudonymized import below asks for `birth_weight` and
+  # `gestational_age` in its `patient_columns`, so the returned patients
+  # carry the class attributes and the kept slot holds them beside the
+  # patient key; the slot shadows the returned patients table, never a third
+  # source. The pass still runs — only the exception list needs the full tier.
   pseudo <- edition_recount_import(include_patient = "pseudo",
+                                   patient_columns = c("birth_weight", "gestational_age"),
                                    include_invalid_patients = FALSE)
-  expect_named(pseudo$editionClassValues, "patient_key")
+  # The kept slot holds the patient key and exactly the class attributes the
+  # returned patients carry, read from that table.
+  kept_attrs <- c("patient_key",
+                  intersect(c("birth_weight", "total_gestation_days", "gest_age"),
+                            names(pseudo$patients)))
+  expect_named(pseudo$editionClassValues, kept_attrs)
 })
 
 test_that("an import without patient records is refused for a reference calculation", {
