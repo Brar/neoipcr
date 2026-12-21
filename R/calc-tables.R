@@ -2238,7 +2238,7 @@ get_ref_ssi_rate_table <- function(ref, use_cache = TRUE) {
 # `calculate_reference_data()` from `.ref_ssi_rate_pair()`, and the public
 # accessor answers a raw import from the same builder.
 .ref_ssi_rate_access <- function(ref) {
-  # NEOIPC-PERMANENT(dataset-format): see check_ds_and_try_get_table(). A
+  # NEOIPC-PERMANENT(dataset-format): see .abort_reference_table_not_stored(). A
   # reference dataset serialized before this table existed has no slot for it,
   # and a reference dataset holds nothing the accessor could compute the table
   # from, so the same refusal as every other missing table, by class.

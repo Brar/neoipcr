@@ -1336,9 +1336,9 @@ test_that("the unwithheld twin bears a mark its file carries, and the publishing
   # The twin runs the published build before the §13.11.2 withholding, and the
   # audit reads it from a file, so `write_json()` keeps writing it. Nothing
   # published reads it: the dataset bears a mark in its metadata that survives
-  # the file, and the check a report runs on its reference and the benchmark
-  # each refuse a dataset bearing it, where a Partner Report benchmarked
-  # against the twin would print the very cells the edition withholds.
+  # the file, and `check_neoipcr_rep_ds()` and `get_benchmark_data()` each
+  # refuse a dataset bearing it, where a Partner Report benchmarked against the
+  # twin would print the very cells the edition withholds.
   ds <- make_calc_test_ds()
   class_bounds <- list(birth_weight_from = 1000L, birth_weight_to = 1499L)
   twin <- calculate_unwithheld_reference_data(
@@ -1350,8 +1350,8 @@ test_that("the unwithheld twin bears a mark its file carries, and the publishing
   parsed <- jsonlite::fromJSON(as.character(write_json(twin)))
   expect_identical(parsed$metadata$edition_withholding, "unwithheld")
 
-  # The check a report runs on its reference refuses the twin, and the
-  # published dataset of the same build bears no mark and passes.
+  # `check_neoipcr_rep_ds()` refuses the twin, and the published dataset of the
+  # same build bears no mark and passes.
   published <- calculate_reference_data(ds, edition = class_bounds,
                                         use_cache = FALSE)
   expect_null(published$metadata$edition_withholding)
@@ -1366,6 +1366,37 @@ test_that("the unwithheld twin bears a mark its file carries, and the publishing
                class = "neoipcr_unwithheld_reference")
   whole <- calculate_reference_data(ds, use_cache = FALSE)
   expect_no_error(get_benchmark_data(own = own, ref = whole))
+})
+
+test_that("a twin read back as a report reads its reference is refused at every reference it reaches", {
+  # The reports load their reference with `unserializeJSON(readChar(...))`, not
+  # `fromJSON(write_json(...))`; that route keeps the dataset's class and its
+  # "unwithheld" mark, so every accessor and every function that takes a
+  # reference dataset — not only `get_benchmark_data()` and
+  # `check_neoipcr_rep_ds()` — must refuse it, or an accessor prints the cells
+  # the published edition withholds.
+  ds <- make_calc_test_ds()
+  class_bounds <- list(birth_weight_from = 1000L, birth_weight_to = 1499L)
+  twin <- calculate_unwithheld_reference_data(
+    ds, edition = class_bounds, use_cache = FALSE)
+  read_back <- jsonlite::unserializeJSON(jsonlite::serializeJSON(twin))
+  expect_true(inherits(read_back, "neoipcr_ref_ds"))
+  expect_identical(read_back$metadata$edition_withholding, "unwithheld")
+
+  expect_error(get_incidence_density_rate_table(read_back, use_cache = FALSE),
+               class = "neoipcr_unwithheld_reference")
+  expect_error(get_usage_density_rate_table(read_back, use_cache = FALSE),
+               class = "neoipcr_unwithheld_reference")
+  expect_error(get_patients_exposed_table(read_back, use_cache = FALSE),
+               class = "neoipcr_unwithheld_reference")
+  expect_error(calculate_department_data(ds, ref = read_back, use_cache = FALSE),
+               class = "neoipcr_unwithheld_reference")
+
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  expect_error(get_benchmark_data(own, read_back),
+               class = "neoipcr_unwithheld_reference")
+  expect_error(get_benchmark_data(read_back, own),
+               class = "neoipcr_unwithheld_reference")
 })
 
 test_that("a withheld row carries its mark to its contributors entry", {

@@ -392,7 +392,7 @@ test_that("the reference accessor reads its slot from a calculated reference dat
 })
 
 test_that("the reference accessor refuses a calculated dataset that lacks its table", {
-  # NEOIPC-PERMANENT(dataset-format): see check_ds_and_try_get_table(). A
+  # NEOIPC-PERMANENT(dataset-format): see `.abort_reference_table_not_stored()`. A
   # reference dataset written before the ssi_rate_table existed has no slot for
   # it, and holds nothing the accessor could compute the table from.
   ref <- calculate_reference_data(make_calc_test_ds(), use_cache = FALSE)
@@ -424,7 +424,7 @@ test_that("the reference accessors say that a class or range edition stores no s
 })
 
 test_that("a department dataset carrying a range bound is not called a class or range edition", {
-  # NEOIPC-PERMANENT(dataset-format): see check_ds_and_try_get_table(). A
+  # NEOIPC-PERMANENT(dataset-format): see `.abort_reference_table_not_stored()`. A
   # department dataset keeps that refusal's message, asserted below.
   # Only a reference dataset can be a class or range edition: the department
   # route runs no edition narrowing, so a bound a department import happens to

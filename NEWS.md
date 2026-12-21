@@ -832,10 +832,11 @@ section above it for the next changes.
   called from, not the build function beneath it.
 * The unwithheld twin's dataset bears a mark its file carries:
   `metadata$edition_withholding` stands `"unwithheld"`, and `write_json()` keeps
-  writing it, since the audit works from the file; every publishing route refuses
-  a dataset so marked, the check a report runs on its reference
-  (`check_neoipcr_rep_ds()`) and `get_benchmark_data()` alike
-  (`neoipcr_unwithheld_reference`), as a benchmark joined against the twin would
+  writing it, since the audit works from the file. The routes that read a reference
+  for published output refuse a dataset so marked with class
+  `neoipcr_unwithheld_reference`: each `get_*_table` accessor,
+  `calculate_department_data()` when it reads the mark as its reference, and
+  `get_benchmark_data()` joining it, since a report or benchmark fed the twin would
   print the very cells the edition withholds.
 * Where the joint rules of API design §13.11.2 withhold a class or range report's
   overview counts, its surgical totals stand withheld beside them:

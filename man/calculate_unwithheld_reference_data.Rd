@@ -80,7 +80,8 @@ the route to a dataset a report or a benchmark reads. It takes the same
 arguments as \code{\link[=calculate_reference_data]{calculate_reference_data()}} and returns the same dataset before
 that one marks its edition's cells. The dataset bears
 \code{metadata$edition_withholding} \code{"unwithheld"}; \code{\link[=write_json]{write_json()}} writes such a
-file, since the audit works from it, while the check a report runs on its
-reference and \code{\link[=get_benchmark_data]{get_benchmark_data()}} refuse it
+file, since the audit works from it, while the routes that read a reference for
+published output — the \verb{get_*_table()} accessors, \code{\link[=calculate_department_data]{calculate_department_data()}}
+reading it as its \code{ref}, and \code{\link[=get_benchmark_data]{get_benchmark_data()}} — refuse it
 (\code{neoipcr_unwithheld_reference}).
 }

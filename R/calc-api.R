@@ -145,8 +145,9 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
 #' arguments as [calculate_reference_data()] and returns the same dataset before
 #' that one marks its edition's cells. The dataset bears
 #' `metadata$edition_withholding` `"unwithheld"`; [write_json()] writes such a
-#' file, since the audit works from it, while the check a report runs on its
-#' reference and [get_benchmark_data()] refuse it
+#' file, since the audit works from it, while the routes that read a reference for
+#' published output — the `get_*_table()` accessors, [calculate_department_data()]
+#' reading it as its `ref`, and [get_benchmark_data()] — refuse it
 #' (`neoipcr_unwithheld_reference`).
 #'
 #' @inheritParams calculate_reference_data

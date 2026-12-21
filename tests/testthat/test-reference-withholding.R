@@ -109,11 +109,14 @@ test_that("a range-bound import without a bounding edition is refused", {
       class = "neoipcr_invalid_edition")
     expect_match(conditionMessage(cnd), "whole-range", fixed = TRUE)
   }
-  # The refusal names the entry point the caller took, not the shared build.
+  # The refusal names the entry point the caller took, not the shared build. Assert
+  # on the condition's call, not its message: the message names the entry point in
+  # its own body, so a message match would pass even with the call left standing at
+  # the shared build.
   cnd <- expect_error(
     calculate_reference_data(x, use_cache = FALSE),
     class = "neoipcr_invalid_edition")
-  expect_match(rlang::cnd_message(cnd, prefix = TRUE),
+  expect_match(rlang::expr_deparse(conditionCall(cnd)),
                "calculate_reference_data(", fixed = TRUE)
 })
 
