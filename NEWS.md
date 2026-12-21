@@ -829,6 +829,23 @@ section above it for the next changes.
   The stay whose days are blank still stands in the numerators the day rates divide, so those rates
   read high for a department that mixes known and blank stays: while any stay stands blank, these
   figures are high wherever the day totals run through them.
+* `import_dhis2()` now reads the departments and their `IsTestunit` flag as one request per capture
+  unit of the account, each narrowed to that capture unit's subtree by `filter=path:like:<capture
+  unit>`, its answer checked against the capture unit asked, and the answers joined by organisation
+  unit UID; the `/me` read asks the capture units' names and paths beside their ids to tell nested
+  capture units from separate subtrees. Before, both reads used DHIS2's `withinUserHierarchy`
+  parameter, which on DHIS2 2.42.0 to 2.42.7.1 and 2.43.0 to 2.43.2.1 joins all of the account's
+  capture units into one path condition (DHIS2-22383, fixed in 2.43.3 and in no 2.42 tag yet): an
+  account whose capture units stand in separate subtrees read no departments at all, and one
+  whose capture units nest only the deepest subtree's. A DHIS2 answer that carries an organisation
+  unit outside the capture unit asked is refused with the class
+  `neoipcr_org_unit_outside_capture_unit`, naming the unit and the capture unit, since reading on
+  would carry departments beyond the account's scope; an answer that carries one without the path
+  asked for is refused with the class `neoipcr_org_unit_without_path`, and a failed read is refused
+  naming the endpoint, the capture unit and the status. An account whose `/me` read carries no
+  capture unit is refused with the class `neoipcr_account_without_capture_unit`: on 2.40 and 2.41,
+  where an empty set of capture units restricted `withinUserHierarchy` nothing, such an account
+  read every department; it is refused now, as an import without departments serves no report.
 
 # neoipcr 0.0.0.9008
 
