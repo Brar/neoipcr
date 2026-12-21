@@ -1994,7 +1994,7 @@ make_ssi_cascade_bsi_swap_calc_ds <- function() {
                      390L, 390L, 934L, 1807L),
     `3gcr` = c("yes", "no", "no", "yes", "not_tested", NA,
                "no", "yes", "yes", "no"),
-    mrsa = c(NA, NA, NA, NA, "yes", NA, NA, NA, "yes", NA))
+    mrsa = c(NA, NA, NA, "yes", NA, NA, NA, NA, "yes", NA))
   make_infection_calc_test_ds(forms, findings, patient_days = c(100L, 120L))
 }
 
