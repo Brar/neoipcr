@@ -116,7 +116,10 @@
 #'   bound builds the same stored range through
 #'   [calculate_unwithheld_reference_data()], whose route the audit of a
 #'   published edition takes.
-#' @param use_cache Use the cache
+#' @param use_cache Whether the calculation may read the figures cached on `x`
+#'   and cache its own there. Under `FALSE` it computes on a cache private to
+#'   the call, so `x`'s cache keeps its entries, none read and none written;
+#'   either way each figure its tables share is computed once.
 #'
 #' @returns A NeoIPC reference data set, its report's withheld cells marked.
 #' @export
@@ -183,6 +186,10 @@ calculate_unwithheld_reference_data <- function(x, edition = NULL, use_cache = T
                                   published = TRUE,
                                   call = rlang::caller_env()) {
   check_neoipcr_ds(x)
+  # From here on the calculation reads its own cache: `x`'s, or one private to
+  # the call under `use_cache = FALSE`.
+  x <- with_call_cache(x, use_cache)
+  use_cache <- TRUE
   # Three-valued gates all need to be non-"no" for the reference
   # pipeline: department grouping, per-patient / per-enrollment / per-
   # event denominators, and hierarchy metadata for the country-level
@@ -584,7 +591,10 @@ calculate_unwithheld_reference_data <- function(x, edition = NULL, use_cache = T
 #' [get_ssi_rate_table()] does.
 #'
 #' @param x The neoipcr_ds object containing the data
-#' @param use_cache Use the cache
+#' @param use_cache Whether the calculation may read the figures cached on `x`
+#'   and cache its own there. Under `FALSE` it computes on a cache private to
+#'   the call, so `x`'s cache keeps its entries, none read and none written;
+#'   either way each figure its tables share is computed once.
 #' @param ref A whole-range `neoipcr_ref_ds` whose `ssi_rate_table` supplies the
 #'  network design effect each row falls back to (§13.1.4 item 4). `NULL`, the
 #'  default, leaves each row on its own design effect or 1. A reference dataset
@@ -600,6 +610,10 @@ calculate_unwithheld_reference_data <- function(x, edition = NULL, use_cache = T
 #' @export
 calculate_department_data <- function(x, use_cache = TRUE, ref = NULL) {
   check_neoipcr_ds(x)
+  # From here on the calculation reads its own cache: `x`'s, or one private to
+  # the call under `use_cache = FALSE`.
+  x <- with_call_cache(x, use_cache)
+  use_cache <- TRUE
   check_neoipcr_ref_ds(ref, allow_null = TRUE)
   assert_whole_range_reference(ref, fn_name = "calculate_department_data")
   # Three-valued gates all need to be non-"no" for the department

@@ -54,7 +54,10 @@ bound builds the same stored range through
 \code{\link[=calculate_unwithheld_reference_data]{calculate_unwithheld_reference_data()}}, whose route the audit of a
 published edition takes.}
 
-\item{use_cache}{Use the cache}
+\item{use_cache}{Whether the calculation may read the figures cached on \code{x}
+and cache its own there. Under \code{FALSE} it computes on a cache private to
+the call, so \code{x}'s cache keeps its entries, none read and none written;
+either way each figure its tables share is computed once.}
 }
 \value{
 A NeoIPC reference data set, its report's withheld cells marked.
