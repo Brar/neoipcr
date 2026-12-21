@@ -474,13 +474,14 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
 #' beyond the four above: as the single-dataset table does, it reads the stay's
 #' department and the enrolment `status` the cancelled-stay exclusion needs, and
 #' both arrive at the pseudonymized tier (§13.10.1). As every calculation does,
-#' this one refuses an import whose dataset still holds a kept cancelled stay or a
-#' deleted record with the same class, naming `calculate_department_data` and the
-#' `filter_for_calculation()` that drops them; the pseudonymized tier is not
-#' refused for its own sake. The shape an earlier build left is closed the same
-#' way: a dataset that stored no enrolment `status` under options that kept
-#' incomplete enrolments is refused on that option shape, since its cancelled stay
-#' carries no status for the check to read.
+#' this one refuses an import whose dataset still holds a kept cancelled stay, a
+#' deleted record, or a patient without a stay with the same class, naming
+#' `calculate_department_data` and the `filter_for_calculation()` that drops
+#' them; the pseudonymized tier is not refused for its own sake. The shape an
+#' earlier build left is closed the same way: a dataset that stored no enrolment
+#' `status` under options that kept incomplete enrolments is refused on that
+#' option shape, since its cancelled stay carries no status for the check to
+#' read.
 #'
 #' Where the findings hold codes the NeoIPC infectious-agent list lacks, a
 #' warning of class `neoipcr_unknown_infectious_agent_code` is raised once,

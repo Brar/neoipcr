@@ -235,39 +235,86 @@ assert_options_for <- function(x, required, fn_name, reasons = list()) {
       nrow(x$patients) > 0 && !"deleted" %in% names(x$patients),
       nrow(x$enrollments) > 0 && !"deleted" %in% names(x$enrollments),
       nrow(x$events) > 0 && !"deleted" %in% names(x$events))
-  if (!has_cancelled && !has_deleted &&
-      !cannot_tell_cancelled && !cannot_tell_deleted)
-    return(invisible(NULL))
-  hints <- c(
-    "i" = gettext(
-      "It holds a cancelled stay or a deleted record, or cannot tell them apart."),
-    if (has_cancelled || has_deleted)
-      c("i" = gettextf("Drop them with %s first.",
-                       "`filter_for_calculation()`")))
-  # A kept cancelled stay, a deleted record, and a table that cannot tell a deleted
-  # record apart are cleared by a re-import with the two keeping options unset. An
-  # earlier build's status-less enrolments asked to keep incomplete or cancelled
-  # stays and cannot tell a cancelled one; there the caller already left those two
-  # unset, so naming them points at no option they set, and a re-import under either
-  # clears the shape only because this build's enrolments carry `status`. That shape
-  # therefore gets a hint of its own, naming the import and the column it now brings.
-  reimport <- c(
-    if (cannot_tell_cancelled)
-      c("i" = gettextf(
-        "Re-import via %s: a current import carries a %s column whenever it keeps incomplete or cancelled enrolments, which tells a cancelled stay from a completed one.",
-        "`import_dhis2(dhis2_dataset_options(...))`", "`status`")),
-    if (has_cancelled || has_deleted || cannot_tell_deleted)
-      c("i" = gettextf(
-        "Re-import via %s with %s and %s unset.",
-        "`import_dhis2(dhis2_dataset_options(...))`",
-        "`include_cancelled_enrollments`", "`include_deleted`")))
-  rlang::abort(
-    c(
-      c(gettextf(
-        "`%s()` needs an import with no cancelled stays and no deleted records.",
-        fn_name), hints),
-      reimport),
-    class = "neoipcr_unmet_import_options", call = call)
+  if (has_cancelled || has_deleted ||
+      cannot_tell_cancelled || cannot_tell_deleted) {
+    hints <- c(
+      "i" = gettext(
+        "It holds a cancelled stay or a deleted record, or cannot tell them apart."),
+      if (has_cancelled || has_deleted)
+        c("i" = gettextf("Drop them with %s first.",
+                         "`filter_for_calculation()`")))
+    # A kept cancelled stay, a deleted record, and a table that cannot tell a deleted
+    # record apart are cleared by a re-import with the two keeping options unset. An
+    # earlier build's status-less enrolments asked to keep incomplete or cancelled
+    # stays and cannot tell a cancelled one; there the caller already left those two
+    # unset, so naming them points at no option they set, and a re-import under either
+    # clears the shape only because this build's enrolments carry `status`. That shape
+    # therefore gets a hint of its own, naming the import and the column it now brings.
+    reimport <- c(
+      if (cannot_tell_cancelled)
+        c("i" = gettextf(
+          "Re-import via %s: a current import carries a %s column whenever it keeps incomplete or cancelled enrolments, which tells a cancelled stay from a completed one.",
+          "`import_dhis2(dhis2_dataset_options(...))`", "`status`")),
+      if (has_cancelled || has_deleted || cannot_tell_deleted)
+        c("i" = gettextf(
+          "Re-import via %s with %s and %s unset.",
+          "`import_dhis2(dhis2_dataset_options(...))`",
+          "`include_cancelled_enrollments`", "`include_deleted`")))
+    rlang::abort(
+      c(
+        c(gettextf(
+          "`%s()` needs an import with no cancelled stays and no deleted records.",
+          fn_name), hints),
+        reimport),
+      class = "neoipcr_unmet_import_options", call = call)
+  }
+  # A patient with no stay stands in no numerator and no denominator, yet the
+  # department's birth-weight and gestational-age case-mix figures count it, so
+  # those figures and the stay-based ones disagree over the cohort. The import
+  # keeps such a patient for the Validation Report (rule 1 flags it), not for
+  # the figures; `filter_for_calculation()` drops them. The check reads the
+  # data, not the options: a patient key the enrolments do not carry tells the
+  # patient, and refuses it whatever the options say — a dataset the filter
+  # pruned passes with the option still recorded. Where the options say the
+  # import kept such patients but the tables lost the link that would tell
+  # them, the dataset is refused as unable to tell, as case 2 does for a
+  # missing `status` or `deleted` column; the remedy there is a re-import
+  # without the option, since no drop can find what the data cannot tell. A
+  # `patients` table the import left with no records is not judged; an empty
+  # enrolments table that carries the link tells no stay and refuses every
+  # patient with it, which `filter_for_calculation()` answers in full.
+  has_unenrolled <-
+    nrow(x$patients) > 0 &&
+    "patient_key" %in% names(x$patients) &&
+    "patient_key" %in% names(x$enrollments) &&
+    any(!x$patients$patient_key %in% x$enrollments$patient_key)
+  cannot_tell_unenrolled <-
+    !has_unenrolled &&
+    nrow(x$patients) > 0 &&
+    isTRUE(opts$include_unenrolled_patients) &&
+    !("patient_key" %in% names(x$patients) &&
+      "patient_key" %in% names(x$enrollments))
+  if (has_unenrolled || cannot_tell_unenrolled) {
+    hints <- c(
+      "i" = gettext(
+        "It holds a patient with no stay, or cannot tell which patients have none."),
+      "i" = gettext(
+        "The import keeps such patients for the Validation Report, not for the figures."),
+      if (has_unenrolled)
+        c("i" = gettextf("Drop them with %s first.",
+                         "`filter_for_calculation()`")))
+    rlang::abort(
+      c(
+        c(gettextf(
+          "`%s()` needs an import where every patient has a stay.",
+          fn_name), hints),
+        "i" = gettextf(
+          "Re-import via %s with %s unset.",
+          "`import_dhis2(dhis2_dataset_options(...))`",
+          "`include_unenrolled_patients`")),
+      class = "neoipcr_unmet_import_options", call = call)
+  }
+  invisible(NULL)
 }
 
 # Whether a table's `deleted` column flags any row. A table imported without the

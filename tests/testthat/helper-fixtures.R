@@ -1373,6 +1373,37 @@ make_calc_test_ds <- function(include = character()) {
     substanceDays       = make_test_substance_days(c(2L, 5L, 8L)))
 }
 
+# The `make_calc_test_ds()` cohort with its option recorded and, by default,
+# a fourth patient that arrived with no stay — the shape
+# `include_unenrolled_patients` keeps for the Validation Report. The patient
+# stands in department 1's low birth-weight bin, so the case-mix figures of
+# that department read it while every stay-based figure leaves it out.
+# `without_stay = FALSE` returns the cohort with the option still recorded and
+# that patient left out: the dataset `filter_for_calculation()` hands on, and
+# what an import without the option returns.
+make_unenrolled_patient_calc_ds <- function(without_stay = FALSE) {
+  ds <- make_calc_test_ds()
+  ds$metadata$dataset_options$include_unenrolled_patients <- TRUE
+  # The cohort the calc tests use stands on two metadata countries while its
+  # third stay reads country 3, which no calculation notices. The post-filter
+  # `filter_for_calculation()` runs does notice: its country prefilter would
+  # drop that stay, and the figures of a cohort pruned through it would not be
+  # the figures of the same cohort unpruned. This cohort must prune to nothing,
+  # so its countries cover the three keys its enrolments read.
+  ds$metadata$countries <- make_test_metadata_countries(
+    3L, include_country = "full")
+  if (!without_stay) {
+    no_stay <- make_test_patients(
+      1L,
+      patient_key = 4L, trackedEntity = "TE_4", patient_id = "PAT_4",
+      birth_weight = 800L, gest_age = "25+0", total_gestation_days = 175L,
+      department_key = 1L, hospital_key = 1L,
+      country_key = 1L, world_bank_class_key = 1L)
+    ds$patients <- dplyr::bind_rows(ds$patients, no_stay)
+  }
+  ds
+}
+
 # The same three stays, three departments, and nine forms as
 # `make_calc_test_ds()`, read through the pseudonymized tiers rather than the
 # full ones: each tibble is narrowed through its own pseudonymized schema, so

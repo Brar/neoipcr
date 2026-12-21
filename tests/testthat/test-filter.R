@@ -942,6 +942,47 @@ test_that("filter_for_calculation leaves a status-less enrolment table status-le
                "tells a cancelled stay from a completed one", fixed = TRUE)
 })
 
+test_that("filter_for_calculation removes the patients without a stay a kept import holds, and nothing else", {
+  # `include_unenrolled_patients` keeps a patient that arrives with no stay
+  # for the Validation Report, and `apply_postfilter()` spares it. The
+  # calculations refuse such a patient, so the filter that fits a dataset for
+  # them drops it: patient 3 of three stays with two.
+  ds <- make_populated_test_ds(
+    n_patients = 3L, n_enrollments = 2L, n_adm_events = 2L, n_end_events = 2L)
+  ds$metadata$dataset_options$include_unenrolled_patients <- TRUE
+  expect_true(3L %in% neoipcr:::apply_postfilter(ds)$patients$patient_key)
+
+  res <- filter_for_calculation(ds)
+
+  expect_equal(as.integer(res$patients$patient_key), c(1L, 2L))
+  # Nothing else leaves: both stays, their four events, and their forms stand
+  # as they did.
+  expect_equal(nrow(res$enrollments), 2L)
+  expect_equal(nrow(res$events), 4L)
+  expect_equal(nrow(res$admissionData), 2L)
+  expect_equal(nrow(res$surveillanceEndData), 2L)
+  expect_no_error(
+    neoipcr:::.assert_fit_for_calculation(res, "get_ssi_rate_table"))
+})
+
+test_that("filter_for_calculation removes a cancelled stay's patient that the kept option would spare", {
+  # The stay-based removal can leave a patient with no stay, and the kept
+  # option would spare it just as it spares one that arrived that way: with
+  # the option set, patient 1 of the cancelled stay leaves too, and the
+  # result reaches the gate.
+  ds <- make_populated_test_ds(
+    n_patients = 2L, n_enrollments = 2L, n_adm_events = 2L, n_end_events = 2L)
+  ds$metadata$dataset_options$include_unenrolled_patients <- TRUE
+  ds$enrollments$status <- factor(
+    c("CANCELLED", "COMPLETED"), levels = c("ACTIVE", "COMPLETED", "CANCELLED"))
+
+  res <- filter_for_calculation(ds)
+
+  expect_equal(as.integer(res$patients$patient_key), 2L)
+  expect_no_error(
+    neoipcr:::.assert_fit_for_calculation(res, "get_ssi_rate_table"))
+})
+
 test_that(".drop_deleted_records prunes a deleted event's SSI attribution row, keeping the live one", {
   # The wide read stores one ssiAttribution row per attributed SSI. When the SSI
   # form's event is deleted, that row leaves with the event, exactly as

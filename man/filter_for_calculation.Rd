@@ -7,13 +7,13 @@
 filter_for_calculation(x)
 }
 \arguments{
-\item{x}{A \code{neoipcr_ds} object, imported with \code{include_cancelled_enrollments}
-or \code{include_deleted}.}
+\item{x}{A \code{neoipcr_ds} object, imported with \code{include_cancelled_enrollments},
+\code{include_deleted}, or \code{include_unenrolled_patients}.}
 }
 \value{
 A \code{neoipcr_ds} with every cancelled stay, every deleted record its
-\code{deleted} column marks, and the records keyed to them removed, on a fresh
-cache.
+\code{deleted} column marks, every patient without a stay, and the records keyed
+to them removed, on a fresh cache.
 }
 \description{
 A dataset imported with \code{include_cancelled_enrollments = TRUE} or
@@ -27,19 +27,27 @@ divide a numerator that counts it by a denominator that leaves it out
 notes, and SSI attributions;
 \item every deleted or cancelled enrolment, with its events, forms, notes, and
 SSI attributions;
-\item every deleted event, with its forms and notes.
+\item every deleted event, with its forms and notes;
+\item every patient with no stay — among them the patient that
+\code{include_unenrolled_patients} kept for the Validation Report, and the
+one a cancelled or deleted removal leaves without a stay — with what is
+keyed to that patient alone.
 }
 }
 \details{
-Unless its \code{include_unenrolled_patients} option names otherwise, it also drops
+It also drops
 any patient and department the removal leaves with no record, leaving a dataset
 the calculations accept — as if those records had
-never been imported. It removes what a \code{status} or \code{deleted} column marks: the
+never been imported. It removes what a \code{status} or \code{deleted} column marks and
+what the enrolment link tells: the
 import options and those columns are carried unchanged, so a table that came
 with one of them keeps it as it was, one that came without it gains none, and
 no kept record names a cancelled or deleted one. An entity imported below the
 full tier carries no \code{deleted} column, so a record deleted there is neither seen
 nor dropped, and the calculation gate still refuses such a dataset — a
-pseudonymized import asked for with \code{include_deleted}. A dataset that holds no
-cancelled stay and no deleted record is returned as it came.
+pseudonymized import asked for with \code{include_deleted}. An enrolment tier
+without the patient link tells no patient without a stay, and the gate
+likewise refuses a dataset that asked for them with
+\code{include_unenrolled_patients}. A dataset that holds none of these is returned
+as it came.
 }

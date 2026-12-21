@@ -205,7 +205,8 @@ gated on "full". On the per-event-type data tables the audit columns of
 each data value (\verb{<field>_storedBy}, \verb{<field>_createdBy},
 \verb{<field>_updatedBy}, \verb{<field>_createdAt}, and \verb{<field>_updatedAt}) are not
 withheld by the tier but follow \code{include_user} and \code{include_timestamps}, as
-at full. \code{surgeryData} keeps its free-text \code{procedure_description} and
+at full; \code{substanceDays} is the exception, gating its audit companions on
+\code{"full"}. \code{surgeryData} keeps its free-text \code{procedure_description} and
 \code{infection_signs} under "pseudo", though no calculation reads them and the
 validation rules and the SSI attribution that quote them take "full". \code{isTest} is the one exception:
 where \code{include_test_data}
@@ -267,7 +268,10 @@ removes it first, and it stays with \code{include_invalid_patients = TRUE}
 or an exception naming it under rule 1 — the pairing the Validation
 Report uses. Without this option an import with enrollments removes
 every patient with no enrollment, the validation pass having flagged it
-first where it runs.}
+first where it runs. Such a patient is kept for validation, not for the
+figures: every rate calculation refuses a dataset that carries one, and
+\code{\link[=filter_for_calculation]{filter_for_calculation()}} drops them to make the dataset fit for the
+calculations.}
 
 \item{include_invalid_patients}{Include data from patient records that
 could have validation errors: \code{FALSE} (the default) makes the validation
