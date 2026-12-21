@@ -729,7 +729,10 @@ section above it for the next changes.
   `include_event` each not `"no"`, and under `include_event = "pseudo"` the findings carry the
   infectious-agent `pathogen_key` and `secondary_bsi` the infectious-agent figures need, so a
   pseudonymized dataset now computes them. A dataset below any of these tiers is refused with an error
-  of class `neoipcr_unmet_import_options`.
+  of class `neoipcr_unmet_import_options`. A reference calculation on a pseudonymized import reads it
+  unvalidated: `import_dhis2()` refuses validation at the pseudonymized enrolment or event tier
+  (`neoipcr_validation_needs_facts`), which needs both tiers full, so such an import comes with
+  `include_invalid_patients = TRUE` and no validation pass.
 * `calculate_department_data()` and `calculate_reference_data()` stamp each table of the dataset
   they return with the version of the definitions of its rates, in `metadata$rate_definitions`
   (`table`, `version`), beside the digests of what the table reads from the bundled infectious-agent

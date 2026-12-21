@@ -533,9 +533,10 @@ test_that("a pseudonymized import keeps the columns the calculations read, witho
   # substance code and days for the exposure days, the five resistance
   # markers for the infectious-agent tables, the form status so an open form is
   # not read as complete, and both legs of each hierarchy level — and hold no
-  # identifier: no raw patient id, no DHIS2 event id. Each of these columns is
-  # absent before the tier change that admits it, so the shape assertions fail
-  # without that change.
+  # identifier: no raw patient id, no DHIS2 event id. The schema narrows every
+  # tibble to this tier, so each assertion holds it to keeping a column the
+  # calculations read or hiding an identifier: it fails the moment the
+  # narrowing drops a needed column or lets an identifier stand.
   ds <- make_pseudo_calc_test_ds()
   expect_true(all(c("substance_code", "days") %in% names(ds$substanceDays)))
   expect_true(all(c("3gcr", "car", "cor", "mrsa", "vre") %in%
@@ -548,10 +549,10 @@ test_that("a pseudonymized import keeps the columns the calculations read, witho
 })
 
 test_that("the reference and department calculations run on the pseudonymized import", {
-  # The tier change is faithful only if the calculations run on a narrowed
-  # import, not a full one wearing pseudo options. Each entry runs over the
-  # days, markers, and status the narrowed import now carries and refuses no
-  # column it is entitled to read.
+  # The pseudonymized tier is faithful only if the calculations run on a
+  # narrowed import, not a full one wearing pseudo options. Each entry runs
+  # over the days, markers, and status the narrowed import carries and refuses
+  # no column it is entitled to read.
   ds <- make_pseudo_calc_test_ds()
   expect_no_error(calculate_reference_data(ds, use_cache = FALSE))
   expect_no_error(calculate_department_data(ds, use_cache = FALSE))

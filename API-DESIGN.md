@@ -2531,10 +2531,11 @@ by department, the reference build refuses a dataset that counts procedures on s
 with no department (`neoipcr_unmapped_departments`) rather than leave their cells
 undecided. A full-tier import drops such stays in the post-filter's department step,
 which keeps only the stays whose organisation unit stands among the imported
-departments; on the `"pseudo"` enrolment tier the enrolments carry no department key,
-that step has no effect, and a stay whose organisation unit stands outside the
-imported departments reaches the build with its department blank, so the refusal
-catches those imports and datasets assembled by hand alike. A stay with no
+departments; the `"pseudo"` enrolment tier carries the same `department_key` under
+any department tier the reference build accepts, so that step runs there too and
+drops such a stay the same way, and the refusal stands as the backstop for a dataset
+that reaches the build past it — one assembled by hand, or one whose import ran no
+department step to drop the stay. A stay with no
 department that counts no procedure stands in the build as §13.11.1 gives it: it
 draws the case-mix figures and enters the totals that are not per department,
 but stands as no department in the build's dataset counts.
