@@ -1821,11 +1821,11 @@ make_ssi_cascade_calc_ds <- function() {
   make_infection_calc_test_ds(forms, findings, patient_days = c(100L, 120L))
 }
 
-# The SSI cascade fixture with the edition's two gram-positive infectious
+# The SSI cascade fixture with the edition's two Gram-positive infectious
 # agents found only in SSIs: the third and fourth sepsis carry 1807 where the
 # base fixture carries 934, so 934 — with its mrsa result on the first SSI —
 # and 810 on the second SSI stand in no infection of another type. Every
-# gram-positive row of the two tables of infectious agents detected — the
+# Gram-positive row of the two tables of infectious agents detected — the
 # Gram-positive and Gram-positive cocci rows of the group table, the whole
 # Staphylococcus clade of the ontology table — holds 0 for BSI, HAP, and NEC
 # alike and exists through SSI detections alone; the same nodes' rows of the
@@ -1888,6 +1888,110 @@ make_ssi_cascade_kept_agent_calc_ds <- function() {
     `3gcr` = c("yes", "no", "no", "yes", "not_tested", NA,
                "no", "yes", "yes", "no"),
     mrsa = c(NA, NA, "no", NA, NA, NA, NA, NA, "yes", "yes"))
+  make_infection_calc_test_ds(forms, findings, patient_days = c(100L, 120L))
+}
+
+# The SSI cascade fixture with the Gram-positive sepsis of the SSI-only variant
+# joined by detections in the other two non-BSI types: the HAP that grows
+# Klebsiella pneumoniae (390) grows Staphylococcus aureus (934) instead, and the
+# NEC that grows the base fixture's second NEC agent grows Staphylococcus
+# epidermidis (810) in a secondary-BSI slot, the form answered as a secondary
+# BSI — the way an NEC's finding enters the counts. Both staphylococci are
+# therefore found in an SSI and in one other infection type — S. aureus in a
+# HAP, S. epidermidis in a NEC — while
+# their BSI counts stay at 0, and every node above them to the Gram-positive
+# group counts those HAP and NEC detections too. No node of this edition stands
+# on SSI detections alone, so the take of §13.10.4 removes no row; a predicate
+# that read only the BSI count against the SSI one would take the two species
+# rows all the same. The infections and their counts per type are the base
+# fixture's: the two agents' places move, and each recorded resistance category
+# stands where its agent grew — unchanged from the variant's, save that the
+# arriving S. aureus brings its MRSA category along.
+make_ssi_cascade_hap_nec_calc_ds <- function() {
+  forms <- tibble::tibble(
+    event_type_key = c("bsi", "bsi", "bsi", "bsi", "nec", "nec",
+                       "hap", "hap", "ssi", "ssi"),
+    department_key = c(1L, 2L, 1L, 2L, 1L, 2L, 1L, 2L, 1L, 2L),
+    sec_bsi = c(NA, NA, NA, NA, "0", "1", "1", "1", "0", "0"),
+    microbiological_test_result = c(NA, NA, NA, NA, NA, NA, "1", "1", NA, NA),
+    infection_type = c(rep(NA, 8), "1", "2"),
+    organisms_superf = c(rep(NA, 8), "1", "-1"),
+    organisms_deep = c(rep(NA, 8), "-1", "1"),
+    organisms_organ = NA_character_,
+    no_pos_culture = c(FALSE, FALSE, FALSE, FALSE, NA, NA, NA, NA, FALSE, FALSE))
+  findings <- tibble::tibble(
+    form = 1:10,
+    secondary_bsi = c(rep(FALSE, 5), TRUE, rep(FALSE, 4)),
+    pathogen_key = c(1807L, 1807L, 1807L, 1807L, 2345L, 810L,
+                     934L, 390L, 934L, 810L),
+    `3gcr` = c("yes", "no", "no", "yes", "not_tested", NA,
+               "no", "yes", "yes", "no"),
+    mrsa = c(NA, NA, NA, NA, NA, NA, "yes", NA, "yes", NA))
+  make_infection_calc_test_ds(forms, findings, patient_days = c(100L, 120L))
+}
+
+# The SSI cascade fixture with the infectious agent of its first SSI replaced
+# by Klebsiella pneumoniae (390): the superficial SSI that grows
+# Staphylococcus aureus (934) in the base fixture grows *K. pneumoniae* here,
+# while the second SSI and all other findings, infections, and departments are
+# the base fixture's. No node stands on SSI detections alone and the take
+# removes no row. The two editions print the same detections per infection
+# type and in the Total alike; only which agent holds the first SSI's count
+# moves, so the all-types rate the detection tables order their rows by
+# stands higher for *K. pneumoniae* here than in the base edition. With the
+# overall SSI cell withheld, every rate the tables could order by is blanked;
+# the row order is what the two editions may not print differently.
+make_ssi_cascade_ssi_swap_calc_ds <- function() {
+  forms <- tibble::tibble(
+    event_type_key = c("bsi", "bsi", "bsi", "bsi", "nec", "nec",
+                       "hap", "hap", "ssi", "ssi"),
+    department_key = c(1L, 2L, 1L, 2L, 1L, 2L, 1L, 2L, 1L, 2L),
+    sec_bsi = c(NA, NA, NA, NA, "0", "0", "1", "1", "0", "0"),
+    microbiological_test_result = c(NA, NA, NA, NA, NA, NA, "1", "1", NA, NA),
+    infection_type = c(rep(NA, 8), "1", "2"),
+    organisms_superf = c(rep(NA, 8), "1", "-1"),
+    organisms_deep = c(rep(NA, 8), "-1", "1"),
+    organisms_organ = NA_character_,
+    no_pos_culture = c(FALSE, FALSE, FALSE, FALSE, NA, NA, NA, NA, FALSE, FALSE))
+  findings <- tibble::tibble(
+    form = 1:10,
+    pathogen_key = c(1807L, 810L, 934L, 934L, 2345L, 1865L,
+                     390L, 390L, 390L, 1807L),
+    `3gcr` = c("yes", "no", "no", "yes", "not_tested", NA,
+               "no", "yes", "yes", "no"),
+    mrsa = c(NA, NA, "yes", NA, NA, NA, NA, NA, NA, NA))
+  make_infection_calc_test_ds(forms, findings, patient_days = c(100L, 120L))
+}
+
+# The cascade fixture's findings with two changes to their BSI: the first
+# sepsis grows Klebsiella pneumoniae (390) where the base fixture grows
+# Escherichia coli (1807), and the third grows Escherichia coli where the base
+# fixture grows Staphylococcus aureus (934). Two editions that differ in which
+# infectious agents grew their BSI and, as the third finding's agent moves on,
+# in which sepsis the MRSA category stands — on the sepsis that grows
+# S. aureus, the third in the base fixture and the fourth here. No SSI and no
+# overall-cell mark is involved. The Escherichia coli and Klebsiella pneumoniae
+# rows tie at the base edition's all-types rate and part from the tie in the
+# swapped one, so the tables' order there reads a figure a mark can blank.
+make_ssi_cascade_bsi_swap_calc_ds <- function() {
+  forms <- tibble::tibble(
+    event_type_key = c("bsi", "bsi", "bsi", "bsi", "nec", "nec",
+                       "hap", "hap", "ssi", "ssi"),
+    department_key = c(1L, 2L, 1L, 2L, 1L, 2L, 1L, 2L, 1L, 2L),
+    sec_bsi = c(NA, NA, NA, NA, "0", "0", "1", "1", "0", "0"),
+    microbiological_test_result = c(NA, NA, NA, NA, NA, NA, "1", "1", NA, NA),
+    infection_type = c(rep(NA, 8), "1", "2"),
+    organisms_superf = c(rep(NA, 8), "1", "-1"),
+    organisms_deep = c(rep(NA, 8), "-1", "1"),
+    organisms_organ = NA_character_,
+    no_pos_culture = c(FALSE, FALSE, FALSE, FALSE, NA, NA, NA, NA, FALSE, FALSE))
+  findings <- tibble::tibble(
+    form = 1:10,
+    pathogen_key = c(390L, 810L, 1807L, 934L, 2345L, 1865L,
+                     390L, 390L, 934L, 1807L),
+    `3gcr` = c("yes", "no", "no", "yes", "not_tested", NA,
+               "no", "yes", "yes", "no"),
+    mrsa = c(NA, NA, NA, NA, "yes", NA, NA, NA, "yes", NA))
   make_infection_calc_test_ds(forms, findings, patient_days = c(100L, 120L))
 }
 

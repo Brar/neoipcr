@@ -2031,7 +2031,11 @@ opens each category's block with one; the resistance rates per infectious agent 
   lacks it (§13.1.3), with its quartiles empty.
 - **Order:** each row's children follow it, siblings by rate, descending, then by label, those without a rate after
   those with one, and a residual row last; over the reporting groups, the summary block stands above the tree, in the
-  classification's order of the attributes and their values. `level` gives the depth. `get_benchmark_data()` orders the
+  classification's order of the attributes and their values. `level` gives the depth. The rate an order reads is the one
+  standing as the table prints: when a withheld mark blanks the rate a row was ordered by, or the SSI cascade blanks it
+  everywhere, `withhold_cells()` re-reads the rows by the same rule on what stands and no other mark moves them, so no
+  sibling's position bounds a figure the edition withheld, and a blanked rate leaves its
+  row with the label-ordered rows that hold no rate. `get_benchmark_data()` orders the
   rows as the reference orders them, a row the reference lacks after its siblings, several such siblings in their order
   in the joined table, and a residual row last among its node's children; the joined table follows the order in which
   the datasets are passed, the first dataset's rows first. The reference is the first reference dataset joined into the

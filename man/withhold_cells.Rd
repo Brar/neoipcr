@@ -103,4 +103,15 @@ lacks gains no coordinate; a mark of a coordinate the index already covers
 table under an earlier whole-table mark — is absorbed and records nothing;
 and once the cascade has run a repeated mark of the overall cell by its
 full key records its coordinate and starts no second cascade.
+
+The rows of both tables of the infectious agents detected stand in the order
+their figures give: the build ordered them by the rate over every infection
+type, and a mark that blanks that rate — or the SSI cascade, which blanks it
+everywhere — re-reads them in the order the standing figures give, the
+standing rate first and the label where none stands, each row's children
+with it; no other mark moves a row. A blanked rate therefore leaves no bound
+on its row's position; \code{get_benchmark_data()} reads the reference's stored
+order, so its rows follow the same order. The order of
+the summary block follows the classification's order of its attributes and
+their values, which no mark touches.
 }

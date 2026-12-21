@@ -1927,6 +1927,17 @@ pretty_names.neoipcr_tbl_sr_ref <- function(x, ...) {
 #' and once the cascade has run a repeated mark of the overall cell by its
 #' full key records its coordinate and starts no second cascade.
 #'
+#' The rows of both tables of the infectious agents detected stand in the order
+#' their figures give: the build ordered them by the rate over every infection
+#' type, and a mark that blanks that rate — or the SSI cascade, which blanks it
+#' everywhere — re-reads them in the order the standing figures give, the
+#' standing rate first and the label where none stands, each row's children
+#' with it; no other mark moves a row. A blanked rate therefore leaves no bound
+#' on its row's position; `get_benchmark_data()` reads the reference's stored
+#' order, so its rows follow the same order. The order of
+#' the summary block follows the classification's order of its attributes and
+#' their values, which no mark touches.
+#'
 #' @param ds A calculated dataset, a report or a reference dataset.
 #' @param table A single string naming the slot: a result table, a figure, or a
 #'   summary count. `validationSummary` and `reconciliationSummary` are refused.
@@ -2083,6 +2094,21 @@ withhold_cells <- function(ds, table, part = "", keys = character()) {
         "i" = gettext("Withhold the overall cell first and place the marks of those tables after it.")),
       class = "neoipcr_withheld_order")
   ds <- .withheld_blank_mark(ds, table, part = part, keys = keys)
+  # The detection tables' rows re-read only on a mark that can move the rate
+  # over every infection type they were ordered by: a `pooled` or whole-table
+  # mark of one of the two tables, or the SSI cascade, which blanks that rate
+  # everywhere. The build shares the re-read's comparator with the layout, so
+  # a table built here already stands in the order its printed figures give,
+  # and a mark leaving the rate standing re-reads rows that would not move —
+  # on a dataset saved by an older build it would, and it would rest the
+  # stored order for a mark of another table.
+  blanked_rate <- table %in% unname(infectious_agent_detection_table_names) &&
+    (identical(part, "") || identical(part, "pooled"))
+  triggered_cascade <- identical(table, "ssi_rate_table") &&
+    identical(part, "") &&
+    .withheld_ssi_trigger_hit(ds[["ssi_rate_table"]], keys)
+  if (blanked_rate || triggered_cascade)
+    ds <- .withheld_reorder_agent_tables(ds)
   .assert_withheld_cells_blank(ds)
   ds
 }
@@ -3559,6 +3585,62 @@ withheld_is_withheld <- function(index, table, part = "",
   ds
 }
 
+# `ds`, with the rows of the two detection tables of infectious agents re-read
+# in the order their standing figures give. The build ordered those rows by the
+# rate over every infection type; a withheld mark that blanks a row's rate, the
+# SSI cascade's first of them, leaves the row in the place that rate won, so a
+# sibling's position still bounds the figure the edition withheld. The rows of
+# each sibling set therefore stand again by the comparator the build used — by
+# the rate as it prints now, the label where none prints — through the one
+# comparator the build shares (`.infectious_agent_sibling_order()`); a table
+# with no blanked rate is already in that order, and the re-read changes
+# nothing. The summary block stands by the classification's order of its
+# attributes, which no rate touches, and keeps its place. A dataset serialized
+# before this re-read may hold a marked table still in the build's order; the
+# next mark re-reads it, and a serialized edition is written by a
+# `withhold_cells()` call carrying the re-read.
+.withheld_reorder_agent_tables <- function(ds) {
+  for (slot in c("infectious_agent_detection_rate_per_agent_table",
+                 "infectious_agent_detection_rate_per_agent_ontology_table")) {
+    tbl <- ds[[slot]]
+    if (is.null(tbl) || !is.data.frame(tbl) || nrow(tbl) == 0L ||
+        !all(c("node_id", "parent_id", "group", "rank", "pooled") %in%
+             names(tbl)))
+      next
+    # The Total row holds its place, and so does the reporting groups' summary
+    # block, which the build lays out before the tree under the keys
+    # `<attribute>|<value>`; only the tree block re-reads. The ontology table
+    # holds no summary block — its keys all carry a catalogue prefix — so every
+    # row but the Total's is tree.
+    tree_rows <- which(!is.na(tbl$node_id))
+    if (slot == "infectious_agent_detection_rate_per_agent_table")
+      tree_rows <- tree_rows[!tbl$node_id[tree_rows] %in%
+        paste0(internal_infectious_agent_attribute_values$attribute, "|",
+               internal_infectious_agent_attribute_values$key)]
+    tree <- tbl[tree_rows, , drop = FALSE]
+    # The preorder below walks a well-formed tree: a damaged stored table
+    # whose tree rows carry a duplicated node_id loops the walk forever, and
+    # rows caught in a parent cycle fall out of it. Such a table stands as
+    # stored rather than reorders from a walk over an incomplete permutation.
+    if (anyDuplicated(as.character(tree$node_id)) > 0L)
+      next
+    ordered <- .infectious_agent_tree_preorder(
+      tibble::tibble(
+        node_id = as.character(tree$node_id),
+        parent_id = as.character(tree$parent_id),
+        group = as.character(tree$group),
+        residual = endsWith(as.character(tree$node_id),
+                            infectious_agent_residual_suffix),
+        value = tree$pooled))
+    if (length(ordered) != nrow(tree))
+      next
+    reordered <- tbl
+    reordered[tree_rows, ] <- tree[ordered, , drop = FALSE]
+    ds[[slot]] <- reordered
+  }
+  ds
+}
+
 # `ds`, with the figures the withholding of the SSI rate table's overall cell
 # carries with it (§13.10.4) marked and blanked beside that mark: the SSI rows
 # of the tables of microbiological testing, secondary BSI, and infection
@@ -3825,6 +3907,21 @@ withheld_is_withheld <- function(index, table, part = "",
   # a zero-length logical and empties the whole table, a state the absent
   # row this mark records cannot show.
   stopifnot(length(keys) == 0L || all(names(keys) %in% names(ds[[table]])))
+  # §13.1.6, read as the whole-row take applies it: a row removed from its
+  # table leaves no contributors entry standing for it. The keyed entries
+  # partition the rows a table still prints, so an entry for a row taken out
+  # would count a contribution no printed figure rests on; the whole-table
+  # entry states a denominator the removed table no longer divides. The set
+  # is the one a blanking of the same rows carries, resolved through
+  # `.contributors_rows_marked` at the empty part (a removal covers whole
+  # rows, whatever part records it), so a taken row and a blanked one carry
+  # the very same entries, and the benchmark joins none of them. It is read
+  # before the rows go, since a keyed entry is named by a data row that the
+  # removal is about to take away.
+  marked <- .contributors_rows_marked(ds, table, "", keys)
+  if (length(marked))
+    ds[["table_contributors"]] <-
+      ds[["table_contributors"]][-marked, , drop = FALSE]
   ds$withheld <- withheld_mark(ds$withheld, table,
                                part = .withheld_removed_row_part, keys = keys)
   slot <- ds[[table]]

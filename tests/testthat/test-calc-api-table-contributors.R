@@ -2,6 +2,24 @@
 # departments and patients contributing to each pooled table's figures
 # (API design §13.1.6), and the withholding marks that index accepts.
 
+# The pooled tables the SSI cascade (§13.10.4) removed whole: a whole-table
+# removal is a removed-row coordinate of no keys (`key_column` all `NA`),
+# whereas the per-node take of a detection table marks a removal of keys and
+# leaves that table standing with its remaining entries. Read from the
+# dataset's own index, so the set is what the edition recorded, not a guess at
+# which tables came out empty.
+.whole_removed_tables <- function(calculated) {
+  marks <- calculated$withheld
+  marks <- marks[marks$part == neoipcr:::.withheld_removed_row_part, ]
+  removed <- character()
+  for (cell in unique(marks$cell)) {
+    m <- marks[marks$cell == cell, ]
+    if (all(is.na(m$key_column)))
+      removed <- c(removed, unique(m$table))
+  }
+  unique(removed)
+}
+
 test_that("a reference dataset carries the contributors of its pooled tables", {
   ref <- calculate_reference_data(make_calc_test_ds(), use_cache = FALSE)
   expect_true("table_contributors" %in% names(ref))
@@ -14,8 +32,14 @@ test_that("a reference dataset carries the contributors of its pooled tables", {
   # under another name lands outside this test by design, as do the figures
   # and counts, which no pooled rate divides.
   pooled <- names(ref)[grepl("_table$", names(ref))]
+  # §13.1.6 as the take applies it: the cascade removes a whole table's
+  # contributors entries with it, so a removed table stands with none. The
+  # entries below are asserted for every pooled table the edition keeps; a
+  # table the cascade removed whole carries nothing at all, checked at the end
+  # of the loop.
+  whole_removed <- .whole_removed_tables(ref)
   level <- contrib[is.na(contrib$abr) & is.na(contrib$row), ]
-  expect_setequal(level$table, pooled)
+  expect_setequal(level$table, setdiff(pooled, whole_removed))
   # Every pooled table also carries one keyed entry per data row it has
   # (§13.1.6): the keyed rows partition the table, and their count equals the
   # table's rows. The exposed-patients table is keyed by its factor, whose two
@@ -65,6 +89,14 @@ test_that("a reference dataset carries the contributors of its pooled tables", {
     paste(abr, row, sep = "\t")
   }
   for (slot in pooled) {
+    # A table the cascade removed whole leaves no entry, keyed or whole: the
+    # keyed set would state a contribution of a row no figure prints, and the
+    # whole entry a denominator no row divides. Asserted here, not skipped, so
+    # the take's carry is pinned rather than merely assumed.
+    if (slot %in% whole_removed) {
+      expect_identical(nrow(contrib[contrib$table == slot, ]), 0L, info = slot)
+      next
+    }
     expect_identical(nrow(keyed(slot)), rows(slot) |> as.integer(), info = slot)
     # The whole-table coordinate (`row` `NA`) stands exactly once per slot, so
     # no keyed entry reuses it and none is missing: a keyed entry that leaked an
@@ -85,8 +117,14 @@ test_that("the per-row entries of the shared-frame tables carry the counted numb
   # node rows divide a category's own detections, so a node among a strict subset
   # counts fewer than the whole table. A row entry carrying the wrong count — the
   # table's copied whole, or a padded value — goes red here, which the keys alone
-  # did not catch.
+  # did not catch. The resistance half runs on `make_resistance_quartile_test_ds()`:
+  # `make_calc_test_ds()` withholds its overall SSI cell, so §13.10.4 removes the
+  # resistance-rate tables whole and no node row stands to compare; this fixture
+  # keeps that cell standing over eight departments, where those tables arrive
+  # populated with a node spread beneath the whole.
   contrib <- calculate_reference_data(make_calc_test_ds(), use_cache = FALSE)$table_contributors
+  res_contrib <- calculate_reference_data(make_resistance_quartile_test_ds(),
+                                          use_cache = FALSE)$table_contributors
   whole_of <- function(slot) {
     w <- contrib[contrib$table == slot & is.na(contrib$row), ]
     c(w$n_departments, w$n_patients)
@@ -101,7 +139,7 @@ test_that("the per-row entries of the shared-frame tables carry the counted numb
   }
   for (slot in c("infectious_agent_resistance_rate_table",
                  "infectious_agent_resistance_rate_ontology_table")) {
-    res <- contrib[contrib$table == slot, ]
+    res <- res_contrib[res_contrib$table == slot, ]
     whole_patients <- res$n_patients[is.na(res$row)]
     whole_departments <- res$n_departments[is.na(res$row)]
     node <- res[!is.na(res$row), ]
@@ -1052,15 +1090,21 @@ test_that("the contributors' marks blank the patients, whole rows included, and 
   expect_true(all(is.na(whole[[slot]]$n_departments[j])))
   # A subset key on the §13.8.5 table names its whole set of entries — the
   # table-level one and every per-row one — as the machinery's roxygen
-  # documents; only the full key reaches a single entry.
+  # documents; only the full key reaches a single entry. This drives the
+  # ABR-infection table on `make_resistance_calc_test_ds()`: `make_calc_test_ds()`
+  # withholds its overall SSI cell, so §13.10.4 removes the ABR-infection table
+  # whole and there is no entry left to mark, while this fixture holds that cell
+  # standing and the table arrives with its resistance-category entries. The
+  # usage-table marks above stay on `make_calc_test_ds()`, which keeps that table.
+  ref_res <- calculate_reference_data(make_resistance_calc_test_ds(), use_cache = FALSE)
   abr <- "abr_infection_rate_table"
-  multi <- withhold_cells(ref, slot, part = "n_patients", keys = c(table = abr))
+  multi <- withhold_cells(ref_res, slot, part = "n_patients", keys = c(table = abr))
   m <- which(multi[[slot]]$table == abr)
   expect_gt(length(m), 1L)
   expect_true(all(is.na(multi[[slot]]$n_patients[m])))
   expect_false(any(is.na(multi[[slot]]$n_departments[m])))
   one <- withhold_cells(
-    ref, slot, part = "n_patients",
+    ref_res, slot, part = "n_patients",
     keys = c(table = abr, abr = "3gcr", row = "Total"))
   s <- which(one[[slot]]$table == abr & !is.na(one[[slot]]$abr) &
                one[[slot]]$abr == "3gcr" & one[[slot]]$row == "Total")
@@ -1122,11 +1166,21 @@ test_that("the contributors stay out of the rate-definition stamps and join no b
   ssi_keyed <- which(carried$table == "ssi_rate_table" & !is.na(carried$row) &
                       carried$row %in% ssi_marks$keyed)
   ssi_whole <- which(carried$table == "ssi_rate_table" & is.na(carried$row))
+  # §13.10.4 withholds the SSI overall row, and the §13.1.6 carry reaches the
+  # SSI's entry in every pooled table that keys a row by infection type, not
+  # the SSI rate table alone: the secondary-BSI table's `ssi` row and the
+  # per-infection-type detection table's `ssi` row arrive blanked beside the SSI
+  # table's own keyed rows and its whole entry. Read by key, not copied off the
+  # output, so the set stays pinned exactly.
+  inf_ssi <- which(carried$table %in%
+                     c("secondary_bsi_rate_table",
+                       "infectious_agent_detection_rate_per_inf_type_table") &
+                     !is.na(carried$row) & carried$row == "ssi")
   expect_gt(length(ssi_keyed), 0L)
   expect_identical(which(is.na(carried$n_patients)),
-                   sort(c(usage, ssi_keyed, ssi_whole)))
+                   sort(c(usage, ssi_keyed, ssi_whole, inf_ssi)))
   expect_identical(which(is.na(carried$n_departments)),
-                   sort(c(ssi_keyed, ssi_whole)))
+                   sort(c(ssi_keyed, ssi_whole, inf_ssi)))
   # A stale mark: the frame the dataset carries was computed again after the
   # mark was set and still holds its numbers, the way a dataset serialized
   # around a mark can. The benchmark blanks it all the same on its way out,
@@ -1147,10 +1201,14 @@ test_that("the contributors stay out of the rate-definition stamps and join no b
   ssi_keyed <- which(carried$table == "ssi_rate_table" & !is.na(carried$row) &
                       carried$row %in% ssi_marks$keyed)
   ssi_whole <- which(carried$table == "ssi_rate_table" & is.na(carried$row))
+  inf_ssi <- which(carried$table %in%
+                     c("secondary_bsi_rate_table",
+                       "infectious_agent_detection_rate_per_inf_type_table") &
+                     !is.na(carried$row) & carried$row == "ssi")
   expect_identical(which(is.na(carried$n_patients)),
-                   sort(c(usage, ssi_keyed, ssi_whole)))
+                   sort(c(usage, ssi_keyed, ssi_whole, inf_ssi)))
   expect_identical(which(is.na(carried$n_departments)),
-                   sort(c(ssi_keyed, ssi_whole)))
+                   sort(c(ssi_keyed, ssi_whole, inf_ssi)))
 })
 
 test_that("a dataset saved before the carry is refused where its entry still stands", {
@@ -1581,6 +1639,11 @@ test_that("a withheld row carries to the entry its own row names, in every poole
   # `no_atc_group` token, matches no keyed entry and leaves the target standing.
   ref <- calculate_reference_data(make_calc_test_ds(), use_cache = FALSE)
   cc <- ref$table_contributors
+  # A table the §13.10.4 cascade removed whole carries no contributors entry at
+  # all (pinned by the test above), and its slot holds no row to withhold, so
+  # this per-row carry loop has nothing to drive on it. Read the removals from
+  # the index the same way, and assert the emptiness that stands for them here.
+  whole_removed <- .whole_removed_tables(ref)
   cols <- c("n_departments", "n_patients")
   held <- function(e) !any(is.na(unlist(e[cols])))
   key_str <- function(e) paste(e$table, e$abr, e$row, sep = "\t")
@@ -1631,6 +1694,12 @@ test_that("a withheld row carries to the entry its own row names, in every poole
   }
   for (slot in names(neoipcr:::.contributors_row_of)) {
     tbl <- ref[[slot]]
+    # A cascade-removed table has no row and no entry: nothing carries, and the
+    # emptiness stands for that. Its removal is pinned as a whole elsewhere.
+    if (slot %in% whole_removed) {
+      expect_identical(nrow(cc[cc$table == slot, ]), 0L, info = slot)
+      next
+    }
     # The whole-table entry and the target rows must hold numbers before the mark,
     # or a blank below proves nothing — except in the SSI rate table, where this
     # fixture suppresses the overall row at calculation, so the carry of §13.1.4

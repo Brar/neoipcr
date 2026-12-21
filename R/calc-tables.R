@@ -2710,7 +2710,10 @@ get_infectious_agent_detection_rate_per_inf_type_table <- function(
 #' share need not be the sum of its children's, and the shares can add up to
 #' more than 100%. A table has a row for each node at or above an infectious
 #' agent found; each row's children follow it, siblings by their share,
-#' descending.
+#' descending. Where a withheld mark has blanked figures, the rows stand again by
+#' the shares they print: a row whose share no longer prints takes the place a
+#' label-ordered row without a share holds, and its children with it, so the
+#' order states no more than the printed figures.
 #'
 #' Over the reporting groups (`rows = "groups"`), the rows are the groups of
 #' the reporting classification of the NeoIPC infectious-agent list, nested as
