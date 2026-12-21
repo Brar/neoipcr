@@ -955,7 +955,7 @@ test_that("a stay without a department stands in none of the build's department 
 test_that("a procedure on a form not yet completed on a stay without a department stands in none of the build's surgical department counts", {
   # The min-cell pool fixture once as built and once with patient 33's stay
   # added without a department, its procedure on a form not yet completed — a
-  # stay a dataset can hold outright, on a form its own status leaves open.
+  # stay a dataset can hold outright, on a form its status has not completed.
   # The procedure counts in the totals: `get_surgery_counts()` reads every
   # event, with no form status and no enrolment status, and §13.9 takes the
   # totals from that denominator's overall row. It stands in no department
@@ -983,7 +983,7 @@ test_that("a procedure on a form not yet completed on a stay without a departmen
     1L, enrollment_keys = 33L, patient_keys = 33L,
     event_type_keys = "pro", occurredAt = as.Date("2024-01-06"),
     department_key = NA_integer_,
-    status = factor("SCHEDULE",
+    status = factor("ACTIVE",
       levels = c("ACTIVE", "COMPLETED", "VISITED", "SCHEDULE", "OVERDUE", "SKIPPED")))
   stay_event$event_key <- 200L
   stay_event$event <- "EVT_200"
