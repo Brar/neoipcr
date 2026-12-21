@@ -14,7 +14,10 @@ department and the departments the rows group on are what its measures read,
 and an import below the pseudonymized tier of any of these is refused at the
 entry with \code{neoipcr_unmet_import_options} naming the option.}
 
-\item{use_cache}{Use the per-dataset cache to short-circuit recomputation.}
+\item{use_cache}{Whether the builder may read the figures cached on \code{x}.
+Either way it caches the figures it computes on \code{x}, unlike
+\code{\link[=calculate_department_data]{calculate_department_data()}} and \code{\link[=calculate_reference_data]{calculate_reference_data()}}, which
+under \code{FALSE} compute on a cache private to the call.}
 }
 \value{
 A tibble with the columns \code{pro_cat}, \code{n_patients},

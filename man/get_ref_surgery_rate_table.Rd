@@ -14,7 +14,11 @@ reads it: imported with \code{include_patient}, \code{include_enrollment},
 the pseudonymized tier of any of these is refused at the entry with
 \code{neoipcr_unmet_import_options} naming the option.}
 
-\item{use_cache}{Use the cache. Ignored if ref is a neoipcr_ref_ds object}
+\item{use_cache}{Whether the builder may read the figures cached on \code{ref}.
+Either way it caches the figures it computes on \code{ref}, unlike
+\code{\link[=calculate_department_data]{calculate_department_data()}} and \code{\link[=calculate_reference_data]{calculate_reference_data()}}, which
+under \code{FALSE} compute on a cache private to the call. Ignored if \code{ref} is
+a \code{neoipcr_ref_ds} object.}
 }
 \value{
 A table containing the reference's surgery measures and, per
