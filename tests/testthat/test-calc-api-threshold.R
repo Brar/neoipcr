@@ -87,6 +87,21 @@ test_that("a reused import recalculated at another sparse-data threshold answers
   expect_false(down$sparse_data)
 })
 
+test_that("a reused import recalculated at a threshold past fifteen significant digits recomputes its entries", {
+  # The threshold argument accepts whole numbers past the fifteen significant
+  # digits `as.character` names them by; two such thresholds stay distinct
+  # cuts and the second calculation must write its own entries.
+  ds <- threshold_fixture()
+  calculate_department_data(ds, sparse_threshold = 1e15, use_cache = TRUE)
+  at_huge <- sort(ls(ds$.cache))
+  calculate_department_data(ds, sparse_threshold = 1e15 + 1, use_cache = TRUE)
+  held <- sort(ls(ds$.cache))
+
+  expect_gt(length(at_huge), 0L)
+  expect_true(all(at_huge %in% held))
+  expect_gt(length(held), length(at_huge))
+})
+
 # One department of twenty patients, every one of them given an antibiotic, so
 # the department holds twenty patients given any antibiotic. The department
 # recorded J01CA04 and the reference the same stays on J01CR02 it alone holds, so

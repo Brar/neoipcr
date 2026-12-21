@@ -169,14 +169,10 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE,
   check_number_whole(sparse_threshold, min = 1)
   # The threshold every row's sparse-data flag of this dataset tests against
   # (§13.1.2), set before the first table is built so every builder reads it
-  # from the dataset rather than its own argument.
+  # from the dataset rather than its own argument. The cache keys the builders
+  # write compose this threshold in (`cache.R`), so entries an earlier
+  # calculation warmed under another cut answer nothing here.
   x$metadata$sparse_threshold <- sparse_threshold
-  # The cache rides on the dataset, so an import reused across calls can hold
-  # entries warmed under another threshold, whose flags would answer to a
-  # different sparse-data cut than the rows built here (§13.1.2). Start this
-  # calculation on a fresh cache, so every cached figure answers to the
-  # threshold just set.
-  x <- new_cache(x)
 
   # `metadata$countries` is always a tibble under the three-mode schema
   # contract; gate on the key column instead of null-ness. Under "no" the
@@ -566,14 +562,10 @@ calculate_department_data <- function(x, use_cache = TRUE, ref = NULL,
   check_number_whole(sparse_threshold, min = 1)
   # The threshold every row's sparse-data flag of this dataset tests against
   # (§13.1.2), set before the first table is built so every builder reads it
-  # from the dataset rather than its own argument.
+  # from the dataset rather than its own argument. The cache keys the builders
+  # write compose this threshold in (`cache.R`), so entries an earlier
+  # calculation warmed under another cut answer nothing here.
   x$metadata$sparse_threshold <- sparse_threshold
-  # The cache rides on the dataset, so an import reused across calls can hold
-  # entries warmed under another threshold, whose flags would answer to a
-  # different sparse-data cut than the rows built here (§13.1.2). Start this
-  # calculation on a fresh cache, so every cached figure answers to the
-  # threshold just set.
-  x <- new_cache(x)
 
   rt <- x |>
     get_risk_time(use_cache = use_cache)
