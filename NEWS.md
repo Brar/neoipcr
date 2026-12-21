@@ -873,7 +873,16 @@ section above it for the next changes.
   naming the endpoint, the capture unit and the status. An account whose `/me` read carries no
   capture unit is refused with the class `neoipcr_account_without_capture_unit`: on 2.40 and 2.41,
   where an empty set of capture units restricted `withinUserHierarchy` nothing, such an account
-  read every department; it is refused now, as an import without departments serves no report.
+   read every department; it is refused now, as an import without departments serves no report.
+* `import_dhis2()` now asks the tracker endpoints to page nothing back in the form each DHIS2 line
+  parses. One `skipPaging=true` on every request read whole on 2.40, where it is the only paging
+  parameter, and silently returned the first page alone on 2.42 and later, where the tracker requests
+  parse only `paging` and that defaults to true: such an import took the first 50 records for the
+  whole result. The import now sends `paging=false` from 2.41 on and keeps `skipPaging=true` on
+  2.40, which parses nothing else; 2.41 parses both parameters and refuses the pair when the two
+  values are equal, so `paging=false` goes alone. Unpaged is not uncapped: the server still limits
+  an unpaged tracked-entity query to its tracked-entity max-limit system setting (50,000 by default)
+  with a silent SQL `LIMIT` that raises nothing, so an import past that ceiling reads short.
 
 # neoipcr 0.0.0.9008
 
