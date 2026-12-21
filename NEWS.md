@@ -147,11 +147,13 @@ section above it for the next changes.
   new `ref` argument, a row keeps that own effect at 8 degrees of freedom or more
   and, below that, widens its interval to at least the effect the reference
   stored for the row, or takes that effect outright where its own cannot be
-  estimated, falling back to 1 where the reference stores none (§13.1.4 item 4);
-  without a `ref` it keeps each row's own effect or 1. A reference dataset whose
-  import bounds birth weight or gestational age is refused, naming the bound, as
-  §13.1.4 item 4 needs the design effect the reference stores for a row over its
-  whole range. A department dataset imported below the enrolment tier its table
+  estimated, falling back to the effect that stands in place of one the
+  reference's §13.10.4 control blanked, or to 1 where neither stands (§13.1.4
+  item 4); without a `ref` it keeps each row's own effect or 1. A reference
+  dataset whose import bounds birth weight or gestational age is refused, naming
+  the bound, as §13.1.4 item 4 needs the design effect the reference stores for a
+  row over its whole range. A department dataset imported below the enrolment
+  tier its table
   reads is refused too, naming `calculate_department_data` rather than the inner
   `get_ssi_rate_table()`: below `include_enrollment = "full"` once
   `include_incomplete` names `"enrollments"`, since only the full tier's `status`
@@ -176,10 +178,73 @@ section above it for the next changes.
    department.
    `get_ssi_rate_table()` prints what it holds: the dataset edition is
    unaffected.
+* Where the reference's §13.10.4 control blanks a row's stored effect, the
+  department rows of `calculate_department_data()` no longer fall back to 1: a
+  row whose own name, or the name of the group above it, a pooled row lists in
+  `pooled_groups` takes that pooled row's effect — its counts went into the
+  pool with the group's — and any other withheld row the effect of the nearest
+  row above it whose own stands — a stratum or remainder that of its group row,
+  failing which the overall row's — and 1 stands only where none of these does
+  (§13.1.4 item 4). Because that fallback changes what a build answers for a
+  reference that withholds a row, the department build's cache key now carries
+  the reference table's `pooled_groups` and the coordinates of its withheld
+  rows beside its published effects. The fallback answers any coverage of the
+  row's effect in the reference's withheld index — the control's whole-row
+  marks and a `withhold_cells()` mark on `design_effect` alike — and the build
+  refuses a reference whose stored index is malformed
+  (`neoipcr_malformed_withheld_index`) rather than read its rows as not
+  withheld.
 * The upper bound of a gestational-age range now filters as the day count it is,
   even for an absurd week: the completed week is multiplied by seven in double,
   whose day count never overflows to the `NA` that integer arithmetic produced
   near its ceiling, which emptied the cohort behind an integer-overflow warning.
+* A reference dataset now carries, beside its tables, the contributors of
+  every pooled table (API design §13.1.6) in a `table_contributors` slot,
+  keyed by `table`, `abr`, and `row`: the departments `n_departments` and the
+  patients `n_patients` that contribute to a pooled figure — a positive
+  denominator in at least one of the rows it pools over, each patient record
+  once for the table. Each table keeps one whole-table entry (`abr` and `row`
+  `NA`) counting each patient once across its rows, and an entry per row
+  besides, counting that row's own contributors: a row whose figure pools over
+  the table's whole denominator carries the table's counts under its row id,
+  and a row that pools over fewer — a device, an infection type, an SSI rate
+  row over the procedures of its own scope, a
+  resistance-rate node, a completeness test, a per-agent node over its in-tree
+  detections, the usage table's Access-share row over the substance-days or its
+  patient-day rows over the day contributors its own entry joins with the
+  patients holding substance-days, or a density row of §13.8.5 over its
+  leave-out — carries those fewer. The SSI rate table keys
+  those row entries by the `row_id` column its rows print, a token built from
+  the row's `row_kind`, `level`, and `parent_group`, so the overall row and its
+  depths ride on every procedure while each group, stratum, and remainder row
+  counts its own. A usage patient-day row, the
+  table's mixed-denominator case with no single whole denominator, counts no
+  contributors (`0` departments and `0` patients) where the day column that is
+  its numerator holds a blank day count or the pooled patient-days it divides is
+  blank; a device no stay entered sums to `0`, not a blank, so its row prints
+  `0` and keeps its contributors. The slot names no
+  department and neither number lists departments or patients; a
+  `withhold_cells()` coordinate blanks an entry's whole pair or, with part
+  `n_patients`, the number of patients alone, so a report can state its
+  departments while withholding its patients. A whole-row or whole-table mark of
+  a pooled table carries to its contributors entries beside the row's figures —
+  the table's own entry beside a withheld row goes with it wherever that entry
+  states the scope the row divides: the SSI rate table's overall row, and the
+  per-agent detection-rate tables' `Total` row, whose contributors are the
+  patients that row counts. The §13.8.5 density tables' `Total` rows keep the
+  entry, whose count of every patient-day contributor is wider than the row's
+  leave-out remainder. So a
+  withheld row never leaves an entry of its own scope standing, and a mark that
+  leaves one holding a number is refused (`neoipcr_withheld_value`). The SSI
+  rate table's cache keys carry a layout token, so a table cached before it
+  gained the `row_id` column that keys its row entries is computed again rather
+  than answered from the cache without that column. No benchmark joins the
+  counts
+  into a compared table; `get_benchmark_data()` carries the reference's frame
+  unjoined under its name, withheld marks included, and now refuses a dataset
+  passed without a name where it carries a withheld index or these
+  contributors (`neoipcr_unnamed_benchmark_dataset`), since every reference
+  dataset now carries contributors.
 * The incidence-density table now carries the sepsis/BSI and the NEC by kind.
   The rows `bsi_recognized`, `bsi_commensal`, and `bsi_clinical` divide the
   sepsis by its blood culture and by the infectious agent its own slots name:
@@ -764,6 +829,23 @@ section above it for the next changes.
   The stay whose days are blank still stands in the numerators the day rates divide, so those rates
   read high for a department that mixes known and blank stays: while any stay stands blank, these
   figures are high wherever the day totals run through them.
+* `import_dhis2()` now reads the departments and their `IsTestunit` flag as one request per capture
+  unit of the account, each narrowed to that capture unit's subtree by `filter=path:like:<capture
+  unit>`, its answer checked against the capture unit asked, and the answers joined by organisation
+  unit UID; the `/me` read asks the capture units' names and paths beside their ids to tell nested
+  capture units from separate subtrees. Before, both reads used DHIS2's `withinUserHierarchy`
+  parameter, which on DHIS2 2.42.0 to 2.42.7.1 and 2.43.0 to 2.43.2.1 joins all of the account's
+  capture units into one path condition (DHIS2-22383, fixed in 2.43.3 and in no 2.42 tag yet): an
+  account whose capture units stand in separate subtrees read no departments at all, and one
+  whose capture units nest only the deepest subtree's. A DHIS2 answer that carries an organisation
+  unit outside the capture unit asked is refused with the class
+  `neoipcr_org_unit_outside_capture_unit`, naming the unit and the capture unit, since reading on
+  would carry departments beyond the account's scope; an answer that carries one without the path
+  asked for is refused with the class `neoipcr_org_unit_without_path`, and a failed read is refused
+  naming the endpoint, the capture unit and the status. An account whose `/me` read carries no
+  capture unit is refused with the class `neoipcr_account_without_capture_unit`: on 2.40 and 2.41,
+  where an empty set of capture units restricted `withinUserHierarchy` nothing, such an account
+   read every department; it is refused now, as an import without departments serves no report.
 * `import_dhis2()` now asks the tracker endpoints to page nothing back in the form each DHIS2 line
   parses. One `skipPaging=true` on every request read whole on 2.40, where it is the only paging
   parameter, and silently returned the first page alone on 2.42 and later, where the tracker requests
