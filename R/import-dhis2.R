@@ -1276,9 +1276,11 @@ dhis2_ou_dialect <- function(version)
 # most the server's tracked-entity ceiling, a system setting (50,000 by
 # default) that silently limits an unpaged tracked-entity query with a SQL
 # LIMIT and raises nothing; only an over-large page size errors. It is
-# `KeyTrackedEntityInstanceMaxLimit` at 2.40.12, `KeyTrackedEntityMaxLimit`
-# from 2.42, applied to the unpaged query in each line's
-# `getFromSubQueryLimitAndOffset`. An import past that ceiling reads short on
+# `KeyTrackedEntityInstanceMaxLimit` at 2.40.12 and `KeyTrackedEntityMaxLimit`
+# from 2.41 on, the new key already named at 2.41.0; each line's
+# tracked-entity store applies it to the unpaged query in its limit clause
+# (`getFromSubQueryLimitAndOffset` at 2.40.12 and 2.42.7,
+# `addLimitAndOffset` at 2.41.11). An import past that ceiling reads short on
 # every line, paging off or on.
 #
 # `version` is a `numeric_version`. Returns the named query parameter.
