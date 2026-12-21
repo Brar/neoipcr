@@ -14,6 +14,26 @@ section above it for the next changes.
 
 # neoipcr (development version)
 
+* `import_dhis2()` now refuses an unpaged tracked-entity read the server cut
+  off at its ceiling on one such read, which it does in silence: a read that
+  answers exactly the ceiling and a scope the server counts larger aborts
+  with class `neoipcr_tracked_entity_limit_reached`, the server's count beside
+  the ceiling it stopped at. A read below the ceiling, one a one-row paged
+  probe over the read's own criteria finds complete, and an empty read all
+  import as they did, as do imports under a ceiling of zero or below, where
+  the server caps nothing, and imports that keep no patients
+  (`include_patient = "no"`), where the read leaves the dataset nothing it
+  could change. Only a settled answer lets the import proceed on a warning
+  (`neoipcr_tracked_entity_limit_unverified`): the settings read is answered
+   403 — DHIS2 itself answers no 403 for this setting on the supported
+   lines, so the answer comes from something in front of it or from a future
+   build — or the probe comes back without a usable count. Every other way
+   the check cannot finish — the settings
+  read fails or answers no whole number, the verification read fails or
+  answers a body that cannot be read — now
+  refuses the import (`neoipcr_tracked_entity_limit_check_failed`), since a
+  read that may be truncated is never imported and a retry settles a failed
+  read or an unreadable answer.
 * An unresolved validation exception record now exempts nothing. Such a
   record — one naming a patient, enrolment or event the dataset does not
   hold — resolves to `NA` keys, and those keys matched every finding whose

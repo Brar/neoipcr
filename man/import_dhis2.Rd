@@ -100,6 +100,26 @@ exactly where the summary it feeds is populated; they ride on the raw
 dataset, and the reference- and department-report datasets, which carry
 the summaries, hold none of them.
 
+A tracked-entity read the server silently cut off at its ceiling on one
+unpaged read is refused, as \code{neoipcr_tracked_entity_limit_reached}, with
+the count the server holds for the import's scope beside the ceiling it
+stopped at; a read below the ceiling, one verified complete, one the
+server does not cap (a ceiling of zero or below), an empty read, and the
+read of an import that keeps no patients (\code{include_patient = "no"},
+which keeps nothing the read could change) are not. The import proceeds
+under a warning where an answer settles the check without verifying: the
+settings read is answered 403 — DHIS2 itself answers no 403 for this
+setting on the supported lines, so such an answer comes from a proxy in
+front of it or from a future build — or the verification is answered
+without a usable count. Both warn once
+(\code{neoipcr_tracked_entity_limit_unverified}) and
+import without the verification. Every other way the check cannot
+finish refuses the import (\code{neoipcr_tracked_entity_limit_check_failed})
+— the settings read fails or answers no whole number, the verification
+read fails or answers a body that is unreadable — since whether the
+read was cut off cannot then be established and a read that may be
+truncated is never imported; a retry settles these failures.
+
 Its \code{ssiAttribution} slot stores the wide read's attribution: one row
 per completed, dated SSI attributed to a procedure,
 the SSIs recorded on a readmission outside the surveillance period among
