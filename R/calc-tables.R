@@ -559,7 +559,11 @@ usage_density_access_share_level <- "access_share"
 #' @param x The data set which can be either a neoipcr_ds or a neoipcr_rep_ds
 #'  object. In case of a neoipcr_rep_ds it has to be a neoipcr_ref_ds if
 #'  include_quartiles is TRUE.
-#' @param use_cache Use the cache. Ignored if x is a neoipcr_rep_ds object
+#' @param use_cache Whether the builder may read the figures cached on `x`.
+#'   Either way it caches the figures it computes on `x`, unlike
+#'   [calculate_department_data()] and [calculate_reference_data()], which
+#'   under `FALSE` compute on a cache private to the call. Ignored if `x` is a
+#'   `neoipcr_rep_ds` object.
 #' @param include_quartiles Choose the table's clustering: TRUE builds the
 #'  reference table, whose figures are pooled over the departments and whose
 #'  quartile columns (q1, q2, and q3) rest on them; FALSE builds a department's
@@ -1512,7 +1516,11 @@ get_patients_exposed_table <- function(
 #' @param x The data set which can be either a neoipcr_ds or a neoipcr_rep_ds
 #'  object. In case of a neoipcr_rep_ds it has to be a neoipcr_ref_ds if
 #'  include_quartiles is TRUE.
-#' @param use_cache Use the cache. Ignored if x is a neoipcr_rep_ds object
+#' @param use_cache Whether the builder may read the figures cached on `x`.
+#'   Either way it caches the figures it computes on `x`, unlike
+#'   [calculate_department_data()] and [calculate_reference_data()], which
+#'   under `FALSE` compute on a cache private to the call. Ignored if `x` is a
+#'   `neoipcr_rep_ds` object.
 #' @param include_quartiles Choose the table's clustering: TRUE builds the
 #'  reference table, whose figures are pooled over the departments and whose
 #'  quartile columns (q1, q2, and q3) rest on them; FALSE builds a department's
@@ -2232,7 +2240,10 @@ get_antibiotic_utilization_table <- function(
 #' estimated; no lower limit of the ratio prints below one operation.
 #'
 #' @param x A `neoipcr_ds` dataset.
-#' @param use_cache Use the per-dataset cache to short-circuit recomputation.
+#' @param use_cache Whether the builder may read the figures cached on `x`.
+#'   Either way it caches the figures it computes on `x`, unlike
+#'   [calculate_department_data()] and [calculate_reference_data()], which
+#'   under `FALSE` compute on a cache private to the call.
 #'
 #' @returns A tibble with the columns `pro_cat`, `n_patients`,
 #'  `n_patients_operated`, `n_operations`, `pooled_share`, `ci_lower_share`,
@@ -2289,7 +2300,11 @@ get_surgery_rate_table <- function(x, use_cache = TRUE) {
 #'
 #' @param ref The reference data set which can be either a neoipcr_ref_ds or a
 #'  neoipcr_ds object
-#' @param use_cache Use the cache. Ignored if ref is a neoipcr_ref_ds object
+#' @param use_cache Whether the builder may read the figures cached on `ref`.
+#'   Either way it caches the figures it computes on `ref`, unlike
+#'   [calculate_department_data()] and [calculate_reference_data()], which
+#'   under `FALSE` compute on a cache private to the call. Ignored if `ref` is
+#'   a `neoipcr_ref_ds` object.
 #'
 #' @returns A table containing the reference's surgery measures with the §13.1.2
 #'  flag and effective-number columns of both - the pooled figure's degrees of
@@ -2499,7 +2514,10 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
 #'  on the reported statuses at the pseudonymized tier; a cancelled stay whose
 #'  payload omits the status reads completed and stays in, since a missing
 #'  status reads completed.
-#' @param use_cache Use the per-dataset cache to short-circuit recomputation.
+#' @param use_cache Whether the builder may read the figures cached on `x`.
+#'   Either way it caches the figures it computes on `x`, unlike
+#'   [calculate_department_data()] and [calculate_reference_data()], which
+#'   under `FALSE` compute on a cache private to the call.
 #'
 #' @returns A tibble with the columns `row_kind`, `level`, `parent_group`,
 #'  `row_id`, `n_procedures`, `n_ssi`, `n_present_at_surgery`, `pooled`,
@@ -2635,7 +2653,11 @@ get_ssi_rate_table <- function(x, use_cache = TRUE) {
 #'  cancelled-stay exclusion needs once the import is set to keep incomplete
 #'  enrolments. A classed `neoipcr_ref_ds` needs no tiers: it is answered from its
 #'  stored slot.
-#' @param use_cache Use the cache. Ignored if `ref` is a `neoipcr_ref_ds` object
+#' @param use_cache Whether the builder may read the figures cached on `ref`.
+#'   Either way it caches the figures it computes on `ref`, unlike
+#'   [calculate_department_data()] and [calculate_reference_data()], which
+#'   under `FALSE` compute on a cache private to the call. Ignored if `ref` is
+#'   a `neoipcr_ref_ds` object.
 #'
 #' @returns A tibble with the columns of [get_ssi_rate_table()] and, after them,
 #'  `design_effect`, then the overall row's quartiles: `q1`, `q2`, `q3`,
@@ -2766,7 +2788,11 @@ get_ref_ssi_rate_table <- function(ref, use_cache = TRUE) {
 #'  include_quartiles is TRUE. A `neoipcr_ds` must be imported with
 #'  `include_event = "full"`: the sepsis kinds read each finding's
 #'  `pathogen_key`, which the pseudonymized tier leaves out.
-#' @param use_cache Use the cache. Ignored if x is a neoipcr_rep_ds object
+#' @param use_cache Whether the builder may read the figures cached on `x`.
+#'   Either way it caches the figures it computes on `x`, unlike
+#'   [calculate_department_data()] and [calculate_reference_data()], which
+#'   under `FALSE` compute on a cache private to the call. Ignored if `x` is a
+#'   `neoipcr_rep_ds` object.
 #' @param include_quartiles Choose the table's clustering: TRUE builds the
 #'  reference table, whose figures are pooled over the departments and whose
 #'  quartile columns (q1, q2, and q3) rest on them; FALSE builds a department's
@@ -2879,7 +2905,11 @@ get_incidence_density_rate_table <- function(
 #' @param x The data set which can be either a neoipcr_ds or a neoipcr_rep_ds
 #'  object. In case of a neoipcr_rep_ds it has to be a neoipcr_ref_ds if
 #'  include_quartiles is TRUE.
-#' @param use_cache Use the cache. Ignored if x is a neoipcr_rep_ds object
+#' @param use_cache Whether the builder may read the figures cached on `x`.
+#'   Either way it caches the figures it computes on `x`, unlike
+#'   [calculate_department_data()] and [calculate_reference_data()], which
+#'   under `FALSE` compute on a cache private to the call. Ignored if `x` is a
+#'   `neoipcr_rep_ds` object.
 #' @param include_quartiles Choose the table's clustering: TRUE builds the
 #'  reference table, whose figures are pooled over the departments and whose
 #'  quartile columns (q1, q2, and q3) rest on them; FALSE builds a department's
@@ -3205,7 +3235,11 @@ get_cumulative_incidence_table <- function(
 #' @param x The data set which can be either a neoipcr_ds or a neoipcr_rep_ds
 #'  object. In case of a neoipcr_rep_ds it has to be a neoipcr_ref_ds if
 #'  include_quartiles is TRUE.
-#' @param use_cache Use the cache. Ignored if x is a neoipcr_rep_ds object
+#' @param use_cache Whether the builder may read the figures cached on `x`.
+#'   Either way it caches the figures it computes on `x`, unlike
+#'   [calculate_department_data()] and [calculate_reference_data()], which
+#'   under `FALSE` compute on a cache private to the call. Ignored if `x` is a
+#'   `neoipcr_rep_ds` object.
 #' @param include_quartiles Choose the table's clustering: TRUE builds the
 #'  reference table, whose figures are pooled over the departments and whose
 #'  quartile columns of both shares rest on them; FALSE builds a department's
@@ -3354,7 +3388,11 @@ get_infectious_agent_detection_rate_per_inf_type_table <- function(
 #' @param x The data set which can be either a neoipcr_ds or a neoipcr_rep_ds
 #'  object. In case of a neoipcr_rep_ds it has to be a neoipcr_ref_ds if
 #'  include_quartiles is TRUE.
-#' @param use_cache Use the cache. Ignored if x is a neoipcr_rep_ds object
+#' @param use_cache Whether the builder may read the figures cached on `x`.
+#'   Either way it caches the figures it computes on `x`, unlike
+#'   [calculate_department_data()] and [calculate_reference_data()], which
+#'   under `FALSE` compute on a cache private to the call. Ignored if `x` is a
+#'   `neoipcr_rep_ds` object.
 #' @param include_quartiles Choose the table's clustering: TRUE builds the
 #'  reference table, whose figures are pooled over the departments and whose
 #'  quartile columns (q1, q2, and q3) rest on them; FALSE builds a department's
@@ -3527,7 +3565,11 @@ infectious_agent_detection_table_names <- c(
 #' @param x The data set which can be either a neoipcr_ds or a neoipcr_rep_ds
 #'  object. In case of a neoipcr_rep_ds it has to be a neoipcr_ref_ds if
 #'  include_quartiles is TRUE.
-#' @param use_cache Use the cache. Ignored if x is a neoipcr_rep_ds object
+#' @param use_cache Whether the builder may read the figures cached on `x`.
+#'   Either way it caches the figures it computes on `x`, unlike
+#'   [calculate_department_data()] and [calculate_reference_data()], which
+#'   under `FALSE` compute on a cache private to the call. Ignored if `x` is a
+#'   `neoipcr_rep_ds` object.
 #' @param include_quartiles Choose the table's clustering: TRUE builds the
 #'  reference table, whose figures are pooled over the departments and whose
 #'  quartile columns (q1, q2, and q3) rest on them; FALSE builds a department's
@@ -3867,7 +3909,11 @@ abr_infection_rate_table_names <- c(
 #' @param x The data set which can be either a neoipcr_ds or a neoipcr_rep_ds
 #'  object. In case of a neoipcr_rep_ds it has to be a neoipcr_ref_ds if
 #'  include_quartiles is TRUE.
-#' @param use_cache Use the cache. Ignored if x is a neoipcr_rep_ds object
+#' @param use_cache Whether the builder may read the figures cached on `x`.
+#'   Either way it caches the figures it computes on `x`, unlike
+#'   [calculate_department_data()] and [calculate_reference_data()], which
+#'   under `FALSE` compute on a cache private to the call. Ignored if `x` is a
+#'   `neoipcr_rep_ds` object.
 #' @param include_quartiles Choose the table's clustering: TRUE builds the
 #'  reference table, whose figures are pooled over the departments and whose
 #'  quartile columns (q1, q2, and q3) rest on them; FALSE builds a department's
@@ -4013,7 +4059,11 @@ infectious_agent_resistance_rate_table_names <- c(
 #' @param x The data set which can be either a neoipcr_ds or a neoipcr_rep_ds
 #'  object. In case of a neoipcr_rep_ds it has to be a neoipcr_ref_ds if
 #'  include_quartiles is TRUE.
-#' @param use_cache Use the cache. Ignored if x is a neoipcr_rep_ds object
+#' @param use_cache Whether the builder may read the figures cached on `x`.
+#'   Either way it caches the figures it computes on `x`, unlike
+#'   [calculate_department_data()] and [calculate_reference_data()], which
+#'   under `FALSE` compute on a cache private to the call. Ignored if `x` is a
+#'   `neoipcr_rep_ds` object.
 #' @param include_quartiles Choose the table's clustering: TRUE builds the
 #'  reference table, whose figures are pooled over the departments and whose
 #'  quartile columns (q1, q2, and q3) rest on them; FALSE builds a department's
@@ -4085,7 +4135,11 @@ get_resistance_test_rate_table <- function(
 #' @param x The data set which can be either a neoipcr_ds or a neoipcr_rep_ds
 #'  object. In case of a neoipcr_rep_ds it has to be a neoipcr_ref_ds if
 #'  include_quartiles is TRUE.
-#' @param use_cache Use the cache. Ignored if x is a neoipcr_rep_ds object
+#' @param use_cache Whether the builder may read the figures cached on `x`.
+#'   Either way it caches the figures it computes on `x`, unlike
+#'   [calculate_department_data()] and [calculate_reference_data()], which
+#'   under `FALSE` compute on a cache private to the call. Ignored if `x` is a
+#'   `neoipcr_rep_ds` object.
 #' @param include_quartiles Choose the table's clustering: TRUE builds the
 #'  reference table, whose figures are pooled over the departments and whose
 #'  quartile columns (q1, q2, and q3) rest on them; FALSE builds a department's

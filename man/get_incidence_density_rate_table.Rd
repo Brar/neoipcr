@@ -14,7 +14,11 @@ include_quartiles is TRUE. A \code{neoipcr_ds} must be imported with
 \code{include_event = "full"}: the sepsis kinds read each finding's
 \code{pathogen_key}, which the pseudonymized tier leaves out.}
 
-\item{use_cache}{Use the cache. Ignored if x is a neoipcr_rep_ds object}
+\item{use_cache}{Whether the builder may read the figures cached on \code{x}.
+Either way it caches the figures it computes on \code{x}, unlike
+\code{\link[=calculate_department_data]{calculate_department_data()}} and \code{\link[=calculate_reference_data]{calculate_reference_data()}}, which
+under \code{FALSE} compute on a cache private to the call. Ignored if \code{x} is a
+\code{neoipcr_rep_ds} object.}
 
 \item{include_quartiles}{Choose the table's clustering: TRUE builds the
 reference table, whose figures are pooled over the departments and whose
