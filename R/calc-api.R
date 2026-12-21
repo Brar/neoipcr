@@ -3374,16 +3374,18 @@ withheld_is_withheld <- function(index, table, part = "",
 # of the table for a whole-table mark, and the entry each data row the coordinate
 # matches names for a row mark. `NULL` when the mark names a single figure (`part`,
 # which withholds no whole row), the dataset carries no contributors slot, or the
-# table is the slot itself. The blanking and the check both resolve the entries
-# through this one route, so they never name different ones — which keeps a mark
-# from being checked against other entries than it blanks, but also means neither
-# can tell a right entry from a wrong one: a wrong `.contributors_row_of` moves
-# both together. The per-row carry test is what pins that mapping.
+# table is the slot itself; a stored slot of a malformed shape is refused by
+# `.contributors_slot()`, not read as none. The blanking and the check both
+# resolve the entries through this one route, so they never name different ones —
+# which keeps a mark from being checked against other entries than it blanks, but
+# also means neither can tell a right entry from a wrong one: a wrong
+# `.contributors_row_of` moves both together. The per-row carry test pins that
+# mapping.
 .contributors_rows_marked <- function(ds, table, part, keys) {
   if (part != "" || identical(table, "table_contributors"))
     return(NULL)
-  contrib <- ds[["table_contributors"]]
-  if (is.null(contrib) || !is.data.frame(contrib) || nrow(contrib) == 0L)
+  contrib <- .contributors_slot(ds[["table_contributors"]])
+  if (is.null(contrib))
     return(NULL)
   if (length(keys) == 0L)
     return(which(contrib$table == table))
@@ -3477,6 +3479,51 @@ withheld_is_withheld <- function(index, table, part = "",
   })
 }
 
+# The `table_contributors` slot of a dataset, validated as `.withheld_index_cells()`
+# validates the index. The check before `write_json()` and the write-time backstop
+# reach a mark's entries through the slot's `table` column: `which()` drops a row
+# whose table name is missing, and a slot lacking that column answers `NULL` to
+# reading it, so either reads a damaged slot as one holding no entry of any table
+# and lets a withheld mark pass with its entry unchecked while the entry's number
+# stands. The check, the write-time backstop, and the blanking pass all come
+# through here, so a stored one of a foreign shape, or whose rows lost their table
+# name, is refused at this one point. A slot
+# of no rows holds no entry that could state a withheld number and passes whatever
+# its shape; an absent slot reads as the files saved before it existed always have,
+# owed to the dataset-format tolerance stated in `.assert_withheld_cells_blank()`
+# (NEOIPC-PERMANENT(dataset-format): see there). Only `table` is checked for `NA`:
+# `abr` and `row` store `NA` as the builder's own meanings — a whole table's entry,
+# an entry without a marker.
+.contributors_slot <- function(contrib) {
+  if (is.null(contrib))
+    return(NULL)
+  if (is.data.frame(contrib)) {
+    if (nrow(contrib) == 0L)
+      return(NULL)
+  } else if (length(contrib) == 0L) {
+    return(NULL)
+  }
+  declared <- c("table", "abr", "row", "n_departments", "n_patients")
+  if (!is.data.frame(contrib) || !identical(names(contrib), declared))
+    rlang::abort(c(
+      gettext("The contributors slot is malformed: it is not the slot the package writes."),
+      "x" = if (!is.data.frame(contrib))
+        gettext("It is not a data frame.")
+      else
+        gettextf("It has the columns %s.",
+                 paste0("`", names(contrib), "`", collapse = ", ")),
+      "i" = gettextf("A `table_contributors` slot has %s.",
+                     paste0("`", declared, "`", collapse = ", "))),
+      class = "neoipcr_malformed_contributors_slot")
+  if (any(is.na(contrib$table)))
+    rlang::abort(c(
+      gettext("The contributors slot is malformed: an entry names no table."),
+      "x" = gettext("A row is missing `table`."),
+      "i" = gettext("The package writes the table name on every entry, so a stored slot whose row lost one was edited or damaged after it was written.")),
+      class = "neoipcr_malformed_contributors_slot")
+  contrib
+}
+
 # Blank every figure the marks in `index` cover, wherever they sit in `ds`: the
 # pass `get_benchmark_data()` runs over each dataset's contribution before
 # joining, so a withheld row joins as one without figures rather than as one
@@ -3490,8 +3537,12 @@ withheld_is_withheld <- function(index, table, part = "",
 
 # `ds` with an error where any coordinate `ds$withheld` marks still covers a
 # value: the invariant that a withheld coordinate carries none, checked wherever
-# a calculated dataset is checked and where it is serialized.
+# a calculated dataset is checked and where it is serialized. The dataset's
+# `table_contributors` slot is validated first, before the empty-index return, so
+# the refusal reaches every dataset that is checked or serialized, marked or not:
+# a damaged slot hides entries from the marks' entry checks below.
 .assert_withheld_cells_blank <- function(ds, call = rlang::caller_env()) {
+  .contributors_slot(ds[["table_contributors"]])
   index <- ds[["withheld"]]
   if (is.null(index) || nrow(index) == 0L)
     return(invisible(NULL))
@@ -3550,9 +3601,9 @@ withheld_is_withheld <- function(index, table, part = "",
     # entry of the table — a file saved before the slot existed — has no entry
     # that could state a withheld number, and passes; reading such a file is owed
     # to a persisted artefact (NEOIPC-PERMANENT(dataset-format): a file on disk
-    # outlives the code that wrote it). An unvalidated slot can hold an `NA` in
-    # its `table` column; such an entry names no table and must not decide the
-    # test, hence `na.rm`.
+    # outlives the code that wrote it). `na.rm` is belt and braces: the slot is
+    # validated by `.contributors_slot()` before this comparison runs, and a
+    # validated slot never brings an `NA` in `table` to it.
     spec <- .contributors_row_of[[cell$table]]
     contrib_tbl <- ds[["table_contributors"]]
     has_entries <- is.data.frame(contrib_tbl) &&

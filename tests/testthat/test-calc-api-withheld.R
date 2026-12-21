@@ -1332,6 +1332,139 @@ test_that("a damaged withheld index is refused wherever a dataset is checked", {
                class = "neoipcr_malformed_withheld_index")
 })
 
+test_that("a damaged contributors slot is refused, not read as naming nothing", {
+  # The check before `write_json()` and the write-time backstop reach the
+  # contributors entries through the slot's `table` column: `which()` drops a
+  # row whose table name is missing, and a slot without that column answers
+  # `NULL` to reading it, so either reads a damaged slot as one holding no
+  # entry of any table and leaves a mark's entry unchecked while its number
+  # stands. `.contributors_slot()` is the one reader both go through, so it
+  # refuses the damaged slot instead, exactly as `.withheld_index_cells()`
+  # refuses a damaged index. A slot of no rows carries no entry that could
+  # hold a number and passes whatever its shape; `abr` and `row` may keep
+  # their `NA`s, which are the builder's own meanings — a whole table's entry,
+  # an entry without a marker.
+  slot <- tibble::tibble(
+    table = c("incidence_density_rate_table", "patients_exposed_table"),
+    abr = c(NA_character_, NA_character_),
+    row = c("bsi", NA_character_),
+    n_departments = c(2L, 3L),
+    n_patients = c(11L, 17L))
+  expect_identical(neoipcr:::.contributors_slot(slot), slot)
+  expect_null(neoipcr:::.contributors_slot(NULL))
+  expect_null(neoipcr:::.contributors_slot(list()))
+  expect_null(neoipcr:::.contributors_slot(tibble::tibble(x = character())))
+  no_table <- slot[, setdiff(names(slot), "table")]
+  expect_error(neoipcr:::.contributors_slot(no_table),
+               class = "neoipcr_malformed_contributors_slot")
+  extra_col <- slot
+  extra_col$extra <- NA_character_
+  expect_error(neoipcr:::.contributors_slot(extra_col),
+               class = "neoipcr_malformed_contributors_slot")
+  expect_error(neoipcr:::.contributors_slot(as.list(slot)),
+               class = "neoipcr_malformed_contributors_slot")
+  na_row <- slot
+  na_row$table[2] <- NA_character_
+  expect_error(neoipcr:::.contributors_slot(na_row),
+               class = "neoipcr_malformed_contributors_slot")
+  na_table <- slot
+  na_table$table <- NA_character_
+  expect_error(neoipcr:::.contributors_slot(na_table),
+               class = "neoipcr_malformed_contributors_slot")
+})
+
+test_that("a damaged contributors slot is refused wherever a dataset is checked", {
+  # The check that runs before `write_json()` and on every calculated dataset
+  # must refuse a stored dataset whose slot lost the column naming its entries,
+  # rather than read it as one whose marks cover no entry and let a withheld
+  # figure's contributors number stand unchecked. The slot must hold rows
+  # before the damage, or the refusal proves nothing.
+  ds <- calculate_reference_data(make_calc_test_ds(), use_cache = FALSE)
+  expect_gt(nrow(ds$table_contributors), 0L)
+  ds$table_contributors <- ds$table_contributors[,
+    setdiff(names(ds$table_contributors), "table")]
+  expect_error(neoipcr:::check_neoipcr_rep_ds(ds),
+               class = "neoipcr_malformed_contributors_slot")
+})
+
+test_that("a damaged contributors slot is refused where a dataset is serialized", {
+  # The same damage at the other entry point: a slot that lost the column
+  # naming its entries must not turn into a file whose marks' entries nobody
+  # checked.
+  ds <- calculate_reference_data(make_calc_test_ds(), use_cache = FALSE)
+  expect_gt(nrow(ds$table_contributors), 0L)
+  ds$table_contributors <- ds$table_contributors[,
+    setdiff(names(ds$table_contributors), "table")]
+  expect_error(write_json(ds),
+               class = "neoipcr_malformed_contributors_slot")
+})
+
+test_that("a contributors slot of a foreign shape is refused wherever a dataset is checked", {
+  # A stored slot that gained a column, or is no data frame at all, answers no
+  # reachable entry to the readers; they read it as a dataset keeping no
+  # entries, and a withheld mark's entry check passes unchecked. Both shapes
+  # come through the same reader, at the check and at `write_json()`.
+  ds <- calculate_reference_data(make_calc_test_ds(), use_cache = FALSE)
+  slot <- ds$table_contributors
+  expect_gt(nrow(slot), 0L)
+  extra <- slot
+  extra$extra <- NA_character_
+  ds$table_contributors <- extra
+  expect_error(neoipcr:::check_neoipcr_rep_ds(ds),
+               class = "neoipcr_malformed_contributors_slot")
+  ds$table_contributors <- as.list(slot)
+  expect_error(neoipcr:::check_neoipcr_rep_ds(ds),
+               class = "neoipcr_malformed_contributors_slot")
+  expect_error(write_json(ds),
+               class = "neoipcr_malformed_contributors_slot")
+})
+
+test_that("a dataset without a contributors slot still passes the check", {
+  # NEOIPC-PERMANENT(dataset-format): see .assert_withheld_cells_blank(). Files
+  # saved before the slot existed are owed a read: an absent slot marks no
+  # entries and can hold no withheld number, so it is not malformed. The refusal
+  # must not widen past the malformed shapes to this absence.
+  ds <- calculate_reference_data(make_calc_test_ds(), use_cache = FALSE)
+  expect_null(neoipcr:::check_neoipcr_rep_ds(ds))
+  ds$table_contributors <- NULL
+  expect_null(neoipcr:::check_neoipcr_rep_ds(ds))
+})
+
+test_that("a withheld mark over a slot whose entries lost their table is refused, not passed unchecked", {
+  # The backstop that refuses a mark whose contributors entry still holds a
+  # number asks the slot's `table` column with `na.rm` whether it holds the
+  # marked table's entries; a row whose table name was lost never answers, so
+  # a mark over exactly such entries was accepted with its entry unchecked.
+  # The slot of the marked table must hold the mark's entries before the
+  # damage, or the silent pass proves nothing.
+  ds <- withhold_cells(
+    calculate_reference_data(make_calc_test_ds(), use_cache = FALSE),
+    "incidence_density_rate_table", keys = c(inf = "bsi"))
+  ti <- which(ds$table_contributors$table == "incidence_density_rate_table")
+  expect_gt(length(ti), 0L)
+  ds$table_contributors$table[ti] <- NA_character_
+  expect_error(neoipcr:::check_neoipcr_rep_ds(ds),
+               class = "neoipcr_malformed_contributors_slot")
+})
+
+test_that("the backstop refuses a slot entry whose `table` is `NA` by itself", {
+  # The slot's `table` column is its key, and a row whose name was lost names
+  # no table, so `.contributors_slot()` refuses it and
+  # `.assert_withheld_cells_blank()` refuses the dataset carrying it — a mark
+  # over such an entry is not passed with the entry unchecked.
+  ds <- list(
+    withheld = neoipcr:::withheld_mark(NULL, "ssi_rate_table",
+                                       keys = c(row_kind = "overall")),
+    ssi_rate_table = tibble::tibble(
+      row_kind = "overall", level = NA_character_, parent_group = NA_character_,
+      n_procedures = NA_integer_, n_ssi = NA_integer_))
+  ds$table_contributors <- tibble::tibble(
+    table = NA_character_, abr = NA_character_, row = "total",
+    n_departments = NA_integer_, n_patients = NA_integer_)
+  expect_error(neoipcr:::.assert_withheld_cells_blank(ds),
+               class = "neoipcr_malformed_contributors_slot")
+})
+
 test_that("a withheld row carries its mark to its contributors entry", {
   # §13.11.2: a withheld row withholds the numbers of who stands behind it, so
   # its `table_contributors` entry must not be left standing beside the blank row.

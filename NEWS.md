@@ -14,6 +14,16 @@ section above it for the next changes.
 
 # neoipcr (development version)
 
+* A malformed `table_contributors` slot is now refused on read, as a malformed
+  withheld index already is. The dataset check and the write-time backstop reach
+  a withheld mark's contributors entry through the slot's `table` column, so a
+  slot that lost that column, or rows whose table names were lost, read as one
+  holding no entries at all and let a mark pass with its entry unchecked while
+  the entry's number stood. A slot holding rows that is not the data frame the
+  package writes, or that holds a row with `NA` in `table`, now aborts with
+  class `neoipcr_malformed_contributors_slot` wherever a dataset is checked or
+  serialized. A dataset holding no slot — a file saved before it existed —
+  reads as it always did.
 * An unresolved validation exception record now exempts nothing. Such a
   record — one naming a patient, enrolment or event the dataset does not
   hold — resolves to `NA` keys, and those keys matched every finding whose
