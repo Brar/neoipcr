@@ -1,5 +1,8 @@
-# Tests for R/calc-rates.R — the internal rate and count computers, on
-# infection forms built by make_infection_calc_test_ds() in helper-fixtures.R.
+# Tests for R/calc-rates.R — get_secondary_bsi_rates() and the internal rate
+# and count computers, on infection forms built by make_infection_calc_test_ds()
+# in helper-fixtures.R. The empty `group_cols` refusal is tested here; the other
+# preconditions of the exported function and how its refusals read are in
+# test-types-check.R.
 
 no_agent <- factor(NA_character_, levels = c("no", "yes", "not_tested"))
 
@@ -47,7 +50,7 @@ test_that("a secondary-BSI slot without an infectious agent makes no secondary B
       `3gcr`        = factor(c("no", "yes", "yes", "yes"),
                              levels = c("no", "yes", "not_tested"))))
 
-  r <- neoipcr:::get_secondary_bsi_rates(ds, use_cache = FALSE)
+  r <- get_secondary_bsi_rates(ds, use_cache = FALSE)
 
   expect_equal(r$n[r$event_type_key == "nec"], 1L)
   expect_equal(r$rate[r$event_type_key == "nec"], 50)
@@ -68,7 +71,7 @@ test_that("a secondary BSI counts only on a follow-up answered Yes, whatever an 
       secondary_bsi = TRUE,
       pathogen_key  = c(1L, 1L, 1L, 1L)))
 
-  r <- neoipcr:::get_secondary_bsi_rates(ds, use_cache = FALSE)
+  r <- get_secondary_bsi_rates(ds, use_cache = FALSE)
   nec <- r[r$event_type_key == "nec", ]
 
   # The infections followed up are forms 1 and 2, and only form 1 had one.
@@ -93,7 +96,7 @@ test_that("a secondary BSI counts only an infectious agent in a secondary-BSI sl
       secondary_bsi = c(FALSE, FALSE, TRUE, TRUE, TRUE),
       pathogen_key  = c(1L, 1L, 0L, 3561L, 99999999L)))
 
-  r <- neoipcr:::get_secondary_bsi_rates(ds, use_cache = FALSE)
+  r <- get_secondary_bsi_rates(ds, use_cache = FALSE)
 
   expect_equal(r$n[r$event_type_key == "hap"], 0L)
   expect_equal(r$n[r$event_type_key == "ssi"], 0L)
@@ -113,7 +116,7 @@ test_that("each secondary-BSI rate carries the share of the type's infections fo
     findings = tibble::tibble(
       form = 1L, secondary_bsi = TRUE, pathogen_key = 1L))
 
-  pooled <- neoipcr:::get_secondary_bsi_rates(ds, use_cache = FALSE)
+  pooled <- get_secondary_bsi_rates(ds, use_cache = FALSE)
   hap <- pooled[pooled$event_type_key == "hap", ]
   expect_equal(hap$total_n, 5L)
   expect_equal(hap$followup_n, 2L)
@@ -125,7 +128,7 @@ test_that("each secondary-BSI rate carries the share of the type's infections fo
   expect_equal(nec$total_n, 0L)
   expect_identical(nec$followup_rate, NA_real_)
 
-  by_dept <- neoipcr:::get_secondary_bsi_rates(
+  by_dept <- get_secondary_bsi_rates(
     ds, group_cols = "enrollment_department_key", use_cache = FALSE) |>
     dplyr::filter(.data$event_type_key == "hap") |>
     dplyr::arrange(.data$enrollment_department_key)
@@ -135,6 +138,86 @@ test_that("each secondary-BSI rate carries the share of the type's infections fo
   expect_equal(by_dept$followup_rate, c(50, 100, 0))
   expect_equal(by_dept$n, c(1L, 0L, 0L))
   expect_identical(by_dept$rate, c(100, 0, NA_real_))
+})
+
+test_that("get_secondary_bsi_rates refuses an empty group_cols and names NULL as the pooled call", {
+  ds <- make_infection_calc_test_ds(
+    forms = tibble::tibble(event_type_key = "hap", sec_bsi = "1"),
+    findings = tibble::tibble(form = 1L, secondary_bsi = TRUE, pathogen_key = 1L))
+
+  expect_error(
+    get_secondary_bsi_rates(ds, group_cols = character(0), use_cache = FALSE),
+    "NULL", class = "neoipcr_invalid_group_cols")
+})
+
+test_that("grouped secondary-BSI counts list only the group-and-type combinations the dataset fills", {
+  # Three departments, two with pneumonias: the grouped frame holds no row for
+  # the department without an infection of the type and no row for a type the
+  # dataset holds none of; the empty combinations are padded in only pooled.
+  ds <- make_infection_calc_test_ds(
+    forms = tibble::tibble(
+      event_type_key = c("hap", "hap"),
+      department_key = c(1L, 3L),
+      sec_bsi        = c("1", "0")),
+    findings = tibble::tibble(form = 1L, secondary_bsi = TRUE, pathogen_key = 1L),
+    n_departments = 3L)
+
+  by_dept <- get_secondary_bsi_rates(
+    ds, group_cols = "enrollment_department_key", use_cache = FALSE)
+
+  expect_identical(unique(as.character(by_dept$event_type_key)), "hap")
+  expect_equal(nrow(by_dept), 2L)
+  expect_equal(as.integer(unique(by_dept$enrollment_department_key)), c(1L, 3L))
+})
+
+test_that("the secondary-BSI counts recompute on a `filter_dataset()` narrowing and on a hand-narrowed copy read without the cache", {
+  # The cache lives on the dataset's `.cache` environment, which a copy hand-
+  # narrowed by subsetting shares. `filter_dataset()` gives its result a fresh
+  # environment, and a hand-narrowed copy recomputes with `use_cache = FALSE`;
+  # both are asserted against the counts the full dataset left in the cache.
+  ds <- make_infection_calc_test_ds(
+    forms = tibble::tibble(
+      event_type_key = c("hap", "hap"),
+      department_key = c(1L, 2L),
+      sec_bsi        = c("1", "1")),
+    findings = tibble::tibble(
+      form = 1:2, secondary_bsi = TRUE, pathogen_key = c(1L, 1L)))
+  full <- get_secondary_bsi_rates(ds)
+  expect_equal(full$total_n[full$event_type_key == "hap"], 2L)
+
+  ds$patients$birth_weight <- c(1500L, 900L)
+  narrowed <- neoipcr:::filter_dataset(
+    ds, dhis2_dataset_options(birth_weight_from = 1000L))
+  from_narrowing <- get_secondary_bsi_rates(narrowed)
+  expect_equal(
+    from_narrowing$total_n[from_narrowing$event_type_key == "hap"], 1L)
+
+  hand <- ds
+  hand$events <- hand$events[
+    hand$events$enrollment_department_key == 1L, ]
+  uncached <- get_secondary_bsi_rates(hand, use_cache = FALSE)
+  expect_equal(uncached$total_n[uncached$event_type_key == "hap"], 1L)
+})
+
+test_that("get_secondary_bsi_rates caches the counts it computes even under use_cache = FALSE", {
+  # Unlike calculate_department_data() and calculate_reference_data(), which
+  # drop to a cache private to the call under use_cache = FALSE, this rate
+  # computer stores the counts on the dataset's .cache whichever way the read
+  # went, which is what the use_cache help promises.
+  ds <- make_infection_calc_test_ds(
+    forms = tibble::tibble(event_type_key = "hap", sec_bsi = "1"),
+    findings = tibble::tibble(
+      form = 1L, secondary_bsi = TRUE, pathogen_key = 1L))
+  expect_length(ls(ds$.cache), 0L)
+
+  get_secondary_bsi_rates(ds, use_cache = FALSE)
+
+  expect_gt(length(ls(ds$.cache)), 0L)
+})
+
+test_that("get_secondary_bsi_rates is exported", {
+  namespace <- readLines(system.file("NAMESPACE", package = "neoipcr"))
+  expect_true("export(get_secondary_bsi_rates)" %in% namespace)
 })
 
 test_that("an infection recorded outside its stay counts for the stay's department", {

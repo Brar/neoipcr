@@ -14,6 +14,18 @@ section above it for the next changes.
 
 # neoipcr (development version)
 
+* `get_secondary_bsi_rates()`, the counts behind the secondary-BSI table, is now
+  exported. It returns one row for each combination of a grouping column (such
+  as the stay's department) and infection type, giving the infections of the
+  type it counts (an SSI attributed to a procedure outside the dataset left
+  out, and one whose form left with its stay counted with the procedure it is
+  attributed to), those whose secondary-BSI follow-up was answered Yes or No,
+  those with a
+  secondary BSI, and the two rates. Called to pool over the dataset, it returns
+  all three secondary-BSI types (NEC, pneumonia, and SSI), even one without
+  infections, whose counts and rates are then `0` and `NA`. An empty
+  `group_cols` is refused with the class `neoipcr_invalid_group_cols`; `NULL`
+  is the pooled call.
 * An unresolved validation exception record now exempts nothing. Such a
   record — one naming a patient, enrolment or event the dataset does not
   hold — resolves to `NA` keys, and those keys matched every finding whose
