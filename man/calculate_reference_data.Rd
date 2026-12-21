@@ -4,10 +4,52 @@
 \alias{calculate_reference_data}
 \title{Calculate a NeoIPC reference data set}
 \usage{
-calculate_reference_data(x, use_cache = TRUE, sparse_threshold = 16L)
+calculate_reference_data(
+  x,
+  edition = NULL,
+  use_cache = TRUE,
+  sparse_threshold = 16L
+)
 }
 \arguments{
 \item{x}{The neoipcr_ds object containing the data}
+
+\item{edition}{The birth-weight class or gestational-age range to report:
+one of the published edition names (\code{"500–999 g"}, \code{"1000–1499 g"},
+\code{"24–27 weeks"}, \code{"28–31 weeks"}), or a named list of range options
+(\code{birth_weight_from}, \code{birth_weight_to}, \code{gestational_age_from},
+\code{gestational_age_to}), each a whole number within R's integer range given
+as an integer, a whole double, or a numeric string, or \code{NULL} naming the
+side that stays unbounded; \code{NULL} (the default) reports the whole import.
+A malformed \code{edition} aborts with class \code{neoipcr_invalid_edition} whatever
+its bounds. An edition that bounds at least one side runs the reference
+calculation over \code{x} narrowed to those bounds on a fresh cache, states the
+whole-range import's effective analysis period, records beside it in
+\code{metadata$effective_analysis_period_is_whole_range_import} that this
+period is the whole-range import's — the result's stamped options, being
+the narrowed ones, cannot tell the edition's narrowing from one applied
+at the import, and a dataset without the record states its own span —
+and requires a
+whole-range import (one that carries no range bound of its own), so an
+already-bound import aborts with the same class. The narrowed run recounts
+the part's own \code{validationSummary} and \code{reconciliationSummary}, since what
+the whole-range import recorded of the patients the bounds drop says
+nothing about the part; an import missing the kept content its populated
+summary recounts from, or keeping it in a shape this version's import does
+not write, aborts with class \code{neoipcr_edition_needs_kept_slots} — import
+it again at the whole range. An edition that bounds nothing runs the plain
+calculation over \code{x} whatever bounds \code{x} carries. Of these, only the
+bounds of the four published reports — a name's, or a list matching one
+of them, whichever order it names its options in — are a part of their
+division as API-DESIGN.md §13.11.2 names it, the part the joint
+withholding rules of that section judge; any other bounds name no such
+part. The narrowing itself applies to every bounds, published or not, and
+this calculation stores no withholding either way: the joint rules of
+§13.11.2 stand beside it, in code that judges the part a published
+edition names. Every run, \code{edition} or none, aborts with class
+\code{neoipcr_unmet_import_options} when the patient table lacks \code{birth_weight}
+or \code{total_gestation_days}, which the reference calculation reads for every
+dataset it builds.}
 
 \item{use_cache}{Use the cache}
 
@@ -27,20 +69,32 @@ of the dataset's: an exception list is replaced by the marker
 empty filter, which the import does not apply, leaves as \code{NULL} — so
 reference data names neither the records a list exempted nor the
 departments it was built from. \code{validationSummary} is the dataset's
-validation summary (see \code{\link[=import_dhis2]{import_dhis2()}}); a dataset without it is
-refused. \code{reconciliationSummary} is the dataset's reconciliation summary
-(see \code{\link[=import_dhis2]{import_dhis2()}}), \code{NULL} for a dataset written before the summary
+validation summary (see \code{\link[=import_dhis2]{import_dhis2()}}), or, where a non-NULL \code{edition}
+narrowed the import, that part's own recount of it (see \code{edition}); a
+dataset without it is refused. \code{reconciliationSummary} is the dataset's
+reconciliation summary (see \code{\link[=import_dhis2]{import_dhis2()}}), the part's recount under an
+\code{edition} likewise, \code{NULL} for a dataset written before the summary
 existed; a summary of another shape is refused. \code{withheld} is the dataset's
 index of the cells its report withholds — the rows, counts, figures, and
 numbers of patients it does not print — named by coordinate and never by
-value; a dataset as calculated carries it empty.
+value; a reference dataset as calculated already carries the cells its
+reference SSI rate table suppressed (§13.10.4). \code{table_contributors}
+counts who fed the pooled tables' figures (API design §13.1.6), keyed
+\code{table}, the table's slot: a table's own entry leaves \code{abr} and \code{row}
+\code{NA}, every data row of a table carries its own \code{row}, and a row of the
+density tables of §13.8.5, the resistance-rate tables of §13.8.6, and the
+completeness table of §13.8.7 carries \code{abr} too, the resistance category,
+the completeness table's \code{row} holding the test condition; the measures are
+\code{n_departments} and \code{n_patients}, and no entry names a department.
 }
 \details{
-The dataset must have been imported with \code{include_department},
-\code{include_patient}, and \code{include_enrollment} not \code{"no"} and with
+The dataset must have been imported with \code{include_department} and
+\code{include_enrollment} not \code{"no"}, with \code{include_patient = "full"}, and with
 \code{include_event = "full"} (see \code{\link[=dhis2_dataset_options]{dhis2_dataset_options()}}): the
 infectious-agent figures read the findings' \code{pathogen_key}, which the
-\code{"pseudo"} tier leaves out. Another dataset is refused with an error of
+\code{"pseudo"} tier leaves out, and the reference calculation reads the patient
+table's \code{birth_weight} and \code{total_gestation_days}, which only the \code{"full"}
+patient tier carries. Another dataset is refused with an error of
 class \code{neoipcr_unmet_import_options}.
 
 Where the findings hold codes the NeoIPC infectious-agent list lacks, a
@@ -77,6 +131,9 @@ match, so that a release of the list that changes only what a table does
 not read leaves it comparable. \code{metadata$infectious_agent_tables} names
 the release of the list (\code{version}, \code{commit}) and the \code{layout} of the
 tables whose rows are infectious agents, and \code{metadata$neoipcr_version}
-the version of neoipcr that calculated the result.
+the version of neoipcr that calculated the result. The stamps do not
+reach the \code{table_contributors} counts (API design §13.1.6): they define
+no rate, join no benchmark table, and \code{get_benchmark_data()} carries them
+unjoined beside the joined figures (API design §13.11.2).
 }
 

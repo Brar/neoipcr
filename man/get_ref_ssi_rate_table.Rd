@@ -8,26 +8,39 @@ get_ref_ssi_rate_table(ref, use_cache = TRUE)
 }
 \arguments{
 \item{ref}{A \code{neoipcr_ds} or \code{neoipcr_ref_ds}. A \code{neoipcr_ds} must be
-imported with \code{include_enrollment = "full"} and \code{include_event = "full"},
-and with \code{include_patient} and \code{include_department} not \code{"no"}: the events
-table's own columns, the stay's department, the enrolment status the
-cancelled-stay exclusion reads, and the patient key the rows cluster on are
-what its cells read. A classed \code{neoipcr_ref_ds} needs no tiers: it is
-answered from its stored slot.}
+imported with \code{include_event = "full"}, with \code{include_patient} and
+\code{include_department} not \code{"no"}, and with \code{include_enrollment = "full"}
+wherever \code{include_incomplete} names \code{"enrollments"}: the events table's own
+columns, the stay's department and the patient key the rows cluster on are
+what its cells read, and the full enrolment tier supplies the \code{status} the
+cancelled-stay exclusion needs once the import is set to keep incomplete
+enrolments. A classed \code{neoipcr_ref_ds} needs no tiers: it is answered from its
+stored slot.}
 
 \item{use_cache}{Use the cache. Ignored if \code{ref} is a \code{neoipcr_ref_ds} object}
 }
 \value{
-A tibble with the columns of \code{\link[=get_ssi_rate_table]{get_ssi_rate_table()}} and, added last,
-\code{design_effect}. \code{design_effect} is the CR2 design effect of the row's SSIs
-clustering in the network's patients — the effect a department's own figure
-takes as its fallback (§13.1.4 item 4), not the department-clustered effect
-the row's own pooled interval rests on (item 2). On this edition the
-wired columns follow the pooled figure: \code{effective_value} divides the
-row's SSIs by the department-clustered effect its interval rests on and
-\code{ci_df} carries that effect's degrees of freedom, while \code{few_patients}
-and \code{n_contributing_patients} stand at \code{FALSE} and \code{NA} as in every
-other reference table. The table carries the
+A tibble with the columns of \code{\link[=get_ssi_rate_table]{get_ssi_rate_table()}} and, after them,
+\code{design_effect}, then the overall row's quartiles: \code{q1}, \code{q2}, \code{q3},
+their order-statistic intervals \code{q1_ci_lower} to \code{q3_ci_upper} (§13.1.4
+item 1; a limit whose quartile rank would rest on the lowest or highest
+entering department alone stands \code{NA}), and \code{quartile_departments}, the
+number of departments that enter the overall row's quartiles, and last
+\code{pooled_groups}. The quartile
+columns stand in the overall row alone, \code{NA} in every other row
+(§13.10.3), and a suppressed overall row holds none of them (§13.10.4).
+\code{design_effect} is the CR2 design
+effect of the row's SSIs clustering in the network's patients — the effect a
+department's own figure takes as its fallback (§13.1.4 item 4), not the
+department-clustered effect the row's own pooled interval rests on
+(item 2). \code{pooled_groups} names the
+pooled row's member groups, comma-separated in the order of §13.9.2, and is
+\code{NA} on every other row. On this edition the wired columns follow the
+pooled figure: \code{effective_value} divides the row's SSIs by the
+department-clustered effect its interval rests on and \code{ci_df} carries that
+effect's degrees of freedom, while \code{few_patients} and
+\code{n_contributing_patients} stand at \code{FALSE} and \code{NA} as in every other
+reference table. The table carries the
 classes \code{neoipcr_tbl_ssi_ref} and \code{neoipcr_tbl_ssi}: a consumer that wants
 the reference edition selects \code{neoipcr_tbl_ssi_ref}, and every reader of
 the rate table's own class sees this edition too.
@@ -38,11 +51,26 @@ of the whole network, every row intervalled as a pooled figure on the CR2
 design effect of its counts' clustering in the departments, with no
 interval where fewer than two departments contribute to the row or none can
 be estimated (§13.1.4 item 2); such a row without an interval is flagged
-(§13.1.2). It adds, last, the CR2 design effect of the
-row's SSIs clustering in the network's patients (§13.1.4 item 4), the
-effect a department's own figure takes as its fallback. The disclosure
-control of §13.10.4 — the minimum cell and its pooling — stands in
-\code{R/calc-ssi-rate.R} and is not carried here. \code{design_effect} stores none
+(§13.1.2). It adds, after the dataset edition's columns, the CR2 design
+effect of the row's SSIs clustering in the network's patients (§13.1.4
+item 4), the effect a department's own figure takes as its fallback, and
+after it the overall row's quartiles of the departments' own overall rates
+(§13.10.3): the departments that reach the five-procedure minimum enter,
+the overall row shows its quartiles where at least five of them enter and
+§13.1.1's display test over its pooled figure stands, and every other row
+carries none. The disclosure
+control of §13.10.4 stands carried here: a cell below the minimum is
+suppressed — its row stands blanked, every measure \code{NA}, its coordinates
+recorded in the calculated dataset's withheld index — and the groups below
+the minimum gain one row of their own, \code{row_kind} \code{"pooled"}, standing
+ahead of the earliest of them, holding the union of their counts and
+naming them in the order of §13.9.2 in \code{pooled_groups}; its interval is
+the pooled figure's over the departments contributing to those counts.
+A suppressed overall row withholds every row beneath it; a pool that would
+hold every group with procedures forms no row, its members standing
+withheld. A dataset counting procedures on stays that carry no department is
+refused (\code{neoipcr_unmapped_departments}), since every cell is judged by
+department. The dataset edition prints what it holds. \code{design_effect} stores none
 wherever the patients' estimate does not stand — the row holds no
 procedures, or no effect can be estimated — and the estimated effect
 (at least 1) where it stands.

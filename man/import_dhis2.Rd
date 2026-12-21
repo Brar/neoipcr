@@ -81,6 +81,58 @@ so they count \code{NA} under \code{include_enrollment} or \code{include_event}
 \code{"no"}. The slot is 0×0 when the import reconciles nothing:
 under \code{reconcile = FALSE}, or without patients.
 \code{\link[=reconciliation_details]{reconciliation_details()}} lists the records themselves.
+
+Beside the public tables the dataset keeps what an edition's recount of
+the two summaries reads from: \code{validationExempted}, the findings the
+exception list exempted, trimmed to \code{rule_id} and the three key columns
+because a finding's context carries the malformed value the exception is
+taken on; \code{editionClassValues}, the birth weight, total gestation days,
+and gestational-age text of every patient a finding names — the patients
+the pass removed included, whom no public table holds — judged as the
+pass judged them, the text alone standing for a patient whose stored
+total is missing; and \code{reconciliationLog}, the per-record log the
+reconciliation summary counts from, trimmed to reconciliation, action,
+and keys. The class values hold only the columns the returned patients
+table carries, shadowing the caller's selection rather than keeping an
+attribute the dataset dropped; \code{assert_data_protection()} guards all
+three slots against carrying more than these columns. Each is present
+exactly where the summary it feeds is populated; they ride on the raw
+dataset, and the reference- and department-report datasets, which carry
+the summaries, hold none of them.
+
+Its \code{ssiAttribution} slot stores the wide read's attribution: one row
+per completed, dated SSI attributed to a procedure,
+the SSIs recorded on a readmission outside the surveillance period among
+them, so an SSI counts with the procedure it is attributed to even where
+its form left the dataset with its stay (§13.10.1). The row holds the
+attribution itself (the procedure the SSI falls to and its date, the
+procedures sharing that date, and the voiding and eligibility the
+attribution decided), the SSI form's fields the SSI figures read, and the
+flags of the infectious agents the form's findings named, beside the
+codes of those findings and the slot side each stood in
+(\code{named_agent_keys} with \code{named_agent_secondary}), which left with them;
+no susceptibility result is stored, so a carried finding reads as
+untested: \code{flagged_rule_ids} lists the rules that judged the form — 19 and
+49 of the wide pass, 20, 41, 42, 55, and 61 of a run of its own, and, for a
+carried form, the narrow pass's own errors on it — and a flagged row counts
+in no figure, like a flagged infection everywhere else; \code{from_other_period}
+stands where the form's own stay is no stay of the period, and
+\code{attributed_outside_period} where the form is an event of this period but the
+wide read attributed the SSI to a procedure of an earlier period this dataset
+does not hold and that procedure's own stay survives the validation pass; such
+a row stands so this period's event-based readers leave that SSI's own event
+out, the procedure's period counting it once as a carried row (§13.1.5). An
+SSI the wide read attributed to an earlier-period procedure whose stay would
+not stand as a stay of the period is left unflagged and counts with its own
+stay. A row stands where the dataset keeps its attributed
+procedure and its patient (an \code{attributed_outside_period} row holds its own
+event in place of a procedure it does not), and where its own
+stay — a stay of the period, or, for a carried row, the stay it rode in on —
+survives the validation pass, so an SSI on a stay the pass or the eligibility
+filter removes counts in no period. The slot is 0×0 when the
+pass does not run, and a dataset persisted before the slot carries no
+member; both are attributed over the records they hold, as they always
+were.
 }
 \description{
 Import data from a NeoIPC DHIS2 server

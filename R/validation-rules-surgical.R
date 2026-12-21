@@ -27,7 +27,7 @@ validation_rule_19 <- function(x, exceptions)
     dplyr::filter(!.data$held_by_form) |>
     dplyr::anti_join(
       .rule_exceptions(exceptions, 19L),
-      dplyr::join_by("event_key")) |>
+      dplyr::join_by("event_key"), na_matches = "never") |>
     tidyr::nest(context = "infection_type") |>
     dplyr::mutate(
       rule_id        = 19L,
@@ -62,7 +62,7 @@ validation_rule_19 <- function(x, exceptions)
                   !is_valid_ichi_code(.data$procedure_code)) |>
     dplyr::anti_join(
       .rule_exceptions(exceptions, id),
-      dplyr::join_by("event_key")) |>
+      dplyr::join_by("event_key"), na_matches = "never") |>
     tidyr::nest(context = c("procedure_description", "procedure_code")) |>
     dplyr::mutate(
       rule_id        = id,
@@ -144,7 +144,8 @@ validation_rule_66 <- function(x, exceptions)
   }, character(1))
   df |>
     dplyr::filter(!is.na(.data$found)) |>
-    dplyr::anti_join(.rule_exceptions(exceptions, 66L), dplyr::join_by("event_key")) |>
+    dplyr::anti_join(.rule_exceptions(exceptions, 66L),
+                     dplyr::join_by("event_key"), na_matches = "never") |>
     dplyr::rename(procedure_code = "found") |>
     tidyr::nest(context = c("wound_class", "procedure_code")) |>
     dplyr::mutate(
@@ -194,7 +195,8 @@ validation_rule_67 <- function(x, exceptions)
                      character(1))
   df |>
     dplyr::filter(!is.na(.data$found)) |>
-    dplyr::anti_join(.rule_exceptions(exceptions, 67L), dplyr::join_by("event_key")) |>
+    dplyr::anti_join(.rule_exceptions(exceptions, 67L),
+                     dplyr::join_by("event_key"), na_matches = "never") |>
     dplyr::rename(procedure_code = "found") |>
     tidyr::nest(context = "procedure_code") |>
     dplyr::mutate(
@@ -243,7 +245,8 @@ validation_rule_68 <- function(x, exceptions)
                      character(1))
   df |>
     dplyr::filter(!is.na(.data$found)) |>
-    dplyr::anti_join(.rule_exceptions(exceptions, 68L), dplyr::join_by("event_key")) |>
+    dplyr::anti_join(.rule_exceptions(exceptions, 68L),
+                     dplyr::join_by("event_key"), na_matches = "never") |>
     dplyr::rename(procedure_code = "found") |>
     tidyr::nest(context = "procedure_code") |>
     dplyr::mutate(
@@ -299,7 +302,8 @@ validation_rule_69 <- function(x, exceptions)
   }, character(1))
   df |>
     dplyr::filter(!is.na(.data$found)) |>
-    dplyr::anti_join(.rule_exceptions(exceptions, 69L), dplyr::join_by("event_key")) |>
+    dplyr::anti_join(.rule_exceptions(exceptions, 69L),
+                     dplyr::join_by("event_key"), na_matches = "never") |>
     dplyr::rename(procedure_code = "found") |>
     tidyr::nest(context = c("procedure_description", "procedure_code")) |>
     dplyr::mutate(
@@ -339,18 +343,22 @@ validation_rule_69 <- function(x, exceptions)
 # first of its codes, in the order the core listed them.
 .attribution_finding <- function(a, named_keys_col, rule_id, exceptions, x) {
   named <- .attribution_procedure_names(x)
-  contexts <- a |>
-    dplyr::select("event_key",
+  findings <- a |>
+    dplyr::anti_join(.rule_exceptions(exceptions, rule_id),
+                     dplyr::join_by("event_key"), na_matches = "never") |>
+    dplyr::mutate(.finding_row = dplyr::row_number())
+  # The context travels by the finding's row, never by `event_key`: a stay
+  # recorded under no key cannot be identified by one, and joining on it
+  # would let every such stay name the procedures of all of them.
+  contexts <- findings |>
+    dplyr::select(".finding_row",
                   procedure_key = dplyr::all_of(named_keys_col)) |>
     tidyr::unchop(dplyr::all_of("procedure_key")) |>
     dplyr::left_join(named, by = c("procedure_key" = "event_key")) |>
-    dplyr::select("event_key", "procedure_description", "procedure_code") |>
+    dplyr::select(".finding_row", "procedure_description", "procedure_code") |>
     tidyr::nest(context = c("procedure_description", "procedure_code"))
-  a |>
-    dplyr::anti_join(.rule_exceptions(exceptions, rule_id),
-                     dplyr::join_by("event_key")) |>
-    dplyr::select("patient_key", "enrollment_key", "event_key") |>
-    dplyr::inner_join(contexts, dplyr::join_by("event_key")) |>
+  findings |>
+    dplyr::inner_join(contexts, dplyr::join_by(".finding_row")) |>
     dplyr::mutate(
       rule_id        = rule_id,
       patient_key    = .data$patient_key,
@@ -418,8 +426,9 @@ validation_rule_71 <- function(x, exceptions)
 # because some form does hold them, yet the attribution voided the one that
 # took them, or only a puncture, an unplaced code, a form without any code,
 # or a procedure on the date of death stood there. The SSI present at the
-# surgery on the date of death leaves with its procedure, as decision 5 of
-# `R/ssi-attribution.R` states and the Protocol expects, and stays silent.
+# surgery on the date of death leaves with its procedure, as the death-date
+# handling in `R/ssi-attribution.R` gives it and the Protocol expects, and
+# stays silent.
 # The warning leaves the infection out of the rate alone; wherever else
 # SSIs count, and in `n_infections`, it counts.
 validation_rule_72 <- function(x, exceptions)

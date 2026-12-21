@@ -111,7 +111,8 @@ get_incidence_density_rates <- function(
   # the risk time and the counts each carry, so that a group without
   # infections of a type holds that type's row with a count of 0, a group
   # whose stays hold no surveillance-end form holds its counts over 0
-  # patient-days, and no row lacks an infection type or a denominator.
+  # patient-days, a group whose forms record no days over a missing
+  # denominator, and no row lacks an infection type or a denominator.
   risk_time <- get_risk_time(x, group_cols, use_cache)
   counts <- x$events |>
     dplyr::filter(.data$event_type_key %in% c("bsi","nec","hap")) |>
@@ -163,12 +164,19 @@ get_incidence_density_rates <- function(
     dplyr::mutate(n = dplyr::coalesce(.data$n, 0L))
   risk_days <- risk_time |>
     dplyr::select(
-      tidyselect::all_of(c(group_cols, "patient_days")))
+      tidyselect::all_of(c(group_cols, "patient_days"))) |>
+    dplyr::mutate(.recorded = TRUE)
   r <- if (is.null(group_cols))
-    dplyr::bind_cols(r, risk_days)
+    dplyr::bind_cols(r, risk_days |> dplyr::select(!".recorded"))
   else
     dplyr::left_join(r, risk_days, by = group_cols) |>
-    dplyr::mutate(patient_days = dplyr::coalesce(.data$patient_days, 0L))
+    dplyr::mutate(
+      # A group without any surveillance-end form joins to nothing and keeps
+      # the grid's 0; a group whose forms recorded no days stands on its
+      # missing total, and the rate below gives it no figure (§13.2).
+      patient_days = dplyr::if_else(
+        is.na(.data$.recorded), 0L, .data$patient_days),
+      .recorded = NULL)
 
   # The positive cultures the infectious-agent list cannot classify ride on
   # the bsi row alone, where they qualify the recognized pathogen's count.
@@ -192,6 +200,8 @@ get_incidence_density_rates <- function(
 
   r |>
     dplyr::mutate(
+      # A missing patient-day total, one whose stays recorded none, leaves
+      # no rate, as a recorded 0 does (§13.2).
       rate = dplyr::if_else(
         .data$patient_days == 0L, NA_real_,
         .data$n / .data$patient_days * 1000)) |>
@@ -245,7 +255,25 @@ get_cumulative_incidence <- function(x, windows, event_types)
       .data$enrolledAt <= .data$end)
 
   infected <- x$events |>
-    dplyr::filter(.data$event_type_key %in% event_types) |>
+    dplyr::filter(.data$event_type_key %in% event_types)
+  if ("ssi" %in% event_types) {
+    # A carried SSI left with its readmission stay and lives only in the stored
+    # attribution (§13.1.5): it rides the row of the procedure it was
+    # attributed to, so it marks that stay's admission infected like an
+    # infection recorded within it. `.ssi_carry_events()` keeps that procedure's
+    # `occurredAt` as the carried row's date, so the window filter below counts a
+    # carried SSI in the window holding its operation, which is how an SSI is
+    # placed; dating it by its own onset would drop it from every window that
+    # ends with the procedure's period, the onset lying outside that period by
+    # definition. An SSI the import attributed to a procedure of another period
+    # is left out here, so two consecutive imports do not count it twice.
+    infected <- infected |>
+      dplyr::filter(!(.data$event_key %in% .ssi_attributed_outside_keys(x)))
+    carry <- .ssi_carry_events(x)
+    if (!is.null(carry) && nrow(carry))
+      infected <- dplyr::bind_rows(infected, carry)
+  }
+  infected <- infected |>
     dplyr::select("enrollment_key", "occurredAt") |>
     dplyr::inner_join(
       cohort |>
@@ -334,8 +362,18 @@ get_infectious_agent_detection_rates <- function(
   if(use_cache && !is.null(r <- get_cached(x, cache_key)))
     return(r)
 
-  agents <- x$events |>
+  # The stored carried SSIs ride on the row of the procedure they are
+  # attributed to (`.ssi_carry_events()`), so an agent of theirs counts in
+  # the stay's department like one found within it. An SSI the import
+  # attributed to a procedure of another period is left out here (§13.1.5).
+  inf <- x$events |>
     dplyr::filter(.data$event_type_key %in% infectious_agent_infection_types) |>
+    dplyr::filter(!(.data$event_key %in% .ssi_attributed_outside_keys(x)))
+  carry <- .ssi_carry_events(x)
+  if (!is.null(carry) && nrow(carry))
+    inf <- dplyr::bind_rows(inf, carry)
+
+  agents <- inf |>
     # An infection counts for its cluster - the stay's department, or the
     # patient of a department's own figures; the internal column keeps the
     # plain name these tables and their joins carry.
@@ -424,8 +462,19 @@ get_infection_counts <- function(x, group_cols = NULL, use_cache = TRUE) {
     rep(c("event_", "enrollment_"), each = length(.hierarchy_key_names)),
     rep(.hierarchy_key_names, 2))
 
+  # The stored carried SSIs ride on the row of the procedure they are
+  # attributed to (`.ssi_carry_events()`), so their counts stand in that
+  # procedure's stay and department like those of an infection recorded
+  # within it. Their findings left with the form's stay, so the flag the slot
+  # stored answers for the infectious-agent join below. An SSI the import
+  # attributed to a procedure of another period is left out here (§13.1.5).
   inf <- x$events |>
     dplyr::filter(.data$event_type_key %in% inf_events) |>
+    dplyr::filter(!(.data$event_key %in% .ssi_attributed_outside_keys(x)))
+  carry <- .ssi_carry_events(x)
+  if (!is.null(carry) && nrow(carry))
+    inf <- dplyr::bind_rows(inf, carry)
+  inf <- inf |>
     dplyr::mutate(
       event_type_key = factor(
         as.character(.data$event_type_key),
@@ -433,6 +482,9 @@ get_infection_counts <- function(x, group_cols = NULL, use_cache = TRUE) {
       ),
       with_pathogen = .data$event_key %in%
         .findings_naming_infectious_agent(x$infectiousAgentFindings)$event_key)
+  if ("named_agent" %in% names(inf))
+    inf$with_pathogen <- inf$with_pathogen |
+      tidyr::replace_na(inf$named_agent, FALSE)
 
   # A plain key counts for the unit of the stay, whose value the event
   # carries under the stay-leg name.
@@ -558,11 +610,22 @@ get_infectious_agent_detection_rates_per_inf_type <- function(
   if(use_cache && !is.null(r <- get_cached(x, cache_key)))
     return(r)
 
-  x$events |>
+  ev <- x$events |>
     dplyr::filter(.data$event_type_key %in% testing_infection_types) |>
+    dplyr::filter(!(.data$event_key %in% .ssi_attributed_outside_keys(x))) |>
     dplyr::select(
       "event_key", "event_type_key",
-      department_key = !!cluster_col) |>
+      department_key = !!cluster_col)
+  # The carried SSIs count in their attributed procedure's department.
+  carry <- .ssi_carry_events(x)
+  if (!is.null(carry) && nrow(carry))
+    ev <- dplyr::bind_rows(
+      ev,
+      dplyr::select(
+        carry, "event_key", "event_type_key",
+        department_key = !!cluster_col))
+
+  ev |>
     dplyr::inner_join(.infectious_agent_recording(x), dplyr::join_by("event_key")) |>
     dplyr::mutate(event_type_key = as.character(.data$event_type_key)) |>
     dplyr::summarise(
@@ -620,8 +683,18 @@ get_infectious_agent_detections <- function(
         \(value) as.character(value) %in% "yes",
         .names = "resistant_{.col}"))
 
-  x$events |>
+  # The stored carried SSIs enter as in `.ssi_carry_events()`'s callers:
+  # each on the row of the procedure it is attributed to, its detections
+  # counted in that stay's department. An SSI the import attributed to a
+  # procedure of another period is left out here (§13.1.5).
+  inf <- x$events |>
     dplyr::filter(.data$event_type_key %in% infectious_agent_infection_types) |>
+    dplyr::filter(!(.data$event_key %in% .ssi_attributed_outside_keys(x)))
+  carry <- .ssi_carry_events(x)
+  if (!is.null(carry) && nrow(carry))
+    inf <- dplyr::bind_rows(inf, carry)
+
+  inf |>
     dplyr::select("event_key", department_key = !!cluster_col) |>
     dplyr::inner_join(slots, dplyr::join_by("event_key")) |>
     dplyr::summarise(
@@ -688,9 +761,7 @@ get_infectious_agent_resistance_rates <- function(
     applies <- paste0("applies_", category)
     tested <- paste0("tested_", category)
     resistant <- paste0("resistant_", category)
-    members <- in_tree[in_tree[[applies]] | in_tree[[tested]], ] |>
-      .infectious_agent_memberships(
-        rows, .infectious_agent_block_nodes(category, rows)) |>
+    members <- .resistance_block_members(in_tree, category, rows) |>
       dplyr::summarise(
         resistant = any(.data[[resistant]]),
         tested = any(.data[[tested]]),
@@ -734,6 +805,21 @@ get_infectious_agent_resistance_rates <- function(
     rows = purrr::list_rbind(purrr::map(blocks, "rows")),
     total = purrr::list_rbind(purrr::map(blocks, "total"))) |>
     cache(x, cache_key)
+}
+
+# The event-level detections the block of the resistance category `category`
+# counts in the version `rows`: the detections in the tree to which the list
+# applies the category or which were tested for it, assigned to the block's
+# rows. An in-tree detection tested for a category whose block holds no node
+# for it reaches no row's denominator and stands in no count. Both
+# `get_infectious_agent_resistance_rates()` and the contributors' counts of
+# §13.1.6 read this one frame, so the tables and the counts cannot drift.
+.resistance_block_members <- function(in_tree, category, rows) {
+  applies <- paste0("applies_", category)
+  tested <- paste0("tested_", category)
+  in_tree[in_tree[[applies]] | in_tree[[tested]], ] |>
+    .infectious_agent_memberships(
+      rows, .infectious_agent_block_nodes(category, rows))
 }
 
 # The counts behind the completeness of antimicrobial susceptibility testing,
@@ -784,6 +870,20 @@ get_resistance_test_counts <- function(
     cache(x, cache_key)
 }
 
+# The departments a Total of §13.8.5 leaves out for its category: those the
+# plain row of the completeness counts finds with a detection to which the
+# list applies the category and no result for any of them. The density table
+# (`get_abr_infection_rate_table()`) and the contributors' counts of §13.1.6
+# read this one frame, so the table's denominators and the per-row entries
+# cannot drift. In the frame, `cond` is a literal, `total` a row count, and
+# `n` a sum of logicals, none of them ever `NA`, so the plain row index here
+# cannot select the all-`NA` row a `dplyr::filter()` would drop.
+.routine_untested <- function(test_counts) {
+  test_counts[
+    test_counts$cond == "routine" & test_counts$total > 0L &
+      test_counts$n == 0L, ]
+}
+
 get_secondary_bsi_rates <- function(x, group_cols = NULL, use_cache = TRUE) {
   if(is.null(group_cols))
     cache_key <- "secondary_bsi_rates"
@@ -804,15 +904,30 @@ get_secondary_bsi_rates <- function(x, group_cols = NULL, use_cache = TRUE) {
 
   r <- x$events |>
     dplyr::filter(.data$event_type_key %in% sec_bsi_events) |>
+    dplyr::filter(!(.data$event_key %in% .ssi_attributed_outside_keys(x))) |>
     dplyr::select(
       "event_key", "event_type_key", tidyselect::all_of(group_cols)) |>
     dplyr::left_join(.secondary_bsi_answers(x), dplyr::join_by("event_key")) |>
+    dplyr::mutate(named_sec = .data$event_key %in% named)
+  # A carried SSI's follow-up answer and named secondary-BSI agent stand on
+  # its slot row, the form and findings having left with the stay: the carry
+  # rows bring both, on the attributed procedure's stay.
+  carry <- .ssi_carry_events(x)
+  if (!is.null(carry) && nrow(carry))
+    r <- dplyr::bind_rows(
+      r,
+      carry |>
+        dplyr::select(
+          "event_key", "event_type_key", "sec_bsi",
+          named_sec = "named_sec_agent",
+          tidyselect::all_of(group_cols)))
+  r <- r |>
     dplyr::mutate(
       event_type_key = factor(
         as.character(.data$event_type_key),
         levels = sec_bsi_events),
       followed_up = .data$sec_bsi %in% c("1", "0"),
-      with_sec_bsi = .data$sec_bsi %in% "1" & .data$event_key %in% named) |>
+      with_sec_bsi = .data$sec_bsi %in% "1" & .data$named_sec) |>
     dplyr::summarise(
       total_n = dplyr::n(),
       followup_n = sum(.data$followed_up),
@@ -835,6 +950,527 @@ get_secondary_bsi_rates <- function(x, group_cols = NULL, use_cache = TRUE) {
         .data$followup_n == 0L, NA_real_, .data$n / .data$followup_n * 100),
       followup_rate = dplyr::if_else(
         .data$total_n == 0L, NA_real_, .data$followup_n / .data$total_n * 100)) |>
+    cache(x, cache_key)
+}
+
+# ---- Contributors of the pooled tables --------------------------------------
+
+# The contributors of every pooled table of a reference dataset (API design
+# §13.1.6): the departments and patients its pooled figures sum over. A
+# department contributes with a positive denominator in at least one row of
+# the table, and a patient likewise, each patient record once across the
+# rows. Every count reads the frames the table builders pool over —
+# `get_risk_time()` (patient-days, or the five device-days for the
+# device-associated table, or the substance-days beside them for the usage
+# table, whose Access share row divides substance-days),
+# `get_risk_population()`,
+# `get_substance_receiving_patients()`,
+# `get_infectious_agent_detection_rates()`,
+# `get_infectious_agent_detection_rates_per_inf_type()`,
+# `get_secondary_bsi_rates()`, `get_resistance_test_counts()`, and
+# `get_infectious_agent_resistance_rates()` — never a second denominator: the
+# resistance-rate tables' contributors are the block members the builder pools
+# (`.resistance_block_members()`), and the leave-out below is the frame the
+# density table subtracts (`.routine_untested()`), not a second computation of
+# either rule. The departments that enter the quartiles are not here: the
+# tables carry them in their own `quartile_departments` columns. Every table
+# also gets an entry per data row (§13.1.6), keyed `row`; the density tables of
+# §13.8.5, the resistance-rate tables of §13.8.6, and the completeness table of
+# §13.8.7 key it with `abr` as well, the resistance category, the completeness
+# table's `row` holding the test condition. A row counts the departments and
+# patients with a positive denominator of that row's printed figures, its
+# widest denominator where the row prints several of them. Only the density
+# tables' rows subtract the leave-out their figures take, the frame the builder
+# pools it from; each table's own entry keeps the plain rule. The slot names no
+# department.
+.table_contributors <- function(x, use_cache = TRUE) {
+  # The slot keys its SSI rate rows by `row_id`, so it shares the tables'
+  # stored-shape part: a slot serialized before the tables carried that column
+  # must not answer a build that reads it from the table's rows.
+  cache_key <- paste0("table_contributors.", .ssi_table_cache_layout)
+  if (use_cache && !is.null(r <- get_cached(x, cache_key)))
+    return(r)
+
+  entry <- function(table, n_departments, n_patients,
+                    abr = NA_character_, row = NA_character_)
+    tibble::tibble(
+      table = table,
+      abr = abr,
+      row = row,
+      n_departments = as.integer(n_departments),
+      n_patients = as.integer(n_patients))
+
+  # The departments the tables of patient-days pool over, from the frame
+  # those tables read: their own department-level risk time, summed by
+  # department as the builders sum it — over the stays that record their
+  # days, so a blank leaves only its own days out of the totals and only a
+  # department whose stays all record none carries a missing total (§13.2).
+  # A department with an unknown total is nowhere a positive denominator and
+  # enters no count. `which()` reads the positive totals and passes the `NA`
+  # over.
+  time_dept <- get_risk_time(
+    x, group_cols = "enrollment_department_key", use_cache = use_cache)
+  days_departments <-
+    time_dept$enrollment_department_key[which(time_dept$patient_days > 0L)]
+  # The denominator the usage table's patient-day rows divide: the builder
+  # divides by the stays' days pooled table-wide, skipping the stays that
+  # record no days — the same total as the department totals summed over
+  # the known ones here (`.known_day_totals()`), so a missing department
+  # total leaves the figure standing on the days of the departments that
+  # record theirs. The day rows print no figure table-wide only where this
+  # denominator holds no positive known total.
+  pooled_patient_days <- sum(.known_day_totals(time_dept$patient_days))
+  # The patient-and-department frame of the same risk time gives the
+  # patients: those with days of their own within the counted departments.
+  # A group whose stays all record no days has no positive day total and
+  # stands in no count.
+  time <- get_risk_time(
+    x, group_cols = c("patient_key", "enrollment_department_key"),
+    use_cache = use_cache)
+  days <- time[which(time$patient_days > 0L), , drop = FALSE]
+  days_patients <-
+    days$patient_key[days$enrollment_department_key %in% days_departments]
+  patients_in <- function(departments)
+    length(unique(days$patient_key[
+      days$enrollment_department_key %in% departments]))
+
+  # The usage-density table pools one row more than the day rule reaches: the
+  # Access share divides Access substance-days by all substance-days
+  # (§13.6.1), so a department with substance-days stands in that row's
+  # denominator beside the counted departments, and a stay with antibiotic
+  # days and no patient-day joins it too. The level columns of the risk time
+  # hold no blanks: `get_substance_days()` sums away the blank entry counts
+  # and `.join_aware_days()` sets every absent level of a stay to zero, so
+  # only known days stand here and a plain sum suffices — unlike the device
+  # columns, whose blank day counts the roll-up keeps.
+  substance <- rowSums(time[, paste0(aware_levels, "_days"), drop = FALSE]) > 0L
+  usage_departments <- union(
+    days_departments,
+    unique(time$enrollment_department_key[which(substance)]))
+  n_usage_patients <- length(unique(c(days_patients,
+                                       time$patient_key[which(substance)])))
+
+  # The device-associated table pools over device-days, not patient-days:
+  # its rows divide the days of the five devices, so only a department or
+  # patient with device-days of some device stands in one. The builder pools
+  # each device over the departments' risk time, so one blank anywhere in a
+  # column takes its pooled figure table-wide — that device's row, and the
+  # ventilator total with it, which the import computes from its
+  # components — while the other devices' rows stand. The count therefore
+  # leaves out the columns whose pooled total is `NA`, read as the builder
+  # reads it: the roll-up's `NA` reaches a column exactly where a
+  # department's total is `NA`. A stay stands wherever its known days fall
+  # in a column whose figure stands; days of a device without a figure are
+  # nowhere a positive denominator, and its only such days leave the count
+  # with the device.
+  device_cols <- c("cvc_days", "pvc_days", "vs_days", "inv_days", "niv_days")
+  device_cols <- device_cols[!is.na(colSums(time[device_cols]))]
+  device <- time[which(rowSums(time[device_cols], na.rm = TRUE) > 0L),
+                  , drop = FALSE]
+  device_departments <- unique(device$enrollment_department_key)
+  n_device_patients <- length(unique(device$patient_key))
+
+  # The antibiotic-utilization table's share rows divide the patients with
+  # a substance entry, however long their stays, so a receiving patient
+  # contributes even without a single counted day. §13.1.6 counts over the
+  # table's rows. Those rows come from the entries joined with the substance
+  # metadata and read no patient-days — the builder's own ATC5 level, which
+  # has a row exactly where the table has one — so an entry outliving its
+  # stay chain still leaves rate rows over the dataset's patient-days. The
+  # entry reads 0 and 0 only where the table has no row at all, the plain
+  # case being a dataset with no entry; where entries stand yet reach no
+  # patient, the union below gives the rate rows their contributors, the
+  # counted patient-day departments and patients, the empty receiving frame
+  # adding nothing.
+  receiving <- get_substance_receiving_patients(
+    x, level = "substance", group_cols = "enrollment_department_key",
+    use_cache = use_cache)
+  table_rows <- summarise_substance_days(
+    x, level = "atc5", use_cache = use_cache)
+  if (nrow(table_rows) == 0L) {
+    n_util_departments <- 0L
+    n_util_patients <- 0L
+  } else {
+    n_util_departments <- length(union(
+      days_departments, unique(receiving$enrollment_department_key)))
+    n_util_patients <- length(unique(c(days_patients, receiving$patient_key)))
+  }
+
+  # The tables whose pooled denominators are patients.
+  pop_by_dept <- get_risk_population(
+    x, group_cols = "enrollment_department_key", use_cache = use_cache)
+  n_pop_departments <- sum(pop_by_dept$n_patients > 0L)
+  n_pop_patients <- get_risk_population(x, use_cache = use_cache)$n_patients
+
+  # The infectious-agent detections once, with the patient of each reached
+  # through its event.
+  detections <- get_infectious_agent_detections(x, use_cache = use_cache)
+  det_patient <- x$events$patient_key[
+    match(detections$event_key, x$events$event_key)]
+  category_columns <- function(prefix)
+    paste0(prefix, infectious_agent_resistance_categories)
+  mask_any <- function(columns)
+    if (nrow(detections)) Reduce(`|`, detections[columns]) else logical(0)
+  n_confirmed_patients <- length(unique(det_patient))
+  n_applicable_patients <- length(unique(
+    det_patient[mask_any(category_columns("applies_"))]))
+  # The in-tree detections the resistance tables divide are the block members
+  # per category, which a category's block nodes decide; a mask of the
+  # applies and tested slots would keep an in-tree detection tested for a
+  # category whose block holds no node for it, which stands in no row's
+  # denominator. Each twin's count reads its own layout's membership frame:
+  # a detection can reach a row of the one layout and not of the other. On
+  # the bundled infectious-agent list the two layouts place every category's
+  # members under the same nodes, so the twins' counts coincide there and no
+  # bundled-dataset test can tell them apart; the per-twin call is what keeps
+  # each count right to its own layout.
+  in_tree <- detections[detections$in_tree, , drop = FALSE]
+  # The contributors of the per-agent tables' node rows: those tables divide
+  # the in-tree infections, so a department or patient contributes with an
+  # in-tree infectious agent, one the broad Total count also holds. The node
+  # rows share the pooled in-tree denominator, so each carries these counts;
+  # the Total row divides every confirmed infection and carries the broad
+  # counts, and an out-of-tree infection belongs to the Total alone.
+  n_intree_departments <- length(unique(in_tree$department_key))
+  n_intree_patients <- length(unique(det_patient[detections$in_tree]))
+  block_contributors <- function(rows) {
+    members <- purrr::list_rbind(purrr::map(
+      infectious_agent_resistance_categories,
+      \(category) .resistance_block_members(in_tree, category, rows)))
+    c(
+      departments = length(unique(members$department_key)),
+      patients = length(unique(
+        det_patient[match(unique(members$event_key), detections$event_key)])))
+  }
+
+  # The count denominators.
+  confirmed <- get_infectious_agent_detection_rates(
+    x, rows = "groups", use_cache = use_cache)$total
+  n_confirmed_departments <- length(unique(confirmed$department_key))
+  inf_type_counts <- get_infectious_agent_detection_rates_per_inf_type(
+    x, use_cache = use_cache)
+  n_inf_type_departments <- length(unique(inf_type_counts$department_key))
+  n_inf_type_patients <- length(unique(
+    x$events$patient_key[
+      x$events$event_type_key %in% testing_infection_types]))
+  test_counts <- get_resistance_test_counts(x, use_cache = use_cache)
+  n_test_departments <- length(unique(
+    test_counts$department_key[test_counts$total > 0L]))
+  resistance <- list(
+    groups = get_infectious_agent_resistance_rates(
+      x, rows = "groups", use_cache = use_cache),
+    ontology = get_infectious_agent_resistance_rates(
+      x, rows = "ontology", use_cache = use_cache))
+  resistance_groups <- block_contributors("groups")
+  resistance_ontology <- block_contributors("ontology")
+  sec_by_dept <- get_secondary_bsi_rates(
+    x, group_cols = "enrollment_department_key", use_cache = use_cache)
+  n_sec_departments <- length(unique(
+    sec_by_dept$enrollment_department_key[sec_by_dept$total_n > 0L]))
+  sec_by_patient <- get_secondary_bsi_rates(
+    x, group_cols = "patient_key", use_cache = use_cache)
+  n_sec_patients <- length(unique(
+    sec_by_patient$patient_key[sec_by_patient$total_n > 0L]))
+
+  # Every row of a table whose rows all divide one frame carries that frame's
+  # contributors under its own row id (§13.1.6). A table's own entry takes the
+  # widest denominator its rows divide, so some rows count fewer than it: the
+  # usage table's patient-day rows hold the day contributors while its own entry
+  # joins them with the patients holding substance-days and its Access-share row
+  # divides substance-days; the per-agent tables' node rows divide the in-tree infections
+  # while the Total and the table's own entry divide every confirmed infection;
+  # the device table's per-device rows divide their device's days; the
+  # secondary-BSI and per-infection-type rows count by type, and the completeness
+  # and resistance-rate rows by category. The row ids are read from the builders
+  # themselves, so the slot names exactly the row the table prints.
+  shared_rows <- function(table, row_ids, n_departments, n_patients)
+    lapply(row_ids, \(r)
+      entry(table, n_departments, n_patients, row = r))
+
+  incidence_rows <- as.character(get_incidence_density_rate_table(
+    x, use_cache = use_cache, include_quartiles = FALSE)$inf)
+  exposed_rows <- as.character(unique(get_patients_exposed_table(
+    x, use_cache = use_cache, include_quartiles = FALSE)$factor))
+  surgery_rows <- as.character(
+    get_surgery_rate_table(x, use_cache = use_cache)$pro_cat)
+  # The SSI rate table's per-row denominators, each a procedure scope: its
+  # contributors are the departments and patients standing in that scope, read
+  # through `.ssi_rate_contributors()`, the same scope the row's printed
+  # `n_procedures` divides (§13.1.6). The overall row is the table's widest
+  # denominator and so carries its whole-table counts.
+  ssi_contrib <- .ssi_rate_contributors(x, use_cache = use_cache)
+  ssi_whole <- ssi_contrib[ssi_contrib$row_id == "overall", ]
+
+  # The two per-agent tables' node rows all divide the same pooled in-tree
+  # denominator, so each carries its contributors keyed by node id; the Total
+  # row divides every confirmed infection and carries the broad counts.
+  agent_entries <- function(rows, table) {
+    tbl <- get_infectious_agent_detection_rate_per_agent_table(
+      x, use_cache = use_cache, include_quartiles = FALSE, rows = rows)
+    keys <- as.character(tbl$node_id)
+    total <- is.na(tbl$node_id)
+    keys[total] <- "Total"
+    lapply(seq_along(keys), \(i) entry(
+      table,
+      if (total[i]) n_confirmed_departments else n_intree_departments,
+      if (total[i]) n_confirmed_patients else n_intree_patients,
+      row = keys[i]))
+  }
+
+  # The usage table's rows: a device, milk, or antibiotic row divides patient-
+  # days, so it carries the day family's contributors; the Access-share row
+  # divides substance-days and carries the departments and patients that hold
+  # any substance-days. These rows are §13.1.6's mixed-denominator per-row
+  # case (the table has no single whole denominator): a day row counts no
+  # contributors where it prints no figure — where the pooled patient-days
+  # denominator holds no positive known total, or its own day column is
+  # missing, as a device row's blank makes it. A table whose rows pool over
+  # one whole denominator keeps carrying the table's counts under each row id.
+  usage_row_entries <- function() {
+    tbl <- get_usage_density_rate_table(
+      x, use_cache = use_cache, include_quartiles = FALSE)
+    lapply(as.character(tbl$factor), \(f) {
+      if (identical(f, usage_density_access_share_level))
+        entry("usage_density_rate_table",
+              length(unique(time$enrollment_department_key[which(substance)])),
+              length(unique(time$patient_key[which(substance)])), row = f)
+      else if (pooled_patient_days == 0L ||
+               is.na(sum(time[[paste0(f, "_days")]])))
+        entry("usage_density_rate_table", 0L, 0L, row = f)
+      else
+        entry("usage_density_rate_table", length(days_departments),
+              patients_in(days_departments), row = f)
+    })
+  }
+
+  # The device table's rows, one per device: a department and a patient
+  # contribute with positive known days of that device, and a device whose
+  # pooled figure a blank leaves `NA` carries none, its days leaving with it.
+  device_row_entries <- function() {
+    tbl <- get_dev_ass_incidence_density_rate_table(
+      x, use_cache = use_cache, include_quartiles = FALSE)
+    lapply(as.character(tbl$dev), \(d) {
+      col <- paste0(d, "_days")
+      if (!col %in% device_cols)
+        return(entry("dev_ass_incidence_density_rate_table", 0L, 0L, row = d))
+      hit <- which(!is.na(time[[col]]) & time[[col]] > 0L)
+      entry("dev_ass_incidence_density_rate_table",
+            length(unique(time$enrollment_department_key[hit])),
+            length(unique(time$patient_key[hit])), row = d)
+    })
+  }
+
+  # The antibiotic-utilization table's every row carries a rate over the
+  # dataset's patient-days and a share over the patients receiving any
+  # antibiotic, so the widest denominator of a row is both: the table's
+  # whole-table counts, the day contributors joined with the receiving
+  # patients. With no substance entry the table has no row, and no row means
+  # no entry.
+  utilization_row_entries <- function() {
+    tbl <- get_antibiotic_utilization_table(
+      x, use_cache = use_cache, include_quartiles = FALSE)
+    keys <- as.character(tbl$row_id)
+    # The group of no ATC5 code is the table's one row without a code; its
+    # key in the slot names it as the table's display does, so the entry is
+    # never confused with the whole-table one, whose `row` is `NA`.
+    keys[is.na(keys)] <- "no_atc_group"
+    lapply(keys, \(r)
+      entry("antibiotic_utilization_table", n_util_departments,
+            n_util_patients, row = r))
+  }
+
+  # The secondary-BSI table's rows, one per type: the row prints its rate over
+  # the followed-up infections of the type and its follow-up share over every
+  # infection of the type, so its widest denominator is the infections of the
+  # type — a department and a patient contribute with any infection of that
+  # type, followed up or not.
+  secondary_bsi_row_entries <- function() {
+    types <- as.character(get_secondary_bsi_rate_table(
+      x, use_cache = use_cache, include_quartiles = FALSE)$event_type_key)
+    lapply(types, \(t) entry(
+      "secondary_bsi_rate_table",
+      length(unique(sec_by_dept$enrollment_department_key[
+        sec_by_dept$event_type_key == t & sec_by_dept$total_n > 0L])),
+      length(unique(sec_by_patient$patient_key[
+        sec_by_patient$event_type_key == t & sec_by_patient$total_n > 0L])),
+      row = t))
+  }
+
+  # The per-infection-type table's rows, one per infection type: the row
+  # prints its detection rate over the tested infections of its type and its
+  # tested share over every infection of the type, so its widest denominator
+  # is the infections of the type, tested or not — BSI has no tested share,
+  # but its rate row stands on the tested infections. The patient of a
+  # testing infection is reached through its event.
+  inf_type_patients <- x$events |>
+    dplyr::filter(.data$event_type_key %in% testing_infection_types) |>
+    dplyr::mutate(
+      .keep = "none",
+      .data$patient_key,
+      event_type_key = as.character(.data$event_type_key))
+  inf_type_row_entries <- function() {
+    types <- as.character(get_infectious_agent_detection_rate_per_inf_type_table(
+      x, use_cache = use_cache, include_quartiles = FALSE)$inf)
+    lapply(types, \(t) entry(
+      "infectious_agent_detection_rate_per_inf_type_table",
+      length(unique(inf_type_counts$department_key[
+        inf_type_counts$event_type_key == t & inf_type_counts$total > 0L])),
+      length(unique(inf_type_patients$patient_key[
+        inf_type_patients$event_type_key == t])),
+      row = t))
+  }
+
+  # The completeness table's rows, one per row of `resistance_test_rows`: its
+  # share divides the detections the row holds, so a department and a patient
+  # contribute with a detection the row holds. The mask mirrors the rule
+  # `get_resistance_test_counts()`'s `holds()` applies; it is written again
+  # here only because the counts aggregate to the department and carry no
+  # patient, so the patient-level count cannot read them. A test in
+  # `test-calc-api-table-contributors.R` pins the two on the number of
+  # departments each names per row, which a predicate change that alters that
+  # count makes disagree.
+  resistance_test_row_entries <- function() {
+    resistant_3gcr <- detections$applies_3gcr & detections$resistant_3gcr
+    resistant_car <- resistant_3gcr &
+      detections$applies_car & detections$resistant_car
+    held <- function(abr, cond) {
+      applicable <- detections[[paste0("applies_", abr)]]
+      switch(
+        cond,
+        routine = applicable,
+        if_3gcr = applicable & resistant_3gcr,
+        `if_3gcr&car` = applicable & resistant_car)
+    }
+    purrr::pmap(resistance_test_rows, \(abr, cond) {
+      keep <- held(abr, cond)
+      entry("resistance_test_rate_table",
+            length(unique(detections$department_key[keep])),
+            length(unique(det_patient[keep])), abr = abr, row = cond)
+    })
+  }
+
+  # The resistance-rate tables' rows, one node per category: the count reads
+  # the block members of its own layout (`.resistance_block_members()`), the
+  # one frame the tables divide, so each node's contributors are its members'
+  # departments and the patients of its members' events.
+  resistance_rate_entries <- function(rows, table) {
+    in_tree <- detections[detections$in_tree, , drop = FALSE]
+    entries <- list()
+    for (category in infectious_agent_resistance_categories) {
+      members <- .resistance_block_members(in_tree, category, rows)
+      for (node in unique(members$node_id)) {
+        node_events <- members$event_key[members$node_id == node]
+        entries[[length(entries) + 1L]] <- entry(
+          table,
+          length(unique(members$department_key[members$node_id == node])),
+          length(unique(
+            det_patient[match(unique(node_events), detections$event_key)])),
+          abr = category, row = as.character(node))
+      }
+    }
+    entries
+  }
+
+  # The per-row entries of one density table of §13.8.5: a Total per
+  # resistance category, whose leave-out the completeness counts record, and
+  # one per node, whose leave-out the resistance rates' `untested` marks.
+  density_entries <- function(rows, table) {
+    tbl <- get_abr_infection_rate_table(
+      x, use_cache = use_cache, include_quartiles = FALSE, rows = rows)
+    untested <- resistance[[rows]]$rows
+    untested <- untested[untested$untested, , drop = FALSE]
+    leave_out <- .routine_untested(test_counts)
+    # The table's own entry keeps the plain rule: every department with
+    # patient-days stands in some row's denominator.
+    entries <- list(entry(table, length(days_departments),
+                          patients_in(days_departments)))
+    totals <- tbl[is.na(tbl$node_id), ]
+    for (i in seq_len(nrow(totals))) {
+      category <- as.character(totals$abr[i])
+      keep <- setdiff(
+        days_departments,
+        unique(leave_out$department_key[leave_out$abr == category]))
+      entries[[length(entries) + 1L]] <-
+        entry(table, length(keep), patients_in(keep),
+              abr = category, row = "Total")
+    }
+    nodes <- tbl[!is.na(tbl$node_id), ]
+    for (i in seq_len(nrow(nodes))) {
+      category <- as.character(nodes$abr[i])
+      node <- as.character(nodes$node_id[i])
+      keep <- setdiff(
+        days_departments,
+        unique(untested$department_key[
+          untested$abr == category & untested$node_id == node]))
+      entries[[length(entries) + 1L]] <-
+        entry(table, length(keep), patients_in(keep),
+              abr = category, row = node)
+    }
+    entries
+  }
+
+  # The SSI rate table's per-row entries, one per row: each row divides its own
+  # procedure scope, so it carries that scope's departments and patients, keyed by
+  # the row's `row_id`. The whole table is the overall row's scope, carried in the
+  # table's own entry above (§13.1.6).
+  ssi_row_entries <- function() {
+    lapply(seq_len(nrow(ssi_contrib)), function(i) entry(
+      "ssi_rate_table", ssi_contrib$n_departments[[i]],
+      ssi_contrib$n_patients[[i]], row = ssi_contrib$row_id[[i]]))
+  }
+
+  dplyr::bind_rows(c(
+    list(
+      entry("usage_density_rate_table", length(usage_departments),
+            n_usage_patients),
+      entry("patients_exposed_table", n_pop_departments, n_pop_patients),
+      entry("antibiotic_utilization_table", n_util_departments,
+            n_util_patients),
+      entry("surgery_rate_table", n_pop_departments, n_pop_patients),
+      entry("ssi_rate_table", ssi_whole$n_departments[[1]],
+            ssi_whole$n_patients[[1]]),
+      entry("incidence_density_rate_table", length(days_departments),
+            patients_in(days_departments)),
+      entry("dev_ass_incidence_density_rate_table",
+            length(device_departments), n_device_patients),
+      entry("infectious_agent_detection_rate_per_agent_table",
+            n_confirmed_departments, n_confirmed_patients),
+      entry("infectious_agent_detection_rate_per_agent_ontology_table",
+            n_confirmed_departments, n_confirmed_patients)),
+    density_entries("groups", "abr_infection_rate_table"),
+    density_entries("ontology", "abr_infection_rate_ontology_table"),
+    list(
+      entry("infectious_agent_resistance_rate_table",
+            resistance_groups[["departments"]],
+            resistance_groups[["patients"]]),
+      entry("infectious_agent_resistance_rate_ontology_table",
+            resistance_ontology[["departments"]],
+            resistance_ontology[["patients"]]),
+      entry("secondary_bsi_rate_table", n_sec_departments, n_sec_patients),
+      entry("infectious_agent_detection_rate_per_inf_type_table",
+            n_inf_type_departments, n_inf_type_patients),
+      entry("resistance_test_rate_table", n_test_departments,
+            n_applicable_patients)),
+    shared_rows("patients_exposed_table", exposed_rows,
+                n_pop_departments, n_pop_patients),
+    shared_rows("surgery_rate_table", surgery_rows,
+                n_pop_departments, n_pop_patients),
+    shared_rows("incidence_density_rate_table", incidence_rows,
+                length(days_departments), patients_in(days_departments)),
+    agent_entries("groups", "infectious_agent_detection_rate_per_agent_table"),
+    agent_entries("ontology",
+                  "infectious_agent_detection_rate_per_agent_ontology_table"),
+    usage_row_entries(),
+    utilization_row_entries(),
+    device_row_entries(),
+    ssi_row_entries(),
+    secondary_bsi_row_entries(),
+    inf_type_row_entries(),
+    resistance_test_row_entries(),
+    resistance_rate_entries(
+      "groups", "infectious_agent_resistance_rate_table"),
+    resistance_rate_entries(
+      "ontology", "infectious_agent_resistance_rate_ontology_table"))) |>
     cache(x, cache_key)
 }
 
@@ -953,8 +1589,11 @@ get_secondary_bsi_rates <- function(x, group_cols = NULL, use_cache = TRUE) {
 
 # The secondary-BSI item of the NEC, pneumonia, and SSI forms by event
 # (`event_key`, `sec_bsi`), as the stored option code: "1" Yes, "0" No, "-1"
-# No follow-up.
-.secondary_bsi_answers <- function(x)
+# No follow-up. Where the dataset stores the SSI attribution, the carried
+# SSI's own answer stands here too, as its form left the dataset with its
+# stay; a key of a real event is never among them.
+.secondary_bsi_answers <- function(x) {
+  carry <- .ssi_carry_events(x)
   dplyr::bind_rows(
     tibble::tibble(event_key = integer(), sec_bsi = character()),
     purrr::map(
@@ -962,7 +1601,10 @@ get_secondary_bsi_rates <- function(x, group_cols = NULL, use_cache = TRUE) {
       \(d) if ("sec_bsi" %in% names(d))
         tibble::tibble(
           event_key = d$event_key,
-          sec_bsi = as.character(d$sec_bsi))))
+          sec_bsi = as.character(d$sec_bsi))),
+    if (!is.null(carry) && nrow(carry))
+      tibble::tibble(event_key = carry$event_key, sec_bsi = carry$sec_bsi))
+}
 
 # How each infection of `x` records its infectious agents, by `event_key`,
 # from one reading of its form: whether the form asks for its own slots
@@ -1044,6 +1686,15 @@ get_secondary_bsi_rates <- function(x, group_cols = NULL, use_cache = TRUE) {
   named <- .findings_naming_infectious_agent(x$infectiousAgentFindings)
   own <- named$event_key[named$secondary_bsi %in% FALSE]
 
+  # A carried SSI's own-slot answer stands on its stored attribution row,
+  # its findings having left with the form's stay; its form fields enter the
+  # table below with it, so its culture and answer read as the form recorded
+  # them.
+  rows <- .ssi_attrib_rows(x)
+  carry <- if (is.null(rows)) NULL else rows[rows$from_other_period, ]
+  if (!is.null(carry) && nrow(carry))
+    own <- c(own, carry$event_key[carry$named_own_agent])
+
   form_items <- function(d, items)
     tibble::as_tibble(d)[c("event_key", intersect(items, names(d)))] |>
     dplyr::mutate(dplyr::across(tidyselect::where(is.factor), as.character))
@@ -1064,11 +1715,27 @@ get_secondary_bsi_rates <- function(x, group_cols = NULL, use_cache = TRUE) {
     form_items(
       x$ssiData,
       c("sec_bsi", "infection_type", "organisms_superf", "organisms_deep",
-        "organisms_organ")))
+        "organisms_organ")),
+    if (!is.null(carry) && nrow(carry))
+      tibble::tibble(
+        event_key = carry$event_key,
+        sec_bsi = as.character(carry$sec_bsi),
+        infection_type = as.character(carry$infection_type),
+        organisms_superf = as.character(carry$organisms_superf),
+        organisms_deep = as.character(carry$organisms_deep),
+        organisms_organ = as.character(carry$organisms_organ)))
 
-  x$events |>
+  ev <- x$events |>
     dplyr::filter(.data$event_type_key %in% c("bsi","nec","hap","ssi")) |>
-    dplyr::select("event_key", "event_type_key") |>
+    dplyr::select("event_key", "event_type_key")
+  if (!is.null(carry) && nrow(carry))
+    ev <- dplyr::bind_rows(
+      ev,
+      tibble::tibble(
+        event_key = carry$event_key,
+        event_type_key = factor(
+          "ssi", levels = levels(x$events$event_type_key))))
+  ev |>
     dplyr::left_join(forms, dplyr::join_by("event_key")) |>
     dplyr::mutate(
       type = as.character(.data$event_type_key),
@@ -1102,19 +1769,25 @@ get_secondary_bsi_rates <- function(x, group_cols = NULL, use_cache = TRUE) {
 # The findings of `x` that the infectious-agent tables count: those that name
 # an infectious agent in a slot the form asks for (see
 # `.infectious_agent_recording()`), classified by
-# `classify_infectious_agent_findings()`, one row per slot. Two slots of one
-# infection may name one infectious agent; the tables count it once per
-# infection, by its `concept_key`.
-.counted_infectious_agent_findings <- function(x)
-  classify_infectious_agent_findings(x$infectiousAgentFindings) |>
-  dplyr::inner_join(
-    .infectious_agent_recording(x) |>
-      dplyr::select("event_key", "primary_counts", "secondary_counts"),
-    dplyr::join_by("event_key")) |>
-  dplyr::filter(
-    (.data$secondary_bsi %in% FALSE & .data$primary_counts) |
-      (.data$secondary_bsi %in% TRUE & .data$secondary_counts)) |>
-  dplyr::select(!c("primary_counts", "secondary_counts"))
+# `classify_infectious_agent_findings()`, one row per slot, and the findings
+# the stored attribution carries (`.ssi_carried_findings()`), which take the
+# same path from here. Two slots of one infection may name one infectious
+# agent; the tables count it once per infection, by its `concept_key`.
+.counted_infectious_agent_findings <- function(x) {
+  findings <- x$infectiousAgentFindings
+  carry <- .ssi_carried_findings(x)
+  if (!is.null(carry) && nrow(carry))
+    findings <- dplyr::bind_rows(findings, carry)
+  classify_infectious_agent_findings(findings) |>
+    dplyr::inner_join(
+      .infectious_agent_recording(x) |>
+        dplyr::select("event_key", "primary_counts", "secondary_counts"),
+      dplyr::join_by("event_key")) |>
+    dplyr::filter(
+      (.data$secondary_bsi %in% FALSE & .data$primary_counts) |
+        (.data$secondary_bsi %in% TRUE & .data$secondary_counts)) |>
+    dplyr::select(!c("primary_counts", "secondary_counts"))
+}
 
 # The findings that name an infectious agent (see
 # `.findings_naming_infectious_agent()`), each with what the bundled
@@ -1354,26 +2027,43 @@ infectious_agent_residual_suffix <- "~n.o.s."
         na_matches = "na") |>
       dplyr::mutate(
         # A row without any cluster's counts is empty, not unknown: it stands
-        # at 0 over 0, as the key row says.
-        n = dplyr::coalesce(.data$n, 0L),
-        total = dplyr::coalesce(.data$total, 0L)) |>
+        # at 0 over 0, as the key row says. A cluster that holds counts but
+        # no known days keeps its total missing, and the row with it: that
+        # says unknown days, not none (§13.2). The count distinguishes the
+        # two NAs - a join miss brings no count, the sum of blank days
+        # brings the cluster's own.
+        .entered = !is.na(.data$n),
+        n = dplyr::coalesce(.data$n, 0L)) |>
       dplyr::group_by(dplyr::across(tidyselect::all_of(by))) |>
       dplyr::group_map(\(rows, key) {
         # The printed count and denominator cover exactly the clusters the
         # figure divides - those with a denominator to divide by, as
         # [.wired_rate_figure()] takes them - so the row's own numbers read
-        # back into its figure.
-        kept <- rows$total > 0
+        # back into its figure. Where it divides none and a cluster that
+        # holds counts left its days unknown, the denominator stays missing
+        # with them; only a row with neither dividing nor unknown days is
+        # empty at 0 (§13.2).
+        kept <- !is.na(rows$total) & rows$total > 0
+        shown_total <- if (any(kept))
+          as.integer(sum(rows$total[kept]))
+        else if (any(rows$.entered & is.na(rows$total)))
+          NA_integer_
+        else
+          0L
         dplyr::bind_cols(
           key,
           tibble::tibble(
             n = as.integer(sum(rows$n[kept])),
-            total = as.integer(sum(rows$total[kept]))),
+            total = shown_total),
           # Every numerator here counts detections, not days, so the engine
           # takes the row's design effect without one of its own as 1
-          # (§13.1.4 item 4).
+          # (§13.1.4 item 4). A cluster's unknown days reach the engine as a
+          # zero denominator, which it drops; the figure divides the clusters
+          # with days to divide by, and the printed total above is the one
+          # that keeps the missing where nothing dividing remains (§13.2).
           .wired_rate_figure(
-            as.numeric(rows$n), as.numeric(rows$total),
+            as.numeric(rows$n),
+            as.numeric(dplyr::if_else(is.na(rows$total), 0L, rows$total)),
             multiplier = scale, role = role, family = family, kish = kish,
             basis = basis, threshold = threshold))
       }) |>
@@ -1508,7 +2198,11 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
 # row per (row key, patient): the
 # row's SSIs attributed to that patient and the patient's procedures in the
 # row, zero-filled where a patient holds none; `dept` the same per
-# (row key, department), read only by the reference edition. The wired
+# (row key, department), read only by the reference edition; and `ref_de` the
+# reference edition's stored `design_effect` per row by key, a tibble of `key`
+# and `ref_effect`, read only by the department edition (§13.1.4 item 4): it
+# is the network effect a row falls back to, `NA` for a row the reference
+# stores none for or, with no reference at all, for every row. The wired
 # columns of §13.1.2 ride every row: `effective_value`, the count the flags
 # test, `ci_df` and `no_interval` for the design effect the row's interval
 # rests on, `df_low` and `few_patients` beside the sparse flag, and
@@ -1516,7 +2210,8 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
 # a positive denominator of the row, where the figure's clustering is read.
 # `threshold` is the dataset's sparse-data cut, read from its metadata by
 # [.dataset_threshold()].
-.ssi_rate_ci <- function(rows, clusters, dept = NULL, threshold = 16) {
+.ssi_rate_ci <- function(rows, clusters, dept = NULL, threshold = 16,
+                         ref_de = NULL) {
   if (nrow(rows) == 0L)
     return(tibble::tibble(ci_lower = numeric(), ci_upper = numeric(),
                           effective_value = numeric(), ci_df = numeric(),
@@ -1567,15 +2262,24 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
       dok = purrr::map_lgl(.data$de, ~ identical(.x$status, "ok")),
       deffect = purrr::map_dbl(.data$de, ~ .x$effect),
       ddf = purrr::map_dbl(.data$de, ~ .x$df))
+  # The department edition's reference effect per row (item 4); the dataset
+  # edition and the reference edition pass no `ref_de` and join the empty table,
+  # so every `ref_effect` reads missing (NA) and the ladder below reduces to the
+  # single-dataset own-or-1 and never touches the reference edition's branch.
+  ref_tbl <- if (is.null(ref_de)) tibble::tibble(
+    key = character(), ref_effect = numeric())
+  else ref_de
   joined <- rows |>
     dplyr::select("key", "n_ssi", "n_procedures") |>
     dplyr::left_join(design, by = "key", na_matches = "na") |>
     dplyr::left_join(dept_design, by = "key", na_matches = "na") |>
+    dplyr::left_join(ref_tbl, by = "key", na_matches = "na") |>
     dplyr::select("n_ssi", "n_procedures", "ok", "effect", "df", "n_pat",
-                  "dok", "deffect", "ddf")
+                  "dok", "deffect", "ddf", "ref_effect")
   reference <- !is.null(dept)
   purrr::pmap(joined,
-    function(n_ssi, n_procedures, ok, effect, df, n_pat, dok, deffect, ddf) {
+    function(n_ssi, n_procedures, ok, effect, df, n_pat, dok, deffect, ddf,
+             ref_effect) {
       if (is.na(n_procedures) || n_procedures == 0L || is.na(n_ssi))
         return(tibble::tibble(
           ci_lower = NA_real_, ci_upper = NA_real_,
@@ -1584,17 +2288,25 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
           few_patients = !reference,
           n_contributing_patients = if (reference) NA_integer_ else 0L,
           design_effect = NA_real_))
-      # Below 8 degrees of freedom §13.1.4 item 4 asks, for a figure of two or
-      # more patients, for the larger of the d = 1 fallback and the row's own
-      # effect. The engine (.cr2_effect) floors every effect at 1 and widens it,
-      # so the row's own is always the larger: the interval divides by the effect
-      # whole at any degrees of freedom, and by 1 only where none is estimable.
-      # The reference edition keeps its own design effect for the stored column
-      # and intervals over the departments instead.
-      d <- 1
+      # §13.1.4 item 4's ladder for the department edition. A row whose own
+      # patient-clustering effect is estimable keeps it: at 8 or more degrees of
+      # freedom outright, and below 8 as the larger of it and the network effect
+      # the reference stored for the row. A 0 and a figure to which a single
+      # patient contributes leave nothing to estimate an effect from, and take
+      # that reference effect too — and where the reference stores none, the SSI
+      # rate, which counts procedures (item 4's "any other"), takes 1.
+      # `isTRUE(ok)` already means two or more patients with a positive
+      # denominator and an estimable effect, so the `max` lands only on
+      # estimable rows below 8 degrees of freedom, while a 0 or a single patient
+      # reaches the reference effect or 1. Without a reference `ref_effect` is
+      # NA, the fallback is 1, and .cr2_effect's floor of every effect at 1
+      # makes max(1, own) the own effect: the ladder is then the single-dataset
+      # own-or-1. The reference edition ignores this `d` and intervals over the
+      # departments instead.
+      d <- if (is.na(ref_effect)) 1 else ref_effect
       own_df <- NA_real_
       if (isTRUE(ok)) {
-        d <- effect
+        d <- if (.df_below8(df)) max(d, effect) else effect
         own_df <- df
       }
       bounds <- if (reference) {
@@ -1610,11 +2322,12 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
       # own design effect: the departments' for the reference row, whose
       # non-estimable effect leaves the count `NA` and flags the row — the
       # always-flagged outcome §13.1.4 item 2 gives the figures it leaves
-      # without an interval. The dataset edition divides by its patients'
-      # effect, the one its interval rests on. The degrees of freedom the
-      # low-degrees flag reads are those of that same effect — the
-      # departments' pooled estimate for a reference row, the patients' own
-      # for a dataset row, `NA` wherever none was estimated.
+      # without an interval. The dataset edition divides by the effect its
+      # interval rests on (`d`): its own where it keeps one, the network's
+      # effect or 1 below 8 degrees of freedom, for a 0, or without a reference
+      # (§13.1.4 item 4). The degrees of freedom the low-degrees flag reads are
+      # those of the patients' own estimate — the departments' pooled estimate
+      # for a reference row — `NA` wherever none was estimated.
       effective <- n_ssi / if (reference) deffect else d
       ci_df <- if (reference) ddf else own_df
       no_interval <- reference && !isTRUE(dok)
@@ -1669,15 +2382,13 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
   # that take the SSI leave together. Several SSIs can share one attributed
   # procedure; seeding from each SSI's own set, not one set looked up by that
   # procedure's key, counts every SSI's candidates whatever the keys' order.
-  present_keys <- integer(0)
-  if ("infection_present" %in% names(x$ssiData)) {
-    present <- attribution |>
-      dplyr::left_join(
-        x$ssiData |> dplyr::select("event_key", "infection_present"),
-        by = "event_key") |>
-      dplyr::filter(.data$infection_present %in% TRUE, .data$eligible)
-    present_keys <- unlist(present$same_date_keys)
-  }
+  # Read `infection_present` through the same resolution the present-at-surgery
+  # placement reads (see `.ssi_attribution_with_infection_present`), so the two cannot
+  # disagree about which procedures a present-at-surgery SSI removes.
+  present_keys <- .ssi_attribution_with_infection_present(attribution, x) |>
+    dplyr::filter(.data$infection_present %in% TRUE, .data$eligible) |>
+    dplyr::pull("same_date_keys") |>
+    unlist()
   death_paired <- unlist(
     attribution$attributed_key[attribution$attributed_is_death_procedure])
   unpaired_death <- .ssi_unpaired_death_procedure_keys(x, death_paired)
@@ -1708,14 +2419,32 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
   removed
 }
 
-# The surgical procedures placed on the patient's earliest death-form date that
-# carry no SSI the attribution paired to them, which therefore leave the
-# denominator without an attribution entry naming them. Read the same way as
-# the attribution's decision 5: completed end forms of uncancelled stays whose
-# reason is Death, the patient's earliest such date.
-.ssi_unpaired_death_procedure_keys <- function(x, death_paired) {
+# The attribution with an `infection_present` column resolved. A stored SSI slot
+# carries the form's own value on its row, which is what a carried SSI has because
+# its form left the dataset with its stay; a recomputed attribution joins it from the
+# dataset's SSI forms; where neither source holds the column, no SSI stands present at
+# surgery. `.ssi_leaving_procedures` and `.ssi_rate_measures` read this one resolution
+# so the procedures a present-at-surgery SSI removes and the ones it places a count in
+# cannot drift apart.
+.ssi_attribution_with_infection_present <- function(attribution, x) {
+  if ("infection_present" %in% names(attribution))
+    attribution
+  else if ("infection_present" %in% names(x$ssiData))
+    dplyr::left_join(
+      attribution,
+      x$ssiData |> dplyr::select("event_key", "infection_present"),
+      by = "event_key")
+  else
+    attribution |> dplyr::mutate(infection_present = FALSE)
+}
+
+# A dataset's patients with their earliest death date: completed surveillance-end
+# forms of uncancelled stays whose reason is Death, reduced to one date per
+# patient. No rows where the dataset holds no end-form reason column.
+.patient_earliest_death_dates <- function(x) {
   if (!("reason" %in% names(x$surveillanceEndData)))
-    return(integer(0))
+    return(tibble::tibble(patient_key = integer(),
+                          death_date = as.Date(character())))
   non_cancelled <- .non_cancelled_enrolment_keys(x)
   death_forms <- .completed_events(x) |>
     dplyr::filter(.data$event_type_key == "end", !is.na(.data$occurredAt),
@@ -1729,10 +2458,38 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
                   death_date = .data$occurredAt) |>
     dplyr::distinct()
   if (nrow(death_forms) == 0L)
-    return(integer(0))
-  death_date <- dplyr::summarise(
+    return(tibble::tibble(patient_key = integer(),
+                          death_date = as.Date(character())))
+  dplyr::summarise(
     dplyr::group_by(death_forms, .data$patient_key),
     death_date = min(.data$death_date), .groups = "drop")
+}
+
+# The surgical procedures placed on the patient's earliest death-form date that
+# carry no SSI the attribution paired to them, which therefore leave the
+# denominator without an attribution entry naming them. Each patient's earliest
+# death date is the recomputation over what the dataset holds, with the slot's
+# stored patient_death_date laid over every patient it holds a row for — the wide
+# read's verdict, frozen, since the form that fixed the date may have stood on a
+# stay the period dropped. A patient the slot holds no row for keeps the
+# recomputed date, the boundary named in the slot's schema comment, so their
+# procedure on a death date the dataset itself still holds leaves the denominator
+# as it always did. The slot is read whole, flagged rows included, since a death
+# date is a patient fact the attribution's flags do not touch.
+.ssi_unpaired_death_procedure_keys <- function(x, death_paired) {
+  death_date <- .patient_earliest_death_dates(x)
+  slot <- x$ssiAttribution
+  if (!is.null(slot) && ncol(slot) > 0L) {
+    stored <- slot |>
+      dplyr::filter(!is.na(.data$patient_death_date)) |>
+      dplyr::mutate(.keep = "none", patient_key = .data$patient_key,
+                    death_date = .data$patient_death_date) |>
+      dplyr::distinct()
+    death_date <- dplyr::bind_rows(
+      stored, dplyr::anti_join(death_date, stored, by = "patient_key"))
+  }
+  if (nrow(death_date) == 0L)
+    return(integer(0))
   den <- .surgery_procedure_cells(x) |>
     dplyr::left_join(
       .completed_events(x) |>
@@ -1743,6 +2500,142 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
     dplyr::filter(.data$procedure_date == .data$death_date) |>
     dplyr::pull(.data$event_key)
   setdiff(as.integer(den), as.integer(death_paired))
+}
+
+# The SSI rate row's public key from its identity triple (§13.1.6). The overall
+# row stands alone; a depth or a group row names its own level; a stratum row
+# names its parent group and the stratum; a remainder row names its parent group.
+# The tokens are the identity of the row, so both SSI editions and the
+# `table_contributors` slot key on the same value, and a withheld SSI row carries
+# its mark to its contributors entry through it. The `|` separator keeps a token
+# from colliding with a level or group that holds a space.
+.ssi_rate_row_id <- function(row_kind, level, parent_group) {
+  vapply(seq_along(row_kind), function(i) {
+    switch(row_kind[[i]],
+           overall = "overall",
+           depth = paste0("depth|", level[[i]]),
+           group = paste0("group|", level[[i]]),
+           stratum = paste0("stratum|", parent_group[[i]], "|", level[[i]]),
+           remainder = paste0("remainder|", parent_group[[i]]))
+  }, character(1))
+}
+
+# The procedures a single SSI rate row divides: its denominator, as the cells of
+# `.surgery_procedure_cells()` after the leaving procedures are taken out. The
+# depth rows ride the overall procedures; a group row holds its group's, a stratum
+# row its group's that share the stratum, and a remainder row its group's in no
+# stratum. This one function is the single definition of a row's procedure scope:
+# the rate table reads its `n_procedures` and its interval grid from it, and
+# `.ssi_rate_contributors()` counts its departments and patients from it, so the
+# contributors' denominator and the printed procedure count can never diverge.
+# `den_g` is never `NA` here: `.surgery_procedure_cells()` keeps only rows whose
+# `pro_cat` is one of `.procedure_group_levels`, and a procedure in no group has an
+# `NA` stratum too. The group and remainder arms' `!is.na(den_g)` is therefore
+# defensive, and the stratum arm needs none; its `!is.na(den_s)` picks the
+# procedures that record a stratum.
+.ssi_rate_den_scope <- function(den, den_g, den_s, row_kind, level, parent_group) {
+  switch(row_kind,
+         overall = den,
+         depth = den,
+         group = den[den_g == level & !is.na(den_g), , drop = FALSE],
+         stratum = den[den_g == parent_group &
+                         !is.na(den_s) & den_s == level, , drop = FALSE],
+         remainder = den[den_g == parent_group & !is.na(den_g) &
+                           is.na(den_s), , drop = FALSE],
+         den[0L, , drop = FALSE])
+}
+
+# The SSI rate table's row set and denominators for one dataset: the rows in
+# §13.10.2's order (the overall row, its three depths, then every group in
+# `.procedure_group_levels` order with its strata and remainder), each with its
+# identity triple, its `row_id` key, and the `n_procedures` its scope holds. The
+# rows a dataset prints are decided from the cells BEFORE the leaving procedures
+# are taken out (§13.10.4), so a stratum or remainder whose procedures all left
+# keeps its row at 0 procedures; the `n_procedures` then reads the scope after the
+# exclusions, through `.ssi_rate_den_scope()`, which both SSI editions and
+# `.ssi_rate_contributors()` share. The internal `key` joins the measures and is
+# dropped by the callers.
+.ssi_rate_row_frame <- function(x, use_cache = TRUE) {
+  cache_key <- paste0("ssi_rate_row_frame.v", .surgical_definitions_version(),
+                      ".", rate_definition_versions[["ssi_rate_table"]],
+                      ".", .ssi_table_cache_layout)
+  if (use_cache && !is.null(r <- get_cached(x, cache_key)))
+    return(r)
+
+  den <- .surgery_procedure_cells(x, use_cache = use_cache)
+  removed <- .ssi_leaving_procedures(x, .ssi_attribution(x))
+  den_pre <- den
+  den <- den[!den$event_key %in% removed, ]
+  den_g <- as.character(den$pro_cat)
+  den_s <- as.character(den$pro_stratum)
+  pre_g <- as.character(den_pre$pro_cat)
+  pre_s <- as.character(den_pre$pro_stratum)
+
+  rows <- tibble::tibble(
+    row_kind = c("overall", rep("depth", 3L)),
+    level = c(NA_character_, .ssi_depth_levels),
+    parent_group = rep(NA_character_, 4L),
+    key = c("overall", paste0("depth:", .ssi_infection_type_level)))
+  for (g in .procedure_group_levels) {
+    pre_in_g <- which(pre_g == g)
+    rows <- dplyr::bind_rows(rows, tibble::tibble(
+      row_kind = "group", level = g, parent_group = NA_character_,
+      key = paste0("group:", g)))
+    if (length(pre_in_g) == 0L) next
+    for (st in .ssi_stratum_levels) {
+      if (!any(!is.na(pre_s[pre_in_g]) & pre_s[pre_in_g] == st)) next
+      rows <- dplyr::bind_rows(rows, tibble::tibble(
+        row_kind = "stratum", level = st, parent_group = g,
+        key = paste0("stratum:", g, ":", st)))
+    }
+    if (any(is.na(pre_s[pre_in_g])))
+      rows <- dplyr::bind_rows(rows, tibble::tibble(
+        row_kind = "remainder", level = NA_character_, parent_group = g,
+        key = paste0("remainder:", g)))
+  }
+  rows <- rows |>
+    dplyr::mutate(
+      row_id = .ssi_rate_row_id(.data$row_kind, .data$level, .data$parent_group),
+      n_procedures = vapply(
+        seq_len(dplyr::n()),
+        function(i) nrow(.ssi_rate_den_scope(
+          den, den_g, den_s, rows$row_kind[[i]], rows$level[[i]],
+          rows$parent_group[[i]])),
+        integer(1))) |>
+    dplyr::relocate("row_id", .after = "parent_group") |>
+    cache(x, cache_key)
+}
+
+# The departments and patients that contribute to each SSI rate row: the units
+# standing in the row's own procedure denominator, read through the same
+# `.ssi_rate_den_scope()` the rate table divides. The whole table's widest
+# denominator is the overall row's, so the row with `row_id` `"overall"` carries
+# the table's own contributors; every other row carries its scope's. A row whose
+# procedures all left holds neither, as it holds no procedure.
+.ssi_rate_contributors <- function(x, use_cache = TRUE) {
+  cache_key <- paste0("ssi_rate_contributors.v", .surgical_definitions_version(),
+                      ".", rate_definition_versions[["ssi_rate_table"]],
+                      ".", .ssi_table_cache_layout)
+  if (use_cache && !is.null(r <- get_cached(x, cache_key)))
+    return(r)
+
+  frame <- .ssi_rate_row_frame(x, use_cache = use_cache)
+  den <- .surgery_procedure_cells(x, use_cache = use_cache)
+  den <- den[!den$event_key %in% .ssi_leaving_procedures(x, .ssi_attribution(x)), ]
+  den_g <- as.character(den$pro_cat)
+  den_s <- as.character(den$pro_stratum)
+  frame |>
+    dplyr::rowwise() |>
+    dplyr::mutate(
+      n_departments = dplyr::n_distinct(
+        .ssi_rate_den_scope(den, den_g, den_s, .data$row_kind, .data$level,
+                            .data$parent_group)$department_key),
+      n_patients = dplyr::n_distinct(
+        .ssi_rate_den_scope(den, den_g, den_s, .data$row_kind, .data$level,
+                            .data$parent_group)$patient_key)) |>
+    dplyr::ungroup() |>
+    dplyr::select("row_id", "n_procedures", "n_departments", "n_patients") |>
+    cache(x, cache_key)
 }
 
 # The SSI rate table's rows and counts for one dataset's unsuppressed edition
@@ -1761,14 +2654,18 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
 # leave with their SSI; the SSIs present at surgery that leave stand in their own
 # count (§13.10.3). The interval rests on the patients as clusters in the
 # dataset edition (§13.1.4 item 4); the `reference` edition intervals its
-# pooled figures over the departments as clusters (item 2) and adds the
-# stored patient-clustering effect as `design_effect` (item 4). Both
+# pooled figures over the departments as clusters (item 2), adds the
+# stored patient-clustering effect as `design_effect` (item 4) and, after it,
+# the overall row's quartiles over the departments (§13.10.3). Both
 # editions carry the wired figure columns of §13.1.2, and the sparse flag
 # tests the effective count against the dataset's own threshold.
-.ssi_rate_measures <- function(x, use_cache = TRUE, reference = FALSE) {
-  # Attribution is a pure function of `x` and four uses below read it; it is
-  # computed here once and passed to each.
-  attribution <- .ssi_attribution(x)
+.ssi_rate_measures <- function(x, use_cache = TRUE, reference = FALSE,
+                              reference_de = NULL) {
+  # The attribution is a pure function of `x` and four uses below read it: it is
+  # computed here once and passed to each. The slot-aware source returns the
+  # stored slot when the dataset carries one, so both the dataset and the
+  # reference edition read the placement the import made (§13.1.5).
+  attribution <- .ssi_attribution_source(x)
   den <- .surgery_procedure_cells(x, use_cache = use_cache)
   num <- .ssi_numerator_cells(x, use_cache = use_cache,
                               attribution = attribution)
@@ -1781,10 +2678,10 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
   # dropped from `num` by the attributed procedure they name.
   removed <- .ssi_leaving_procedures(x, attribution)
   # The cells as the dataset holds them, before the leaving procedures are
-  # taken out. The rows are decided from these (§13.10.4): a
-  # cell is empty only where it had no procedure before the exclusions, so a
-  # stratum or remainder whose procedures all left keeps its row, at 0
-  # procedures, no rate, and its own present-at-surgery count.
+  # taken out. `.ssi_rate_row_frame()` decides the row set from these (§13.10.4),
+  # so a stratum or remainder whose procedures all left keeps its row, at 0
+  # procedures; here they give the shared levels of the present-at-surgery SSIs'
+  # candidates, which must be read from the procedures as the dataset holds them.
   den_pre <- den
   num_by_key <- attribution |>
     dplyr::select("event_key", "attributed_key")
@@ -1815,31 +2712,28 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
   # as its candidates share no group. Keep only those whose attributed procedure
   # left, and read the levels from every candidate so the count names no row that a
   # mere candidate's key would decide.
-  pres_t <- character(0)
-  pres_g <- character(0)
-  pres_s <- character(0)
-  pres_rem <- logical(0)
-  if ("infection_present" %in% names(x$ssiData)) {
-    pres_att <- attribution |>
-      dplyr::left_join(
-        x$ssiData |> dplyr::select("event_key", "infection_present"),
-        by = "event_key") |>
-      dplyr::filter(.data$infection_present %in% TRUE,
-                    .data$eligible | .data$attributed_is_death_procedure,
-                    .data$attributed_key %in% removed)
-    # The shared levels read from every candidate; the join also names the two
-    # columns on an empty selection, so the reads below never touch a missing one.
+  # Read `infection_present` through the same resolution the leaving set reads (see
+  # `.ssi_attribution_with_infection_present`), so an SSI neither the slot nor the
+  # forms mark present places no count.
+  pres_att <- .ssi_attribution_with_infection_present(attribution, x) |>
+    dplyr::filter(.data$eligible | .data$attributed_is_death_procedure,
+                  .data$attributed_key %in% removed,
+                  .data$infection_present %in% TRUE)
+  # The placement comes from the shared verdict the slot stored where it stands;
+  # a recomputed attribution carries no such column and reads the levels from
+  # every candidate of the dataset's cells. The join also names the three columns
+  # on an empty selection, so the reads below never touch a missing one.
+  if (!("shared_group" %in% names(pres_att)))
     pres_att <- pres_att |> dplyr::left_join(
       .ssi_shared_levels(
         pres_att,
         stats::setNames(as.character(den_pre$pro_cat), den_pre$event_key),
         stats::setNames(as.character(den_pre$pro_stratum), den_pre$event_key)),
       by = "event_key")
-    pres_t <- as.character(pres_att$infection_type)
-    pres_g <- as.character(pres_att$shared_group)
-    pres_s <- as.character(pres_att$shared_stratum)
-    pres_rem <- pres_att$all_in_remainder
-  }
+  pres_t <- as.character(pres_att$infection_type)
+  pres_g <- as.character(pres_att$shared_group)
+  pres_s <- as.character(pres_att$shared_stratum)
+  pres_rem <- pres_att$all_in_remainder
 
   # The overall row and its three depths stand in every dataset (§13.10.2),
   # the depths over the overall row's procedures. The depths split the overall
@@ -1853,50 +2747,36 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
   # in .procedure_group_levels order, the empty ones at 0 procedures and no rate
   # (§13.10.4), and only the groups the dataset held a procedure of, before the
   # exclusions, carry strata and a remainder beneath them.
-  rows <- tibble::tibble(
-    row_kind = c("overall", rep("depth", 3L)),
-    level = c(NA_character_, .ssi_depth_levels),
-    parent_group = rep(NA_character_, 4L),
-    key = c("overall", paste0("depth:", .ssi_infection_type_level)),
-    n_procedures = rep(nrow(den), 4L),
-    n_ssi = c(nrow(num),
-              vapply(.ssi_infection_type_level,
-                     function(lv) sum(num_t == lv, na.rm = TRUE), integer(1))),
-    n_present_at_surgery = c(
-      length(pres_t),
-      vapply(.ssi_infection_type_level,
-             function(lv) sum(pres_t == lv, na.rm = TRUE), integer(1))))
-  for (g in .procedure_group_levels) {
-    pre_in_g <- which(pre_g == g)
-    in_g <- which(den_g == g)
-    rows <- dplyr::bind_rows(rows, tibble::tibble(
-      row_kind = "group", level = g, parent_group = NA_character_,
-      key = paste0("group:", g),
-      n_procedures = length(in_g),
-      n_ssi = sum(num_g == g, na.rm = TRUE),
-      n_present_at_surgery = sum(pres_g == g, na.rm = TRUE)))
-    if (length(pre_in_g) == 0L) next
-    for (st in .ssi_stratum_levels) {
-      if (!any(!is.na(pre_s[pre_in_g]) & pre_s[pre_in_g] == st)) next
-      in_st <- in_g[!is.na(den_s[in_g]) & den_s[in_g] == st]
-      rows <- dplyr::bind_rows(rows, tibble::tibble(
-        row_kind = "stratum", level = st, parent_group = g,
-        key = paste0("stratum:", g, ":", st),
-        n_procedures = length(in_st),
-        n_ssi = sum(num_g == g & !is.na(num_s) & num_s == st, na.rm = TRUE),
-        n_present_at_surgery = sum(
-          pres_g == g & !is.na(pres_s) & pres_s == st, na.rm = TRUE)))
-    }
-    if (any(is.na(pre_s[pre_in_g])))
-      rows <- dplyr::bind_rows(rows, tibble::tibble(
-        row_kind = "remainder", level = NA_character_, parent_group = g,
-        key = paste0("remainder:", g),
-        n_procedures = length(in_g[is.na(den_s[in_g])]),
-        n_ssi = sum(num_g == g & num_rem, na.rm = TRUE),
-        n_present_at_surgery = sum(pres_g == g & pres_rem, na.rm = TRUE)))
-  }
-  rows <- rows |>
+  # The rows and their denominators come from `.ssi_rate_row_frame()`, the one
+  # enumeration both SSI editions and `.ssi_rate_contributors()` read. The
+  # numerators are placed over that frame by its identity: the overall row every
+  # eligible SSI, a depth row its infection type's (the type stands in the frame's
+  # `key`, not its display `level`), a group row those its candidates share the
+  # group of, a stratum row those sharing the stratum, and a remainder row those
+  # whose candidates share the group and all stand in no stratum (§13.10.2).
+  frame <- .ssi_rate_row_frame(x, use_cache = use_cache)
+  rows <- frame |>
     dplyr::mutate(
+      n_ssi = vapply(seq_len(dplyr::n()), function(i) switch(
+        frame$row_kind[[i]],
+        overall = nrow(num),
+        depth = sum(num_t == substring(frame$key[[i]], 7L), na.rm = TRUE),
+        group = sum(num_g == frame$level[[i]], na.rm = TRUE),
+        stratum = sum(num_g == frame$parent_group[[i]] & !is.na(num_s) &
+                        num_s == frame$level[[i]], na.rm = TRUE),
+        remainder = sum(num_g == frame$parent_group[[i]] & num_rem,
+                        na.rm = TRUE)),
+        integer(1)),
+      n_present_at_surgery = vapply(seq_len(dplyr::n()), function(i) switch(
+        frame$row_kind[[i]],
+        overall = length(pres_t),
+        depth = sum(pres_t == substring(frame$key[[i]], 7L), na.rm = TRUE),
+        group = sum(pres_g == frame$level[[i]], na.rm = TRUE),
+        stratum = sum(pres_g == frame$parent_group[[i]] & !is.na(pres_s) &
+                        pres_s == frame$level[[i]], na.rm = TRUE),
+        remainder = sum(pres_g == frame$parent_group[[i]] & pres_rem,
+                        na.rm = TRUE)),
+        integer(1)),
       pooled = dplyr::if_else(.data$n_procedures > 0L,
                               .data$n_ssi / .data$n_procedures * 100,
                               NA_real_))
@@ -1927,20 +2807,17 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
     }
   }
   den_scope <- function(k) {
-    if (identical(k, "overall") || startsWith(k, "depth:"))
-      den
-    else if (startsWith(k, "group:")) {
-      g <- substring(k, 7L)
-      den[den_g == g & !is.na(den_g), ]
-    } else if (startsWith(k, "stratum:")) {
-      gs <- strsplit(substring(k, 9L), ":", fixed = TRUE)[[1]]
-      den[den_g == gs[[1]] & !is.na(den_s) & den_s == gs[[2]], ]
-    } else if (startsWith(k, "remainder:")) {
-      g <- substring(k, 11L)
-      den[den_g == g & !is.na(den_g) & is.na(den_s), ]
-    } else {
-      den[0, ]
-    }
+    i <- match(k, rows$key)
+    .ssi_rate_den_scope(den, den_g, den_s, rows$row_kind[[i]], rows$level[[i]],
+                        rows$parent_group[[i]])
+  }
+  # The same scopes over the cells as the dataset holds them, before the
+  # leaving procedures were taken out: the disclosure control decides a cell
+  # empty only where it held nothing before the exclusions (§13.10.4).
+  den_pre_scope <- function(k) {
+    i <- match(k, rows$key)
+    .ssi_rate_den_scope(den_pre, pre_g, pre_s, rows$row_kind[[i]],
+                        rows$level[[i]], rows$parent_group[[i]])
   }
   row_keys <- rows$key
   # One row per (row key, patient) that has a procedure in the row's scope: the
@@ -2006,9 +2883,130 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
       dplyr::mutate(n_ssi = dplyr::coalesce(.data$n_ssi, 0L))
   }
 
+  # §13.1.4 item 4's ladder needs the design effect the reference stored per
+  # row. `reference_de` carries that `design_effect` by the public triple; the
+  # internal `key` the ladder joins on is dropped from the reference's returned
+  # table, so the two are aligned here, where a row's `key` and its triple still
+  # coexist. A row whose triple the reference lacks joins `NA`, which the ladder
+  # reads as a row without a reference. Only the department edition carries a
+  # reference (`reference` false); the reference edition estimates its own effect.
+  ref_de <- NULL
+  if (!reference && !is.null(reference_de)) {
+    ref_de <- (rows[c("key", "row_kind", "level", "parent_group")] |>
+      dplyr::left_join(
+        reference_de[c("row_kind", "level", "parent_group", "design_effect")] |>
+          dplyr::rename(ref_effect = "design_effect"),
+        by = c("row_kind", "level", "parent_group"),
+        na_matches = "na"))[c("key", "ref_effect")]
+  }
+
+  # The disclosure control of §13.10.4, the reference edition alone: every
+  # cell is decided over its procedures per department, after and before the
+  # exclusions, and the decision's suppressed cells stand blanked in the
+  # table — their figures withheld, their coordinates kept — while the pooled
+  # groups gain one row of their own, the pooled figure, ahead of the earliest
+  # member. The pool's row and its grids read as one pooled figure: its counts
+  # are the members' sums, and the interval is the CR2 over the departments
+  # contributing to those sums (§13.1.4 item 2). The dataset edition prints
+  # what it holds and decides nothing.
+  decision <- NULL
+  pool_group_labels <- NA_character_
+  if (reference) {
+    cell_grid_of <- function(scope) {
+      grid <- dplyr::bind_rows(lapply(row_keys, function(k) {
+        den_k <- scope(k)
+        if (nrow(den_k) == 0L) return(NULL)
+        den_k |>
+          dplyr::count(.data$department_key, name = "n_procedures") |>
+          dplyr::mutate(key = k,
+                        department = as.character(.data$department_key)) |>
+          dplyr::select("key", "department", "n_procedures")
+      }))
+      if (nrow(grid) == 0L)
+        grid <- tibble::tibble(key = character(), department = character(),
+                               n_procedures = integer())
+      grid
+    }
+    before_cells <- cell_grid_of(den_pre_scope)
+    # §13.10.4 judges every cell by department, so counted procedures on
+    # stays without one leave their cells undecided: the reference build
+    # refuses such a dataset here, before the decision reads the grids, for
+    # every entry point that builds the reference edition.
+    assert_ssi_departments(sum(is.na(before_cells$department)))
+    # An empty dataset decides nothing: no cell held a procedure, so every
+    # cell is empty and there is no overall row for the decision to read.
+    if (nrow(before_cells) > 0L) {
+      kind_i <- rows$row_kind
+      parent_i <- dplyr::case_when(
+        kind_i == "overall" ~ NA_character_,
+        kind_i %in% c("depth", "group") ~ "overall",
+        TRUE ~ paste0("group:", rows$parent_group))
+      order_i <- integer(nrow(rows))
+      order_i[kind_i == "overall"] <- 1L
+      depth_i <- which(kind_i == "depth")
+      order_i[depth_i] <- seq_along(depth_i)
+      order_i[kind_i == "group"] <- match(rows$level[kind_i == "group"],
+                                          .procedure_group_levels)
+      order_i[kind_i == "stratum"] <- match(rows$level[kind_i == "stratum"],
+                                            .ssi_stratum_levels)
+      order_i[kind_i == "remainder"] <- length(.ssi_stratum_levels) + 1L
+      decision <- decide_ssi_disclosure(.ssi_disclosure_frame(
+        tibble::tibble(key = rows$key, kind = kind_i, parent = parent_i,
+                       order = order_i),
+        cell_grid_of(den_scope), before_cells))
+      members <- decision$row[decision$is_pool]
+      if (length(members) > 0L) {
+        member_rows <- rows[rows$key %in% members, ]
+        pool_procedures <- sum(member_rows$n_procedures)
+        pool_ssi <- sum(member_rows$n_ssi)
+        # The member groups in their order of §13.9.2, named by the pooled
+        # row's `pooled_groups`.
+        pool_group_labels <- paste(
+          substring(members[order(match(substring(members, 7L),
+                                         .procedure_group_levels))], 7L),
+          collapse = ",")
+        pool_row <- tibble::tibble(
+          row_kind = "pooled", level = NA_character_,
+          parent_group = NA_character_, key = "pooled",
+          n_procedures = pool_procedures,
+          n_ssi = pool_ssi,
+          n_present_at_surgery = sum(member_rows$n_present_at_surgery),
+          pooled = if (pool_procedures > 0L)
+            pool_ssi / pool_procedures * 100 else NA_real_)
+        pos <- min(which(rows$key %in% members))
+        rows <- dplyr::bind_rows(rows[seq_len(pos - 1L), ], pool_row,
+                                 rows[-seq_len(pos - 1L), ])
+        # The pooled figure's own grid entries, the members' sums: the
+        # interval then rests on the departments and patients contributing
+        # to the pool alone.
+        pool_patient <- patient_grid[patient_grid$key %in% members, ]
+        if (nrow(pool_patient) > 0L)
+          patient_grid <- dplyr::bind_rows(
+            patient_grid,
+            pool_patient |>
+              dplyr::group_by(.data$patient_key) |>
+              dplyr::summarise(key = "pooled",
+                               n_procedures = sum(.data$n_procedures),
+                               n_ssi = sum(.data$n_ssi), .groups = "drop") |>
+              dplyr::relocate("key"))
+        pool_dept <- dept_grid[dept_grid$key %in% members, ]
+        if (nrow(pool_dept) > 0L)
+          dept_grid <- dplyr::bind_rows(
+            dept_grid,
+            pool_dept |>
+              dplyr::group_by(.data$department_key) |>
+              dplyr::summarise(key = "pooled",
+                               n_procedures = sum(.data$n_procedures),
+                               n_ssi = sum(.data$n_ssi), .groups = "drop") |>
+              dplyr::relocate("key"))
+      }
+    }
+  }
+
   ci <- rows[c("key", "n_ssi", "n_procedures")] |>
-    dplyr::bind_cols(.ssi_rate_ci(rows, patient_grid, dept = dept_grid,
-                                  threshold = .dataset_threshold(x))) |>
+    dplyr::bind_cols(.ssi_rate_ci(
+      rows, patient_grid, dept = dept_grid,
+      threshold = .dataset_threshold(x), ref_de = ref_de)) |>
     dplyr::select(dplyr::all_of(c(
       "key", "ci_lower", "ci_upper", "effective_value", "ci_df",
       "no_interval", "sparse_data", "df_low", "few_patients",
@@ -2016,7 +3014,54 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
       if (reference) "design_effect")))
 
   out <- rows |>
-    dplyr::left_join(ci, by = "key", na_matches = "na") |>
+    dplyr::left_join(ci, by = "key", na_matches = "na")
+  if (reference) {
+    # The overall row's quartiles over the departments (§13.10.3): the depths,
+    # groups, strata and remainders show none, so only the overall row's grid
+    # enters, over each department's own procedures with the engine's `count`
+    # minimum of five; §13.1.1's display test over the row's pooled figure is
+    # the engine's own. The intervals are the order-statistic ones on the
+    # entering departments' rates (§13.1.4 item 1), which
+    # [.department_quartiles()] now gives, with the per-side open flags, the
+    # zero note, and the department counts it gives every wired table.
+    # Every other row matches no quartile row on `key` and carries `NA` in
+    # the block.
+    quartiles <- .department_quartiles(
+      dept_grid |>
+        dplyr::filter(.data$key == "overall") |>
+        dplyr::mutate(
+          .keep = "none",
+          key = .data$key,
+          department_key = .data$department_key,
+          events = .data$n_ssi,
+          denominator = .data$n_procedures) |>
+        dplyr::arrange(.data$department_key),
+      dplyr::filter(rows, .data$key == "overall"),
+      by = "key", scale = 100, denominator = "count")
+    out <- out |> dplyr::left_join(quartiles, by = "key", na_matches = "na")
+  }
+  withheld_rows <- NULL
+  if (reference) {
+    out$pooled_groups <- dplyr::if_else(out$key == "pooled",
+                                        pool_group_labels, NA_character_)
+    status_of <- if (is.null(decision))
+      character(nrow(out))
+    else
+      decision$status[match(out$key, decision$row)]
+    held <- which(status_of %in% c("withheld", "pooled"))
+    # A suppressed cell keeps its row and its coordinates and holds no
+    # figure: its counts with its rate, its interval with its flags, and the
+    # overall row's quartiles of §13.10.3 with them (§13.10.4).
+    out[held, c("n_procedures", "n_ssi", "n_present_at_surgery", "pooled",
+                "ci_lower", "ci_upper", "effective_value", "ci_df",
+                "no_interval", "sparse_data", "df_low", "few_patients",
+                "design_effect",
+                "q1", "q2", "q3", "q1_ci_lower", "q1_ci_upper",
+                "q2_ci_lower", "q2_ci_upper", "q3_ci_lower", "q3_ci_upper",
+                "quartile_departments", "pooled_groups")] <- NA
+    withheld_rows <- out[held, c("row_kind", "level", "parent_group")]
+  }
+  out <- out |>
     dplyr::select(-"key")
   # `design_effect` is in `out` only for the reference edition, where `ci`
   # carried it; the dataset edition never brought it in, so it is not dropped.
@@ -2024,9 +3069,15 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
              "ci_lower", "ci_upper")
   if (reference)
     strip <- c(strip, "design_effect")
-  out |>
+  result <- out |>
     dplyr::mutate(dplyr::across(
       dplyr::all_of(strip), ~ stats::setNames(.x, NULL)))
+  # The suppressed coordinates travel to `calculate_reference_data()`, which
+  # records them in the dataset's withheld index; the public accessor hands
+  # out the table without them.
+  if (reference)
+    attr(result, "ssi_withheld") <- withheld_rows
+  result
 }
 
 # For each SSI of `attribution` (a subset of `.ssi_attribution()`'s output), the
@@ -2068,12 +3119,14 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
 }
 
 # The eligible SSIs of a dataset, each on the row it can reach: one row per
-# SSI `.ssi_attribution()` finds eligible, on the department of its attributed
-# procedure (§13.10.1), with the group and stratum its same-date candidates
-# share (`.ssi_shared_levels()`). The SSIs that leave this numerator fall in two
-# groups. The voided, punctured, and ungrouped ones are not in the rate at all
-# and count wherever else SSIs count. The death-date pair (decision 5 of the
-# attribution) leaves with its procedure too, so it stands in no `n_ssi`; the
+# SSI `.ssi_attribution_source()` finds eligible, on the department of its
+# attributed procedure (§13.10.1), with the group and stratum its same-date
+# candidates share (`.ssi_shared_levels()`). The SSIs that leave this numerator
+# fall in two groups. The voided, punctured, and ungrouped ones are not in the
+# rate at all and count wherever else SSIs count. The death-date pair — the SSI
+# a procedure on the date of death takes as present at its own surgery — leaves
+# with that procedure too, so it stands
+# in no `n_ssi`; the
 # rate still counts it in `n_present_at_surgery`, which `.ssi_rate_measures()`
 # fills (§13.10.1, §13.10.3).
 .ssi_numerator_cells <- function(x, use_cache = TRUE, attribution = NULL) {
@@ -2086,12 +3139,25 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
   if (use_cache && !is.null(r <- get_cached(x, cache_key)))
     return(r)
 
-  if (is.null(attribution)) attribution <- .ssi_attribution(x)
+  if (is.null(attribution)) attribution <- .ssi_attribution_source(x)
   attribution <- attribution |>
     dplyr::filter(.data$eligible)
   cells <- .surgery_procedure_cells(x, use_cache = use_cache)
   cat_of <- stats::setNames(as.character(cells$pro_cat), cells$event_key)
   stratum_of <- stats::setNames(as.character(cells$pro_stratum), cells$event_key)
+
+  # The row an SSI can reach: the shared verdict the slot stored — the wide read's,
+  # which places a carried SSI where the import put it even where a same-date
+  # candidate stood on a stay the period dropped — or, for an attribution
+  # recomputed over the dataset, the levels derived from these cells. A stored slot
+  # carries `shared_group`; a recomputed attribution does not.
+  shared <- if ("shared_group" %in% names(attribution)) {
+    attribution |>
+      dplyr::select("event_key", "shared_group", "shared_stratum",
+                    "all_in_remainder")
+  } else {
+    .ssi_shared_levels(attribution, cat_of, stratum_of)
+  }
 
   attributed <- cells |>
     dplyr::select("event_key", "department_key")
@@ -2101,7 +3167,7 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
       patient_key = attribution$patient_key,
       attributed_key = attribution$attributed_key,
       infection_type = attribution$infection_type),
-    .ssi_shared_levels(attribution, cat_of, stratum_of),
+    shared,
     by = "event_key") |>
     dplyr::left_join(attributed, by = c("attributed_key" = "event_key")) |>
     dplyr::select(
