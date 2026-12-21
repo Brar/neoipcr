@@ -188,16 +188,18 @@ test_that("get_benchmark_data gives a dataset all its patient-days on a density 
 })
 
 test_that("a reference with its patient-days withheld gives a lacking density row neither a rate nor a department count", {
-  # A per-class reference dataset publishes its overview counts withheld by a
+  # A reference dataset whose overview counts stand withheld carries a
   # whole-table mark on `n_patient_days`, blanking its total and its
-  # `quartile_departments` together. When such a dataset is the benchmark's
-  # reference, a density row of the resistant-agent table that the reference
-  # lacks is filled from that blank slot: a lacking row keeps the zero count the
-  # rule gives it, but the absent denominator leaves it no rate and no department
-  # count, and the join raises nothing. A withheld count stays withheld for the
-  # benchmark, not only for the report that prints it. The benchmark fills a
-  # blanked or absent slot this way already; the test pins that handling, so the
-  # new marks and the reference trim cannot quietly change it.
+  # `quartile_departments` together — the state §13.11.2 puts a class report in
+  # when its overview counts fall under the department floor. When such a
+  # dataset is the benchmark's reference, a density row of the resistant-agent
+  # table that the reference lacks is filled from that blank slot: a lacking
+  # row keeps the zero count the rule gives it, but the absent denominator
+  # leaves it no rate and no department count, and the join raises nothing. A
+  # withheld count stays withheld for the benchmark, not only for the report
+  # that prints it. The benchmark fills a blanked or absent slot this way
+  # already; the test pins that handling of a blanked slot, so the marks and
+  # the reference trim cannot quietly change it.
   ref_ds <- make_infection_calc_test_ds(
     forms = tibble::tibble(event_type_key = "bsi",
                            department_key = c(1L, 1L, 2L, 3L)),
@@ -223,9 +225,10 @@ test_that("a reference with its patient-days withheld gives a lacking density ro
       vre = NA_character_),
     patient_days = 50L)
   own <- calculate_department_data(own_ds, use_cache = FALSE)
-  # The state a published per-class reference dataset carries: the whole-table
-  # mark §13.11.2 applies to a report whose overview counts fall under the
-  # department floor.
+  # The marks a class report carries — §13.11.2 puts the whole-table mark on a
+  # report whose overview counts fall under the department floor. A class
+  # stores none of the resistant-agent tables, so the state is put on a
+  # whole-range reference by hand: the join reads the marks, not the class.
   ref <- withhold_cells(
     calculate_reference_data(ref_ds, use_cache = FALSE), "n_patient_days")
   expect_true(is.na(ref$n_patient_days$total))

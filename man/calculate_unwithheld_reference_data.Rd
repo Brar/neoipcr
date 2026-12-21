@@ -45,10 +45,14 @@ such part and store none. Every run, \code{edition} or none, aborts with class
 \code{neoipcr_unmet_import_options} when the patient table lacks \code{birth_weight}
 or \code{total_gestation_days}, which the reference calculation reads for every
 dataset it builds.
-A range bound carried by the import itself makes it a class or range edition
-for §13.11.2's storing rules even when \code{edition} is \code{NULL}: the dataset then
-stores none of the tables a bounded report leaves out, so \code{edition = NULL}
-on a range-bound import yields a dataset trimmed as if it named that bound.}
+A run that bounds nothing — no \code{edition}, or a list whose named bounds all
+stand \code{NULL} — is the overall report and takes a whole-range import: over an
+import that carries a range bound of its own it aborts with the same class,
+since the bound such an import carries and the marks an unwithheld edition
+leaves off cannot be told apart by a reader. An import carrying its own
+bound builds the same stored range through
+\code{\link[=calculate_unwithheld_reference_data]{calculate_unwithheld_reference_data()}}, whose route the audit of a
+published edition takes.}
 
 \item{use_cache}{Use the cache}
 }
@@ -74,5 +78,9 @@ it is never uploaded, since a Partner Report benchmarked against it would
 print the very figures the edition withholds. \code{\link[=calculate_reference_data]{calculate_reference_data()}} is
 the route to a dataset a report or a benchmark reads. It takes the same
 arguments as \code{\link[=calculate_reference_data]{calculate_reference_data()}} and returns the same dataset before
-that one marks its edition's cells.
+that one marks its edition's cells. The dataset bears
+\code{metadata$edition_withholding} \code{"unwithheld"}; \code{\link[=write_json]{write_json()}} writes such a
+file, since the audit works from it, while the check a report runs on its
+reference and \code{\link[=get_benchmark_data]{get_benchmark_data()}} refuse it
+(\code{neoipcr_unwithheld_reference}).
 }

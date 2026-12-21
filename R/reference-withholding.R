@@ -141,27 +141,40 @@
 
 # Whether the import's own options carry any range bound. The reference dataset
 # reads its range from this: a dataset narrowed to a part must describe that
-# part, and `calculate_reference_data()` gates what its overview stores on it.
+# part, `calculate_reference_data()` gates what its overview stores on it, and
+# the reference table accessors name a class or range edition as the reason they
+# store none of the tables its report leaves out.
 .import_has_range_bound <- function(x) {
   length(.range_bound_columns(x$metadata$dataset_options)) > 0L
 }
 
-# An edition that bounds at least one side runs the engine over a whole-range
-# import and narrows inside, so an import that already carries a birth-weight
-# or gestational-age bound would narrow twice; it is refused with the reason
-# named. An edition that bounds nothing runs the plain calculation over the
-# import as it stands, whatever bounds that import carries.
+# The published route takes a whole-range import whatever the edition: one that
+# bounds at least one side runs the engine over the whole import and narrows
+# inside, so an import that already carries a birth-weight or gestational-age
+# bound would narrow twice; a run that bounds nothing marks nothing, and a
+# reader cannot tell the bound the import carries from the marks an unwithheld
+# edition leaves off, so it refuses one too. `calculate_unwithheld_reference_data()`
+# keeps accepting the bounded import: the audit reads the range it states. Both
+# refusals name the entry they were reached from, which the build hands down.
 .assert_whole_range_import <- function(x, fn_name = "calculate_reference_data",
+                                       edition_bounded = TRUE,
                                        call = rlang::caller_env()) {
   bound <- .range_bound_columns(x$metadata$dataset_options)
-  if (length(bound))
+  if (!length(bound))
+    return(invisible(TRUE))
+  if (edition_bounded)
     rlang::abort(
       c(gettextf("%s cannot run a class or range report over an import already bound by %s.",
                   paste0("`", fn_name, "()`"),
                   paste0("`", paste(bound, collapse = "`, `"), "`")),
         "i" = gettext("Pass a whole-range import; the engine narrows it to the part the edition names.")),
       class = "neoipcr_invalid_edition", call = call)
-  invisible(TRUE)
+  rlang::abort(
+    c(gettextf("%s takes a whole-range import; this import carries a range bound of its own by %s.",
+                paste0("`", fn_name, "()`"),
+                paste0("`", paste(bound, collapse = "`, `"), "`")),
+      "i" = gettext("A run that bounds nothing marks none of its edition's cells, and a reader cannot tell the bound the import carries from marks left off. Take a whole-range import and pass an `edition` bounding at least one side, or build this import's own range with `calculate_unwithheld_reference_data()`.")),
+    class = "neoipcr_invalid_edition", call = call)
 }
 
 # Every reference calculation reads `birth_weight` and `total_gestation_days`
@@ -1154,7 +1167,8 @@ day_denominator_columns <- c("patient_days", "vs_days",
 # the ventilatory support, each exposure factor, and each AWaRe category — and
 # this function blanks and records in `ds` what that division withholds from
 # this edition's part. A report that withholds its overview's counts withholds
-# both case-mix figures and every row over patient-days with them; a figure
+# both case-mix figures, its §13.9.4 surgical totals, and every row over
+# patient-days with them; a figure
 # stands withheld wherever fewer than 3 departments contribute records carrying
 # its variable, and the report asks its own division for both figures — a
 # figure's variable need not be its division's, which is how a birth-weight
@@ -1172,8 +1186,13 @@ day_denominator_columns <- c("patient_days", "vs_days",
   division <- target$division
   part <- target$part
   counts <- .counts_withheld_decisions(x, division)
+  # The surgical totals head the same overview the counts do (§13.9.4): the
+  # surgery paragraph quotes the counts the withheld overview leaves out, so an
+  # unmarked total would publish what the report omits.
   if (isTRUE(counts[[part]]))
-    for (slot in c("n_patients", "n_enrollments", "n_patient_days"))
+    for (slot in c("n_patients", "n_enrollments", "n_patient_days",
+                   "n_surgical_patients", "n_surgical_procedures",
+                   "n_surgical_departments"))
       ds <- withhold_cells(ds, slot)
   for (figure in c("birth_weight", "gestational_age"))
     if (isTRUE(.figure_withheld_decisions(x, division, figure, counts)[[part]]))

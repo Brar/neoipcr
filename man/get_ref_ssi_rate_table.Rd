@@ -15,7 +15,9 @@ columns, the stay's department and the patient key the rows cluster on are
 what its cells read, and the full enrolment tier supplies the \code{status} the
 cancelled-stay exclusion needs once the import is set to keep incomplete
 enrolments. A classed \code{neoipcr_ref_ds} needs no tiers: it is answered from its
-stored slot.}
+stored slot, and one that stores no such table — a class or range edition,
+or a whole-range dataset built before this table — is refused
+(\code{neoipcr_table_not_in_dataset}) with the reason.}
 
 \item{use_cache}{Use the cache. Ignored if \code{ref} is a \code{neoipcr_ref_ds} object}
 }

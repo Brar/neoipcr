@@ -401,6 +401,50 @@ test_that("the reference accessor refuses a calculated dataset that lacks its ta
     get_ref_ssi_rate_table(ref),
     class = "neoipcr_table_not_in_dataset")
   expect_match(conditionMessage(cnd), "ssi_rate_table", fixed = TRUE)
+  expect_match(conditionMessage(cnd), "did not compute this table", fixed = TRUE)
+})
+
+test_that("the reference accessors say that a class or range edition stores no such table", {
+  # A class or range edition stores none of the tables its report leaves out
+  # (§13.2), and recomputing from its raw dataset yields `NULL` again: a
+  # dataset that is one must not be misdiagnosed as predating the table. The
+  # refusal names the reason the slot is empty, and keeps its class.
+  ref <- calculate_reference_data(
+    make_calc_test_ds(),
+    edition = list(birth_weight_from = 1000L, birth_weight_to = 1499L),
+    use_cache = FALSE)
+  expect_null(ref$ssi_rate_table)
+  for (accessor in list(get_ref_ssi_rate_table,
+                        get_antibiotic_utilization_table,
+                        get_secondary_bsi_rate_table)) {
+    cnd <- expect_error(accessor(ref),
+                        class = "neoipcr_table_not_in_dataset")
+    expect_match(conditionMessage(cnd), "class or range", fixed = TRUE)
+  }
+})
+
+test_that("a department dataset carrying a range bound is not called a class or range edition", {
+  # NEOIPC-PERMANENT(dataset-format): see check_ds_and_try_get_table(). A
+  # department dataset keeps that refusal's message, asserted below.
+  # Only a reference dataset can be a class or range edition: the department
+  # route runs no edition narrowing, so a bound a department import happens to
+  # carry says nothing about why one of its tables is absent. A department
+  # dataset missing a table predates it, and a recalculation from its raw
+  # dataset would give the table — so it keeps the recalculation message, not
+  # the edition message. The bound rides on the calculated dataset's own options,
+  # where `.import_has_range_bound()` reads it.
+  ds <- make_calc_test_ds()
+  ds$metadata$dataset_options$birth_weight_from <- 1000L
+  ds$metadata$dataset_options$birth_weight_to <- 1499L
+  dept <- calculate_department_data(ds, use_cache = FALSE)
+  dept$usage_density_rate_table <- NULL
+  cnd <- expect_error(
+    get_usage_density_rate_table(
+      dept, use_cache = FALSE, include_quartiles = FALSE),
+    class = "neoipcr_table_not_in_dataset")
+  expect_match(conditionMessage(cnd), "did not compute this table",
+               fixed = TRUE)
+  expect_no_match(conditionMessage(cnd), "class or range", fixed = TRUE)
 })
 
 test_that("the SSI rate cache keys name the surgical tag and the rate-definitions version", {

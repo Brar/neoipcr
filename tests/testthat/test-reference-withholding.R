@@ -70,28 +70,51 @@ test_that("a NULL bound names the unbounded side", {
 })
 
 test_that("an edition with NULL bounds reports the whole import", {
-  # An edition that bounds nothing on every side is the overall report, so
-  # even over an import that carries bounds of its own it runs as the plain
-  # calculation on that import. The bound is inclusive at the fixture's
-  # heaviest recorded birth weight, so it narrows nothing that the plain
-  # import keeps and the run below answers for the whole import.
+  # An edition that bounds nothing on every side is the overall report and
+  # runs as the plain calculation. Over a whole-range import the two answers
+  # are one dataset; over an import that carries a bound of its own such an
+  # edition is refused, as the run over the bound reports.
   raw <- make_calc_test_ds()
-  opts <- raw$metadata$dataset_options
-  opts$birth_weight_to <- 2500L
-  x <- neoipcr:::filter_dataset(raw, opts)
-  x$metadata$dataset_options <- opts
+  x <- neoipcr:::filter_dataset(raw, raw$metadata$dataset_options)
   with_nulls <- calculate_reference_data(
     x,
     edition = list(birth_weight_from = NULL, birth_weight_to = NULL,
                    gestational_age_from = NULL, gestational_age_to = NULL),
     use_cache = FALSE)
   plain <- calculate_reference_data(x, use_cache = FALSE)
-  # An edition that bounds nothing narrows nothing, so it records nothing —
-  # even over an import that carries a bound of its own.
+  # An edition that bounds nothing narrows nothing, so it records nothing.
   expect_null(with_nulls$metadata$effective_analysis_period_is_whole_range_import)
   with_nulls$metadata$calculated <- NULL
   plain$metadata$calculated <- NULL
   expect_identical(with_nulls, plain)
+})
+
+test_that("a range-bound import without a bounding edition is refused", {
+  # The published route builds a class or range report from a whole-range
+  # import with `edition` naming the part; an import that carries a range
+  # bound of its own would be narrowed twice, and a reader cannot tell its
+  # unmarked, range-trimmed answer from the published report of that part.
+  # It is refused, naming the whole-range import with `edition` as the way.
+  raw <- make_calc_test_ds()
+  opts <- raw$metadata$dataset_options
+  opts$birth_weight_to <- 2500L
+  x <- neoipcr:::filter_dataset(raw, opts)
+  x$metadata$dataset_options <- opts
+  for (edition in list(
+         NULL,
+         list(birth_weight_from = NULL, birth_weight_to = NULL,
+              gestational_age_from = NULL, gestational_age_to = NULL))) {
+    cnd <- expect_error(
+      calculate_reference_data(x, edition = edition, use_cache = FALSE),
+      class = "neoipcr_invalid_edition")
+    expect_match(conditionMessage(cnd), "whole-range", fixed = TRUE)
+  }
+  # The refusal names the entry point the caller took, not the shared build.
+  cnd <- expect_error(
+    calculate_reference_data(x, use_cache = FALSE),
+    class = "neoipcr_invalid_edition")
+  expect_match(rlang::cnd_message(cnd, prefix = TRUE),
+               "calculate_reference_data(", fixed = TRUE)
 })
 
 test_that("a whole-range import passes and an already-bound one is refused", {
@@ -208,7 +231,7 @@ test_that("the unknown-code warning runs on the narrowed import", {
   hand_import <- neoipcr:::filter_dataset(raw, hand_opts)
   hand_import$metadata$dataset_options <- hand_opts
   expect_no_warning(
-    calculate_reference_data(hand_import, use_cache = FALSE),
+    calculate_unwithheld_reference_data(hand_import, use_cache = FALSE),
     class = "neoipcr_unknown_infectious_agent_code")
   expect_warning(
     calculate_reference_data(
@@ -327,7 +350,7 @@ test_that("calculate_unwithheld_reference_data narrows to an edition exactly as 
   hand_opts$birth_weight_to <- class_bounds$birth_weight_to
   hand_import <- neoipcr:::filter_dataset(x, hand_opts)
   hand_import$metadata$dataset_options <- hand_opts
-  by_hand <- calculate_reference_data(hand_import, use_cache = FALSE)
+  by_hand <- calculate_unwithheld_reference_data(hand_import, use_cache = FALSE)
   # What the recount derives from this fixture's kept clean content is
   # exactly the all-zero summary the untouched import carried: 0 in the
   # cells where the write-ins state 2 and 1.
@@ -611,7 +634,7 @@ test_that("a joint edition bounds both sides and the result stamps both", {
     hand_opts[[column]] <- joint[[column]]
   hand_import <- neoipcr:::filter_dataset(x, hand_opts)
   hand_import$metadata$dataset_options <- hand_opts
-  by_hand <- calculate_reference_data(hand_import, use_cache = FALSE)
+  by_hand <- calculate_unwithheld_reference_data(hand_import, use_cache = FALSE)
   via_edition$metadata$calculated <- NULL
   by_hand$metadata$calculated <- NULL
   # The period and the record beside it are the slots the two paths state
@@ -625,6 +648,11 @@ test_that("a joint edition bounds both sides and the result stamps both", {
   via_edition$metadata$effective_analysis_period <- NULL
   by_hand$metadata$effective_analysis_period <- NULL
   via_edition$metadata$effective_analysis_period_is_whole_range_import <- NULL
+  # The remaining difference is the mark of the unwithheld route, which the
+  # audit reads and the published dataset never bears: it is asserted, then
+  # set aside for the comparison of everything else.
+  expect_identical(by_hand$metadata$edition_withholding, "unwithheld")
+  by_hand$metadata$edition_withholding <- NULL
   expect_identical(via_edition, by_hand)
   stamped <- via_edition$metadata$dataset_options
   expect_identical(stamped$birth_weight_from, 500L)
@@ -649,7 +677,7 @@ test_that("calculate_unwithheld_reference_data narrows a gestational-age edition
   hand_opts$gestational_age_to <- ga_range$gestational_age_to
   hand_import <- neoipcr:::filter_dataset(x, hand_opts)
   hand_import$metadata$dataset_options <- hand_opts
-  by_hand <- calculate_reference_data(hand_import, use_cache = FALSE)
+  by_hand <- calculate_unwithheld_reference_data(hand_import, use_cache = FALSE)
   via_edition$metadata$calculated <- NULL
   by_hand$metadata$calculated <- NULL
   # The period and the record beside it are the slots the two paths state
@@ -1156,7 +1184,10 @@ test_that("the reference dataset carries the recounted summaries and none of the
   expect_null(via_edition$editionClassValues)
   expect_null(via_edition$reconciliationLog)
   bounded <- do.call(edition_recount_import, bounds)
-  via_bounds <- calculate_reference_data(bounded, use_cache = FALSE)
+  # The import that carries its own bound runs the unwithheld route: the
+  # published route refuses it, and the summaries the two routes build are
+  # the build's, which is what this compares.
+  via_bounds <- calculate_unwithheld_reference_data(bounded, use_cache = FALSE)
   # The summaries are counts, not keys: they compare across the two
   # imports' per-import pseudonyms.
   expect_equal(via_edition$validationSummary, via_bounds$validationSummary)
@@ -1234,8 +1265,9 @@ test_that("a pseudonymized patient tier is refused for a reference calculation",
 test_that("a dataset with a range stores no infection counts", {
   # Under a range the overview counts keep their totals alone; `n_infections`
   # is the departments' distribution of the infection counts itself, and a
-  # dataset narrowed to a class or range stores none of it — by an edition or
-  # over an import bound by hand, the range decides, not the route.
+  # dataset narrowed to a class or range stores none of it — by an edition, or
+  # over an import bound by hand through the unwithheld route, which keeps the
+  # manual path: the range decides, not the route.
   x <- make_calc_test_ds()
   class_bounds <- list(birth_weight_from = 1000L, birth_weight_to = 1499L)
 
@@ -1251,7 +1283,7 @@ test_that("a dataset with a range stores no infection counts", {
   opts$birth_weight_to <- 1499L
   hand <- neoipcr:::filter_dataset(x, opts)
   hand$metadata$dataset_options <- opts
-  by_hand <- calculate_reference_data(hand, use_cache = FALSE)
+  by_hand <- calculate_unwithheld_reference_data(hand, use_cache = FALSE)
   expect_null(by_hand$n_infections)
   expect_false("n_infections" %in% names(by_hand))
   expect_false("n_infections" %in% by_hand$metadata$rate_definitions$table)
@@ -1400,20 +1432,32 @@ test_that("a class report marks what §13.11.2 withholds, and its unwithheld twi
   expect_false(is.na(twin$n_patient_days$total))
 
   # The counts' joint rule withholds this class, and the published route blanks
-  # the counts and both case-mix figures along with them.
+  # the counts, the three surgical totals, and both case-mix figures with them:
+  # the surgical totals are overview records of the same counts' report and
+  # leave with it (§13.9.4, §13.11.2).
   expect_true(isTRUE(
     neoipcr:::.counts_withheld_decisions(x, "birth_weight")[["1000–1499 g"]]))
   expect_true(is.na(marked$n_patients$total))
   expect_true(is.na(marked$n_enrollments$total))
   expect_true(is.na(marked$n_patient_days$total))
+  expect_true(is.na(marked$n_surgical_patients$total))
+  expect_true(is.na(marked$n_surgical_procedures$total))
+  expect_true(is.na(marked$n_surgical_departments))
+  expect_false(is.na(twin$n_surgical_patients$total))
+  expect_false(is.na(twin$n_surgical_procedures$total))
+  expect_false(is.na(twin$n_surgical_departments))
   for (slot in c("n_patients", "n_enrollments", "n_patient_days",
+                 "n_surgical_patients", "n_surgical_procedures",
+                 "n_surgical_departments",
                  "birth_weight_figure", "gestational_age_figure"))
-    expect_true(any(marked$withheld$table == slot), info = slot)
+    expect_true(any(marked$withheld$table == slot), label = slot)
 
   # Each withheld cell is a whole-table coordinate: it names no measure part and
   # no row key, so it blanks the slot's every figure.
   cells <- marked$withheld[marked$withheld$table %in%
                              c("n_patients", "n_enrollments", "n_patient_days",
+                               "n_surgical_patients", "n_surgical_procedures",
+                               "n_surgical_departments",
                                "birth_weight_figure", "gestational_age_figure"), ]
   expect_gt(nrow(cells), 0L)
   expect_true(all(cells$part == ""))
@@ -1448,14 +1492,14 @@ test_that("a class report withholds the rows of §13.3, §13.4, and §13.6 with 
   # The twin carries no mark and keeps the measures of every printed table.
   expect_identical(twin$withheld, neoipcr:::withheld_index())
   for (slot in tables)
-    expect_false(all(is.na(twin[[slot]]$n)), info = slot)
+    expect_false(all(is.na(twin[[slot]]$n)), label = slot)
 
   # The published route withholds every measure of those four tables: the whole
   # §13.3 incidence-density table, each §13.4 device row, and every §13.6
   # exposure-rate, exposed-patients, and Access-share row.
   for (slot in tables) {
-    expect_true(all(is.na(marked[[slot]]$n)), info = slot)
-    expect_true(any(marked$withheld$table == slot), info = slot)
+    expect_true(all(is.na(marked[[slot]]$n)), label = slot)
+    expect_true(any(marked$withheld$table == slot), label = slot)
   }
 
   # The count of patients with a severe infection leaves with the §13.3
@@ -1481,7 +1525,116 @@ test_that("a class report withholds the rows of §13.3, §13.4, and §13.6 with 
 
   # Every coordinate names the row it blanks and no marked coordinate still
   # covers a value: the invariant runs in the withheld check itself.
-  expect_error(neoipcr:::check_neoipcr_rep_ds(marked), NA)
+  expect_no_error(neoipcr:::check_neoipcr_rep_ds(marked))
   marks <- marked$withheld[marked$withheld$table %in% tables, ]
   expect_gt(nrow(marks), 0L)
+})
+
+test_that("each unit's rule marks its own rows, and a printed row keeps its figures", {
+  # The fixture of helper-fixtures.R decides the units of one division apart,
+  # part by part, so each table's marks are pinned to its own decision rather
+  # than to a whole-division fall: over-withholding (every decision forced),
+  # keying the §13.4 rows on the counts, and swapping the `whole` and
+  # `exposure` decisions each turn one of these assertions red while the
+  # suite on the all-or-nothing fixture stays green.
+  x <- make_unit_rule_mix_ds()
+  cls <- function(from)
+    calculate_reference_data(
+      x, edition = list(birth_weight_from = from,
+                        birth_weight_to = from + 499L),
+      use_cache = FALSE)
+  a <- cls(1000L)
+  b <- cls(500L)
+
+  # The dataset's every mark, as one sorted string per coordinate.
+  index_marks <- function(ds) {
+    m <- ds$withheld
+    if (!nrow(m))
+      return(character())
+    sort(paste(as.character(m$table),
+               ifelse(is.na(m$key_column), "", as.character(m$key_value))))
+  }
+  usage_n <- function(ds, level) {
+    rows <- as.character(ds$usage_density_rate_table$factor) == level
+    expect_identical(sum(rows), 1L)
+    ds$usage_density_rate_table$n[rows]
+  }
+  exposed_ns <- function(ds, level)
+    ds$patients_exposed_table$n[
+      as.character(ds$patients_exposed_table$factor) == level]
+  dev_n <- function(ds, device)
+    ds$dev_ass_incidence_density_rate_table$n[
+      as.character(ds$dev_ass_incidence_density_rate_table$dev) == device]
+
+  # Kangaroo care and probiotics fail their own test in the 1000 to 1499 g
+  # class only, and their sides complete without drawing in the other class:
+  # that class marks their §13.6 rows, the 500 to 999 g class prints theirs
+  # with their figures.
+  expect_setequal(
+    index_marks(a),
+    c("dev_ass_incidence_density_rate_table pvc",
+      "patients_exposed_table human_milk",
+      "patients_exposed_table kangaroo_care",
+      "patients_exposed_table probiotic",
+      "patients_exposed_table pvc",
+      "usage_density_rate_table human_milk",
+      "usage_density_rate_table kangaroo_care",
+      "usage_density_rate_table probiotic",
+      "usage_density_rate_table pvc"))
+  expect_setequal(
+    index_marks(b),
+    c("patients_exposed_table human_milk",
+      "usage_density_rate_table human_milk"))
+  for (u in c("kangaroo_care", "probiotic")) {
+    expect_true(is.na(usage_n(a, u)), label = u)
+    expect_true(all(is.na(exposed_ns(a, u))), label = u)
+    expect_false(is.na(usage_n(b, u)), label = u)
+    expect_false(any(is.na(exposed_ns(b, u))), label = u)
+  }
+  expect_equal(usage_n(b, "probiotic"), 14)
+  expect_equal(usage_n(b, "kangaroo_care"), 15)
+
+  # Peripheral venous catheters fall to their own test in the class; the days
+  # side completes at exactly half, and the exposed side fails with no further
+  # report holding a known day to draw in: only the class's own §13.4 row and
+  # §13.6 rows are marked, and the 500 to 999 g class prints its zero rows.
+  expect_true(is.na(dev_n(a, "pvc")))
+  expect_true(is.na(usage_n(a, "pvc")))
+  expect_true(all(is.na(exposed_ns(a, "pvc"))))
+  expect_equal(dev_n(b, "pvc"), 0)
+  expect_equal(usage_n(b, "pvc"), 0)
+  expect_equal(exposed_ns(b, "pvc"), c(0, 0))
+
+  # Human milk divides the two answers of the §13.6 block: its days rule marks
+  # the 1000 to 1499 g class alone, but its exposed side fails and draws the
+  # other class in, so both classes mark the block's rows while the day-only
+  # §13.4 read reaches one class alone. This is the pair a swap of the two
+  # decisions breaks: under the swap the 500 to 999 g class prints them.
+  expect_true(is.na(usage_n(a, "human_milk")))
+  expect_true(all(is.na(exposed_ns(a, "human_milk"))))
+  expect_true(is.na(usage_n(b, "human_milk")))
+  expect_true(all(is.na(exposed_ns(b, "human_milk"))))
+
+  # The units standing everywhere print everywhere: the fixture decides no
+  # counts, so §13.2, §13.3, the figures, the surgical totals, the
+  # ventilatory support, the antibiotics and their categories, and the Access
+  # share keep their figures in both classes.
+  for (ds in list(a, b)) {
+    expect_false(is.na(ds$n_patients$total))
+    expect_false(is.na(ds$n_enrollments$total))
+    expect_false(is.na(ds$n_patient_days$total))
+    expect_false(is.na(ds$n_surgical_patients$total))
+    expect_false(is.na(ds$n_surgical_procedures$total))
+    expect_false(is.na(ds$n_surgical_departments))
+    expect_false(is.na(ds$n_patients_with_severe_infection))
+    expect_false(is.null(ds$birth_weight_figure))
+    expect_false(is.null(ds$gestational_age_figure))
+    expect_false(all(is.na(ds$incidence_density_rate_table$n)))
+    for (u in c("cvc", "vs", "inv", "niv", "ab", "a", "w", "r", "nc",
+                "access_share"))
+      expect_false(is.na(usage_n(ds, u)), label = u)
+    expect_false(any(is.na(exposed_ns(ds, "cvc"))))
+    expect_false(is.na(dev_n(ds, "cvc")))
+    expect_no_error(neoipcr:::check_neoipcr_rep_ds(ds))
+  }
 })

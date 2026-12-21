@@ -418,6 +418,34 @@ quartile_cols <- c(
 
 # `include_event` is the event tiers the table accepts: the infectious-agent
 # tables read the findings' `pathogen_key`, which only the full tier carries.
+
+# The refusal of a calculated dataset that stores none of a table. Two reasons
+# stand behind the missing slot, told apart on a reference dataset by whether its
+# own import carried a range bound: a class or range edition stores only the
+# tables its report prints, so a recalculation would answer `NULL` again; a
+# whole-range one predates the table. A department dataset is never an edition, so
+# a bound it happens to carry says nothing about its missing slot, and it keeps
+# the recalculation message.
+.abort_reference_table_not_stored <- function(x, table_name,
+                                              call = rlang::caller_env()) {
+  if (is_neoipcr_ref_ds(x) && .import_has_range_bound(x))
+    rlang::abort(
+      c(gettextf("The reference dataset stores no table %s: a class or range edition stores none of the tables its report leaves out.",
+                 paste0("`", table_name, "`")),
+        "i" = gettext("This dataset is a class or range edition, and a recalculation from its raw dataset would give no such table either.")),
+      class = "neoipcr_table_not_in_dataset", call = call)
+  # NEOIPC-PERMANENT(dataset-format): never drop this refusal. A calculated
+  # dataset serialized before one of its tables existed has no slot for it,
+  # and a file on disk outlives the code that wrote it; the dataset holds
+  # nothing the table could be computed from, so without the refusal the
+  # builder fails far from the cause.
+  rlang::abort(
+    c(gettextf("The calculated dataset has no table %s.",
+               paste0("`", table_name, "`")),
+      "i" = gettext("It was calculated by a version of neoipcr that did not compute this table; calculate it again from its raw dataset.")),
+    class = "neoipcr_table_not_in_dataset", call = call)
+}
+
 check_ds_and_try_get_table <- function(
     x, table_name, use_cache, include_quartiles,
     include_event = c("pseudo", "full")) {
@@ -448,17 +476,8 @@ check_ds_and_try_get_table <- function(
   # columns)
   if(is_neoipcr_rep_ds(x))
   {
-    # NEOIPC-PERMANENT(dataset-format): never drop this refusal. A calculated
-    # dataset serialized before one of its tables existed has no slot for it,
-    # and a file on disk outlives the code that wrote it; the dataset holds
-    # nothing the table could be computed from, so without the refusal the
-    # builder fails far from the cause.
     if (is.null(x[[table_name]]))
-      rlang::abort(
-        c(gettextf("The calculated dataset has no table %s.",
-                   paste0("`", table_name, "`")),
-          "i" = gettext("It was calculated by a version of neoipcr that did not compute this table; calculate it again from its raw dataset.")),
-        class = "neoipcr_table_not_in_dataset")
+      .abort_reference_table_not_stored(x, table_name)
 
     if(!include_quartiles && is_neoipcr_ref_ds(x))
       return(
@@ -2120,7 +2139,9 @@ get_ssi_rate_table <- function(x, use_cache = TRUE) {
 #'  what its cells read, and the full enrolment tier supplies the `status` the
 #'  cancelled-stay exclusion needs once the import is set to keep incomplete
 #'  enrolments. A classed `neoipcr_ref_ds` needs no tiers: it is answered from its
-#'  stored slot.
+#'  stored slot, and one that stores no such table — a class or range edition,
+#'  or a whole-range dataset built before this table — is refused
+#'  (`neoipcr_table_not_in_dataset`) with the reason.
 #' @param use_cache Use the cache. Ignored if `ref` is a `neoipcr_ref_ds` object
 #'
 #' @returns A tibble with the columns of [get_ssi_rate_table()] and, after them,
@@ -2147,16 +2168,12 @@ get_ref_ssi_rate_table <- function(ref, use_cache = TRUE) {
   check_neoipcr_ds_or_ref_ds(ref)
 
   if (is_neoipcr_ref_ds(ref)) {
-    # NEOIPC-PERMANENT(dataset-format): see check_ds_and_try_get_table(). A
-    # reference dataset serialized before this table existed has no slot for it,
-    # and a reference dataset holds nothing the accessor could compute the table
-    # from, so the same refusal as every other missing table, by class.
+    # NEOIPC-PERMANENT(dataset-format): see .abort_reference_table_not_stored().
+    # A reference dataset holds nothing the accessor could compute the table
+    # from, so the same refusal as every other missing table, by class, the
+    # reason told apart there.
     if (is.null(ref[["ssi_rate_table"]]))
-      rlang::abort(
-        c(gettextf("The calculated dataset has no table %s.",
-                   paste0("`", "ssi_rate_table", "`")),
-          "i" = gettext("It was calculated by a version of neoipcr that did not compute this table; calculate it again from its raw dataset.")),
-        class = "neoipcr_table_not_in_dataset")
+      .abort_reference_table_not_stored(ref, "ssi_rate_table")
     return(ref[["ssi_rate_table"]])
   }
 

@@ -98,10 +98,14 @@
 #'   `neoipcr_unmet_import_options` when the patient table lacks `birth_weight`
 #'   or `total_gestation_days`, which the reference calculation reads for every
 #'   dataset it builds.
-#'   A range bound carried by the import itself makes it a class or range edition
-#'   for §13.11.2's storing rules even when `edition` is `NULL`: the dataset then
-#'   stores none of the tables a bounded report leaves out, so `edition = NULL`
-#'   on a range-bound import yields a dataset trimmed as if it named that bound.
+#'   A run that bounds nothing — no `edition`, or a list whose named bounds all
+#'   stand `NULL` — is the overall report and takes a whole-range import: over an
+#'   import that carries a range bound of its own it aborts with the same class,
+#'   since the bound such an import carries and the marks an unwithheld edition
+#'   leaves off cannot be told apart by a reader. An import carrying its own
+#'   bound builds the same stored range through
+#'   [calculate_unwithheld_reference_data()], whose route the audit of a
+#'   published edition takes.
 #' @param use_cache Use the cache
 #'
 #' @returns A NeoIPC reference data set, its report's withheld cells marked.
@@ -129,7 +133,11 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
 #' print the very figures the edition withholds. [calculate_reference_data()] is
 #' the route to a dataset a report or a benchmark reads. It takes the same
 #' arguments as [calculate_reference_data()] and returns the same dataset before
-#' that one marks its edition's cells.
+#' that one marks its edition's cells. The dataset bears
+#' `metadata$edition_withholding` `"unwithheld"`; [write_json()] writes such a
+#' file, since the audit works from it, while the check a report runs on its
+#' reference and [get_benchmark_data()] refuse it
+#' (`neoipcr_unwithheld_reference`).
 #'
 #' @inheritParams calculate_reference_data
 #' @returns A NeoIPC reference data set with its edition-withheld cells restored
@@ -137,8 +145,15 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
 #'   blanked and recorded.
 #' @export
 calculate_unwithheld_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
-  .build_reference_data(x, edition = edition, use_cache = use_cache,
-                        fn_name = "calculate_unwithheld_reference_data")
+  ds <- .build_reference_data(x, edition = edition, use_cache = use_cache,
+                              fn_name = "calculate_unwithheld_reference_data",
+                              published = FALSE)
+  # The mark tells an audit file from a published one wherever the dataset
+  # stands, and `write_json()` writes it: the audit works from these files.
+  # The publishing routes refuse a marked dataset — see
+  # `.assert_publishable_reference()`.
+  ds$metadata$edition_withholding <- "unwithheld"
+  ds
 }
 
 # The reference build both `calculate_reference_data()` and
@@ -147,9 +162,15 @@ calculate_unwithheld_reference_data <- function(x, edition = NULL, use_cache = T
 # before the §13.11.2 edition withholding. `calculate_reference_data()` applies
 # an edition's withholding on top of what this returns;
 # `calculate_unwithheld_reference_data()` returns it without that withholding,
-# its §13.10.4 blanking standing as this build left it.
+# its §13.10.4 blanking standing as this build left it. `published` tells the
+# two routes apart: only the published one refuses a run that bounds nothing
+# over an import that carries a range bound. `call` reaches the refusals from
+# the entry the caller used, so their banners name `calculate_reference_data()`
+# or `calculate_unwithheld_reference_data()`, never this function.
 .build_reference_data <- function(x, edition = NULL, use_cache = TRUE,
-                                  fn_name = "calculate_reference_data") {
+                                  fn_name = "calculate_reference_data",
+                                  published = TRUE,
+                                  call = rlang::caller_env()) {
   check_neoipcr_ds(x)
   # Three-valued gates all need to be non-"no" for the reference
   # pipeline: department grouping, per-patient / per-enrollment / per-
@@ -176,15 +197,18 @@ calculate_unwithheld_reference_data <- function(x, edition = NULL, use_cache = T
   # over the part rather than reuse the whole range's. The reference calculation
   # reads the birth-weight and gestational-age columns of the patient table on
   # every run, edition or no edition (reference-withholding.R).
-  edition_bounds <- .edition_to_bounds(edition)
+  edition_bounds <- .edition_to_bounds(edition, call = call)
   .assert_reference_import_columns(x, fn_name = fn_name)
   # The effective analysis period is the whole-range import's: the few
   # surveillance-end dates a small part holds must not shrink the period the
   # dataset states, so it is computed before the narrowing.
   effective_analysis_period <- get_effective_analysis_period(x)
   if (!is.null(edition_bounds)) {
-    .assert_whole_range_import(x, fn_name = fn_name)
+    .assert_whole_range_import(x, fn_name = fn_name, call = call)
     x <- .narrow_edition_import(x, edition_bounds)
+  } else if (published) {
+    .assert_whole_range_import(x, fn_name = fn_name, edition_bounded = FALSE,
+                               call = call)
   }
   # The unknown-code warning reads the findings the run answers for, so it
   # follows the narrowing: an edition answers for its part, not for codes the
@@ -789,7 +813,10 @@ calculate_department_data <- function(x, use_cache = TRUE, ref = NULL) {
 #'  to that dataset's column names in the resulting tables, so
 #'  `get_benchmark_data(own = x, ref = y)` yields `n_own` and `n_ref`. At
 #'  least one dataset is required; a call without any aborts with class
-#'  `neoipcr_no_benchmark_datasets`.
+#'  `neoipcr_no_benchmark_datasets`. An unwithheld reference dataset — one
+#'  bearing `metadata$edition_withholding` `"unwithheld"` — is refused
+#'  (`neoipcr_unwithheld_reference`), since a benchmark joined against it would
+#'  print the cells its published edition withholds.
 #' @details
 #' A table is joined only across datasets whose stamps of it match: the
 #' version of its rate definitions, the digests of what it reads from the
@@ -916,6 +943,8 @@ get_benchmark_data <- function(...) {
     rlang::abort(
       gettext("No dataset to benchmark: pass at least one calculated dataset."),
       class = "neoipcr_no_benchmark_datasets")
+  for (ds in x)
+    .assert_publishable_reference(ds)
   ds_names = rlang::names2(x)
   # Which of the datasets are reference datasets: a backfilled 0 on one of
   # their sides takes no interval (API design §13.1.4 item 2), and the surgical

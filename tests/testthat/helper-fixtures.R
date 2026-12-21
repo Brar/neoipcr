@@ -1370,6 +1370,120 @@ make_calc_test_ds <- function(include = character()) {
     substanceDays       = make_test_substance_days(c(2L, 5L, 8L)))
 }
 
+# A calculation fixture on which the birth-weight division decides its
+# §13.11.2 rules unit by unit, one way for each published class and one more
+# for a third unit, so that no whole-division fixture and no over- or
+# under-withholding mutation can pass its tests. Both published classes keep
+# five departments and the rest three, so the overview counts, both case-mix
+# figures, and every division-wide rule stand everywhere, and the decisions
+# come from the units alone:
+#
+# 1. Kangaroo care and probiotics: each stands in the 1000 to 1499 g class in
+#    one department only, so the class withholds its §13.6 rows; the side of
+#    the rest and the withheld reports carries them in four departments and
+#    passes, so the joint rule withholds no further report and the 500 to
+#    999 g class prints both.
+# 2. Human milk: the class's days stand in two departments and five days, so
+#    its own test fails; the days side — the rest's two days in department 6
+#    beside them — meets the rule, and the day-only rule withholds the class
+#    alone. The block's joint rule reads the exposed patients too: five of
+#    them stand in three departments, of which three together in department
+#    1, and fails at more than half. The 500 to 999 g class, whose three
+#    single-day stays pass its own test on both populations and rank three
+#    known days, completes the side, so the exposure decision withholds the
+#    human-milk block of every published report while the days decision
+#    reaches only the 1000 to 1499 g class.
+# 3. Peripheral venous catheters: the class's days stand in two departments
+#    and five days, so its own test fails; its days side, the rest's single
+#    stay in department 6 beside them, meets the rule at exactly half. The
+#    exposed side holds five exposed in three departments, of which three
+#    stand together in department 1, and fails: the joint rule draws in no
+#    further report, because the 500 to 999 g class's five day columns all
+#    record a known zero and rank no known day, and returns the side
+#    incomplete — only the class's own §13.4 row and §13.6 rows are withheld.
+# 4. Central venous catheters: five departments deep in every part, printed
+#    everywhere, with the ventilatory support, both antibiotics' categories,
+#    and every other unit of the fixture defaults.
+#
+# The rest stands in its own three departments, disjoint from every published
+# class, so the pooled sides never merge a class's department into the rest's
+# figures. P1 to P8 are the 1000 to 1499 g class over departments 1 to 5, P9
+# to P13 the 500 to 999 g class over the same five, and P14 to P16 the rest
+# over departments 6 to 8; each stays ten patient-days with one sepsis, one
+# procedure, and one infectious-agent finding. The surveillance end's day
+# fields carry the asymmetry; the other fields hold the fixture defaults,
+# uniform department by department.
+make_unit_rule_mix_ds <- function() {
+  md <- read_test_metadata(
+    dataset_options = dhis2_dataset_options(
+      include_department = "full",
+      include_country    = "full"))
+  md$departments      <- make_test_metadata_departments(8)
+  md$hospitals        <- make_test_metadata_hospitals(8)
+  md$countries        <- make_test_metadata_countries(8)
+  md$worldBankClasses <- make_test_metadata_wb_classes(8)
+  md$eventTypes       <- make_test_metadata_event_types()
+  md$dataset_options  <- dhis2_dataset_options(
+    include_department = "full",
+    include_country    = "full",
+    include_patient    = "full",
+    include_enrollment = "full",
+    include_event      = "full")
+
+  departments <- c(1, 1, 1, 2, 2, 3, 4, 5, 1, 2, 3, 4, 5, 6, 7, 8)
+  # The primitives' hierarchy defaults run 1 to n and would dangle the
+  # patients and enrollments from department 9 on off metadata the fixture
+  # does not provide; the post-filter would prune those whole stays. The
+  # stay's department carries the rule; hospital, country, and World Bank
+  # class cycle over the eight units the metadata holds.
+  units <- rep(1:8, 2)
+  patients <- make_test_patients(16L,
+    department_key = departments,
+    hospital_key = units,
+    country_key = units,
+    world_bank_class_key = units,
+    birth_weight   = c(rep(1200L, 8), rep(800L, 5), rep(2500L, 3)),
+    gest_age       = rep("28+0", 16),
+    total_gestation_days = rep(196L, 16))
+
+  enrollments <- make_test_enrollments(16L,
+    patient_keys   = 1:16,
+    department_key = departments,
+    hospital_key = units,
+    country_key = units,
+    world_bank_class_key = units,
+    enrolledAt     = as.Date("2024-01-01") + 0:15)
+
+  events <- make_test_events(
+    n               = 64L,
+    enrollment_keys = rep(1:16, each = 4),
+    patient_keys    = rep(1:16, each = 4),
+    event_type_keys = rep(c("adm", "end", "bsi", "pro"), 16),
+    occurredAt      = as.Date("2024-01-01") + 0:63,
+    department_key  = rep(departments, each = 4))
+
+  make_test_ds(
+    metadata                = md,
+    patients                = patients,
+    enrollments             = enrollments,
+    events                  = events,
+    admissionData           = make_test_admission_data(seq(1L, 64L, by = 4L)),
+    surveillanceEndData     = make_test_surveillance_end_data(
+      seq(2L, 64L, by = 4L),
+      patient_days       = rep(10L, 16),
+      kangaroo_care_days = c(5L, rep(0L, 7), 5L, 5L, 5L, 0L, 0L, 5L, 5L, 5L),
+      probiotic_days     = c(6L, rep(0L, 7), 4L, 6L, 4L, 0L, 0L, 4L, 4L, 4L),
+      pvc_days           = c(1L, 1L, 1L, 2L, rep(0L, 9), 1L, rep(0L, 2)),
+      human_milk_days    = c(1L, 1L, 1L, 0L, 2L, rep(0L, 3), rep(0L, 2),
+                             1L, 1L, 1L, 2L, rep(0L, 2)),
+      cvc_days           = rep(4L, 16)),
+    sepsisData              = make_test_sepsis_data(seq(3L, 64L, by = 4L)),
+    surgeryData             = make_test_surgery_data(seq(4L, 64L, by = 4L)),
+    infectiousAgentFindings = make_test_iaf(seq(3L, 64L, by = 4L),
+      pathogen_key = rep(1L, 16)),
+    substanceDays           = make_test_substance_days(seq(2L, 64L, by = 4L)))
+}
+
 # A calculation fixture of one stay with the hierarchy pair at its widest
 # spread: the patient record stands in department 1, the stay, its admission,
 # and its surveillance end in department 2, and its one sepsis and its one

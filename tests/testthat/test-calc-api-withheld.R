@@ -1290,3 +1290,39 @@ test_that("a damaged withheld index is refused wherever a dataset is checked", {
   expect_error(neoipcr:::check_neoipcr_rep_ds(ds),
                class = "neoipcr_malformed_withheld_index")
 })
+
+test_that("the unwithheld twin bears a mark its file carries, and the publishing routes refuse it", {
+  # The twin runs the published build before the §13.11.2 withholding, and the
+  # audit reads it from a file, so `write_json()` keeps writing it. Nothing
+  # published reads it: the dataset bears a mark in its metadata that survives
+  # the file, and the check a report runs on its reference and the benchmark
+  # each refuse a dataset bearing it, where a Partner Report benchmarked
+  # against the twin would print the very cells the edition withholds.
+  ds <- make_calc_test_ds()
+  class_bounds <- list(birth_weight_from = 1000L, birth_weight_to = 1499L)
+  twin <- calculate_unwithheld_reference_data(
+    ds, edition = class_bounds, use_cache = FALSE)
+  expect_identical(twin$metadata$edition_withholding, "unwithheld")
+
+  # The mark survives the JSON round trip, so a twin read back from a file is
+  # still told from a published dataset.
+  parsed <- jsonlite::fromJSON(as.character(write_json(twin)))
+  expect_identical(parsed$metadata$edition_withholding, "unwithheld")
+
+  # The check a report runs on its reference refuses the twin, and the
+  # published dataset of the same build bears no mark and passes.
+  published <- calculate_reference_data(ds, edition = class_bounds,
+                                        use_cache = FALSE)
+  expect_null(published$metadata$edition_withholding)
+  expect_no_error(neoipcr:::check_neoipcr_rep_ds(published))
+  expect_error(neoipcr:::check_neoipcr_rep_ds(twin),
+               class = "neoipcr_unwithheld_reference")
+
+  # The benchmark refuses a twin standing as its reference; the published
+  # whole-range reference joins.
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  expect_error(get_benchmark_data(own = own, ref = twin),
+               class = "neoipcr_unwithheld_reference")
+  whole <- calculate_reference_data(ds, use_cache = FALSE)
+  expect_no_error(get_benchmark_data(own = own, ref = whole))
+})

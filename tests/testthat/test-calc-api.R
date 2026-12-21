@@ -534,7 +534,14 @@ test_that("the unwithheld route's refusals name calculate_unwithheld_reference_d
         neoipcr:::filter_dataset(d, d$metadata$dataset_options)
       },
       list(birth_weight_from = 1000L), "neoipcr_invalid_edition"
-    )
+    ),
+    # A malformed edition is refused by the shared build's edition guard; its
+    # refusal carries the entry point in the call it displays, not the build.
+    list("the edition", function(d) d, "nonsense",
+         "neoipcr_invalid_edition", banner = TRUE),
+    list("the reversed bounds", function(d) d,
+         list(birth_weight_from = 1499L, birth_weight_to = 1000L),
+         "neoipcr_invalid_edition", banner = TRUE)
   )
   for (case in cases) {
     ds <- case[[2]](make_calc_test_ds())
@@ -542,8 +549,12 @@ test_that("the unwithheld route's refusals name calculate_unwithheld_reference_d
       calculate_unwithheld_reference_data(
         ds, edition = case[[3]], use_cache = FALSE),
       class = case[[4]])
-    expect_match(conditionMessage(cnd),
-                 "calculate_unwithheld_reference_data()", fixed = TRUE)
+    if (isTRUE(case$banner))
+      expect_match(rlang::cnd_message(cnd, prefix = TRUE),
+                   "calculate_unwithheld_reference_data(", fixed = TRUE)
+    else
+      expect_match(conditionMessage(cnd),
+                   "calculate_unwithheld_reference_data()", fixed = TRUE)
   }
 })
 
@@ -837,8 +848,10 @@ test_that("a reference dataset on a range stores the totals of the overview coun
   # nothing and the totals agree across the runs; what stands or falls is the
   # distribution beside them. `quartile_departments` is a department count,
   # not a distribution over the departments, and stands; the surgical counts
-  # store their totals alone as well (§13.9.4 beside §13.2). The manual path
-  # decides from the dataset's own options and stores the same fields.
+  # store their totals alone as well (§13.9.4 beside §13.2). The unwithheld
+  # twin accepts the import that carries its own bound — the published route
+  # refuses it — and decides from the dataset's own options, storing the same
+  # fields.
   ds <- make_patient_entry_test_ds(
     n_dep = 6L, patients_per_department = 1L,
     stay_days = c(60L, 90L, 100L, 110L, 120L, 150L))
@@ -865,7 +878,7 @@ test_that("a reference dataset on a range stores the totals of the overview coun
   bound <- ds
   bound$metadata$dataset_options$gestational_age_from <- 24L
   bound$metadata$dataset_options$gestational_age_to <- 31L
-  ref_bound <- calculate_reference_data(bound, use_cache = FALSE)
+  ref_bound <- calculate_unwithheld_reference_data(bound, use_cache = FALSE)
   expect_identical(names(ref_bound$n_patients), "total")
   expect_identical(names(ref_bound$n_patient_days),
                    c("total", "quartile_departments"))
@@ -908,7 +921,7 @@ test_that("a reference dataset on a range stores only the tables its report prin
                 label = paste0("`", slot, "` is not printed and is absent on a range"))
   # A `NULL` slot is a table the reference lacks, not a broken dataset: the range
   # reference still passes the check a published dataset is held to.
-  expect_error(neoipcr:::check_neoipcr_rep_ds(ref_range), NA)
+  expect_no_error(neoipcr:::check_neoipcr_rep_ds(ref_range))
 
   ref_whole <- calculate_reference_data(ds, use_cache = FALSE)
   for (slot in c(printed, nonprinted))
@@ -932,5 +945,21 @@ test_that("a reference dataset on a range stores only the tables its report prin
   for (slot in nonprinted)
     expect_null(twin_range[[slot]],
                 label = paste0("`", slot, "` is absent on the twin's range"))
+})
+
+test_that("the unwithheld route still runs on a range-bound import", {
+  # The refusal of a range-bound import stands on the published route only:
+  # the audit answers what the same data would have printed, and its route
+  # hands the twin the bounded import. The twin trims as the import's range
+  # says and bears the mark that keeps it out of the publishing routes.
+  raw <- make_calc_test_ds()
+  opts <- raw$metadata$dataset_options
+  opts$birth_weight_to <- 2500L
+  x <- neoipcr:::filter_dataset(raw, opts)
+  x$metadata$dataset_options <- opts
+  twin <- calculate_unwithheld_reference_data(x, use_cache = FALSE)
+  expect_identical(twin$metadata$edition_withholding, "unwithheld")
+  expect_true(is.data.frame(twin$usage_density_rate_table))
+  expect_null(twin$ssi_rate_table)
 })
 
