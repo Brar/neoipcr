@@ -224,10 +224,12 @@ import_dhis2 <- function(
                    "`department_filter`")),
       class = "neoipcr_invalid_exception_list")
 
+  # Paging is disabled per DHIS2 line: 2.42+ ignores `skipPaging` and would
+  # answer with the first page alone (see `dhis2_paging_query()`).
   tracker_req <- d2req_base |>
     httr2::req_url_path_append("tracker") |>
     httr2::req_url_query(
-      skipPaging = "true",
+      !!!dhis2_paging_query(metadata$system$version),
       includeDeleted = tolower(dataset_options$include_deleted))
 
   # Push org unit filters to the API to reduce network traffic and memory use.
@@ -1250,6 +1252,48 @@ dhis2_ou_dialect <- function(version)
     multi_uid =
       if (v41) function(ids) paste0(ids, collapse = ",")
       else     function(ids) I(paste0(ids, collapse = "%3B")))
+}
+
+# Resolve the DHIS2 tracker paging request for a server version: the one
+# query parameter that makes the tracker endpoints answer unpaged.
+#
+# DHIS2 renamed this parameter and removed the old one. 2.40 parses only
+# `skipPaging` (PagingAndSortingCriteriaAdapter at 2.40.12). 2.41 parses
+# both and refuses the pair when the two values are equal
+# (RequestParamsValidator at 2.41.11); its enrolment, event and
+# tracked-entity request classes implement PageRequestParams, whose
+# isPaged() answers on `paging` before the deprecated `skipPaging`, so
+# `paging=false` already disables paging on all three endpoints. From 2.42
+# the tracker request classes know only `paging`, which defaults to true
+# (`paging = true` in EnrollmentRequestParams at 2.42.7 and 2.43.3). A
+# `skipPaging` sent to 2.42+ is ignored silently and the response holds the
+# first page only, which the import would read as the whole result. As
+# with the org-unit dialect, all releases from 2.41 onward share the
+# parameter and the branch is split only if a future version diverges
+# again.
+#
+# Unpaged is not uncapped. A response that pages nothing back still holds at
+# most the server's tracked-entity ceiling, a system setting (50,000 by
+# default) that silently limits an unpaged tracked-entity query with a SQL
+# LIMIT and raises nothing; only an over-large page size errors. It is
+# `KeyTrackedEntityInstanceMaxLimit` at 2.40.12 and `KeyTrackedEntityMaxLimit`
+# from 2.41 on, the new key already named at 2.41.0; each line's
+# tracked-entity store applies it to the unpaged query in its limit clause
+# (`getFromSubQueryLimitAndOffset` at 2.40.12 and 2.42.7,
+# `addLimitAndOffset` at 2.41.11). An import past that ceiling reads short on
+# every line, paging off or on.
+#
+# `version` is a `numeric_version`. Returns the named query parameter.
+dhis2_paging_query <- function(version)
+{
+  if (version >= "2.41")
+    list(paging = "false")
+  else
+    # NEOIPC-COMPAT(dhis2-240-paging): the 2.40 tracker endpoints parse only
+    # `skipPaging` and nothing else; remove this branch once
+    # `neoipcr_supported_versions()` lists no DHIS2 2.40 release, since every
+    # later line takes `paging`.
+    list(skipPaging = "true")
 }
 
 # Enrolment UIDs carried per event request, as repeated `enrollments`
