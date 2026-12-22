@@ -213,3 +213,17 @@ test_that("dhis2_dataset_options() keeps include_deleted at the full tier, at no
     include_patient = "pseudo", include_enrollment = "pseudo",
     include_event = "pseudo"))
 })
+
+test_that("patient_columns refuses the id token at the pseudonymized patient tier", {
+  # "id" names the patient's DHIS2 tracked-entity id, a direct identifier.
+  # The pseudonymized tier carries the other patient attributes but never
+  # the id, so naming "id" there is refused; at "no" `patient_columns` is
+  # ignored (the entity gate closes the patient table), and at "full" the
+  # id is kept by selection.
+  expect_error(
+    dhis2_dataset_options(include_patient = "pseudo", patient_columns = "id"),
+    class = "neoipcr_patient_id_needs_full_tier")
+  expect_no_error(dhis2_dataset_options(include_patient = "no", patient_columns = "id"))
+  expect_no_error(dhis2_dataset_options(include_patient = "full", patient_columns = "id"))
+  expect_no_error(dhis2_dataset_options(include_patient = "pseudo", patient_columns = "sex"))
+})

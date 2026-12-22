@@ -105,40 +105,97 @@ test_that("the department SSI cache carries the reference's identity", {
     upper_a)))
 })
 
-test_that("the department edition refuses an enrolment tier below full that kept an incomplete stay, naming itself", {
+test_that("the department edition computes its surgical site infection table on a pseudonymized-enrolment import that keeps no cancelled stay", {
   # calculate_department_data() takes the pseudonymized enrolment tier at its own
-  # gate, but the surgical site infection table it carries needs the full tier once
-  # the import kept an incomplete enrolment: that stay reaches the denominator as
-  # completed without the status the full tier supplies. The fixture's tibbles are
-  # full, so only the option precondition refuses it. The refusal names this entry
-  # point, not the single-dataset builder the no-reference path would delegate to:
-  # the option check stands ahead of that delegation.
-  ds <- make_ssi_department_ds()
+  # gate, and the surgical site infection table it carries needs the stay's
+  # department and the enrolment `status` the cancelled-stay exclusion reads, both
+  # of which arrive at the pseudonymized tier (§13.10.1). This import keeps
+  # incomplete enrolments but not cancelled ones, so it holds no cancelled stay,
+  # reports each stay's status, and counts its denominator without miscounting: the
+  # calculation gate stays silent and the table builds. The enrolments are built
+  # through the pseudonymized schema, so this is a narrowed import and not a full
+  # one wearing pseudo options. One stay, three procedures and one surgical site
+  # infection stand behind the overall row — the counts the full-tier fixture builds.
+  ds <- make_test_ds(
+    patients = make_test_patients(1),
+    enrollments = make_test_enrollments(
+      1, department_key = 1L,
+      include_enrollment = "pseudo", include_incomplete = "enrollments"),
+    events = make_test_events(
+      n = 4, enrollment_keys = rep(1L, 4), patient_keys = rep(1L, 4),
+      event_type_keys = c("pro", "pro", "pro", "ssi"),
+      occurredAt = as.Date("2024-01-01") + c(0L, 1L, 2L, 10L),
+      enrollment_department_key = rep(1L, 4)),
+    surgeryData = make_test_surgery_data(
+      1:3, main_procedure_code = rep("PAK.FC.AA", 3L)),
+    ssiData = make_test_ssi_data(
+      4L, infection_type = attrib_ssi_type("1"), infection_present = FALSE))
   ds$metadata$dataset_options$include_enrollment <- "pseudo"
-  if (!"enrollments" %in% ds$metadata$dataset_options$include_incomplete)
-    ds$metadata$dataset_options$include_incomplete <-
-      c(ds$metadata$dataset_options$include_incomplete, "enrollments")
+  ds$metadata$dataset_options$include_incomplete <- "enrollments"
+  tbl <- calculate_department_data(ds, use_cache = FALSE)$ssi_rate_table
+  overall <- tbl[tbl$row_kind == "overall", ]
+  expect_identical(unname(overall$n_procedures), 3L)
+  expect_identical(unname(overall$n_ssi), 1L)
+})
+
+test_that("the department edition refuses an import that holds a kept cancelled stay, naming itself", {
+  # The tier is accepted, but a dataset that still carries a cancelled stay is
+  # refused by the calculation gate the way every calculation refuses one (§13.10.1):
+  # its procedures must not divide a denominator that leaves the stay out. The
+  # pseudonymized enrolment tier is no exception. The refusal names this entry point,
+  # the option that kept the stay, and the drop that removes it — not the
+  # option-tier wording the guard used before it learned to accept the tier. Two
+  # abdominal procedures across two stays in one department, one stay cancelled.
+  wc <- \(v) factor(v, levels = c("1", "2", "3", "4"))
+  enst <- attrib_enrollment_status(c("COMPLETED", "CANCELLED"))
+  ds <- make_test_ds(
+    patients = make_test_patients(2, department_key = rep(1L, 2)),
+    enrollments = make_test_enrollments(
+      2, patient_keys = c(1L, 2L), department_key = rep(1L, 2), status = enst),
+    events = make_test_events(
+      n = 4, enrollment_keys = c(1L, 2L, 1L, 1L), patient_keys = c(1L, 2L, 1L, 1L),
+      event_type_keys = c("pro", "pro", "ssi", "ssi"),
+      occurredAt = as.Date("2024-01-01") + c(5L, 5L, 10L, 10L),
+      enrollment_department_key = rep(1L, 4)),
+    surgeryData = make_test_surgery_data(
+      1:2, main_procedure_code = c("PAK.FC.AA", "PAK.FC.AA"),
+      wound_class = wc(c("2", "2")), primary_closure = c(TRUE, TRUE)),
+    ssiData = make_test_ssi_data(
+      3:4, infection_type = attrib_ssi_type(c("1", "1")),
+      infection_present = c(FALSE, FALSE)))
+  ds$metadata$dataset_options$include_enrollment <- "pseudo"
   cnd <- expect_error(
     calculate_department_data(ds, use_cache = FALSE),
     class = "neoipcr_unmet_import_options")
   expect_match(conditionMessage(cnd), "calculate_department_data", fixed = TRUE)
-  expect_match(conditionMessage(cnd),
-               "`include_enrollment` is \"pseudo\"; need one of \"full\".",
-               fixed = TRUE)
-  expect_match(conditionMessage(cnd), "cancelled stay", fixed = TRUE)
+  expect_match(conditionMessage(cnd), "include_cancelled_enrollments", fixed = TRUE)
+  expect_match(conditionMessage(cnd), "filter_for_calculation", fixed = TRUE)
 })
 
-test_that("the department edition checks the import tier before it reads the reference", {
-  # The option check runs ahead of get_ref_ssi_rate_table(), so a below-tier
-  # import is refused for its own tier even when the reference is also unusable:
-  # the refusal is the unmet import option, not the missing table. Were the
-  # reference read first, a reference predating the table would abort with
-  # neoipcr_table_not_in_dataset before the tier could be reported.
-  ds <- make_ssi_department_ds()
+test_that("the department edition checks the import before it reads the reference", {
+  # The calculation gate runs ahead of get_ref_ssi_rate_table(), so a dataset that
+  # holds a kept cancelled stay is refused for holding it even when the reference is
+  # also unusable: the refusal is the unmet import option, not the missing table.
+  # Were the reference read first, a reference predating the table would abort with
+  # neoipcr_table_not_in_dataset before the cancelled stay could be reported.
+  wc <- \(v) factor(v, levels = c("1", "2", "3", "4"))
+  enst <- attrib_enrollment_status(c("COMPLETED", "CANCELLED"))
+  ds <- make_test_ds(
+    patients = make_test_patients(2, department_key = rep(1L, 2)),
+    enrollments = make_test_enrollments(
+      2, patient_keys = c(1L, 2L), department_key = rep(1L, 2), status = enst),
+    events = make_test_events(
+      n = 4, enrollment_keys = c(1L, 2L, 1L, 1L), patient_keys = c(1L, 2L, 1L, 1L),
+      event_type_keys = c("pro", "pro", "ssi", "ssi"),
+      occurredAt = as.Date("2024-01-01") + c(5L, 5L, 10L, 10L),
+      enrollment_department_key = rep(1L, 4)),
+    surgeryData = make_test_surgery_data(
+      1:2, main_procedure_code = c("PAK.FC.AA", "PAK.FC.AA"),
+      wound_class = wc(c("2", "2")), primary_closure = c(TRUE, TRUE)),
+    ssiData = make_test_ssi_data(
+      3:4, infection_type = attrib_ssi_type(c("1", "1")),
+      infection_present = c(FALSE, FALSE)))
   ds$metadata$dataset_options$include_enrollment <- "pseudo"
-  if (!"enrollments" %in% ds$metadata$dataset_options$include_incomplete)
-    ds$metadata$dataset_options$include_incomplete <-
-      c(ds$metadata$dataset_options$include_incomplete, "enrollments")
   ref <- calculate_reference_data(make_ssi_network_ds(), use_cache = FALSE)
   ref[["ssi_rate_table"]] <- NULL
   expect_error(
