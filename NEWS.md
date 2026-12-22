@@ -20,9 +20,21 @@ section above it for the next changes.
   entity carries no `deleted` column, so its deleted records could only stand
   as live ones; asking for them is now refused at the option build with
   `neoipcr_unmet_import_options`, naming the entity and the two ways out. A
-  surgery-table builder given an import below the pseudonymized tier of the
+  surgery-table builder given an import below the tier of the
   patients, events, enrolments, or departments it reads is now refused at the
   entry, naming the option, instead of failing deep in its denominator join.
+* `get_secondary_bsi_rates()`, the counts behind the secondary-BSI table, is now
+  exported. It returns one row for each combination of a grouping column (such
+  as the stay's department) and infection type, giving the infections of the
+  type it counts (an SSI attributed to a procedure outside the dataset left
+  out, and one whose form left with its stay counted with the procedure it is
+  attributed to), those whose secondary-BSI follow-up was answered Yes or No,
+  those with a
+  secondary BSI, and the two rates. Called to pool over the dataset, it returns
+  all three secondary-BSI types (NEC, pneumonia, and SSI), even one without
+  infections, whose counts and rates are then `0` and `NA`. An empty
+  `group_cols` is refused with the class `neoipcr_invalid_group_cols`; `NULL`
+  is the pooled call.
 * An unresolved validation exception record now exempts nothing. Such a
   record — one naming a patient, enrolment or event the dataset does not
   hold — resolves to `NA` keys, and those keys matched every finding whose
