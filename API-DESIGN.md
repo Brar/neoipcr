@@ -1893,8 +1893,9 @@ classification. All 5 count findings by the same rules.
 The tables read the infectious-agent slots of the infection forms, which carry their infectious agent on the
 pseudonymized findings as well: `pathogen_key` is present wherever the findings' `include_event` is not `"no"`, so a
 dataset read at `include_event = "pseudo"` is enough. `calculate_reference_data()` and `calculate_department_data()`
-refuse `include_event = "no"`; a pseudonymized patient tier bounds what an infectious agent can single out, the agent
-sitting on a key-only patient.
+refuse `include_event = "no"`, and both need `birth_weight` and `gestational_age` selected in
+`patient_columns` at the pseudonymized tier for their birth-weight and gestational-age strata. That tier carries no
+patient id, which bounds what an infectious agent can single out.
 Both warn once where the findings hold codes the list lacks.
 
 1. **A finding names an infectious agent** where its slot holds an infectious-agent code. A slot holding only a

@@ -7,11 +7,11 @@
 get_secondary_bsi_rates(x, group_cols = NULL, use_cache = TRUE)
 }
 \arguments{
-\item{x}{A dataset imported by \code{import_dhis2()} with \code{include_event = "full"}
-and the department, patient, and enrolment tiers at \code{"pseudo"} or \code{"full"}:
-the counts read the infectious-agent findings, which carry a finding's
-\code{pathogen_key} and its secondary-BSI marking only under the full event tier;
-the pseudonymized tier leaves both out.}
+\item{x}{A dataset imported by \code{import_dhis2()} with \code{include_event},
+\code{include_department}, \code{include_patient}, and \code{include_enrollment} each not
+\code{"no"}: the counts read the infectious-agent findings, which carry a
+finding's \code{pathogen_key} and its secondary-BSI marking at the pseudonymized
+tier.}
 
 \item{group_cols}{Columns to group the counts by, beside the infection type.
 They are columns of \code{x$events}, which carries the stay's department

@@ -173,21 +173,28 @@ assert_options_for <- function(x, required, fn_name, reasons = list()) {
 # (§13.10.1). The check reads the data, not the options alone:
 #   1. an enrolment table carrying a cancelled row, or a patient, enrolment, or
 #      event table carrying a deleted row;
-#   2. a dataset whose options say the import kept cancelled stays yet whose
-#      enrolments carry no `status` column, or say it kept deleted records yet
-#      whose patients, enrolments, or events carry no `deleted` column, in either
-#      case unable to tell the two apart. A table the import left with no records
-#      is not judged: it has none whose cancellation or deletion could go untold.
-# A dataset that asked for incomplete enrolments but not cancelled stays is not
-# refused. The read fetches every program status whenever an open or a cancelled
-# stay is requested, but the return-side filter drops a cancelled stay whenever
-# `include_cancelled_enrollments` is unset, and the incomplete request gave the
-# enrolments a `status` column all the same, so the dataset holds no cancelled stay
-# and could tell one apart. Likewise a dataset that did not ask for deleted records
-# is not case 2 for a deletion: the Tracker request sends
-# `includeDeleted = tolower(include_deleted)`, an explicit `false` by default,
-# which makes DHIS2 return only live records, so such a dataset carries neither a
-# deleted record nor the `deleted` column that would flag one.
+#   2. a dataset whose options call for the enrolments' `status` column (an
+#      incomplete-enrolment request naming the open stays, or cancelled stays
+#      kept) yet whose enrolments carry no such column, or say it kept deleted
+#      records yet whose patients, enrolments, or events carry no `deleted`
+#      column, in either case unable to tell the two apart. A table the import
+#      left with no records is not judged: it has none whose cancellation or
+#      deletion could go untold.
+# The two requests that call for the `status` column — an incomplete-enrolment
+# request naming the open stays, and `include_cancelled_enrollments` — are the
+# same the schema uses to add it (schema-enrollments.R). A current import that
+# asked for either carries the column, so this branch never falsely refuses it:
+# with `include_cancelled_enrollments` unset the return-side filter has already
+# dropped every cancelled stay and the column lets the check confirm it, and with
+# it set the column tells a cancelled stay from a completed one directly (case 1).
+# A dataset that asked for the open or cancelled stays yet carries no such column
+# is one a build predating that rule serialized, and it is that dataset case 2
+# refuses. A dataset that asked for neither carries no `status` column but
+# can hold no cancelled stay, so it is outside case 2. Likewise a dataset that did
+# not ask for deleted records is not case 2 for a deletion: the Tracker request
+# sends `includeDeleted = tolower(include_deleted)`, an explicit `false` by
+# default, which makes DHIS2 return only live records, so such a dataset carries
+# neither a deleted record nor the `deleted` column that would flag one.
 # NEOIPC-PERMANENT(cancelled-stay-legacy-serialized-dataset): a dataset
 # serialized by a build predating case 2 outlives every deployment, so this
 # branch is never removed; without it that dataset would be calculated as though
@@ -214,7 +221,8 @@ assert_options_for <- function(x, required, fn_name, reasons = list()) {
   cannot_tell_cancelled <-
     !has_cancelled &&
     nrow(x$enrollments) > 0 &&
-    isTRUE(opts$include_cancelled_enrollments) &&
+    ("enrollments" %in% opts$include_incomplete ||
+       isTRUE(opts$include_cancelled_enrollments)) &&
     !"status" %in% names(x$enrollments)
   # The schema carries a `deleted` column only on a table whose entity stands at
   # the full tier with `include_deleted` set; when the options say the import kept
@@ -236,15 +244,29 @@ assert_options_for <- function(x, required, fn_name, reasons = list()) {
     if (has_cancelled || has_deleted)
       c("i" = gettextf("Drop them with %s first.",
                        "`filter_for_calculation()`")))
+  # A kept cancelled stay, a deleted record, and a table that cannot tell a deleted
+  # record apart are cleared by a re-import with the two keeping options unset. An
+  # earlier build's status-less enrolments asked to keep incomplete or cancelled
+  # stays and cannot tell a cancelled one; there the caller already left those two
+  # unset, so naming them points at no option they set, and a re-import under either
+  # clears the shape only because this build's enrolments carry `status`. That shape
+  # therefore gets a hint of its own, naming the import and the column it now brings.
+  reimport <- c(
+    if (cannot_tell_cancelled)
+      c("i" = gettextf(
+        "Re-import via %s: a current import carries a %s column whenever it keeps incomplete or cancelled enrolments, which tells a cancelled stay from a completed one.",
+        "`import_dhis2(dhis2_dataset_options(...))`", "`status`")),
+    if (has_cancelled || has_deleted || cannot_tell_deleted)
+      c("i" = gettextf(
+        "Re-import via %s with %s and %s unset.",
+        "`import_dhis2(dhis2_dataset_options(...))`",
+        "`include_cancelled_enrollments`", "`include_deleted`")))
   rlang::abort(
     c(
       c(gettextf(
         "`%s()` needs an import with no cancelled stays and no deleted records.",
         fn_name), hints),
-      "i" = gettextf(
-        "Re-import via %s with %s and %s unset.",
-        "`import_dhis2(dhis2_dataset_options(...))`",
-        "`include_cancelled_enrollments`", "`include_deleted`")),
+      reimport),
     class = "neoipcr_unmet_import_options", call = call)
 }
 

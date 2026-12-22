@@ -156,23 +156,22 @@ section above it for the next changes.
   dataset — the overall row, its three infection-type depths, and every procedure
   group in fixed order, an empty group at 0 procedures and no rate; a group that
   held a procedure before the exclusions carries the strata it held and the
-  procedures in no stratum beneath it. The
-  procedure on the date a surveillance end records the patient's death, and the
-  one to which an SSI present at surgery is attributed, leave the rate with
-  their SSI; the calculation refuses a dataset that still carries a stay a cancellation ended, and a
-  surgery form not yet completed stands in no cell, as the attribution reads
-  only the completed forms. The SSIs present
-  at surgery that leave the rate with their procedure stand in
-  `n_present_at_surgery`, the pair a death-date procedure takes included
-  whatever its codes; an SSI not present at surgery that leaves with its
-  procedure, and a procedure that leaves with no SSI, stand in no column. The
-  interval rests on the design effect of the row's SSIs clustering in the patients
-  with a positive denominator of the row, falling back to a design effect of 1.
-  The table reads a full event-tier import whose patient and department tiers are
-  not `"no"`; the full enrolment tier, which supplies the stay `status` that drops
-  a cancelled stay from the denominator, is required only where the import's
-  `include_incomplete` names `"enrollments"`, so an import pseudonymized at the
-  enrolment tier and set to drop incomplete enrolments computes the rate.
+  procedures in no stratum beneath it. The procedure on the date a surveillance
+  end records the patient's death, and the one to which an SSI present at surgery
+  is attributed, leave the rate with their SSI; the calculation refuses a dataset
+  that still carries a stay a cancellation ended, and a surgery form not yet
+  completed stands in no cell, as the attribution reads only the completed forms.
+  The SSIs present at surgery that leave the rate with their procedure stand in
+  `n_present_at_surgery`, the pair a death-date procedure takes included whatever
+  its codes; an SSI not present at surgery that leaves with its procedure, and a
+  procedure that leaves with no SSI, stand in no column. The interval rests on
+  the design effect of the row's SSIs clustering in the patients with a positive
+  denominator of the row, falling back to a design effect of 1. The table reads
+  an import whose patient, enrolment, event, and department tiers are each not
+  `"no"`: the events table's own columns, the stay's department, the stay
+  `status` that drops a cancelled stay from the denominator, and the patient key
+  the rows cluster on all reach its cells at the pseudonymized tier as at the
+  full one.
 * `get_ref_ssi_rate_table()` adds the reference edition of that table: the same
   rows and measures of the whole network, every row intervalled as a pooled
   figure on the CR2 design effect of its counts' clustering in the departments
@@ -206,12 +205,11 @@ section above it for the next changes.
   item 4); without a `ref` it keeps each row's own effect or 1. A reference
   dataset whose import bounds birth weight or gestational age is refused, naming
   the bound, as §13.1.4 item 4 needs the design effect the reference stores for a
-  row over its whole range. A department dataset imported below the enrolment
-  tier its table
-  reads is refused too, naming `calculate_department_data` rather than the inner
-  `get_ssi_rate_table()`: below `include_enrollment = "full"` once
-  `include_incomplete` names `"enrollments"`, since only the full tier's `status`
-  column drops a cancelled stay from the denominator. `get_benchmark_data()`
+   row over its whole range. A department dataset that keeps a cancelled stay or a
+   deleted record is refused too, naming `calculate_department_data` rather than the
+   inner `get_ssi_rate_table()`; the table reads the pseudonymized enrolment tier as
+   the full one, and the `status` column that drops a cancelled stay from the
+   denominator reaches it there. `get_benchmark_data()`
   carries a single non-reference dataset's table, joined to the reference's on the
   row's public triple when a reference is present, and leaves the table out of a
   comparison across more than one non-reference dataset, where no minimum cell

@@ -52,7 +52,9 @@ tiers is refused with an error of class \code{neoipcr_unmet_import_options}.
 Every run, on any tier, likewise aborts with that class when the patient
 table lacks \code{birth_weight} or \code{total_gestation_days}, which the department
 calculation reads for every dataset it builds; the patient table decides,
-not the options.
+not the options. A caller at the pseudonymized tier therefore selects
+\code{birth_weight} and \code{gestational_age} in \code{patient_columns} (see
+\code{\link[=dhis2_dataset_options]{dhis2_dataset_options()}}), since only a selected attribute arrives there.
 
 The department's \code{ssi_rate_table} adds no further demand on the enrolment tier
 beyond the four above: as the single-dataset table does, it reads the stay's
@@ -61,9 +63,10 @@ both arrive at the pseudonymized tier (§13.10.1). As every calculation does,
 this one refuses an import whose dataset still holds a kept cancelled stay or a
 deleted record with the same class, naming \code{calculate_department_data} and the
 \code{filter_for_calculation()} that drops them; the pseudonymized tier is not
-refused for its own sake. The residual holds at every tier: a cancelled stay
-whose payload omits its status reports none, and the import reads a missing
-status as completed and keeps it.
+refused for its own sake. The shape an earlier build left is closed the same
+way: a dataset that stored no enrolment \code{status} under options that kept
+incomplete enrolments is refused on that option shape, since its cancelled stay
+carries no status for the check to read.
 
 Where the findings hold codes the NeoIPC infectious-agent list lacks, a
 warning of class \code{neoipcr_unknown_infectious_agent_code} is raised once,

@@ -158,11 +158,17 @@
 #'  unit's and its stay's). The infectious-agent findings keep the infectious
 #'  agent (`pathogen_key`) and whether a finding is a secondary BSI's; the
 #'  output protects those through the minimum-cell and withholding rules.
-#'  "pseudo" never carries the DHIS2 event id, user fields, timestamps,
-#'  `followup`, `deleted`, or the free-text infectious-agent names, which stay
-#'  gated on "full". `surgeryData` keeps its free-text `procedure_description`
-#'  under "pseudo", though no calculation reads it and the validation rules and
-#'  the SSI attribution that quote it take "full". `isTest` is the one exception:
+#'  What the tier withholds falls table by table. On the events table it drops
+#'  the DHIS2 event id, its user and timestamp fields, `followup`, and
+#'  `deleted`, and the free-text infectious-agent names, all of which stay
+#'  gated on "full". On the per-event-type data tables the audit columns of
+#'  each data value (`<field>_storedBy`, `<field>_createdBy`,
+#'  `<field>_updatedBy`, `<field>_createdAt`, and `<field>_updatedAt`) are not
+#'  withheld by the tier but follow `include_user` and `include_timestamps`, as
+#'  at full; `substanceDays` is the exception, gating its audit companions on
+#'  `"full"`. `surgeryData` keeps its free-text `procedure_description` and
+#'  `infection_signs` under "pseudo", though no calculation reads them and the
+#'  validation rules and the SSI attribution that quote them take "full". `isTest` is the one exception:
 #'  where `include_test_data`
 #'  opts in, the pseudo event tier carries it, since the import needs that flag
 #'  to mark a test unit. [calculate_department_data()] and

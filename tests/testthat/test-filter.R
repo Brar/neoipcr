@@ -919,15 +919,16 @@ test_that("filter_for_calculation returns a clean dataset as it came, gate and a
 })
 
 test_that("filter_for_calculation leaves a status-less enrolment table status-less, so the gate still refuses it", {
-  # A dataset an earlier build stored keeps its options' ask for cancelled
-  # enrolments but ships no `status` column, so it cannot tell a cancelled stay
-  # from a completed one. The function must not add a `status` the import never
-  # carried — that would clear the gate's cannot-tell branch and let the dataset
-  # through as though it held no cancelled stay. It stays refused, at a
-  # re-import, as the NEOIPC-PERMANENT note requires.
+  # A dataset an earlier build stored asked for the open stays and carried no
+  # `status` column, so it cannot tell a cancelled stay from a completed one. The
+  # function must not add a `status` the import never carried — that would clear
+  # the gate's cannot-tell branch and let the dataset through as though it held no
+  # cancelled stay. It stays refused, at a re-import, as the NEOIPC-PERMANENT note
+  # requires.
   ds <- make_populated_test_ds(
     n_patients = 2L, n_enrollments = 2L, n_adm_events = 2L, n_end_events = 2L)
-  ds$metadata$dataset_options$include_cancelled_enrollments <- TRUE
+  ds$metadata$dataset_options$include_incomplete <- "enrollments"
+  ds$metadata$dataset_options$include_cancelled_enrollments <- NULL
   ds$enrollments$status <- NULL
 
   res <- neoipcr:::filter_for_calculation(ds)
@@ -936,7 +937,9 @@ test_that("filter_for_calculation leaves a status-less enrolment table status-le
   cnd <- expect_error(
     neoipcr:::.assert_fit_for_calculation(res, "get_ssi_rate_table"),
     class = "neoipcr_unmet_import_options")
-  expect_match(conditionMessage(cnd), "include_cancelled_enrollments", fixed = TRUE)
+  expect_match(conditionMessage(cnd), "import_dhis2", fixed = TRUE)
+  expect_match(conditionMessage(cnd),
+               "tells a cancelled stay from a completed one", fixed = TRUE)
 })
 
 test_that(".drop_deleted_records prunes a deleted event's SSI attribution row, keeping the live one", {

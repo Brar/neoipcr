@@ -14,9 +14,11 @@ enrolment status the cancelled-stay exclusion reads, and the patient key
 the rows cluster on are what its cells read, and each arrives at the
 pseudonymized tier. An import set to keep incomplete enrolments reports
 each stay's status at the pseudonymized tier and drops a cancelled stay on
-return unless it asked to keep cancelled enrolments; a cancelled stay whose
-payload omits the status reads completed and stays in, since a missing
-status reads completed.}
+return unless it asked to keep cancelled enrolments. A dataset that still
+keeps a cancelled stay, or a deleted record, is refused, and the refusal
+names \code{filter_for_calculation()} as the way to drop them first; so is one an
+earlier build stored at this tier without the enrolment status under options
+that kept incomplete enrolments, whose cancellation the check cannot read.}
 
 \item{use_cache}{Whether the builder may read the figures cached on \code{x}.
 Either way it caches the figures it computes on \code{x}, unlike

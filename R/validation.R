@@ -959,9 +959,9 @@ validation_summary <- function(findings)
 #' fetches for its pass whatever `patient_columns` selects and drops again
 #' unless selected (see [dhis2_dataset_options()]); a dataset validated
 #' without them skips the rule. `siblings` is the number as stored; in the
-#' import's `validationResults` it is `NA` where the returned patients do not
-#' carry `siblings`, under the pseudonymized patient tier or with the
-#' attribute left out of `patient_columns`.
+#' import's `validationResults` it is `NA` wherever the attribute is left out of
+#' `patient_columns` and so the returned patients do not carry it: the
+#' selection decides, not the tier.
 #'
 #' Rule 57 flags a patient whose record holds neither a birth weight nor a
 #' gestational age in either of its forms, the total gestation days or the
@@ -988,9 +988,9 @@ validation_summary <- function(findings)
 #' or after, as in `25+4`. The form refuses any other text, so one reaches
 #' the dataset around the form. An empty text is no text and not its
 #' concern. `gest_age` is the text as stored; in the import's
-#' `validationResults` it is `NA` where the returned patients do not carry
-#' the gestational age, under the pseudonymized patient tier or with
-#' `"gestational_age"` left out of `patient_columns`. It is not an
+#' `validationResults` it is `NA` wherever `"gestational_age"` is left out of
+#' `patient_columns` and so the returned patients do not carry it: the
+#' selection decides, not the tier. It is not an
 #' eligibility rule, and it reads `gest_age` as rule 57 does.
 #'
 #' Rule 73 flags a patient with no recorded birth weight beside a recorded

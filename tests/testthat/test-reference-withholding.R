@@ -1265,7 +1265,8 @@ test_that("the kept class values hold only the attributes the returned patients 
   # in its `patient_columns`, so the returned patients carry the class
   # attributes. The kept slot holds exactly those attributes beside the
   # patient key — a set drawn from the returned patients, never a third
-  # source. The pass still runs; only the exception list needs the full tier.
+  # source. The pass still runs; the pseudonymized tier carries what the slot
+  # reads, and the exception list no longer needs the full tier.
   pseudo <- edition_recount_import(include_patient = "pseudo",
                                    patient_columns = c("birth_weight", "gestational_age"),
                                    include_invalid_patients = FALSE)

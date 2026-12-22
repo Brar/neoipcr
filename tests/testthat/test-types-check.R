@@ -164,10 +164,17 @@ test_that("get_secondary_bsi_rates refuses a dataset that is not a raw import", 
   expect_error(get_secondary_bsi_rates(rep_ds), "must be a neoipcr_ds object")
 })
 
-test_that("get_secondary_bsi_rates refuses a pseudonymized event tier", {
+test_that("get_secondary_bsi_rates computes at the pseudonymized event tier", {
   ds <- make_infection_calc_test_ds(
     forms = tibble::tibble(event_type_key = "nec", sec_bsi = "1"))
   ds$metadata$dataset_options$include_event <- "pseudo"
+  expect_no_error(get_secondary_bsi_rates(ds, use_cache = FALSE))
+})
+
+test_that("get_secondary_bsi_rates refuses an import at the no event tier", {
+  ds <- make_infection_calc_test_ds(
+    forms = tibble::tibble(event_type_key = "nec", sec_bsi = "1"))
+  ds$metadata$dataset_options$include_event <- "no"
   expect_error(
     get_secondary_bsi_rates(ds, use_cache = FALSE),
     class = "neoipcr_unmet_import_options")

@@ -417,7 +417,7 @@ quartile_cols <- c(
   share_quartile_cols)
 
 check_ds_and_try_get_table <- function(
-    x, table_name, use_cache, include_quartiles) {
+    x, table_name, use_cache, include_quartiles, fn_name = NULL) {
   # Only the reference dataset contains quartiles, so we have to be strict here
   if (include_quartiles) {
     check_neoipcr_ds_or_ref_ds(x)
@@ -430,13 +430,21 @@ check_ds_and_try_get_table <- function(
   # the calc pipeline. That pipeline needs the link-privacy gates
   # non-"no" — check them here so every get_*_table() caller gets the
   # same uniform precondition without repeating the assertion 11 times.
-  if (is_neoipcr_ds(x) && !is_neoipcr_rep_ds(x))
+  if (is_neoipcr_ds(x) && !is_neoipcr_rep_ds(x)) {
     assert_options_for(x, required = list(
       include_department = c("pseudo", "full"),
       include_patient    = c("pseudo", "full"),
       include_enrollment = c("pseudo", "full"),
       include_event      = c("pseudo", "full")
     ), fn_name = table_name)
+    # The cancelled-stay and deleted-record gate runs here too, before the cache
+    # read below, so a dataset that cannot enter the calculation is refused
+    # rather than served a table cached under a copy of it that could. It runs
+    # only on the raw path, so a stored table on a `neoipcr_rep_ds` keeps being
+    # served: the guard reaches recomputation, not a stored result. `fn_name`
+    # names the builder the caller invoked, which differs from the cache key.
+    .assert_fit_for_calculation(x, fn_name = fn_name %||% table_name)
+  }
 
   # First try, if it's a report dataset because in that case it already contains
   # the table and we can just return it (potentially after removing the quartile
@@ -552,11 +560,11 @@ get_usage_density_rate_table <- function(
     x, use_cache = TRUE, include_quartiles = TRUE){
   cache_key <- "usage_density_rate_table"
   if(!is.null(r <- x |> check_ds_and_try_get_table(
-    cache_key, use_cache, include_quartiles)))
+    cache_key, use_cache, include_quartiles,
+    fn_name = "get_usage_density_rate_table")))
     return(r)
 
   .assert_reference_import_columns(x, fn_name = "get_usage_density_rate_table")
-  .assert_fit_for_calculation(x, fn_name = "get_usage_density_rate_table")
   risk_time <- get_risk_time(x, use_cache = use_cache)
   r <- risk_time |>
     dplyr::select(!"patient_days" & tidyselect::ends_with("_days")) |>
@@ -713,9 +721,9 @@ get_patients_exposed_table <- function(
     x, use_cache = TRUE, include_quartiles = TRUE) {
   cache_key <- "patients_exposed_table"
   if(!is.null(r <- x |> check_ds_and_try_get_table(
-    cache_key, use_cache, include_quartiles)))
+    cache_key, use_cache, include_quartiles,
+    fn_name = "get_patients_exposed_table")))
     return(r)
-  .assert_fit_for_calculation(x, fn_name = "get_patients_exposed_table")
 
   patient_days <- get_patient_exposure_days(x, use_cache = use_cache)
   n_patients <- get_risk_population(x, use_cache = use_cache)$n_patients
@@ -1331,12 +1339,12 @@ get_antibiotic_utilization_table <- function(
     x, use_cache = TRUE, include_quartiles = TRUE) {
   cache_key <- "antibiotic_utilization_table"
   if (!is.null(r <- x |> check_ds_and_try_get_table(
-    cache_key, use_cache, include_quartiles)))
+    cache_key, use_cache, include_quartiles,
+    fn_name = "get_antibiotic_utilization_table")))
     return(r)
 
   .assert_reference_import_columns(x,
                                    fn_name = "get_antibiotic_utilization_table")
-  .assert_fit_for_calculation(x, fn_name = "get_antibiotic_utilization_table")
   patient_days <- get_risk_time(x, use_cache = use_cache)$patient_days
 
   # The AWaRe category a row carries: the metadata's option group code, and
@@ -1820,10 +1828,10 @@ get_surgery_rate_table <- function(x, use_cache = TRUE) {
   if(use_cache && !is.null(r <- get_cached(x, cache_key)))
     return(r)
 
-  # Behind the cache lookup, as the refusal in
-  # check_ds_and_try_get_table() is: the refusal guards
-  # recomputation, not a stored result, so a table already computed
-  # for the dataset is served even when its events lack the pair.
+  # Behind the cache lookup above: the hierarchy-pair check guards
+  # recomputation, not a stored result, so a surgery rate table
+  # already cached for the dataset is served even when its events
+  # lack the pair.
   assert_hierarchy_pair(x, fn_name = "get_surgery_rate_table")
 
   .surgery_rate_measures(x, reference = FALSE, use_cache = use_cache) |>
@@ -1982,15 +1990,17 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
 # exclusion reads the enrolment `status`, and the pseudonymized tier carries it
 # as the full one does whenever the import keeps incomplete or cancelled
 # enrolments, since `schema-enrollments.R` gates `status` on
-# `include_enrollment != "no"`; an import that kept incomplete enrolments thus
+# `include_enrollment != "no"` together with one of those kept; an import that
+# kept incomplete enrolments thus
 # reports each stay's status and drops a cancelled stay on return unless it
-# asked to keep cancelled enrolments. A cancelled stay whose payload omits the
-# status reports none, and the import reads a missing status as completed and
-# keeps it (`import-dhis2.R`), so its procedures enter the denominator at any
-# tier. `.assert_fit_for_calculation()` refuses a dataset that holds such a kept
-# cancelled stay or a deleted record, naming `filter_for_calculation()` to drop
-# them first; refuse an import below any tier here, naming it, rather than fail
-# in the cells on a missing column.
+# asked to keep cancelled enrolments. `.assert_fit_for_calculation()` refuses a
+# dataset that still keeps a cancelled stay or a deleted record, naming
+# `filter_for_calculation()` to drop them first. A dataset an earlier build
+# stored at this tier without the enrolment `status`, under options that kept
+# incomplete enrolments, holds a cancelled stay whose status the check cannot
+# read (a missing status reads completed, `import-dhis2.R`), so it is refused on
+# that option shape alone; refuse an import below any tier here, naming it,
+# rather than fail in the cells on a missing column.
 .ssi_rate_option_check <- function(x, fn_name) {
   assert_options_for(x, required = list(
     include_patient    = c("pseudo", "full"),
@@ -2048,9 +2058,11 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
 #'  the rows cluster on are what its cells read, and each arrives at the
 #'  pseudonymized tier. An import set to keep incomplete enrolments reports
 #'  each stay's status at the pseudonymized tier and drops a cancelled stay on
-#'  return unless it asked to keep cancelled enrolments; a cancelled stay whose
-#'  payload omits the status reads completed and stays in, since a missing
-#'  status reads completed.
+#'  return unless it asked to keep cancelled enrolments. A dataset that still
+#'  keeps a cancelled stay, or a deleted record, is refused, and the refusal
+#'  names `filter_for_calculation()` as the way to drop them first; so is one an
+#'  earlier build stored at this tier without the enrolment status under options
+#'  that kept incomplete enrolments, whose cancellation the check cannot read.
 #' @param use_cache Whether the builder may read the figures cached on `x`.
 #'   Either way it caches the figures it computes on `x`, unlike
 #'   [calculate_department_data()] and [calculate_reference_data()], which
@@ -2186,10 +2198,13 @@ get_ssi_rate_table <- function(x, use_cache = TRUE) {
 #'  reads, and the patient key the rows cluster on are what its cells read, and
 #'  each arrives at the pseudonymized tier. An import set to keep incomplete
 #'  enrolments reports each stay's status at the pseudonymized tier and drops a
-#'  cancelled stay on return unless it asked to keep cancelled enrolments; a
-#'  cancelled stay whose payload omits the status reads completed and stays in,
-#'  since a missing status reads completed. A classed `neoipcr_ref_ds` needs no
-#'  tiers: it is answered from its stored slot.
+#'  cancelled stay on return unless it asked to keep cancelled enrolments. As
+#'  for the dataset edition, a `neoipcr_ds` that still keeps a cancelled stay, or
+#'  a deleted record, is refused, the refusal naming `filter_for_calculation()`
+#'  as the way to drop them first; so is one an earlier build stored at this tier
+#'  without the enrolment status under options that kept incomplete enrolments.
+#'  A classed `neoipcr_ref_ds` needs no tiers: it is answered from its stored
+#'  slot.
 #' @param use_cache Whether the builder may read the figures cached on `ref`.
 #'   Either way it caches the figures it computes on `ref`, unlike
 #'   [calculate_department_data()] and [calculate_reference_data()], which
@@ -2362,12 +2377,12 @@ get_incidence_density_rate_table <- function(
     x, use_cache = TRUE, include_quartiles = TRUE) {
   cache_key <- "incidence_density_rate_table"
   if(!is.null(r <- x |> check_ds_and_try_get_table(
-    cache_key, use_cache, include_quartiles)))
+    cache_key, use_cache, include_quartiles,
+    fn_name = "get_incidence_density_rate_table")))
     return(r)
 
   .assert_reference_import_columns(
     x, fn_name = "get_incidence_density_rate_table")
-  .assert_fit_for_calculation(x, fn_name = "get_incidence_density_rate_table")
   # The pooled rates and the departments' quartiles over patient-days: every
   # department with the minimum of them enters every type's quartiles, at 0
   # where it holds none of the type's infections. The rows are every type and
@@ -2452,12 +2467,12 @@ get_dev_ass_incidence_density_rate_table <- function(
     x, use_cache = TRUE, include_quartiles = TRUE) {
   cache_key <- "dev_ass_incidence_density_rate_table"
   if(!is.null(r <- x |> check_ds_and_try_get_table(
-    cache_key, use_cache, include_quartiles)))
+    cache_key, use_cache, include_quartiles,
+    fn_name = "get_dev_ass_incidence_density_rate_table")))
     return(r)
 
   .assert_reference_import_columns(
     x, fn_name = "get_dev_ass_incidence_density_rate_table")
-  .assert_fit_for_calculation(x, fn_name = "get_dev_ass_incidence_density_rate_table")
   rates <- x |>
     get_dev_ass_incidence_density_rates(use_cache = use_cache)
   r <- rates |>
@@ -2708,9 +2723,9 @@ get_infectious_agent_detection_rate_per_inf_type_table <- function(
     x, use_cache = TRUE, include_quartiles = TRUE) {
   cache_key <- "infectious_agent_detection_rate_per_inf_type_table"
   if(!is.null(r <- x |> check_ds_and_try_get_table(
-    cache_key, use_cache, include_quartiles)))
+    cache_key, use_cache, include_quartiles,
+    fn_name = "get_infectious_agent_detection_rate_per_inf_type_table")))
     return(r)
-  .assert_fit_for_calculation(x, fn_name = "get_infectious_agent_detection_rate_per_inf_type_table")
 
   types <- testing_infection_types
   counts <- get_infectious_agent_detection_rates_per_inf_type(
@@ -2842,9 +2857,9 @@ get_infectious_agent_detection_rate_per_agent_table <- function(
   rows <- rlang::arg_match(rows)
   cache_key <- infectious_agent_detection_table_names[[rows]]
   if(!is.null(r <- x |> check_ds_and_try_get_table(
-    cache_key, use_cache, include_quartiles)))
+    cache_key, use_cache, include_quartiles,
+    fn_name = "get_infectious_agent_detection_rate_per_agent_table")))
     return(r)
-  .assert_fit_for_calculation(x, fn_name = "get_infectious_agent_detection_rate_per_agent_table")
 
   d <- get_infectious_agent_detection_rates(x, rows = rows, use_cache = use_cache)
 
@@ -2996,11 +3011,11 @@ get_abr_infection_rate_table <- function(
   rows <- rlang::arg_match(rows)
   cache_key <- abr_infection_rate_table_names[[rows]]
   if(!is.null(r <- x |> check_ds_and_try_get_table(
-    cache_key, use_cache, include_quartiles)))
+    cache_key, use_cache, include_quartiles,
+    fn_name = "get_abr_infection_rate_table")))
     return(r)
 
   .assert_reference_import_columns(x, fn_name = "get_abr_infection_rate_table")
-  .assert_fit_for_calculation(x, fn_name = "get_abr_infection_rate_table")
   d <- get_infectious_agent_resistance_rates(
     x, rows = rows, use_cache = use_cache)
   # The stay leg, renamed to the plain name the resistance counts carry.
@@ -3200,9 +3215,9 @@ get_infectious_agent_resistance_rate_table <- function(
   rows <- rlang::arg_match(rows)
   cache_key <- infectious_agent_resistance_rate_table_names[[rows]]
   if(!is.null(r <- x |> check_ds_and_try_get_table(
-    cache_key, use_cache, include_quartiles)))
+    cache_key, use_cache, include_quartiles,
+    fn_name = "get_infectious_agent_resistance_rate_table")))
     return(r)
-  .assert_fit_for_calculation(x, fn_name = "get_infectious_agent_resistance_rate_table")
 
   d <- get_infectious_agent_resistance_rates(
     x, rows = rows, use_cache = use_cache)
@@ -3317,9 +3332,9 @@ get_resistance_test_rate_table <- function(
     x, use_cache = TRUE, include_quartiles = TRUE) {
   cache_key <- "resistance_test_rate_table"
   if(!is.null(r <- x |> check_ds_and_try_get_table(
-    cache_key, use_cache, include_quartiles)))
+    cache_key, use_cache, include_quartiles,
+    fn_name = "get_resistance_test_rate_table")))
     return(r)
-  .assert_fit_for_calculation(x, fn_name = "get_resistance_test_rate_table")
 
   r <- .infectious_agent_rate_columns(
     get_resistance_test_counts(x, use_cache = use_cache),
@@ -3382,9 +3397,9 @@ get_secondary_bsi_rate_table <- function(
     x, use_cache = TRUE, include_quartiles = TRUE) {
   cache_key <- "secondary_bsi_rate_table"
   if(!is.null(r <- x |> check_ds_and_try_get_table(
-    cache_key, use_cache, include_quartiles)))
+    cache_key, use_cache, include_quartiles,
+    fn_name = "get_secondary_bsi_rate_table")))
     return(r)
-  .assert_fit_for_calculation(x, fn_name = "get_secondary_bsi_rate_table")
 
   # Calculate pooled rates
   rates <- x |>

@@ -198,11 +198,16 @@ the patient, and the organisation-unit hierarchy keys (both the recording
 unit's and its stay's). The infectious-agent findings keep the infectious
 agent (\code{pathogen_key}) and whether a finding is a secondary BSI's; the
 output protects those through the minimum-cell and withholding rules.
-"pseudo" never carries the DHIS2 event id, user fields, timestamps,
-\code{followup}, \code{deleted}, or the free-text infectious-agent names, which stay
-gated on "full". \code{surgeryData} keeps its free-text \code{procedure_description}
-under "pseudo", though no calculation reads it and the validation rules and
-the SSI attribution that quote it take "full". \code{isTest} is the one exception:
+What the tier withholds falls table by table. On the events table it drops
+the DHIS2 event id, its user and timestamp fields, \code{followup}, and
+\code{deleted}, and the free-text infectious-agent names, all of which stay
+gated on "full". On the per-event-type data tables the audit columns of
+each data value (\verb{<field>_storedBy}, \verb{<field>_createdBy},
+\verb{<field>_updatedBy}, \verb{<field>_createdAt}, and \verb{<field>_updatedAt}) are not
+withheld by the tier but follow \code{include_user} and \code{include_timestamps}, as
+at full. \code{surgeryData} keeps its free-text \code{procedure_description} and
+\code{infection_signs} under "pseudo", though no calculation reads them and the
+validation rules and the SSI attribution that quote them take "full". \code{isTest} is the one exception:
 where \code{include_test_data}
 opts in, the pseudo event tier carries it, since the import needs that flag
 to mark a test unit. \code{\link[=calculate_department_data]{calculate_department_data()}} and
