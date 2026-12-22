@@ -1998,6 +1998,106 @@ make_ssi_cascade_bsi_swap_calc_ds <- function() {
   make_infection_calc_test_ds(forms, findings, patient_days = c(100L, 120L))
 }
 
+# The cascade's base edition with a third department: a superficial SSI of
+# department 3 that grew no infectious agent, tested without a positive culture.
+# Departments 1 and 2 and their findings are the base fixture's. Department 3
+# contributes no microbiologically confirmed infection, so the entries of the
+# contributors' frame that count every confirmed infection of the edition —
+# the whole-table entries and the Total entries — stand at two departments
+# here and at three in the edition beside it.
+make_ssi_cascade_contrib_calc_ds <- function() {
+  forms <- tibble::tibble(
+    event_type_key = c("bsi", "bsi", "bsi", "bsi", "nec", "nec",
+                       "hap", "hap", "ssi", "ssi", "ssi"),
+    department_key = c(1L, 2L, 1L, 2L, 1L, 2L, 1L, 2L, 1L, 2L, 3L),
+    sec_bsi = c(NA, NA, NA, NA, "0", "0", "1", "1", "0", "0", "0"),
+    microbiological_test_result = c(NA, NA, NA, NA, NA, NA, "1", "1", NA, NA, NA),
+    infection_type = c(rep(NA, 8), "1", "2", "1"),
+    organisms_superf = c(rep(NA, 8), "1", "-1", "1"),
+    organisms_deep = c(rep(NA, 8), "-1", "1", "-1"),
+    organisms_organ = NA_character_,
+    no_pos_culture = c(FALSE, FALSE, FALSE, FALSE, NA, NA, NA, NA,
+                       FALSE, FALSE, TRUE))
+  findings <- tibble::tibble(
+    form = 1:11,
+    pathogen_key = c(1807L, 810L, 934L, 934L, 2345L, 1865L,
+                     390L, 390L, 934L, 1807L, NA_integer_),
+    `3gcr` = c("yes", "no", "no", "yes", "not_tested", NA,
+               "no", "yes", "yes", "no", NA),
+    mrsa = c(NA, NA, "yes", NA, NA, NA, NA, NA, "yes", NA, NA))
+  make_infection_calc_test_ds(forms, findings,
+                              patient_days = c(100L, 120L, 90L))
+}
+
+# The contributors edition with the third department's SSI grown: the same
+# superficial SSI of department 3 grows Pseudomonas aeruginosa (1958), an
+# infectious agent of no other detection of the edition. The take of §13.10.4
+# removes that agent's row, and the clade of ancestors above it, since none of
+# them holds a detection of another type; the printed tables therefore read
+# like the edition without the agent. What stood before the take was the
+# department's own contribution: the entries counting every confirmed
+# infection held the third department here and not there, which is the
+# give-back the cascade owes the withheld overall cell.
+make_ssi_cascade_contrib_grown_calc_ds <- function() {
+  forms <- tibble::tibble(
+    event_type_key = c("bsi", "bsi", "bsi", "bsi", "nec", "nec",
+                       "hap", "hap", "ssi", "ssi", "ssi"),
+    department_key = c(1L, 2L, 1L, 2L, 1L, 2L, 1L, 2L, 1L, 2L, 3L),
+    sec_bsi = c(NA, NA, NA, NA, "0", "0", "1", "1", "0", "0", "0"),
+    microbiological_test_result = c(NA, NA, NA, NA, NA, NA, "1", "1", NA, NA, NA),
+    infection_type = c(rep(NA, 8), "1", "2", "1"),
+    organisms_superf = c(rep(NA, 8), "1", "-1", "1"),
+    organisms_deep = c(rep(NA, 8), "-1", "1", "-1"),
+    organisms_organ = NA_character_,
+    no_pos_culture = c(FALSE, FALSE, FALSE, FALSE, NA, NA, NA, NA,
+                       FALSE, FALSE, FALSE))
+  findings <- tibble::tibble(
+    form = 1:11,
+    pathogen_key = c(1807L, 810L, 934L, 934L, 2345L, 1865L,
+                     390L, 390L, 934L, 1807L, 1958L),
+    `3gcr` = c("yes", "no", "no", "yes", "not_tested", NA,
+               "no", "yes", "yes", "no", "no"),
+    mrsa = c(NA, NA, "yes", NA, NA, NA, NA, NA, "yes", NA, NA))
+  make_infection_calc_test_ds(forms, findings,
+                              patient_days = c(100L, 120L, 90L))
+}
+
+# The SSI cascade fixture with the *Shigella* rows of the full ontology: the
+# second NEC grows the genus code for *Shigella* (86) where the base fixture
+# grows *Enterococcus faecium*, and the first HAP grows *Shigella sonnei*
+# (1450) where the base fixture grows *Klebsiella pneumoniae*; the second HAP
+# still grows *K. pneumoniae*. The NEC answers as a secondary BSI, which is
+# how its infectious agent enters the detection counts. The genus code names a
+# concept the list's tree holds above its species, so the ontology table
+# prints the genus row, its species row for *S. sonnei*, and a residual row
+# counting the detection recorded at the genus itself — labelled "Shigella
+# n.o.s." — among the genus' children. Neither detection rests on an SSI, so
+# the take removes no row of this edition; with the overall cell withheld, the
+# genus row moves to the label place its blanked rate gives it and carries its
+# two rows with it, and the residual row stands last among its siblings.
+make_ssi_cascade_residual_calc_ds <- function() {
+  forms <- tibble::tibble(
+    event_type_key = c("bsi", "bsi", "bsi", "bsi", "nec", "nec",
+                       "hap", "hap", "ssi", "ssi"),
+    department_key = c(1L, 2L, 1L, 2L, 1L, 2L, 1L, 2L, 1L, 2L),
+    sec_bsi = c(NA, NA, NA, NA, "0", "1", "1", "1", "0", "0"),
+    microbiological_test_result = c(NA, NA, NA, NA, NA, NA, "1", "1", NA, NA),
+    infection_type = c(rep(NA, 8), "1", "2"),
+    organisms_superf = c(rep(NA, 8), "1", "-1"),
+    organisms_deep = c(rep(NA, 8), "-1", "1"),
+    organisms_organ = NA_character_,
+    no_pos_culture = c(FALSE, FALSE, FALSE, FALSE, NA, NA, NA, NA, FALSE, FALSE))
+  findings <- tibble::tibble(
+    form = 1:10,
+    secondary_bsi = c(rep(FALSE, 5), TRUE, rep(FALSE, 4)),
+    pathogen_key = c(1807L, 810L, 934L, 934L, 2345L, 86L,
+                     1450L, 390L, 934L, 1807L),
+    `3gcr` = c("yes", "no", "no", "yes", "not_tested", NA,
+               "no", "yes", "yes", "no"),
+    mrsa = c(NA, NA, "yes", NA, NA, NA, NA, NA, "yes", NA))
+  make_infection_calc_test_ds(forms, findings, patient_days = c(100L, 120L))
+}
+
 # A sepsis per form of `findings` (columns `form`, numbered from 1,
 # `pathogen_key`, and any of the resistance categories), of the department
 # `department_key` gives it, by form, with a stay of `patient_days` per

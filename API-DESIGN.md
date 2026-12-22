@@ -1589,7 +1589,15 @@ row's: the entry states the overall row's scope, and §13.10.4 has a suppressed 
 beneath it, which its depths ride; a depth is therefore withheld only together with its overall row, whose own
 mark takes the entry down. A `Total` row of the §13.8.5 density tables
 keeps it standing, since its entry counts every patient-day contributor while that row divides only what its category's
-leave-out lets stand; the §13.8.6 resistance-rate tables print no `Total` row.
+leave-out lets stand; the §13.8.6 resistance-rate tables print no `Total` row. A row removed under §13.10.4 leaves no
+entry standing for it either: the keyed entries partition the rows a table still prints, and the whole-table entry of a
+table the cascade removes whole goes with the table. Whenever the overall SSI cell stands withheld, every entry of
+the two detection-rate tables leaves with it — whole-table, `Total`, and the entries of the standing detection rows —
+beside the whole-table entries of the per-infection-type and secondary-BSI tables, since these state part of the
+edition's microbiologically confirmed infections, that of the withheld SSI among them, and standing they would give
+back the department whose only confirmed infection that SSI is: an entry of a standing detection row leaves with the
+table's withheld denominator, not because its row is withheld, while the keyed entries of the per-infection-type and
+secondary-BSI tables read per row and stand.
 The slot takes no row of `metadata$rate_definitions` (§13.1.7): its counts describe the tables beside it, and
 `get_benchmark_data()` joins them into no table — it carries the reference's frame as it stands, under the dataset's
 name and after the withheld blanking, so a Partner Report can state the reference's contributors beside the compared
@@ -2408,7 +2416,7 @@ and the code does not yet hold.
 | The reference edition, `get_ref_ssi_rate_table()` | Built; its rows, measures, `design_effect`, `pooled_groups`, overall-row quartiles, and the minimum-cell suppression |
 | The carriage through `calculate_reference_data()` and `calculate_department_data()` | Built for both; the reference's table suppressed as calculated with the suppressed cells' coordinates in the withheld index; `calculate_department_data()` applies §13.1.4 item 4's ladder from the whole-range reference it is given and carries the table in `get_benchmark_data()` for a single non-reference dataset, joined to the reference when one is present |
 | The slot registered in `.withheld_key_columns` for the data protection | Registered; the reference SSI rate table's suppressed cells blanked and recorded by their coordinates |
-| The cascade by which a withheld overall cell withholds the edition's other SSI figures (§13.10.4) | Built into `withhold_cells()`: a table-level or overall-row mark of `ssi_rate_table` marks and blanks the figures §13.10.4 names on the stored dataset, takes whole the rows §13.10.4 names in the detection tables where all the other infection types' counts stand at 0, and removes the two resistance-rate tables, the two antibiotic-resistance infection tables, and the completeness table whole on every such mark; the reference table's own suppression sets the cascade off, as `calculate_reference_data()` runs the suppressed cells through `withhold_cells()` |
+| The cascade by which a withheld overall cell withholds the edition's other SSI figures (§13.10.4) | Built into `withhold_cells()`: a table-level or overall-row mark of `ssi_rate_table` marks and blanks the figures §13.10.4 names on the stored dataset, takes whole the rows §13.10.4 names in the detection tables where all the other infection types' counts stand at 0, and removes the two resistance-rate tables, the two antibiotic-resistance infection tables, and the completeness table whole on every such mark, marking every contributors entry of the two detection tables and the whole-table entries of the per-infection-type and secondary-BSI tables with the overall cell (§13.1.6); the reference table's own suppression sets the cascade off, as `calculate_reference_data()` runs the suppressed cells through `withhold_cells()` |
 | The per-department edition, on the network's design effect and a design effect of 1 without a reference (§13.1.4 item 4) | Built: `calculate_department_data()` carries it, a row keeping its own effect at 8 degrees of freedom or more and widening to at least the reference's whole-range effect below that, to the standing fallback of a row the reference's §13.10.4 control withheld, or to 1 where none of these stands |
 | The per-department fallback on the network's design effect for the row and the department's birth-weight class, 1 of the protocol's 4 (§13.1.4 item 4, §13.11.2) | Not built: the department edition joins the reference's whole-range effect for the row alone, not the effect for the row within the department's birth-weight class, so a widening row takes the whole-range effect where the prose gives it the class's |
 | The reports' print parameter for the groups and strata (§13.10.2) | The reports' to add, not this table's code |

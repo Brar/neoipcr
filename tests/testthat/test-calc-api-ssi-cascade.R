@@ -69,6 +69,58 @@
                            use_cache = FALSE)
 }
 
+.ssi_cascade_residual_ds <- function() {
+  calculate_reference_data(make_ssi_cascade_residual_calc_ds(),
+                           use_cache = FALSE)
+}
+
+# The rows of the tree within `tbl`: not the Total row (no key), and not a
+# summary row of the reporting-groups table — those are keyed by the
+# classification's attributes, the tree rows by the catalogue.
+.agent_tree_rows <- function(tbl) {
+  nid <- as.character(tbl$node_id)
+  values <- neoipcr:::internal_infectious_agent_attribute_values
+  summary <- paste0(values$attribute, "|", values$key)
+  which(!is.na(nid) & !nid %in% summary)
+}
+
+# The tree of `tbl` in the order a marked edition must print it: every row
+# behind its parent, each parent's whole subtree in one piece, and the children
+# of every parent in the sibling comparator's order with no rates standing —
+# by label and node_id, residual rows last.
+.expect_agent_tree_order <- function(tbl, label) {
+  rows <- .agent_tree_rows(tbl)
+  expect_gt(length(rows), 2L,
+            label = paste0(label, ": the tree has rows to order"))
+  nid <- as.character(tbl$node_id[rows])
+  pid <- as.character(tbl$parent_id[rows])
+  group <- as.character(tbl$group[rows])
+  pos <- stats::setNames(seq_along(nid), nid)
+  has_parent <- !is.na(pid) & pid %in% nid
+  expect_true(all(pos[pid[has_parent]] < seq_along(nid)[has_parent]),
+              label = paste0(label, ": every row stands behind its parent"))
+  for (p in unique(pid[has_parent])) {
+    descendants <- character()
+    frontier <- p
+    while (length(frontier)) {
+      kids <- setdiff(nid[!is.na(pid) & pid %in% frontier], descendants)
+      descendants <- c(descendants, kids)
+      frontier <- kids
+    }
+    span <- pos[c(p, descendants)]
+    expect_identical(max(span) - min(span), length(span) - 1L,
+                     label = paste0(label, ": the subtree of `", p,
+                                    "` stands in one piece"))
+    kids_idx <- order(pos[nid[!is.na(pid) & pid == p]])
+    kid_nid <- nid[!is.na(pid) & pid == p][kids_idx]
+    kid_group <- group[!is.na(pid) & pid == p][kids_idx]
+    residual <- endsWith(kid_nid, "~n.o.s.")
+    expect_identical(kid_nid, kid_nid[order(residual, kid_group, kid_nid)],
+                     label = paste0(label, ": the children of `", p,
+                                    "` stand by label, the residual row last"))
+  }
+}
+
 test_that("withholding the SSI overall cell withholds the figures that count SSIs apart", {
   ref <- .ssi_cascade_ds()
   per_inf_type <- ref$infectious_agent_detection_rate_per_inf_type_table
@@ -1514,9 +1566,10 @@ test_that("the minimum cell's withheld overall row takes the SSI figures with it
   # The marks stay within the cascade's own slots: the four SSI-row
   # coordinates come with the marks of the tables that count detections of
   # every infection type, the five whole-table removals go with the overall
-  # cell, and the set of marked tables is exactly the SSI rate table and the
-  # ten slots the cascade reaches — nothing else in the dataset carries a
-  # coordinate.
+  # cell, every contributors entry of the two detection tables is marked with
+  # it, and the set of marked tables is exactly the SSI rate table, the ten
+  # slots the cascade reaches, and the contributors frame — nothing else in
+  # the dataset carries a coordinate.
   expect_identical(sum(idx$table == "n_infections"), 2L)
   expect_identical(sum(idx$table == "secondary_bsi_rate_table"), 1L)
   expect_identical(sum(idx$table ==
@@ -1530,7 +1583,7 @@ test_that("the minimum cell's withheld overall row takes the SSI figures with it
     "infectious_agent_resistance_rate_table",
     "infectious_agent_resistance_rate_ontology_table",
     "abr_infection_rate_table", "abr_infection_rate_ontology_table",
-    "resistance_test_rate_table"))
+    "resistance_test_rate_table", "table_contributors"))
   # The surgery counts carry no SSI: they print entire beside the withheld
   # overall row.
   surgery <- ref$surgery_rate_table
@@ -1694,5 +1747,194 @@ test_that("two editions whose withheld SSIs grew different sibling agents print 
                                     "references: the join reads the reference's ",
                                     "stored order"))
     expect_identical(as.data.frame(ma), as.data.frame(mb))
+  }
+})
+
+test_that("withholding the overall SSI cell withholds every contributors entry", {
+  # Two editions alike but for the third department's superficial SSI, which
+  # grows Pseudomonas aeruginosa in the second alone and grows nothing in the
+  # first. The take removes the grown agent's row and its clade of SSI-only
+  # ancestors, so every printed table reads alike between the withheld
+  # editions, order included. What could still tell the editions apart was the
+  # contributors entries over both detection tables: they count the
+  # departments and patients of the confirmed infections — the withheld SSI's
+  # among them — and the take and the column marks reached none of them by
+  # row. The cascade therefore withholds every entry of the two detection
+  # tables with the overall cell (§13.1.6): an entry of a standing detection
+  # row leaves with the table's withheld denominator, not because its row is
+  # withheld; the whole-table entries of the per-infection-type and
+  # secondary-BSI tables, which count over every infection type, go with them.
+  base_raw <- calculate_reference_data(make_ssi_cascade_contrib_calc_ds(),
+                                       use_cache = FALSE)
+  grown_raw <- calculate_reference_data(make_ssi_cascade_contrib_grown_calc_ds(),
+                                        use_cache = FALSE)
+  a <- withhold_cells(base_raw, "ssi_rate_table", keys = .ssi_overall_key)
+  b <- withhold_cells(grown_raw, "ssi_rate_table", keys = .ssi_overall_key)
+  entry <- function(ds, tbl, row = NA_character_) {
+    tc <- ds$table_contributors
+    hit <- tc$table == tbl & is.na(tc$abr) &
+      (if (is.na(row)) is.na(tc$row) else !is.na(tc$row) & tc$row == row)
+    expect_identical(sum(hit), 1L,
+                     label = paste0("the contributors slot holds one entry of `",
+                                    tbl, "` standing alone"))
+    c(n_departments = tc$n_departments[hit],
+      n_patients = tc$n_patients[hit])
+  }
+  # The unwithheld editions really differ where the claim says: the grown
+  # edition's third department counts among the confirmed infections here.
+  expect_identical(entry(base_raw, "infectious_agent_detection_rate_per_agent_table"),
+                   c(n_departments = 2L, n_patients = 2L),
+                   label = "the edition without the grown SSI counts two departments")
+  expect_identical(entry(grown_raw, "infectious_agent_detection_rate_per_agent_table"),
+                   c(n_departments = 3L, n_patients = 3L),
+                   label = "the grown edition counts the SSI's department")
+  # What the take leaves prints alike between the withheld editions: the only
+  # difference below the entries is one the cascade could leave standing.
+  for (slot in c("infectious_agent_detection_rate_per_agent_table",
+                 "infectious_agent_detection_rate_per_agent_ontology_table",
+                 "infectious_agent_detection_rate_per_inf_type_table",
+                 "secondary_bsi_rate_table"))
+    expect_identical(a[[slot]], b[[slot]],
+                     label = paste0("`", slot,
+                                    "` reads identical between the two ",
+                                    "withheld editions"))
+  # The whole contributors frame: every entry the withheld SSI's department
+  # could tell apart is gone — the entries of the two detection tables blank
+  # with the withheld denominator, the entries of the taken rows removed with
+  # their rows. The frame's row order follows the order the calculation built
+  # it in, which the taken clade still tells apart between the two editions
+  # before the marks; compared entry for entry, the withheld frames are
+  # identical, and every entry of the two detection tables stands blank.
+  norm_frame <- function(tc) {
+    r <- tc[order(tc$table, tc$abr, tc$row, na.last = TRUE), ]
+    rownames(r) <- NULL
+    r
+  }
+  expect_identical(norm_frame(a$table_contributors),
+                   norm_frame(b$table_contributors),
+                   label = paste("the contributors frames read identical,",
+                                 "entry for entry, between the withheld editions"))
+  det_slots <- c("infectious_agent_detection_rate_per_agent_table",
+                 "infectious_agent_detection_rate_per_agent_ontology_table")
+  for (ds in list(a, b)) {
+    tc <- ds$table_contributors
+    det <- tc[!is.na(tc$table) & tc$table %in% det_slots, ]
+    expect_true(nrow(det) > 0L && all(is.na(det$n_departments)) &&
+                  all(is.na(det$n_patients)),
+                label = "no entry of the detection tables keeps a figure here")
+  }
+  expect_error(neoipcr:::check_neoipcr_rep_ds(a), NA)
+  expect_error(neoipcr:::check_neoipcr_rep_ds(b), NA)
+})
+
+test_that("the cascade re-reads the tree whole, parent before child, residual last", {
+  # The edition where a NEC grows the genus-level *Shigella* code and an HAP
+  # grows *Shigella sonnei*: the full-ontology table prints the genus row, the
+  # species row, and the genus' residual row, which counts the detections
+  # recorded at the genus itself. With the overall SSI cell withheld, every
+  # row of the catalogue trees reads its rate blank and re-reads its place by
+  # label. A re-read that sorted the table flat would scatter a moved genus
+  # from its two rows and lose the residual row's place behind its rated
+  # siblings; the order pinned here is the tree's: parents behind, subtrees in
+  # one piece, siblings by label, and the residual row last among its
+  # siblings, as the build's comparator lays it out.
+  ref <- .ssi_cascade_residual_ds()
+  onto <- ref[["infectious_agent_detection_rate_per_agent_ontology_table"]]
+  nid <- as.character(onto$node_id)
+  shig <- "LPSN|genus/shigella"
+  residual <- "LPSN|genus/shigella~n.o.s."
+  expect_identical(sum(nid == shig, na.rm = TRUE), 1L)
+  expect_identical(sum(nid == residual, na.rm = TRUE), 1L,
+                   label = "the genus' residual row prints beside its species")
+  expect_false(is.na(onto$pooled[match(residual, nid)]),
+               label = "the residual row holds a rate before the mark")
+  w <- withhold_cells(ref, "ssi_rate_table", keys = .ssi_overall_key)
+  for (slot in c("infectious_agent_detection_rate_per_agent_table",
+                 "infectious_agent_detection_rate_per_agent_ontology_table"))
+    .expect_agent_tree_order(w[[slot]], slot)
+  onto_w <- w[["infectious_agent_detection_rate_per_agent_ontology_table"]]
+  expect_true(is.na(onto_w$pooled[match(shig, as.character(onto_w$node_id))]),
+              label = "the genus row reads no rate under the withheld overall cell")
+  kids <- onto_w[which(as.character(onto_w$parent_id) == shig), ]
+  expect_identical(as.character(kids$node_id),
+                   c("LPSN|species/shigella-sonnei", residual),
+                   label = "the species row stands first and the residual row last")
+  expect_identical(as.character(kids$group[[2]]), "Shigella n.o.s.")
+  genera <- c("LPSN|genus/escherichia", "LPSN|genus/klebsiella", shig)
+  gpos <- match(genera, as.character(onto_w$node_id))
+  expect_true(all(diff(gpos) > 0L),
+              label = "with every rate blanked, the genera stand by label")
+})
+
+test_that("a withheld pooled rate sinks its row behind its rated siblings", {
+  # The cascade is not the only mark that blanks a rate: a part-mark of the
+  # `pooled` figure does it to one row, and the rows re-read. The withheld row
+  # must not keep the place its rate won, and the comparator must not read the
+  # missing rate as an extreme value that floats the row above the rated ones:
+  # it stands after every sibling that prints a rate. The enterobacteria's two
+  # genera stand rated alike before the mark; the mark then blanks the pooled
+  # rate of the one that stands first and removes it from the comparison, so
+  # what the run pins is the sinking: the row comes behind the sibling left
+  # rated, and its subtree follows it.
+  ref <- .ssi_cascade_ds()
+  slot <- "infectious_agent_detection_rate_per_agent_ontology_table"
+  genera <- c("LPSN|genus/escherichia", "LPSN|genus/klebsiella")
+  raw <- ref[[slot]]
+  raw_ids <- as.character(raw$node_id)
+  expect_false(any(is.na(raw$pooled[match(genera, raw_ids)])),
+               label = "both genus rows hold a rate before the mark")
+  first <- genera[[which.min(match(genera, raw_ids))]]
+  second <- genera[[which.max(match(genera, raw_ids))]]
+  first_group <- as.character(raw$group[match(first, raw_ids)])
+  w <- withhold_cells(ref, slot, part = "pooled",
+                      keys = c(node_id = first, group = first_group))
+  tbl <- w[[slot]]
+  ids <- as.character(tbl$node_id)
+  pos_first <- match(first, ids)
+  pos_second <- match(second, ids)
+  expect_true(is.na(tbl$pooled[pos_first]))
+  expect_false(is.na(tbl$pooled[pos_second]))
+  sib_idx <- which(as.character(tbl$parent_id) ==
+                     as.character(raw$parent_id[match(first, raw_ids)]))
+  expect_gt(length(sib_idx), 1L,
+            label = "the two genera are siblings in the fixture's tree")
+  rated_sibs <- sib_idx[!is.na(tbl$pooled[sib_idx])]
+  expect_true(all(rated_sibs < pos_first),
+              label = "every rated sibling stands before the withheld row")
+  expect_true(pos_second < pos_first,
+              label = "the withheld genus now stands behind the other genus")
+  expect_true(match("LPSN|genus/escherichia", ids) <
+                match("LPSN|species/escherichia-coli", ids),
+              label = "every genus still stands before its species")
+})
+
+test_that("the contributors entries of the taken rows leave with them", {
+  # The take removes SSI-only rows from the two detection tables. The cascade
+  # now withholds every entry of those tables with the overall cell, but the
+  # taken rows' entries leave differently from the standing ones: those come
+  # down blank and stay printed, these leave as rows (§13.1.6) — an entry
+  # printed for a row that no longer prints would count a contribution no
+  # figure rests on, and the index would name an entry no table still holds.
+  # The assertion below pins the absence, which the blanking of the rest does
+  # not give.
+  ref <- .ssi_cascade_ssi_agent_ds()
+  w <- withhold_cells(ref, "ssi_rate_table", keys = .ssi_overall_key)
+  for (slot in c("infectious_agent_detection_rate_per_agent_table",
+                 "infectious_agent_detection_rate_per_agent_ontology_table")) {
+    taken <- setdiff(as.character(ref[[slot]]$node_id),
+                     as.character(w[[slot]]$node_id))
+    expect_gt(length(taken), 0L,
+              label = paste0(slot, ": the take removes rows"))
+    tc_raw <- ref$table_contributors
+    tc_new <- w$table_contributors
+    standing <- tc_raw$row[tc_raw$table == slot & !is.na(tc_raw$row)]
+    expect_true(all(taken %in% standing),
+                label = paste0("the unwithheld contributors hold an entry ",
+                               "keyed by every taken row of `", slot, "`"))
+    gone <- tc_new$row[tc_new$table == slot & tc_new$row %in% taken]
+    expect_identical(length(gone), 0L,
+                     label = paste0("no entry of `", slot,
+                                    "` is keyed by a taken row under the ",
+                                    "withheld overall cell"))
   }
 })

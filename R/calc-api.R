@@ -3758,6 +3758,33 @@ withheld_is_withheld <- function(index, table, part = "",
     list(table = "n_infections", part = "", keys = c(inf_type = "ssi"))
   targets[[length(targets) + 1L]] <-
     list(table = "n_infections", part = "", keys = c(inf_type = "overall"))
+  # Every contributors entry of the two infectious-agent detection tables
+  # leaves with the withheld overall cell: the whole-table and Total entries
+  # count the edition's confirmed infections table-wide, and a keyed entry of
+  # a standing detection row counts the departments and patients contributing
+  # to that row's detections, whose SSI part the cascade hides. Left standing,
+  # any of them gives back a figure the withheld cell takes away — the
+  # difference from an edition without the SSI. An entry of a standing
+  # detection row therefore leaves with the table's withheld denominator, not
+  # because its row is withheld; the keyed entries of the per-infection-type
+  # and secondary-BSI tables read per row and stand, while their whole-table
+  # entries count over every infection type and go below. Each detection
+  # table's mark is keyed by that table's name alone, which covers every entry
+  # of it: the index names no node, so two editions whose withheld SSIs grew
+  # different agents index alike; entries keyed by rows the take removes leave
+  # through the removal's own carry. A department dataset carries no
+  # contributors frame, and the marks of a slot the dataset lacks are absorbed.
+  for (slot in c("infectious_agent_detection_rate_per_agent_table",
+                 "infectious_agent_detection_rate_per_agent_ontology_table"))
+    targets[[length(targets) + 1L]] <-
+      list(table = "table_contributors", part = "", keys = c(table = slot))
+  for (entry in list(c(table =
+                         "infectious_agent_detection_rate_per_inf_type_table",
+                       abr = NA, row = NA),
+                     c(table = "secondary_bsi_rate_table",
+                       abr = NA, row = NA)))
+    targets[[length(targets) + 1L]] <-
+      list(table = "table_contributors", part = "", keys = entry)
   for (slot in c("infectious_agent_detection_rate_per_agent_table",
                  "infectious_agent_detection_rate_per_agent_ontology_table"))
     for (column in c("n_ssi", "total_ssi", "pooled_ssi",

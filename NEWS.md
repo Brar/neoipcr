@@ -428,9 +428,24 @@ section above it for the next changes.
   is refused with class `neoipcr_withheld_order`: the take reads the detection
   tables' counts and the cascade removes the five tables whole, so the overall
   cell is withheld first and the marks on those
-  tables go after it.
-* The import's validation pass gains 2 department warnings: an event recorded under a department other than its
-  stay's (rule 64), and a patient whose record sits in a department none of the patient's stays stands under (65).
+  tables go after it. Where the marks leave no figure standing that could
+  order the rows of the two infectious-agent detection tables, those rows
+  re-read their places from the figures that do stand: a row whose rate no
+  longer prints stands after every row that prints one, and the tree re-enters
+  itself so that a moved parent carries its children with it and a residual
+  row stays last among its siblings. The contributors' frame withholds with
+  the overall cell every entry of the two detection tables — the whole-table
+  and `Total` entries and the entries of the rows the cascade leaves standing,
+  each of which states a part of the edition's microbiologically confirmed
+  infections, so an entry of a standing detection row leaves with the table's
+  withheld denominator, not because its row is withheld — beside the
+  whole-table entries of the per-infection-type and secondary-BSI tables; a
+  row the take removes leaves no contributors entry standing for it, so the
+  frame counts no contribution that no printed figure rests on.
+* The import's validation pass gains 2 department warnings: an event
+  recorded under a department other than its stay's (rule 64), and a patient
+  whose record sits in a department none of the patient's stays stands under
+  (65).
   The counts already answer to the stay's department wherever a record was recorded, so both query the record and
   remove nothing; a rule leaves a record alone where the comparison proves nothing, a recording department left
   empty or a patient whose record sits in one of its stays' departments. An import that validates now needs a
