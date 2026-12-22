@@ -84,7 +84,9 @@ arguments as \code{\link[=calculate_reference_data]{calculate_reference_data()}}
 that one marks its edition's cells. The dataset bears
 \code{metadata$edition_withholding} \code{"unwithheld"}; \code{\link[=write_json]{write_json()}} writes such a
 file, since the audit works from it, while the routes that read a reference for
-published output — the \verb{get_*_table()} accessors, \code{\link[=calculate_department_data]{calculate_department_data()}}
+published output — the \verb{get_*_table()} accessors that take a reference, \code{\link[=calculate_department_data]{calculate_department_data()}}
 reading it as its \code{ref}, and \code{\link[=get_benchmark_data]{get_benchmark_data()}} — refuse it
-(\code{neoipcr_unwithheld_reference}).
+(\code{neoipcr_unwithheld_reference}); the \verb{get_*_table()} accessors that take a
+dataset alone run \code{check_neoipcr_ds()} first and refuse every reference dataset
+with a plain type error, so the mark never reaches their published output.
 }

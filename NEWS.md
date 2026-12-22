@@ -846,10 +846,14 @@ section above it for the next changes.
   `metadata$edition_withholding` stands `"unwithheld"`, and `write_json()` keeps
   writing it, since the audit works from the file. The routes that read a reference
   for published output refuse a dataset so marked with class
-  `neoipcr_unwithheld_reference`: each `get_*_table` accessor,
-  `calculate_department_data()` when it reads the mark as its reference, and
-  `get_benchmark_data()` joining it, since a report or benchmark fed the twin would
-  print the very cells the edition withholds.
+  `neoipcr_unwithheld_reference`: the `get_*_table` accessors that take a
+  reference, `calculate_department_data()` when it reads the twin as its `ref`,
+  and `get_benchmark_data()` joining it, since a report or benchmark fed the twin
+  would print the very cells the edition withholds. The three `get_*_table`
+  accessors that take a dataset alone — `get_surgery_rate_table()`,
+  `get_ssi_rate_table()`, and `get_cumulative_incidence_table()` — refuse every
+  reference dataset with a plain type error, so the twin reaches none of their
+  published output.
 * Where the joint rules of API design §13.11.2 withhold a class or range report's
   overview counts, its surgical totals stand withheld beside them:
   `n_surgical_patients`, `n_surgical_procedures`, and `n_surgical_departments`

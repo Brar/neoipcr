@@ -1385,6 +1385,14 @@ test_that("a twin read back as a report reads its reference is refused at every 
 
   expect_error(get_incidence_density_rate_table(read_back, use_cache = FALSE),
                class = "neoipcr_unwithheld_reference")
+  # include_quartiles = FALSE routes the reference check through
+  # check_neoipcr_ds_or_rep_ds(); the TRUE call above reaches the same refusal
+  # through check_neoipcr_ds_or_ref_ds(), so this FALSE call is what pins the
+  # guard that this validator carries.
+  expect_error(
+    get_incidence_density_rate_table(read_back, use_cache = FALSE,
+                                     include_quartiles = FALSE),
+    class = "neoipcr_unwithheld_reference")
   expect_error(get_usage_density_rate_table(read_back, use_cache = FALSE),
                class = "neoipcr_unwithheld_reference")
   expect_error(get_patients_exposed_table(read_back, use_cache = FALSE),
