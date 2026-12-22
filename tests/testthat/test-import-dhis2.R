@@ -5325,3 +5325,585 @@ test_that("import_dhis2 and a later validate() break one same-instant pair alike
   expect_equal(as.integer(ds2$infectiousAgentFindings$pathogen_key), 42L)
   expect_equal(nrow(validate(ds2, rules = 49L)), 0L)
 })
+
+# ---------------------------------------------------------------------------
+# Unpaged tracked-entity reads against the server's silent cap.
+#
+# An unpaged tracker query answers with at most the system setting
+# `KeyTrackedEntityMaxLimit` (2.40's `KeyTrackedEntityInstanceMaxLimit`,
+# 50,000 by default) and raises nothing for the entities left out: the store
+# limit branch appends `LIMIT <setting>` (read at 2.40.12
+# HibernateTrackedEntityInstanceStore.getFromSubQueryLimitAndOffset, at
+# 2.41.11 HibernateTrackedEntityStore.addLimitAndOffset, at 2.42.7.1
+# getFromSubQueryLimitAndOffset, and at 2.43.3
+# JdbcTrackedEntityStore.addLimitAndOffset). A setting of zero or below
+# disables that branch on all four lines. The total a paged answer carries
+# with `totalPages=true` is not capped — its count query skips the limit
+# clause (2.40.12 `if (!isCountQuery)`, 2.41.11 getTrackedEntityCount over
+# getCountQuery, 2.42.7.1 and 2.43.3 the pager's total supplier) — so a
+# one-item paged probe with the very criteria of the full read tells whether
+# the scope holds more tracked entities than the read returned. The setting
+# is read over `GET /api/systemSettings/{key}` with `Accept: text/plain`:
+# every supported DHIS2 line answers a `*/*` (httr2's default) or JSON
+# request to it with a JSON map and gives the bare number the check reads
+# only to a request naming plain text. A 403 on this setting is not DHIS2's
+# own answer on any supported line (the 2.40/2.41 GET carries no authority
+# gate, and the 2.42/2.43 one answers 403 only for a confidential key read
+# without superuser, which this setting is not), so where something in front
+# of DHIS2 or a future build answers 403 the check takes it as settled and
+# warns instead of failing or silently skipping the check; a check that
+# cannot finish for any other reason — a settings or verification read that
+# fails or an answer it cannot read — refuses the import, since a read that
+# may be truncated is never imported and a retry settles these failures.
+# ---------------------------------------------------------------------------
+
+# A body answering GET /api/systemSettings/{key}: the plain number the
+# setting holds, as the server answers it.
+tracked_entity_limit_setting_fixture <- function(value) as.character(value)
+
+# A body answering the limit probe: a paged one-item answer carrying `total`,
+# in the line's pager shape — 2.40 unwraps the pager fields flat into the
+# response (PagingWrapper's @JsonUnwrapped pager) and 2.41+ nests them under
+# `pager` (the tracker view Page's Pager). A `total` of NULL answers without
+# one, as a server that did not page as asked does.
+tracked_entity_total_fixture <- function(total, version) {
+  if (is.null(total))
+    pager <- list(page = 1L, pageSize = 1L)
+  else
+    pager <- list(page = 1L, pageSize = 1L, total = total, pageCount = total)
+  body <- list(trackedEntities = list(list(trackedEntity = "PAT_1")))
+  if (as.numeric_version(version) >= "2.41") body$pager <- pager
+  else body <- utils::modifyList(body, pager)
+  as.character(jsonlite::toJSON(body, auto_unbox = TRUE, null = "null"))
+}
+
+# A trackedEntities fixture answering the unpaged read with the whole
+# fixture and the limit probe — the one tracked-entity request naming
+# `pageSize` — with `total`.
+serve_tracked_entities_with_total <- function(full_json, total, version) {
+  # force(): the callers rebind fx$trackedEntities to the returned function,
+  # and R would otherwise force this promise when the function runs — after
+  # the rebinding — handing it itself instead of the fixture text.
+  force(full_json)
+  force(total)
+  force(version)
+  function(req) {
+    if ("pageSize" %in% names(httr2::url_parse(req$url)$query))
+      tracked_entity_total_fixture(total, version)
+    else
+      full_json
+  }
+}
+
+# The full-import fixtures with a server setting of `setting`, a scope of
+# `total` tracked entities and the two-patient tracker fixture as the whole
+# read.
+tracked_entity_cap_fixtures <- function(version, setting, total) {
+  fx <- import_test_fixtures(version, me_fixture_for(version))
+  fx$systemSettings <- tracked_entity_limit_setting_fixture(setting)
+  fx$trackedEntities <- serve_tracked_entities_with_total(
+    fx$trackedEntities, total, version)
+  fx
+}
+
+# The tracker tracked-entity requests, split: a probe pages with
+# `pageSize`, the full read does not.
+tracked_entity_probe_urls <- function(urls)
+  Filter(function(u)
+    grepl("/tracker/trackedEntities", u, fixed = TRUE) &&
+      "pageSize" %in% names(httr2::url_parse(u)$query), urls)
+
+tracked_entity_read_urls <- function(urls)
+  Filter(function(u)
+    grepl("/tracker/trackedEntities", u, fixed = TRUE) &&
+      !"pageSize" %in% names(httr2::url_parse(u)$query), urls)
+
+# The query a request carries apart from the paging parameters, so a probe
+# can be compared to the full read it verifies.
+tracked_entity_criteria_of <- function(url) {
+  q <- httr2::url_parse(url)$query
+  q[!names(q) %in%
+      c("paging", "skipPaging", "page", "pageSize", "totalPages")]
+}
+
+tracked_entity_setting_url <- function(urls) {
+  hit <- Filter(function(u) grepl("/systemSettings/", u, fixed = TRUE), urls)
+  if (length(hit) == 0L) NA_character_ else hit[[1]]
+}
+
+test_that("import_dhis2 refuses a tracked-entity read truncated at the server limit", {
+  # The mocked setting is 2, not the default 50,000: only reading the
+  # server's setting fires the refusal on a two-patient read.
+  m <- new_dhis2_mock(tracked_entity_cap_fixtures("2.41.9.0", setting = 2L, total = 3L))
+  httr2::local_mocked_responses(m$mock)
+
+  err <- expect_error(
+    import_dhis2(test_conn(), import_test_opts()),
+    class = "neoipcr_tracked_entity_limit_reached")
+  # The refusal names the server's limit and the true count, so the reader
+  # knows what to raise and how far the read falls short. Pinned as text: a
+  # digit-only match would pass on a message that swapped the two.
+  expect_match(conditionMessage(err), "limit of 2 rows")
+  expect_match(conditionMessage(err), "counts 3 in the import's scope")
+  # The >= 2.41 key, not 2.40's, on a 2.41 server.
+  expect_match(tracked_entity_setting_url(m$urls()), "/KeyTrackedEntityMaxLimit$")
+  probe <- tracked_entity_probe_urls(m$urls())
+  expect_length(probe, 1L)
+  q <- httr2::url_parse(probe[[1]])$query
+  expect_equal(q$paging, "true")
+  expect_equal(q$pageSize, "1")
+  expect_equal(q$totalPages, "true")
+  # The probe asks with the very criteria of the full read, which is what
+  # makes its total comparable to the read's count.
+  expect_equal(tracked_entity_criteria_of(probe[[1]]),
+               tracked_entity_criteria_of(tracked_entity_read_urls(m$urls())[[1]]))
+})
+
+test_that("the tracked-entity limit check keeps the >= 2.41 shapes on 2.42 and 2.43", {
+  # The check picks its settings key, the probe's paging flag, and where it
+  # reads the probe's total by `version >= "2.41"`. The other cap tests pin
+  # those branches on 2.41.9.0 and 2.40.12.0; on these two lines a branch
+  # narrowed to 2.41 alone would stay green, and the pre-tag runs decide
+  # support for these lines. The refusal is part of the pin: it comes only
+  # when the check reads the total from the nested `pager` these fixtures
+  # answer with — a check that looked for the flat 2.40 fields would find no
+  # total and warn instead of refusing.
+  for (v in c("2.42.5.1", "2.43.0.1")) {
+    m <- new_dhis2_mock(
+      tracked_entity_cap_fixtures(v, setting = 2L, total = 3L))
+    httr2::local_mocked_responses(m$mock)
+
+    expect_error(
+      without_unsupported_warning(
+        import_dhis2(test_conn(), import_test_opts())),
+      "limit of 2 rows",
+      class = "neoipcr_tracked_entity_limit_reached",
+      info = v)
+    # The >= 2.41 key, not 2.40's, on these lines.
+    expect_match(tracked_entity_setting_url(m$urls()),
+                 "/KeyTrackedEntityMaxLimit$", info = v)
+    probe <- tracked_entity_probe_urls(m$urls())
+    expect_equal(length(probe), 1L, info = v)
+    q <- httr2::url_parse(probe[[1]])$query
+    # The probe pages with `paging=true`, as 2.42 and 2.43 parse it; they do
+    # not know `skipPaging` and would answer no total at all to it.
+    expect_equal(q$paging, "true", info = v)
+    expect_false("skipPaging" %in% names(q), info = v)
+    expect_equal(q$pageSize, "1", info = v)
+    expect_equal(q$totalPages, "true", info = v)
+  }
+})
+
+test_that("import_dhis2 accepts a read of exactly the limit once the probe says the scope is that large", {
+  m <- new_dhis2_mock(tracked_entity_cap_fixtures("2.41.9.0", setting = 2L, total = 2L))
+  httr2::local_mocked_responses(m$mock)
+
+  ds <- import_dhis2(test_conn(), import_test_opts())
+  expect_s3_class(ds, "neoipcr_ds")
+  expect_equal(nrow(ds$patients), 2L)
+  # The probe is what settled the ambiguity: one paged read.
+  expect_length(tracked_entity_probe_urls(m$urls()), 1L)
+})
+
+test_that("import_dhis2 neither probes nor refuses below the limit", {
+  # Setting 3 over two patients: the read cannot have been truncated, so
+  # no verification request is spent, whatever the scope really holds.
+  # The test stands against a check that probed below the limit.
+  m <- new_dhis2_mock(tracked_entity_cap_fixtures("2.41.9.0", setting = 3L, total = 99L))
+  httr2::local_mocked_responses(m$mock)
+
+  ds <- import_dhis2(test_conn(), import_test_opts())
+  expect_s3_class(ds, "neoipcr_ds")
+  expect_length(tracked_entity_probe_urls(m$urls()), 0L)
+})
+
+test_that("a server limit of zero disables the tracked-entity check", {
+  # Every supported line disables the cap when the setting is zero or
+  # below; the import must not refuse, and must not even probe.
+  m <- new_dhis2_mock(tracked_entity_cap_fixtures("2.41.9.0", setting = 0L, total = 3L))
+  httr2::local_mocked_responses(m$mock)
+
+  ds <- import_dhis2(test_conn(), import_test_opts())
+  expect_s3_class(ds, "neoipcr_ds")
+  expect_length(tracked_entity_probe_urls(m$urls()), 0L)
+  # The setting was still read: zero is known to mean "no cap" only
+  # because the read answers what the server holds.
+  expect_false(is.na(tracked_entity_setting_url(m$urls())))
+})
+
+test_that("a forbidden settings read warns and lets the import proceed", {
+  # DHIS2 itself answers no 403 for this setting on the supported lines; a
+  # 403 reaches the check from something in front of the server or from a
+  # future build, and the check takes it as settled.
+  fx <- tracked_entity_cap_fixtures("2.41.9.0", setting = 2L, total = 3L)
+  m <- new_dhis2_mock(fx, status = list(systemSettings = 403L))
+  httr2::local_mocked_responses(m$mock)
+
+  w <- NULL
+  n_w <- 0L
+  ds <- withCallingHandlers(
+    import_dhis2(test_conn(), import_test_opts()),
+    neoipcr_tracked_entity_limit_unverified = function(cond) {
+      w <<- cond
+      n_w <<- n_w + 1L
+      rlang::cnd_muffle(cond)
+    })
+  expect_false(is.null(w))
+  # The documentation promises one warning per import, not one per layer.
+  expect_equal(n_w, 1L)
+  # The warning names the setting whose read met the 403 and says the
+  # answer is not DHIS2's own, so the reader knows to look at what stands
+  # in front of the server.
+  expect_match(conditionMessage(w), "KeyTrackedEntityMaxLimit")
+  expect_match(conditionMessage(w), "HTTP 403")
+  expect_match(conditionMessage(w), "does not answer for this setting")
+  expect_s3_class(ds, "neoipcr_ds")
+  # Nothing was verified, so nothing was probed either.
+  expect_length(tracked_entity_probe_urls(m$urls()), 0L)
+})
+
+test_that("the settings read asks the server for the plain value", {
+  # A `*/*` or JSON request to `GET /api/systemSettings/{key}` is answered
+  # with a JSON map on every supported line, and the bare number the check
+  # reads only comes to a request naming `Accept: text/plain` (confirmed on
+  # 2.40.12, 2.41.11, 2.42.7.1, and 2.43.3). The mock behaves like
+  # those servers and answers the settings request only when the header is
+  # there; without it the settings read fails and the import refuses. With
+  # it, this read sits below the limit and the import proceeds unprobed.
+  fx <- tracked_entity_cap_fixtures("2.41.9.0", setting = 3L, total = 99L)
+  seen_accept <- NULL
+  m <- new_dhis2_mock(
+    fx,
+    status = list(systemSettings = function(req) {
+      acc <- req$headers[tolower(names(req$headers)) == "accept"]
+      seen_accept <<- if (length(acc)) acc[[1]] else NULL
+      if (identical(seen_accept, "text/plain")) 200L else 406L
+    }))
+  httr2::local_mocked_responses(m$mock)
+
+  ds <- import_dhis2(test_conn(), import_test_opts())
+  expect_s3_class(ds, "neoipcr_ds")
+  expect_equal(seen_accept, "text/plain")
+})
+
+test_that("a settings read that fails for another reason refuses the import", {
+  # A transient server error on the settings read leaves the check unable to
+  # tell whether the read was cut off, and a read that may be truncated is
+  # never imported: the import is refused, not warned through. The setting is
+  # 2 and the scope 3 here, so the read really is truncated and only the
+  # settings failure hides it.
+  fx <- tracked_entity_cap_fixtures("2.41.9.0", setting = 2L, total = 3L)
+  m <- new_dhis2_mock(fx, status = list(systemSettings = 500L))
+  httr2::local_mocked_responses(m$mock)
+
+  err <- expect_error(
+    import_dhis2(test_conn(), import_test_opts()),
+    class = "neoipcr_tracked_entity_limit_check_failed")
+  # The refusal says what the settings read met, so the reader can tell a
+  # server error from the settled 403, and what to do about it.
+  expect_match(conditionMessage(err), "HTTP 500")
+  expect_match(conditionMessage(err), "Retry the import")
+  # Nothing was verified, so nothing was probed either.
+  expect_length(tracked_entity_probe_urls(m$urls()), 0L)
+})
+
+test_that("a settings read that times out refuses the import", {
+  fx <- tracked_entity_cap_fixtures("2.41.9.0", setting = 2L, total = 3L)
+  # The shape a transport failure takes in the pinned httr2 (1.3.0): an
+  # httr2_failure carrying no response, so the refusal quotes the message.
+  fx$systemSettings <- function(req)
+    rlang::abort("Timeout was reached [dhis2.example]: Operation timed out",
+                 class = c("httr2_failure", "httr2_error"))
+  m <- new_dhis2_mock(fx)
+  httr2::local_mocked_responses(m$mock)
+
+  err <- expect_error(
+    import_dhis2(test_conn(), import_test_opts()),
+    class = "neoipcr_tracked_entity_limit_check_failed")
+  expect_match(conditionMessage(err), "Timeout")
+  # The refusal names the setting it could not read and points at the retry
+  # that settles this failure.
+  expect_match(conditionMessage(err), "KeyTrackedEntityMaxLimit")
+  expect_match(conditionMessage(err), "Retry the import")
+  expect_length(tracked_entity_probe_urls(m$urls()), 0L)
+})
+
+test_that("a settings answer that holds no whole number refuses the import", {
+  # Not an error, an answer the check cannot read: it holds neither a
+  # ceiling to compare against nor a reason to assume one. The fraction
+  # and the infinity parse as numbers but stand as no ceiling — neither
+  # can ever equal a row count, and a value that says nothing about a
+  # truncation is not an answer to read below.
+  for (answer in c("unavailable", "2.5", "Inf"))
+  {
+    fx <- tracked_entity_cap_fixtures("2.41.9.0", setting = 2L, total = 3L)
+    fx$systemSettings <- answer
+    m <- new_dhis2_mock(fx)
+    httr2::local_mocked_responses(m$mock)
+
+    err <- expect_error(
+      import_dhis2(test_conn(), import_test_opts()),
+      class = "neoipcr_tracked_entity_limit_check_failed")
+    expect_match(conditionMessage(err), "held no whole number")
+    # The refusal names the setting whose answer it could not read and the
+    # retry the reader should try next.
+    expect_match(conditionMessage(err), "KeyTrackedEntityMaxLimit")
+    expect_match(conditionMessage(err), "Retry the import")
+    expect_length(tracked_entity_probe_urls(m$urls()), 0L)
+  }
+})
+
+test_that("a zero-row read is not checked at all", {
+  # Every limit that caps at all allows at least one row, so a read that
+  # returned nothing cannot have been cut off: the check asks the server
+  # nothing, not even where its answer would have warned (a 403). The
+  # test stands against a check that probed even an empty read.
+  fx <- import_test_fixtures("2.41.9.0", me_fixture_for("2.41.9.0"))
+  fx$trackedEntities <- '{"trackedEntities":[]}'
+  m <- new_dhis2_mock(fx, status = list(systemSettings = 403L))
+  httr2::local_mocked_responses(m$mock)
+
+  w <- 0L
+  ds <- withCallingHandlers(
+    import_dhis2(test_conn(), import_test_opts()),
+    neoipcr_tracked_entity_limit_unverified = function(cond) {
+      w <<- w + 1L
+      rlang::cnd_muffle(cond)
+    })
+  expect_s3_class(ds, "neoipcr_ds")
+  expect_equal(w, 0L)
+  expect_identical(tracked_entity_setting_url(m$urls()), NA_character_)
+})
+
+test_that("an import that keeps no patients is not checked", {
+  # Under `include_patient = "no"` nothing the tracked-entity read could
+  # change is kept: the patients and their internal map come back empty,
+  # the enrolments inner-join that empty map, the events return empty, and
+  # the validation pass does not run — so the check asks the server
+  # nothing. The setting here is 2 over a two-row read with a scope of 3:
+  # were the check to run, it would refuse this import as truncated. If the
+  # assertions below ever show records, the exemption is a hole.
+  fx <- tracked_entity_cap_fixtures("2.41.9.0", setting = 2L, total = 3L)
+  m <- new_dhis2_mock(fx)
+  httr2::local_mocked_responses(m$mock)
+
+  ds <- import_dhis2(
+    test_conn(),
+    import_test_opts(include_patient = "no", include_enrollment = "full"))
+  expect_s3_class(ds, "neoipcr_ds")
+  expect_equal(nrow(ds$patients), 0L)
+  expect_equal(nrow(ds$enrollments), 0L)
+  expect_equal(nrow(ds$events), 0L)
+  expect_identical(tracked_entity_setting_url(m$urls()), NA_character_)
+  expect_length(tracked_entity_probe_urls(m$urls()), 0L)
+})
+
+test_that("a probe answered without a total warns and lets the import proceed", {
+  # The ceiling was read (2) and the read hit it, but the paged answer came
+  # back with no count — a server that did not page as asked leaves the
+  # verification unsettled, which is told, not swallowed.
+  fx <- tracked_entity_cap_fixtures("2.41.9.0", setting = 2L, total = NULL)
+  m <- new_dhis2_mock(fx)
+  httr2::local_mocked_responses(m$mock)
+
+  w <- NULL
+  n_w <- 0L
+  ds <- withCallingHandlers(
+    import_dhis2(test_conn(), import_test_opts()),
+    neoipcr_tracked_entity_limit_unverified = function(cond) {
+      w <<- cond
+      n_w <<- n_w + 1L
+      rlang::cnd_muffle(cond)
+    })
+  expect_false(is.null(w))
+  # The documentation promises one warning per import, not one per layer.
+  expect_equal(n_w, 1L)
+  expect_match(conditionMessage(w), "carried no usable total")
+  expect_s3_class(ds, "neoipcr_ds")
+  # The probe went out once — the refusal needs it, the warning follows it.
+  expect_length(tracked_entity_probe_urls(m$urls()), 1L)
+})
+
+test_that("a probe total that is no countable number warns and lets the import proceed", {
+  # The answer holds a total where the pager's total stands, but not one
+  # the check can count. An uncountable total leaves the verification
+  # unsettled like a missing one does: told once under the same class,
+  # never refused — an unsettled check is not a failed read.
+  fx <- tracked_entity_cap_fixtures("2.41.9.0", setting = 2L, total = "abc")
+  m <- new_dhis2_mock(fx)
+  httr2::local_mocked_responses(m$mock)
+
+  w <- NULL
+  n_w <- 0L
+  ds <- withCallingHandlers(
+    import_dhis2(test_conn(), import_test_opts()),
+    neoipcr_tracked_entity_limit_unverified = function(cond) {
+      w <<- cond
+      n_w <<- n_w + 1L
+      rlang::cnd_muffle(cond)
+    })
+  expect_false(is.null(w))
+  # The documentation promises one warning per import, not one per layer.
+  expect_equal(n_w, 1L)
+  expect_s3_class(w, "neoipcr_tracked_entity_limit_unverified")
+  expect_s3_class(ds, "neoipcr_ds")
+  expect_length(tracked_entity_probe_urls(m$urls()), 1L)
+})
+
+test_that("a verification read that meets a server error refuses the import", {
+  # The verification cannot read the scope, so whether the read was cut off
+  # stays unsettled — and an unsettled read is never imported. The scope
+  # holds a third patient here, so were the probe answered the refusal
+  # would be the truncation one; the server error must surface as the
+  # check's own refusal instead.
+  fx <- tracked_entity_cap_fixtures("2.41.9.0", setting = 2L, total = 3L)
+  m <- new_dhis2_mock(
+    fx,
+    status = list(trackedEntities = function(req)
+      if ("pageSize" %in% names(httr2::url_parse(req$url)$query)) 500L else 200L))
+  httr2::local_mocked_responses(m$mock)
+
+  err <- expect_error(
+    import_dhis2(test_conn(), import_test_opts()),
+    class = "neoipcr_tracked_entity_limit_check_failed")
+  # The refusal names the limit the read met and what the verification met,
+  # so the reader can tell it from the truncation refusal and from the
+  # settled 403.
+  expect_match(conditionMessage(err), "limit of 2 rows")
+  expect_match(conditionMessage(err), "HTTP 500")
+  expect_match(conditionMessage(err), "Retry the import")
+  expect_length(tracked_entity_probe_urls(m$urls()), 1L)
+})
+
+test_that("a verification read that times out refuses the import", {
+  fx <- tracked_entity_cap_fixtures("2.41.9.0", setting = 2L, total = 3L)
+  serve_full <- fx$trackedEntities
+  # A timeout is no HTTP status, so the fixture fails the probe outright
+  # and lets the full read through, in the class shape the pinned httr2
+  # gives a transport failure.
+  fx$trackedEntities <- function(req) {
+    if ("pageSize" %in% names(httr2::url_parse(req$url)$query))
+      rlang::abort("Timeout was reached [dhis2.example]: Operation timed out",
+                   class = c("httr2_failure", "httr2_error"))
+    serve_full(req)
+  }
+  m <- new_dhis2_mock(fx)
+  httr2::local_mocked_responses(m$mock)
+
+  err <- expect_error(
+    import_dhis2(test_conn(), import_test_opts()),
+    class = "neoipcr_tracked_entity_limit_check_failed")
+  expect_match(conditionMessage(err), "limit of 2 rows")
+  expect_match(conditionMessage(err), "Timeout")
+  expect_match(conditionMessage(err), "Retry the import")
+  expect_length(tracked_entity_probe_urls(m$urls()), 1L)
+})
+
+test_that("a verification answer the check cannot read refuses the import", {
+  # A 2xx whose body is no JSON at all — an intermediate proxy's page —
+  # leaves the verification unmet like a failed request, and the import is
+  # refused with the check's own class, not a raw parser error.
+  fx <- tracked_entity_cap_fixtures("2.41.9.0", setting = 2L, total = 3L)
+  serve_full <- fx$trackedEntities
+  fx$trackedEntities <- function(req) {
+    if ("pageSize" %in% names(httr2::url_parse(req$url)$query))
+      "<html>proxy error</html>"
+    else
+      serve_full(req)
+  }
+  m <- new_dhis2_mock(fx)
+  httr2::local_mocked_responses(m$mock)
+
+  err <- expect_error(
+    import_dhis2(test_conn(), import_test_opts()),
+    class = "neoipcr_tracked_entity_limit_check_failed")
+  expect_match(conditionMessage(err), "limit of 2 rows")
+  expect_match(conditionMessage(err), "body the check could not read")
+  expect_match(conditionMessage(err), "Retry the import")
+})
+
+test_that("a total the server answers as a string still settles the check numerically", {
+  # The server's total is a Java long, so JSON answers a number; should an
+  # answer ever hand back a digit string, the comparison must not fall back
+  # to the lexicographic one, where "10" below "2" would let a truncated
+  # read through.
+  m <- new_dhis2_mock(
+    tracked_entity_cap_fixtures("2.41.9.0", setting = 2L, total = "10"))
+  httr2::local_mocked_responses(m$mock)
+
+  expect_error(
+    import_dhis2(test_conn(), import_test_opts()),
+    class = "neoipcr_tracked_entity_limit_reached")
+})
+
+test_that("import_dhis2 refuses a truncated 2.40 read through the 2.40 key and pager", {
+  m <- new_dhis2_mock(tracked_entity_cap_fixtures("2.40.12.0", setting = 2L, total = 3L))
+  httr2::local_mocked_responses(m$mock)
+
+  expect_error(
+    import_dhis2(test_conn(), import_test_opts()),
+    class = "neoipcr_tracked_entity_limit_reached")
+  expect_match(tracked_entity_setting_url(m$urls()),
+               "/KeyTrackedEntityInstanceMaxLimit$")
+  probe <- tracked_entity_probe_urls(m$urls())
+  expect_length(probe, 1L)
+  q <- httr2::url_parse(probe[[1]])$query
+  # The 2.40 paging request must drop the full read's `skipPaging`: the
+  # adapter treats it as the request for everything, and the probe needs a
+  # paged answer with the total.
+  expect_false("skipPaging" %in% names(q))
+  expect_equal(q$totalPages, "true")
+  expect_equal(q$pageSize, "1")
+})
+
+test_that("the refusals print a round ceiling and total as grouped digits", {
+  # `format(1e5, big.mark = ",")` gives "1e+05" unless scientific notation is
+  # switched off, so a deployment whose ceiling sits at a round hundred
+  # thousand or above gets it printed as "1e+05" in the refusals that name
+  # it. A read of 100,000 rows cannot be a fixture, so the check itself is
+  # driven with the import's request shapes over the mocked endpoints — the
+  # same function the import calls, a round ceiling, and all three of the
+  # refusals' format calls.
+  version <- as.numeric_version("2.41.9.0")
+  base <- httr2::request("https://dhis2.example.org/api/")
+  te_req <- httr2::request("https://dhis2.example.org/api/tracker/trackedEntities") |>
+    httr2::req_url_query(orgUnits = "OU_DEPT_1", paging = "false")
+
+  run_check <- function(probe_response)
+    httr2::with_mocked_responses(function(req)
+      if (grepl("/systemSettings/", req$url, fixed = TRUE))
+        mock_json_response(req$url, "100000", 200L)
+      else
+        probe_response(req),
+      neoipcr:::check_tracked_entity_limit(
+        base, version, n_read = 100000L, te_req = te_req))
+
+  # The truncation refusal carries both the ceiling and the server's count.
+  err <- expect_error(
+    run_check(function(req)
+      mock_json_response(
+        req$url,
+        list(pager = list(page = 1L, pageSize = 1L, total = 200000L)), 200L)),
+    class = "neoipcr_tracked_entity_limit_reached")
+  msg <- conditionMessage(err)
+  expect_match(msg, "limit of 100,000 rows")
+  expect_match(msg, "counts 200,000 in the import's scope")
+  expect_false(grepl("e+", msg, fixed = TRUE))
+
+  # The failed-verification refusal prints the ceiling too.
+  err <- expect_error(
+    run_check(function(req) mock_json_response(req$url, "{}", 500L)),
+    class = "neoipcr_tracked_entity_limit_check_failed")
+  msg <- conditionMessage(err)
+  expect_match(msg, "limit of 100,000 rows")
+  expect_false(grepl("e+", msg, fixed = TRUE))
+
+  # And so does the refusal of an unreadable verification answer.
+  err <- expect_error(
+    run_check(function(req)
+      mock_json_response(req$url, "<html>no</html>", 200L)),
+    class = "neoipcr_tracked_entity_limit_check_failed")
+  msg <- conditionMessage(err)
+  expect_match(msg, "limit of 100,000 rows")
+  expect_false(grepl("e+", msg, fixed = TRUE))
+})
