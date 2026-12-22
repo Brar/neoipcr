@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: neoipcr 0.1.0\n"
 "Report-Msgid-Bugs-To: https://github.com/NeoIPC/neoipcr/issues\n"
-"POT-Creation-Date: 2026-12-22 13:13+0100\n"
+"POT-Creation-Date: 2026-12-22 14:38+0100\n"
 "PO-Revision-Date: 2025-05-27 16:54+0200\n"
 "Last-Translator: Brar Piening <brar.piening@charite.de>\n"
 "Language-Team: NeoIPC-Support <NeoIPC-Support@charite.de>\n"
@@ -360,48 +360,48 @@ msgstr ""
 msgid "Pass `NULL` to pool the counts over the dataset."
 msgstr ""
 
-#: R/calc-tables.R:475 R/calc-tables.R:2701 R/calc-tables.R:2734
+#: R/calc-tables.R:475 R/calc-tables.R:2730 R/calc-tables.R:2763
 msgid "The calculated dataset has no table %s."
 msgstr ""
 
-#: R/calc-tables.R:477 R/calc-tables.R:2703 R/calc-tables.R:2736
+#: R/calc-tables.R:477 R/calc-tables.R:2732 R/calc-tables.R:2765
 msgid ""
 "It was calculated by a version of neoipcr that did not compute this table; "
 "calculate it again from its raw dataset."
 msgstr ""
 
-#: R/calc-tables.R:1632
+#: R/calc-tables.R:1661
 msgid "No ATC group"
 msgstr ""
 
-#: R/calc-tables.R:2457
+#: R/calc-tables.R:2486
 msgid ""
 "The import is set to keep incomplete enrolments, so a cancelled stay could "
 "enter the denominator as completed below the full enrolment tier and "
 "miscount it."
 msgstr ""
 
-#: R/calc-tables.R:3144
+#: R/calc-tables.R:3173
 msgid "%s must be a data frame."
 msgstr ""
 
-#: R/calc-tables.R:3149
+#: R/calc-tables.R:3178
 msgid "%s lacks a required column:"
 msgstr ""
 
-#: R/calc-tables.R:3151
+#: R/calc-tables.R:3180
 msgid "%s lacks required columns:"
 msgstr ""
 
-#: R/calc-tables.R:3155
+#: R/calc-tables.R:3184
 msgid "%s and %s must be %s columns."
 msgstr ""
 
-#: R/calc-tables.R:3158
+#: R/calc-tables.R:3187
 msgid "Every window needs %s, with neither date missing."
 msgstr ""
 
-#: R/calc-tables.R:3161
+#: R/calc-tables.R:3190
 msgid "Every window must have a non-missing %s."
 msgstr ""
 

@@ -58,11 +58,26 @@ test_that("a second calculation at the same threshold leaves the cache as the fi
   first <- calculate_department_data(ds, sparse_threshold = 9L)
   keys <- sort(ls(ds$.cache))
   again <- calculate_department_data(ds, sparse_threshold = 9L)
-  # The serving itself is proven by the helpers: the same key and threshold
-  # reads the stored figure. What stands observable here is that the first
-  # call did leave its entries on the dataset, and the second needed nothing
-  # beyond them and wrote no fresh entry.
+  # The serving itself is proven by the test "a second default call reads its
+  # table off the dataset's cache", through the public calls: what stands
+  # observable here is that the first call left its entries on the dataset,
+  # the second needed nothing beyond them, and it wrote no fresh entry.
   expect_gt(length(keys), 0L)
   expect_equal(sort(ls(ds$.cache)), keys)
   expect_equal(again$n_patient_days, first$n_patient_days)
+})
+
+test_that("a second default call reads its table off the dataset's cache", {
+  # The helpers' pins show a stored figure answers its own threshold alone;
+  # what a builder does with one is the same through its own door. A served
+  # call returns the very object `cache()` stored, as `get_cached()` hands
+  # out the stored object itself, while a recomputed call builds a fresh one.
+  # The values cannot tell the two apart, both answering the same table, so
+  # the assertion reads the object's address, which `rlang::obj_address()`
+  # takes without writing anything.
+  ds <- make_calc_test_ds()
+  first <- get_usage_density_rate_table(ds)
+  second <- get_usage_density_rate_table(ds)
+  expect_identical(second, first)
+  expect_identical(rlang::obj_address(second), rlang::obj_address(first))
 })

@@ -123,8 +123,11 @@ test_that("a suppressed cell's row holds none of the engine's measure columns ei
        as.character(tbl$parent_group) %in%
          c("abdominal_surgery", "inguinal_umbilical_hernia_repair"))
   expect_identical(sum(members), 4L)
+  # `n_contributing_patients` is not in this blanking: the reference edition
+  # answers it at `NA` on every row, as the reference tests pin, so it stands
+  # NA on a suppressed row without the blanking and would pin nothing here.
   for (measure in c("effective_value", "ci_df", "no_interval", "sparse_data",
-                    "df_low", "few_patients", "n_contributing_patients"))
+                    "df_low", "few_patients"))
     expect_true(all(is.na(tbl[[measure]][members])), info = measure)
 })
 

@@ -554,6 +554,35 @@ usage_density_access_share_level <- "access_share"
   x
 }
 
+# The (patient, department) pairs of the stays the narrowing drops, beside the
+# patients and the departments that keep a form. A cluster of the dropped
+# pairs that keeps no form of its own recorded nothing and nothing remains to
+# divide: its total stands missing, not at the known 0 of a cluster that never
+# held a form (§13.2). The mapping to patients and departments reads the data
+# set as it stands before the drop: the narrowing returns a copy and edits no
+# table of its argument, so the pairs of the dropped stays stand there.
+.unmeasurable_day_pairs <- function(x, x_narrowed) {
+  if (!"patient_days" %in% names(x$surveillanceEndData))
+    return(NULL)
+  end <- x$surveillanceEndData
+  if (!anyNA(end$patient_days))
+    return(NULL)
+  enrolled <- function(event_keys)
+    x$events |>
+    dplyr::filter(.data$event_key %in% event_keys) |>
+    dplyr::distinct(.data$enrollment_key) |>
+    dplyr::inner_join(
+      .enrollment_hierarchy_cols(x$enrollments), dplyr::join_by("enrollment_key")) |>
+    dplyr::transmute(
+      .data$patient_key, department_key = .data$enrollment_department_key)
+  blank <- enrolled(end$event_key[is.na(end$patient_days)])
+  kept <- enrolled(x_narrowed$surveillanceEndData$event_key)
+  list(
+    blank = dplyr::distinct(blank),
+    kept_patients = unique(kept$patient_key),
+    kept_departments = unique(kept$department_key))
+}
+
 #' Get the table with usage density rates of the time dependent risk factors
 #'
 #' @param x The data set which can be either a neoipcr_ds or a neoipcr_rep_ds
@@ -3611,13 +3640,21 @@ get_abr_infection_rate_table <- function(
   thr <- .dataset_threshold(x)
   # A stay whose form records no patient-days leaves this table's figure and
   # the count printed beside it, with its detections: the figure divides
-  # patient-days and the stay's days are unknown (§13.1.4 item 5). The
-  # department of such a stay keeps the recorded days of its other stays, so a
-  # mixed department's leg of the row stands known, while one whose stays
-  # recorded none keeps its total missing (§13.2). The stay's detections stand
-  # in every table that divides no days, the per-agent detection rate among
-  # them, which reads the dataset as it stands.
-  x_counts <- .without_unmeasurable_stays(x)
+  # patient-days and the stay's days are unknown (§13.1.4 item 5). Every leg
+  # of the table - the counts, the days, the tested counts, and the leave-out's
+  # counts - reads the narrowed copy, so a patient measured in another
+  # department keeps those measured days in the figure through the kept stay
+  # and no leg divides days the table has left. The department of such a stay
+  # keeps the recorded days of its other stays, so a mixed department's leg of
+  # the row stands known, while one whose stays recorded none keeps its total
+  # missing (§13.2). The stay's detections stand in every table that divides
+  # no days, the per-agent detection rate among them, which reads the dataset
+  # as it stands. The narrowing's copy is held apart from the data set for a
+  # moment, so the clusters the drop leaves without a recorded form can be
+  # found in the data set as it stands and bound back into the day legs below.
+  x_narrowed <- .without_unmeasurable_stays(x)
+  day_pairs <- .unmeasurable_day_pairs(x, x_narrowed)
+  x <- x_narrowed
   # The clusters every figure divides, patients for a department's own row and
   # departments for a reference's, as in the usage table. A reference's counts
   # and days both stand at the department, so one department-grain rate run
@@ -3629,11 +3666,11 @@ get_abr_infection_rate_table <- function(
   # enrollment, mapped to the patient and department of that stay.
   if (include_quartiles) {
     d <- get_infectious_agent_resistance_rates(
-      x_counts, rows = rows, use_cache = use_cache,
+      x, rows = rows, use_cache = use_cache,
       cluster_col = "enrollment_department_key")
   } else {
     d_stay <- get_infectious_agent_resistance_rates(
-      x_counts, rows = rows, use_cache = use_cache,
+      x, rows = rows, use_cache = use_cache,
       cluster_col = "enrollment_key")
     # Each enrollment is one patient's stay in one department, so two stays of
     # one patient in one department collapse to one (patient, department) pair
@@ -3662,13 +3699,24 @@ get_abr_infection_rate_table <- function(
   # lie in the department of the stay that earned them, so it divides
   # `stay_days`: the leave-out then removes a department's days from the
   # figure, never a patient's whole record, and a patient stays one cluster.
-  patient_days <- if (include_quartiles)
-    get_risk_time(
+  patient_days <- if (include_quartiles) {
+    days <- get_risk_time(
       x, group_cols = "enrollment_department_key", use_cache = use_cache) |>
       dplyr::select("department_key" = "enrollment_department_key",
                     "patient_days")
-  stay_days <- if (!include_quartiles)
-    get_risk_time(
+    if (is.null(day_pairs))
+      days
+    else
+      days |>
+      dplyr::bind_rows(
+        day_pairs$blank |>
+          dplyr::filter(
+            !.data$department_key %in% day_pairs$kept_departments) |>
+          dplyr::distinct(.data$department_key) |>
+          dplyr::mutate(patient_days = NA_integer_))
+  }
+  stay_days <- if (!include_quartiles) {
+    days <- get_risk_time(
       x, group_cols = c("patient_key", "enrollment_department_key"),
       use_cache = use_cache) |>
       dplyr::mutate(
@@ -3676,6 +3724,16 @@ get_abr_infection_rate_table <- function(
         department_key = .data$enrollment_department_key,
         patient_days = .data$patient_days,
         .keep = "none")
+    if (is.null(day_pairs))
+      days
+    else
+      days |>
+      dplyr::bind_rows(
+        day_pairs$blank |>
+          dplyr::filter(
+            !.data$patient_key %in% day_pairs$kept_patients) |>
+          dplyr::mutate(patient_days = NA_integer_))
+  }
   # The leave-out of a row stands at the department that tested none of its
   # detections, never the patient: a department that tested any detection the
   # list applies to the row keeps all its patients' days there, and one that

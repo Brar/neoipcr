@@ -561,12 +561,14 @@ test_that("the no-interval rows print where they stand, and a thin row stands su
   # §13.10.4's minimum cell leaves no printed reference row with procedures
   # on fewer than three departments, so the overall row of this one-
   # department fixture stands suppressed: counts and flags missing together.
-  # The no-interval outcome of §13.1.4 item 2 then prints on rows of no
-  # procedures at all - the pooled 0 of §13.1.2's always-flagged figures -
+  # The no-interval outcome of §13.1.4 item 2 then prints on rows without any
+  # procedures - §13.1.2's always-flagged zero rows, which divide nothing -
   # and on no row with events: over three departments entering, a pooled
   # figure above zero always leaves a department effect to estimate, as the
   # equal rates of a uniform fixture show their estimate standing (§13.1.4
-  # item 2). The wired row says the no-interval state in its own columns:
+  # item 2). The zero of a row that holds procedures but no SSI, the pooled 0
+  # whose effect nothing can estimate, stands in its own test. The wired row
+  # says the no-interval state in its own columns:
   # no interval, no effective count to test, no degrees of freedom, flagged
   # sparse (§13.1.2), and on the reference side no few-patients flag, no
   # low-degrees flag, and no contributing-patient count.

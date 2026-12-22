@@ -248,6 +248,91 @@ test_that("the resistance-rate table carries the missing patient-day total", {
   expect_true(all(is.na(a$pooled)))
 })
 
+test_that("a blank stay leaves the resistance-rate table whole, not only its counts", {
+  # §13.1.4 item 5 lets the blank stay leave the table with its days, its
+  # detections, and its patient's share in the figure: every leg - the days,
+  # the tested counts, and the leave-out's counts - reads the narrowed data
+  # set, so a patient whose blank stay stands in one department and whose
+  # measured stay stands in another keeps the measured days in the figure,
+  # and the table over the blank stay present is the table over the stay
+  # removed whole.
+  blanked <- make_calc_test_ds()
+  blanked$enrollments$patient_key[
+    blanked$enrollments$enrollment_key == 3L] <- 1L
+  blanked$events$patient_key[
+    blanked$events$enrollment_key == 3L] <- 1L
+  blanked$surveillanceEndData$patient_days <- c(15L, 16L, NA_integer_)
+  # The same fixture with stay 3 removed whole: the same events, forms and
+  # substance-days the narrowing's copy of the data set drops.
+  whole <- make_calc_test_ds()
+  ev3 <- whole$events$event_key[whole$events$enrollment_key == 3L]
+  whole$events <- whole$events[!(whole$events$event_key %in% ev3), ]
+  whole$surveillanceEndData <- whole$surveillanceEndData[
+    !(whole$surveillanceEndData$event_key %in% ev3), ]
+  whole$substanceDays <- whole$substanceDays[
+    !(whole$substanceDays$event_key %in% ev3), ]
+
+  own <- get_abr_infection_rate_table(
+    blanked, include_quartiles = FALSE, use_cache = FALSE)
+  totals <- own$level == 0
+  # The measured 15 + 16 days of the two patients stand on every Total row.
+  expect_identical(unname(own$total[totals]), rep(31L, 5L))
+  expect_identical(unname(own$n_contributing_patients[totals]), rep(2L, 5L))
+  expect_identical(
+    own,
+    get_abr_infection_rate_table(
+      whole, include_quartiles = FALSE, use_cache = FALSE))
+})
+
+test_that("the reference table loses the blank stay's detections with its days", {
+  # The same two cases meet in the reference edition, where the leave-out's
+  # counts and the tested counts decide the Total's `n_total_only`: a Not
+  # listed infection recorded 3GCR-resistant on the blank stay counts in the
+  # Total there as nowhere else, and it leaves that count with the stay
+  # (§13.1.4 item 5). Department 2 holds only this blank stay, so the
+  # department's total stands missing (§13.2) and the department enters
+  # neither the figure's day totals nor the counts beside it.
+  blanked <- make_calc_test_ds()
+  blanked$surveillanceEndData$patient_days <- c(15L, 16L, NA_integer_)
+  blanked$infectiousAgentFindings$pathogen_key[
+    blanked$infectiousAgentFindings$event_key == 9L] <- 0L
+  blanked$infectiousAgentFindings$`3gcr`[
+    blanked$infectiousAgentFindings$event_key == 9L] <-
+      factor("yes", levels = c("no", "yes", "not_tested"))
+  whole <- make_calc_test_ds()
+  ev3 <- whole$events$event_key[whole$events$enrollment_key == 3L]
+  whole$events <- whole$events[!(whole$events$event_key %in% ev3), ]
+  whole$surveillanceEndData <- whole$surveillanceEndData[
+    !(whole$surveillanceEndData$event_key %in% ev3), ]
+  whole$substanceDays <- whole$substanceDays[
+    !(whole$substanceDays$event_key %in% ev3), ]
+
+  ref <- get_abr_infection_rate_table(blanked, use_cache = FALSE)
+  expect_identical(
+    ref,
+    get_abr_infection_rate_table(whole, use_cache = FALSE))
+  # The own edition's leave-out counts read the same narrowed data as its
+  # days do, so the identity holds there too and the leg is pinned in both
+  # editions (§13.1.4 item 5).
+  expect_identical(
+    get_abr_infection_rate_table(blanked, include_quartiles = FALSE,
+                                 use_cache = FALSE),
+    get_abr_infection_rate_table(whole, include_quartiles = FALSE,
+                                 use_cache = FALSE))
+})
+
+test_that("the department's own table carries the missing patient-day total too", {
+  # §13.2 marks a cluster whose stays record nothing in either edition: as the
+  # reference's Total keeps the all-blank dataset's total missing, so does a
+  # department's own Total over the same stays, where the patients carry the
+  # figure's clusters (§13.2).
+  own <- get_abr_infection_rate_table(
+    make_blank_days_ds(c(NA, NA, NA)), include_quartiles = FALSE,
+    use_cache = FALSE)
+  expect_gt(nrow(own), 0L)
+  expect_true(all(is.na(own$total)))
+})
+
 # Department 1 stands mixed and department 2 known: patient 1's stay records
 # 20 days with 4 amoxicillin days, patient 2's stay records no day total and
 # 6 amoxicillin days beside 4 of a substance the metadata gives no AWaRe
