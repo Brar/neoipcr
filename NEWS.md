@@ -20,9 +20,31 @@ section above it for the next changes.
   entity carries no `deleted` column, so its deleted records could only stand
   as live ones; asking for them is now refused at the option build with
   `neoipcr_unmet_import_options`, naming the entity and the two ways out. A
-  surgery-table builder given an import below the tier of the
+  surgery-table builder given an import below the pseudonymized tier of the
   patients, events, enrolments, or departments it reads is now refused at the
   entry, naming the option, instead of failing deep in its denominator join.
+* `import_dhis2()` now refuses a tracked-entity read the server cut off at
+  its row ceiling: DHIS2 truncates such an unpaged read in silence, and a
+  dataset built on one would count fewer patients than the surveillance
+  holds. A read answering exactly the ceiling is verified against a one-row
+  paged probe over the read's own criteria; where the server counts more
+  rows in the scope than the read returned, the import aborts with class
+  `neoipcr_tracked_entity_limit_reached`, the server's count beside the
+  ceiling it stopped at. A read below the ceiling, one the probe finds
+  complete, and an empty read all import as they did, as do imports under a
+  ceiling of zero or below, where the server caps nothing, and imports that
+  keep no patients (`include_patient = "no"`), where the read leaves the
+  dataset nothing it could change. Every way the check cannot finish that
+  leaves the read's truncation unsettled — the settings read fails or
+  answers no whole number, the verification read fails or answers a body
+  that cannot be read — refuses the import
+  (`neoipcr_tracked_entity_limit_check_failed`), since a read that may be
+  truncated is never imported and a retry settles a failed read or an
+  unreadable answer. Only a settled exception lets the import proceed on a
+  warning (`neoipcr_tracked_entity_limit_unverified`): the settings read
+  answered 403 — which DHIS2 itself does not answer for this setting on the
+  supported lines, so it comes from something in front of it or from a
+  future build — or the probe came back without a usable total.
 * `get_secondary_bsi_rates()`, the counts behind the secondary-BSI table, is now
   exported. It returns one row for each combination of a grouping column (such
   as the stay's department) and infection type, giving the infections of the
