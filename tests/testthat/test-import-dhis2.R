@@ -5459,6 +5459,41 @@ test_that("import_dhis2 refuses a tracked-entity read truncated at the server li
                tracked_entity_criteria_of(tracked_entity_read_urls(m$urls())[[1]]))
 })
 
+test_that("the tracked-entity limit check keeps the >= 2.41 shapes on 2.42 and 2.43", {
+  # The check picks its settings key, the probe's paging flag, and where it
+  # reads the probe's total by `version >= "2.41"`. The other cap tests pin
+  # those branches on 2.41.9.0 and 2.40.12.0; on these two lines a branch
+  # narrowed to 2.41 alone would stay green, and the pre-tag runs decide
+  # support for these lines. The refusal is part of the pin: it comes only
+  # when the check reads the total from the nested `pager` these fixtures
+  # answer with — a check that looked for the flat 2.40 fields would find no
+  # total and warn instead of refusing.
+  for (v in c("2.42.5.1", "2.43.0.1")) {
+    m <- new_dhis2_mock(
+      tracked_entity_cap_fixtures(v, setting = 2L, total = 3L))
+    httr2::local_mocked_responses(m$mock)
+
+    expect_error(
+      without_unsupported_warning(
+        import_dhis2(test_conn(), import_test_opts())),
+      "limit of 2 rows",
+      class = "neoipcr_tracked_entity_limit_reached",
+      info = v)
+    # The >= 2.41 key, not 2.40's, on these lines.
+    expect_match(tracked_entity_setting_url(m$urls()),
+                 "/KeyTrackedEntityMaxLimit$", info = v)
+    probe <- tracked_entity_probe_urls(m$urls())
+    expect_equal(length(probe), 1L, info = v)
+    q <- httr2::url_parse(probe[[1]])$query
+    # The probe pages with `paging=true`, as 2.42 and 2.43 parse it; they do
+    # not know `skipPaging` and would answer no total at all to it.
+    expect_equal(q$paging, "true", info = v)
+    expect_false("skipPaging" %in% names(q), info = v)
+    expect_equal(q$pageSize, "1", info = v)
+    expect_equal(q$totalPages, "true", info = v)
+  }
+})
+
 test_that("import_dhis2 accepts a read of exactly the limit once the probe says the scope is that large", {
   m <- new_dhis2_mock(tracked_entity_cap_fixtures("2.41.9.0", setting = 2L, total = 2L))
   httr2::local_mocked_responses(m$mock)
@@ -5819,4 +5854,56 @@ test_that("import_dhis2 refuses a truncated 2.40 read through the 2.40 key and p
   expect_false("skipPaging" %in% names(q))
   expect_equal(q$totalPages, "true")
   expect_equal(q$pageSize, "1")
+})
+
+test_that("the refusals print a round ceiling and total as grouped digits", {
+  # `format(1e5, big.mark = ",")` gives "1e+05" unless scientific notation is
+  # switched off, so a deployment whose ceiling sits at a round hundred
+  # thousand or above gets it printed as "1e+05" in the refusals that name
+  # it. A read of 100,000 rows cannot be a fixture, so the check itself is
+  # driven with the import's request shapes over the mocked endpoints — the
+  # same function the import calls, a round ceiling, and all three of the
+  # refusals' format calls.
+  version <- as.numeric_version("2.41.9.0")
+  base <- httr2::request("https://dhis2.example.org/api/")
+  te_req <- httr2::request("https://dhis2.example.org/api/tracker/trackedEntities") |>
+    httr2::req_url_query(orgUnits = "OU_DEPT_1", paging = "false")
+
+  run_check <- function(probe_response)
+    httr2::with_mocked_responses(function(req)
+      if (grepl("/systemSettings/", req$url, fixed = TRUE))
+        mock_json_response(req$url, "100000", 200L)
+      else
+        probe_response(req),
+      neoipcr:::check_tracked_entity_limit(
+        base, version, n_read = 100000L, te_req = te_req))
+
+  # The truncation refusal carries both the ceiling and the server's count.
+  err <- expect_error(
+    run_check(function(req)
+      mock_json_response(
+        req$url,
+        list(pager = list(page = 1L, pageSize = 1L, total = 200000L)), 200L)),
+    class = "neoipcr_tracked_entity_limit_reached")
+  msg <- conditionMessage(err)
+  expect_match(msg, "limit of 100,000 rows")
+  expect_match(msg, "counts 200,000 in the import's scope")
+  expect_false(grepl("e+", msg, fixed = TRUE))
+
+  # The failed-verification refusal prints the ceiling too.
+  err <- expect_error(
+    run_check(function(req) mock_json_response(req$url, "{}", 500L)),
+    class = "neoipcr_tracked_entity_limit_check_failed")
+  msg <- conditionMessage(err)
+  expect_match(msg, "limit of 100,000 rows")
+  expect_false(grepl("e+", msg, fixed = TRUE))
+
+  # And so does the refusal of an unreadable verification answer.
+  err <- expect_error(
+    run_check(function(req)
+      mock_json_response(req$url, "<html>no</html>", 200L)),
+    class = "neoipcr_tracked_entity_limit_check_failed")
+  msg <- conditionMessage(err)
+  expect_match(msg, "limit of 100,000 rows")
+  expect_false(grepl("e+", msg, fixed = TRUE))
 })

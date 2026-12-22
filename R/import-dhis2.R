@@ -1381,8 +1381,8 @@ dhis2_tracked_entity_limit_key <- function(version)
 # without superuser, which this setting is not. Where a 403 is met all the
 # same — a proxy answering in front of the server, or a future build — a
 # retry would answer the same, so the check takes it as settled: it warns
-# once and proceeds, leaving the truncation the risk it was before the
-# check existed. A settings read that fails for any
+# once and proceeds; an unpaged read cut off at the ceiling then goes
+# undetected. A settings read that fails for any
 # other reason, and an answer that holds no whole number, leave the check
 # without the server's ceiling: it neither assumes the factory default, a
 # deployment that lowered its ceiling being exactly the one the check is
@@ -1494,7 +1494,7 @@ check_tracked_entity_limit <- function(d2req_base, version, n_read, te_req)
   if (identical(probe$read, "failed"))
     rlang::abort(
       c(gettextf("The tracked-entity read returned exactly the server's limit of %s rows, and the verification read met %s.",
-                 format(limit, big.mark = ","),
+                 format(limit, big.mark = ",", scientific = FALSE),
                  .tracked_entity_read_failure(probe$cnd)),
         i = gettext("The import cannot tell whether its tracked-entity read was cut off at the server's limit, and never imports one that may be truncated. Retry the import.")),
       class = "neoipcr_tracked_entity_limit_check_failed")
@@ -1504,7 +1504,7 @@ check_tracked_entity_limit <- function(d2req_base, version, n_read, te_req)
   if (identical(parsed$read, "unreadable"))
     rlang::abort(
       c(gettextf("The tracked-entity read returned exactly the server's limit of %s rows, and the verification read answered with a body the check could not read.",
-                 format(limit, big.mark = ",")),
+                 format(limit, big.mark = ",", scientific = FALSE)),
         i = gettext("The import cannot tell whether its tracked-entity read was cut off at the server's limit, and never imports one that may be truncated. Retry the import.")),
       class = "neoipcr_tracked_entity_limit_check_failed")
   body <- parsed$body
@@ -1529,7 +1529,8 @@ check_tracked_entity_limit <- function(d2req_base, version, n_read, te_req)
   if (total > n_read)
     rlang::abort(
       c(gettextf("The tracked-entity read returned exactly the server's limit of %s rows, but the server counts %s in the import's scope: the read is truncated.",
-                 format(limit, big.mark = ","), format(total, big.mark = ",")),
+                 format(limit, big.mark = ",", scientific = FALSE),
+                 format(total, big.mark = ",", scientific = FALSE)),
         i = gettextf("Raise the server's %s setting, or narrow the import, for instance with %s, and import again.",
                      sprintf("`%s`", key), "`department_filter`")),
       class = "neoipcr_tracked_entity_limit_reached")

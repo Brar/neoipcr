@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: neoipcr 0.0.0.9008\n"
 "Report-Msgid-Bugs-To: https://github.com/NeoIPC/neoipcr/issues\n"
-"POT-Creation-Date: 2026-12-22 08:23+0100\n"
+"POT-Creation-Date: 2026-12-22 08:47+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -806,7 +806,7 @@ msgstr ""
 msgid "The tracked-entity read returned exactly the server's limit of %s rows, but the server counts %s in the import's scope: the read is truncated."
 msgstr ""
 
-#: R/import-dhis2.R:1533
+#: R/import-dhis2.R:1534
 msgid "Raise the server's %s setting, or narrow the import, for instance with %s, and import again."
 msgstr ""
 

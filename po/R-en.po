@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: neoipcr 0.1.0\n"
 "Report-Msgid-Bugs-To: https://github.com/NeoIPC/neoipcr/issues\n"
-"POT-Creation-Date: 2026-12-22 08:23+0100\n"
+"POT-Creation-Date: 2026-12-22 08:47+0100\n"
 "PO-Revision-Date: 2025-05-27 16:56+0200\n"
 "Last-Translator: Brar Piening <brar.piening@charite.de>\n"
 "Language-Team: NeoIPC-Support <NeoIPC-Support@charite.de>\n"
@@ -882,7 +882,7 @@ msgid ""
 "the server counts %s in the import's scope: the read is truncated."
 msgstr ""
 
-#: R/import-dhis2.R:1533
+#: R/import-dhis2.R:1534
 msgid ""
 "Raise the server's %s setting, or narrow the import, for instance with %s, "
 "and import again."
