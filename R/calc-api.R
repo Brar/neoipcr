@@ -3296,11 +3296,31 @@ withheld_is_withheld <- function(index, table, part = "",
   !keep
 }
 
+# Blank the `table_contributors` entries the mark at `table`, `part` and `keys`
+# covers (§13.1.6): a whole-row or whole-table mark carries across to
+# `table_contributors`; a part mark names one figure and withholds no whole
+# row, so it carries nothing. The carry runs for every mark the blanking
+# reaches, over a table the dataset itself lacks included: the check resolves
+# the same mark's entries through `.contributors_rows_marked()` and refuses the
+# dataset while they hold their numbers, so a pass that let them stand would
+# hand the benchmark a withheld count. That reader validates the slot on its
+# way through, so a damaged one is refused even where the mark names no entry.
+.withheld_carry_contributors_marks <- function(ds, table, part, keys) {
+  marked <- .contributors_rows_marked(ds, table, part, keys)
+  if (!length(marked))
+    return(ds)
+  contrib <- ds[["table_contributors"]]
+  contrib[marked, c("n_departments", "n_patients")] <- NA
+  ds[["table_contributors"]] <- contrib
+  ds
+}
+
 # `ds`, a calculated dataset, with the figures of the cell at `table`, `part`,
 # and the named character `keys` blanked to `NA`: the coordinate must already
 # stand in `ds$withheld`. A figure blanks its parts' measures and keeps the x
 # axis; a table blanks the named rows' measures; a count blanks its value or
-# its named element.
+# its named element. Every path but the figure's then blanks the covered
+# `table_contributors` entries through `.withheld_carry_contributors_marks()`.
 .withheld_blank_cell <- function(ds, table, part, keys) {
   slot <- ds[[table]]
   if (.withheld_is_figure_slot(slot)) {
@@ -3320,22 +3340,20 @@ withheld_is_withheld <- function(index, table, part = "",
     return(ds)
   }
   if (is.data.frame(slot)) {
+    if (identical(table, "table_contributors"))
+      # The key match and the blanking below read this slot's own columns: a
+      # slot that lost its `table` column answers a `logical(0)` to the match,
+      # so the blanking would write `NA` over rows it must not touch, and the
+      # carry's `.contributors_slot()` would only then refuse it as malformed.
+      # Validating here refuses it first, before that write.
+      .contributors_slot(slot)
     rows <- if (length(keys) == 0L) rep(TRUE, nrow(slot)) else
       .withheld_row_matches(slot, keys)
     blank <- .withheld_blankable_columns(slot, part, "", table)
     if (any(blank))
       slot[rows, blank] <- NA
     ds[[table]] <- slot
-    # §13.1.6: a withheld row or table withholds its contributors entry too. A
-    # whole-row or whole-table mark carries across to `table_contributors`; a part
-    # mark names one figure and withholds no whole row, so it carries nothing.
-    marked <- .contributors_rows_marked(ds, table, part, keys)
-    if (length(marked)) {
-      contrib <- ds[["table_contributors"]]
-      contrib[marked, c("n_departments", "n_patients")] <- NA
-      ds[["table_contributors"]] <- contrib
-    }
-    return(ds)
+    return(.withheld_carry_contributors_marks(ds, table, part, keys))
   }
   # A summary count: a named list blanks the named element or all of them, a
   # scalar blanks its one value. A count has no rows, so `keys` must be empty.
@@ -3349,7 +3367,7 @@ withheld_is_withheld <- function(index, table, part = "",
   } else if (part == "" || identical(part, "n")) {
     ds[[table]] <- NA_integer_
   }
-  ds
+  .withheld_carry_contributors_marks(ds, table, part, keys)
 }
 
 # Whether a `table_contributors` key column (`row` or `abr`), which the slot stores
