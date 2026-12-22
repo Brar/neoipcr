@@ -88,6 +88,26 @@
 #'  dataset, and the reference- and department-report datasets, which carry
 #'  the summaries, hold none of them.
 #'
+#'  A tracked-entity read the server silently cut off at its ceiling on one
+#'  unpaged read is refused, as `neoipcr_tracked_entity_limit_reached`, with
+#'  the count the server holds for the import's scope beside the ceiling it
+#'  stopped at; a read below the ceiling, one verified complete, one the
+#'  server does not cap (a ceiling of zero or below), an empty read, and the
+#'  read of an import that keeps no patients (`include_patient = "no"`,
+#'  which keeps nothing the read could change) are not. The import proceeds
+#'  under a warning where an answer settles the check without verifying: the
+#'  settings read is answered 403 — DHIS2 itself answers no 403 for this
+#'  setting on the supported lines, so such an answer comes from a proxy in
+#'  front of it or from a future build — or the verification is answered
+#'  without a usable count. Both warn once
+#'  (`neoipcr_tracked_entity_limit_unverified`) and
+#'  import without the verification. Every other way the check cannot
+#'  finish refuses the import (`neoipcr_tracked_entity_limit_check_failed`)
+#'  — the settings read fails or answers no whole number, the verification
+#'  read fails or answers a body that is unreadable — since whether the
+#'  read was cut off cannot then be established and a read that may be
+#'  truncated is never imported; a retry settles these failures.
+#'
 #'  Its `ssiAttribution` slot stores the wide read's attribution: one row
 #'  per completed, dated SSI attributed to a procedure,
 #'  the SSIs recorded on a readmission outside the surveillance period among
@@ -452,6 +472,17 @@ import_dhis2 <- function(
   logger::log_info(
     "DHIS2 imported: trackedEntities={nrow(trackedEntities_raw)} enrollments={nrow(enrollments_raw)} events={nrow(events_raw)}",
     namespace = "neoipcr")
+
+  # A read the server cut at its tracked-entity ceiling answers as a
+  # complete result, so an import past the ceiling would quietly hold fewer
+  # patients than the surveillance holds. Verified before the tracker rows
+  # are read into patients; see `check_tracked_entity_limit()`. An import
+  # that keeps no patients is not checked — it keeps nothing the read could
+  # change.
+  if (dataset_options$include_patient != "no")
+    check_tracked_entity_limit(
+      d2req_base, metadata$system$version, nrow(trackedEntities_raw),
+      te_enrl_reqs$trackedEntities)
 
   # The validation pass reads patient attributes whatever the caller selected
   # (`.pass_patient_columns`: rule 56 the multiple-birth flag and the number of
@@ -1386,6 +1417,216 @@ dhis2_paging_query <- function(version)
     # `neoipcr_supported_versions()` lists no DHIS2 2.40 release, since every
     # later line takes `paging`.
     list(skipPaging = "true")
+}
+
+# The name under which a server's tracked-entity ceiling is stored as a
+# system setting: `KeyTrackedEntityInstanceMaxLimit` at 2.40.12 (its
+# `SettingKey`) and `KeyTrackedEntityMaxLimit` from 2.41 on, which 2.41.0
+# already carries. `version` is a `numeric_version`.
+dhis2_tracked_entity_limit_key <- function(version)
+{
+  if (version >= "2.41")
+    "KeyTrackedEntityMaxLimit"
+  else
+    # NEOIPC-COMPAT(dhis2-240-settings-key): 2.41 renamed this key along
+    # with the paging parameter of dhis2_paging_query(); remove this branch
+    # once `neoipcr_supported_versions()` lists no DHIS2 2.40 release.
+    "KeyTrackedEntityInstanceMaxLimit"
+}
+
+# What a DHIS2 request failure met: the status the server sent, or the
+# transport error that ended the request before any answer, such as a
+# timeout.
+.tracked_entity_read_failure <- function(cnd) {
+  status <- tryCatch(httr2::resp_status(cnd$resp), error = function(e) NULL)
+  if (is.null(status)) conditionMessage(cnd) else paste0("HTTP ", status)
+}
+
+# Refuse an unpaged tracked-entity read the server cut short at its ceiling.
+#
+# The ceiling bites silently: the tracked-entity store's limit clause
+# appends the setting as a SQL LIMIT and raises nothing (2.40.12
+# `getFromSubQueryLimitAndOffset`, 2.41.11 `addLimitAndOffset`, 2.42.7.1
+# `getFromSubQueryLimitAndOffset`, 2.43.3 `JdbcTrackedEntityStore`), so the
+# only sign is a read whose row count equals the setting — which is equally
+# a scope holding exactly that many. A one-row paged probe over the very
+# criteria of the read settles it: with `totalPages` the server answers the
+# total from its count query, which skips the limit clause on every line
+# (2.40.12 `getTrackedEntityInstanceCount`, 2.41.11 `getTrackedEntityCount`
+# over `getCountQuery`, 2.42.7.1 and 2.43.3 the total supplier handed to the
+# pager). More rows in the scope than the read returned means the read is
+# truncated and a dataset built on it would count fewer patients than the
+# surveillance holds, so the import refuses. A read below the ceiling
+# cannot have been cut, and a setting of zero or below switches the ceiling
+# off — then no count of a real read equals it, and the check stays silent.
+#
+# The setting is read over `GET /api/systemSettings/{key}` with
+# `Accept: text/plain`. The endpoint answers two ways on every supported
+# line: a `*/*` request (httr2's default) gets a JSON map, because its
+# content negotiation sends JSON by default (2.40.12 and 2.41.11
+# `ContentNegotiationConfig`, 2.42.7.1 and 2.43.3 `WebMvcConfig`), and only
+# a request naming plain text is answered with the plain value the check
+# reads (2.40.12 and 2.41.11 `SystemSettingController`, 2.42.7.1 and 2.43.3
+# `SystemSettingsController`). A 403 on this setting is not DHIS2's own
+# answer on the supported lines: the 2.40/2.41 GET carries no authority
+# gate, and the 2.42/2.43 one answers 403 only for a confidential key read
+# without superuser, which this setting is not. Where a 403 is met all the
+# same — a proxy answering in front of the server, or a future build — a
+# retry would answer the same, so the check takes it as settled: it warns
+# once and proceeds; an unpaged read cut off at the ceiling then goes
+# undetected. A settings read that fails for any
+# other reason, and an answer that holds no whole number, leave the check
+# without the server's ceiling: it neither assumes the factory default, a
+# deployment that lowered its ceiling being exactly the one the check is
+# for, nor guesses; it refuses the import
+# (`neoipcr_tracked_entity_limit_check_failed`), since a read whose
+# truncation cannot be settled is never imported and a retry settles these
+# failures. A probe that answers no
+# usable total — no count, or one the check cannot count — gets a warning
+# that the verification could not confirm
+# (`neoipcr_tracked_entity_limit_unverified`): the server did page as asked
+# and held the count back or gave one no reader could use, and a retry would
+# answer the same. A probe
+# request that fails outright, or answers a body that is no JSON, refuses
+# like a failed settings read.
+#
+# Not every import is checked: one that keeps no patients
+# (`include_patient = "no"`) is not, since the patients and their internal
+# map are empty, the enrolments inner-join that map, `read_events()`
+# returns its empty result, and the validation pass does not run — no
+# record the tracked-entity read could change reaches the dataset.
+#
+# `n_read` is the row count of the parsed tracked-entity answer and `te_req`
+# the request the read went out on. The check's two requests are traced
+# through `log_dhis2_request()` as the import's other requests are; the
+# probe re-asks the very criteria of the read.
+check_tracked_entity_limit <- function(d2req_base, version, n_read, te_req)
+{
+  if (n_read == 0L)
+    # A ceiling that caps allows at least one row and a setting of zero or
+    # below lifts it, so an empty read cannot have been cut off: the check
+    # asks the server nothing, not even where its answer would have warned.
+    return(invisible(NULL))
+  key <- dhis2_tracked_entity_limit_key(version)
+  outcome <- tryCatch(
+    {
+      # DHIS2 answers a `*/*` request to this endpoint with a JSON map; the
+      # plain value the check reads only comes to a request naming plain
+      # text itself.
+      resp <- httr2::req_perform(d2req_base |>
+        httr2::req_url_path_append("systemSettings", key) |>
+        httr2::req_headers(Accept = "text/plain"))
+      log_dhis2_request(resp, "systemSettings")
+      list(read = "ok", resp = resp)
+    },
+    httr2_http_403 = function(cnd) {
+      log_dhis2_request(cnd, "systemSettings")
+      list(read = "forbidden")
+    },
+    error = function(cnd) {
+      log_dhis2_request(cnd, "systemSettings")
+      list(read = "failed", cnd = cnd)
+    })
+  if (identical(outcome$read, "forbidden"))
+  {
+    rlang::warn(
+      c(gettext("The import could not read the DHIS2 tracked-entity read limit."),
+        i = gettextf("The read of the %s setting met HTTP 403, which DHIS2 itself does not answer for this setting; a proxy in front of it or a future build might answer it.",
+                     sprintf("`%s`", key)),
+        i = gettext("An unpaged tracked-entity read cut off at the server's limit would go unnoticed.")),
+      class = "neoipcr_tracked_entity_limit_unverified")
+    return(invisible(NULL))
+  }
+  text <- if (identical(outcome$read, "ok"))
+    tryCatch(httr2::resp_body_string(outcome$resp), error = function(e) NA_character_)
+  else
+    NA_character_
+  # A number, not an integer cast: only a whole number can stand as the
+  # ceiling. A fractional or infinite answer equals no row count and
+  # proves nothing about a truncation, so it is refused as an unreadable
+  # answer is.
+  limit <- suppressWarnings(as.numeric(trimws(text)))
+  if (identical(outcome$read, "failed") || is.na(limit) ||
+      !is.finite(limit) || limit != floor(limit))
+  {
+    rlang::abort(
+      c(gettext("The import could not read the DHIS2 tracked-entity read limit."),
+        i = if (identical(outcome$read, "failed"))
+          gettextf("The read of the %s setting met %s.", sprintf("`%s`", key),
+                   .tracked_entity_read_failure(outcome$cnd))
+        else
+          gettextf("The answer to the %s setting held no whole number.",
+                   sprintf("`%s`", key)),
+        i = gettext("The import cannot tell whether its tracked-entity read was cut off at the server's limit, and never imports one that may be truncated. Retry the import.")),
+      class = "neoipcr_tracked_entity_limit_check_failed")
+  }
+  if (limit <= 0L || n_read != limit)
+    return(invisible(NULL))
+
+  probe_req <- te_req |>
+    httr2::req_url_query(page = 1, pageSize = 1, totalPages = "true")
+  probe_req <- if (version >= "2.41")
+    httr2::req_url_query(probe_req, paging = "true")
+  else
+    # The 2.40 paging adapter reads a standing `skipPaging` as the request
+    # for everything and answers no total at all, so the probe goes without
+    # the read's flag.
+    # NEOIPC-COMPAT(dhis2-240-paging): see dhis2_paging_query().
+    httr2::req_url_query(probe_req, skipPaging = NULL)
+  probe <- tryCatch(
+    {
+      resp <- httr2::req_perform(probe_req)
+      log_dhis2_request(resp, "trackedEntities")
+      list(read = "ok", resp = resp)
+    },
+    error = function(cnd) {
+      log_dhis2_request(cnd, "trackedEntities")
+      list(read = "failed", cnd = cnd)
+    })
+  if (identical(probe$read, "failed"))
+    rlang::abort(
+      c(gettextf("The tracked-entity read returned exactly the server's limit of %s rows, and the verification read met %s.",
+                 format(limit, big.mark = ",", scientific = FALSE),
+                 .tracked_entity_read_failure(probe$cnd)),
+        i = gettext("The import cannot tell whether its tracked-entity read was cut off at the server's limit, and never imports one that may be truncated. Retry the import.")),
+      class = "neoipcr_tracked_entity_limit_check_failed")
+  parsed <- tryCatch(
+    list(read = "ok", body = httr2::resp_body_json(probe$resp)),
+    error = function(cnd) list(read = "unreadable"))
+  if (identical(parsed$read, "unreadable"))
+    rlang::abort(
+      c(gettextf("The tracked-entity read returned exactly the server's limit of %s rows, and the verification read answered with a body the check could not read.",
+                 format(limit, big.mark = ",", scientific = FALSE)),
+        i = gettext("The import cannot tell whether its tracked-entity read was cut off at the server's limit, and never imports one that may be truncated. Retry the import.")),
+      class = "neoipcr_tracked_entity_limit_check_failed")
+  body <- parsed$body
+  # 2.40 unwraps the pager into the response's top level (`PagingWrapper`
+  # with a `@JsonUnwrapped` pager), 2.41 onward nests it under `pager`. The
+  # server's total is a Java long, so JSON delivers a number; the coercion
+  # keeps the comparison numeric whatever the answer holds and turns
+  # anything uncountable into the missing-total case below.
+  raw_total <- if (version >= "2.41") body$pager$total else body$total
+  total <- if (length(raw_total) == 1L)
+    suppressWarnings(as.numeric(raw_total))
+  else
+    NA_real_
+  if (is.na(total))
+  {
+    rlang::warn(
+      c(gettext("The DHIS2 answer to the tracked-entity limit probe carried no usable total."),
+        i = gettext("The check whether an unpaged tracked-entity read was cut off at the server's limit is skipped.")),
+      class = "neoipcr_tracked_entity_limit_unverified")
+    return(invisible(NULL))
+  }
+  if (total > n_read)
+    rlang::abort(
+      c(gettextf("The tracked-entity read returned exactly the server's limit of %s rows, but the server counts %s in the import's scope: the read is truncated.",
+                 format(limit, big.mark = ",", scientific = FALSE),
+                 format(total, big.mark = ",", scientific = FALSE)),
+        i = gettextf("Raise the server's %s setting, or narrow the import, for instance with %s, and import again.",
+                     sprintf("`%s`", key), "`department_filter`")),
+      class = "neoipcr_tracked_entity_limit_reached")
+  invisible(NULL)
 }
 
 # Enrolment UIDs carried per event request, as repeated `enrollments`

@@ -33,6 +33,40 @@ section above it for the next changes.
   notes. This is a breaking change for a reader of what an incomplete-enrolments import returns, and
   the pre-alpha package offers no compatibility path for the old, wider reading.
 * Every calculation that reads records now refuses a dataset whose stays still carry a stay a cancellation ended, a deleted record, or records whose cancellation or deletion cannot be told, aborting with class `neoipcr_unmet_import_options` and, where a cancelled or a deleted record actually stands, naming `filter_for_calculation()`, the new export that drops the records its `status` or `deleted` columns mark together with the events, forms, and notes keyed to them so the calculations accept the import — a pseudonymized import asked for with `include_deleted = TRUE` carries no `deleted` column, so its deleted records stay and the gate keeps refusing it until a re-import at the full tier. A caller who imported with `include_cancelled_enrollments = TRUE` or a full-tier `include_deleted = TRUE` runs it once before any rate, table, or figure. `validate()` shares the ask and refuses a patient table imported with `include_deleted = TRUE` that carries no `deleted` column, naming the `include_patient` tier that brings it and the `include_deleted` ask. This is a breaking change for a caller who read a calculation straight from such an import: the records a cancellation or a deletion ended once left a result silently and now stop it, and the pre-alpha package offers no compatibility path for the old reading.
+* `import_dhis2()` now refuses a tracked-entity read the server cut off at
+  its row ceiling: DHIS2 truncates such an unpaged read in silence, and a
+  dataset built on one would count fewer patients than the surveillance
+  holds. A read answering exactly the ceiling is verified against a one-row
+  paged probe over the read's own criteria; where the server counts more
+  rows in the scope than the read returned, the import aborts with class
+  `neoipcr_tracked_entity_limit_reached`, the server's count beside the
+  ceiling it stopped at. A read below the ceiling, one the probe finds
+  complete, and an empty read all import as they did, as do imports under a
+  ceiling of zero or below, where the server caps nothing, and imports that
+  keep no patients (`include_patient = "no"`), where the read leaves the
+  dataset nothing it could change. Every way the check cannot finish that
+  leaves the read's truncation unsettled — the settings read fails or
+  answers no whole number, the verification read fails or answers a body
+  that cannot be read — refuses the import
+  (`neoipcr_tracked_entity_limit_check_failed`), since a read that may be
+  truncated is never imported and a retry settles a failed read or an
+  unreadable answer. Only a settled exception lets the import proceed on a
+  warning (`neoipcr_tracked_entity_limit_unverified`): the settings read
+  answered 403 — which DHIS2 itself does not answer for this setting on the
+  supported lines, so it comes from something in front of it or from a
+  future build — or the probe came back without a usable total.
+* `get_secondary_bsi_rates()`, the counts behind the secondary-BSI table, is now
+  exported. It returns one row for each combination of a grouping column (such
+  as the stay's department) and infection type, giving the infections of the
+  type it counts (an SSI attributed to a procedure outside the dataset left
+  out, and one whose form left with its stay counted with the procedure it is
+  attributed to), those whose secondary-BSI follow-up was answered Yes or No,
+  those with a
+  secondary BSI, and the two rates. Called to pool over the dataset, it returns
+  all three secondary-BSI types (NEC, pneumonia, and SSI), even one without
+  infections, whose counts and rates are then `0` and `NA`. An empty
+  `group_cols` is refused with the class `neoipcr_invalid_group_cols`; `NULL`
+  is the pooled call.
 * An unresolved validation exception record now exempts nothing. Such a
   record — one naming a patient, enrolment or event the dataset does not
   hold — resolves to `NA` keys, and those keys matched every finding whose

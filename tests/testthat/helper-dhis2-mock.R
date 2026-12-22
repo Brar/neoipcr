@@ -149,8 +149,10 @@ build_metadata_response <- function(version = "2.40.3.2",
 #
 # `fixtures` maps endpoint keys — me, metadata, organisationUnits, testUnits
 # (the `IsTestunit` follow-up, told apart from the org-unit request by its
-# filter on one attribute's value), trackedEntities, enrollments, events — to
-# raw JSON text. Returns:
+# filter on one attribute's value), trackedEntities, enrollments, events,
+# systemSettings (the settings reads under /systemSettings/, served 50,000 —
+# the servers' default — when no fixture names one) — to raw JSON text.
+# Returns:
 #   * `mock` — pass to httr2::local_mocked_responses()
 #   * `urls` — zero-arg accessor returning every request URL seen, in order
 #     (used to assert per-version request shapes)
@@ -176,12 +178,30 @@ new_dhis2_mock <- function(fixtures, status = list(), honour_fields = FALSE) {
       "trackedEntities"
     else if (grepl("/tracker/enrollments", path, fixed = TRUE)) "enrollments"
     else if (grepl("/tracker/events", path, fixed = TRUE)) "events"
+    else if (grepl("/systemSettings/", path, fixed = TRUE)) "systemSettings"
     else NA_character_
   }
 
   mock <- function(req) {
     seen[[length(seen) + 1L]] <<- req$url
-    key <- endpoint_of(httr2::url_parse(req$url))
+    parsed_url <- httr2::url_parse(req$url)
+    key <- endpoint_of(parsed_url)
+    # A read of one tracked-entity limit key with no fixture set answers
+    # 50,000, the default every supported DHIS2 line holds for
+    # `KeyTrackedEntityMaxLimit` (and the 2.40
+    # `KeyTrackedEntityInstanceMaxLimit`): a server whose setting nobody
+    # changed. Tests that exercise the cap override the fixture and, where
+    # they need one, the status. Any other settings key stays unmocked, so a
+    # new settings read still meets the safety net below.
+    if (identical(key, "systemSettings") && is.null(fixtures[[key]]))
+    {
+      if (!basename(parsed_url$path) %in% c("KeyTrackedEntityMaxLimit",
+                                            "KeyTrackedEntityInstanceMaxLimit"))
+        rlang::abort(paste0("unmocked DHIS2 request: ", req$url))
+      limit_status <- status[[key]]
+      if (is.function(limit_status)) limit_status <- limit_status(req)
+      return(mock_json_response(req$url, "50000", limit_status %||% 200L))
+    }
     if (is.na(key) || is.null(fixtures[[key]]))
       rlang::abort(paste0("unmocked DHIS2 request: ", req$url))
     # A function-valued fixture is called with the request, so a single
@@ -192,7 +212,11 @@ new_dhis2_mock <- function(fixtures, status = list(), honour_fields = FALSE) {
     if (honour_fields && key %in% c("trackedEntities", "enrollments", "events"))
       body <- select_requested_fields(
         body, httr2::url_parse(req$url)$query$fields)
-    mock_json_response(req$url, body, status[[key]] %||% 200L)
+    # A function-valued status answers per request, so one endpoint can fail
+    # just the probe-shaped request while the plain read stays served.
+    key_status <- status[[key]]
+    if (is.function(key_status)) key_status <- key_status(req)
+    mock_json_response(req$url, body, key_status %||% 200L)
   }
 
   list(mock = mock, urls = function() seen)
