@@ -416,11 +416,8 @@ quartile_cols <- c(
   paste0("tested_", department_quartile_cols),
   share_quartile_cols)
 
-# `include_event` is the event tiers the table accepts: the infectious-agent
-# tables read the findings' `pathogen_key`, which only the full tier carries.
 check_ds_and_try_get_table <- function(
-    x, table_name, use_cache, include_quartiles,
-    include_event = c("pseudo", "full")) {
+    x, table_name, use_cache, include_quartiles, fn_name = NULL) {
   # Only the reference dataset contains quartiles, so we have to be strict here
   if (include_quartiles) {
     check_neoipcr_ds_or_ref_ds(x)
@@ -433,15 +430,21 @@ check_ds_and_try_get_table <- function(
   # the calc pipeline. That pipeline needs the link-privacy gates
   # non-"no" — check them here so every get_*_table() caller gets the
   # same uniform precondition without repeating the assertion 11 times.
-  if (is_neoipcr_ds(x) && !is_neoipcr_rep_ds(x))
+  if (is_neoipcr_ds(x) && !is_neoipcr_rep_ds(x)) {
     assert_options_for(x, required = list(
       include_department = c("pseudo", "full"),
       include_patient    = c("pseudo", "full"),
       include_enrollment = c("pseudo", "full"),
-      include_event      = include_event
-    ), reasons = if (identical(include_event, "full"))
-      calculation_option_reasons() else list(),
-    fn_name = table_name)
+      include_event      = c("pseudo", "full")
+    ), fn_name = table_name)
+    # The cancelled-stay and deleted-record gate runs here too, before the cache
+    # read below, so a dataset that cannot enter the calculation is refused
+    # rather than served a table cached under a copy of it that could. It runs
+    # only on the raw path, so a stored table on a `neoipcr_rep_ds` keeps being
+    # served: the guard reaches recomputation, not a stored result. `fn_name`
+    # names the builder the caller invoked, which differs from the cache key.
+    .assert_fit_for_calculation(x, fn_name = fn_name %||% table_name)
+  }
 
   # First try, if it's a report dataset because in that case it already contains
   # the table and we can just return it (potentially after removing the quartile
@@ -517,6 +520,11 @@ usage_density_access_share_level <- "access_share"
 #' @param include_quartiles Include quartile columns (q1, q2, q3) in the output.
 #'  Set to FALSE for department-level reports to simplify output.
 #'
+#' @details
+#' Every run reads `birth_weight` and `total_gestation_days` from the patient
+#' table; a dataset whose patient table lacks either is refused with an error of
+#' class `neoipcr_unmet_import_options`, naming this function and the
+#' `patient_columns` attribute to re-import.
 #' @returns A table containing usage density rates of the time dependent risk
 #'  factors: one row per factor, at 0 where no stay had it, the Not
 #'  classified (`nc`) row of the substance-days its AWaRe metadata gives
@@ -552,9 +560,11 @@ get_usage_density_rate_table <- function(
     x, use_cache = TRUE, include_quartiles = TRUE){
   cache_key <- "usage_density_rate_table"
   if(!is.null(r <- x |> check_ds_and_try_get_table(
-    cache_key, use_cache, include_quartiles)))
+    cache_key, use_cache, include_quartiles,
+    fn_name = "get_usage_density_rate_table")))
     return(r)
 
+  .assert_reference_import_columns(x, fn_name = "get_usage_density_rate_table")
   risk_time <- get_risk_time(x, use_cache = use_cache)
   r <- risk_time |>
     dplyr::select(!"patient_days" & tidyselect::ends_with("_days")) |>
@@ -711,7 +721,8 @@ get_patients_exposed_table <- function(
     x, use_cache = TRUE, include_quartiles = TRUE) {
   cache_key <- "patients_exposed_table"
   if(!is.null(r <- x |> check_ds_and_try_get_table(
-    cache_key, use_cache, include_quartiles)))
+    cache_key, use_cache, include_quartiles,
+    fn_name = "get_patients_exposed_table")))
     return(r)
 
   patient_days <- get_patient_exposure_days(x, use_cache = use_cache)
@@ -1272,6 +1283,11 @@ get_patients_exposed_table <- function(
 #' @param include_quartiles Include quartile columns (q1, q2, q3) in the output.
 #'  Set to FALSE for department-level reports to simplify output.
 #'
+#' @details
+#' Every run reads `birth_weight` and `total_gestation_days` from the patient
+#' table; a dataset whose patient table lacks either is refused with an error of
+#' class `neoipcr_unmet_import_options`, naming this function and the
+#' `patient_columns` attribute to re-import.
 #' @returns A table containing antibiotic use rates per 1000 patient-days,
 #'  per substance and ATC5 group, with hierarchical row structure: every
 #'  substance and group with an entry keeps its row, at 0 known days where
@@ -1323,9 +1339,12 @@ get_antibiotic_utilization_table <- function(
     x, use_cache = TRUE, include_quartiles = TRUE) {
   cache_key <- "antibiotic_utilization_table"
   if (!is.null(r <- x |> check_ds_and_try_get_table(
-    cache_key, use_cache, include_quartiles)))
+    cache_key, use_cache, include_quartiles,
+    fn_name = "get_antibiotic_utilization_table")))
     return(r)
 
+  .assert_reference_import_columns(x,
+                                   fn_name = "get_antibiotic_utilization_table")
   patient_days <- get_risk_time(x, use_cache = use_cache)$patient_days
 
   # The AWaRe category a row carries: the metadata's option group code, and
@@ -1803,15 +1822,16 @@ get_antibiotic_utilization_table <- function(
 #' @export
 get_surgery_rate_table <- function(x, use_cache = TRUE) {
   check_neoipcr_ds(x)
+  .assert_fit_for_calculation(x, fn_name = "get_surgery_rate_table")
 
   cache_key <- paste0("surgery_rate_table.v", .surgical_definitions_version())
   if(use_cache && !is.null(r <- get_cached(x, cache_key)))
     return(r)
 
-  # Behind the cache lookup, as the refusal in
-  # check_ds_and_try_get_table() is: the refusal guards
-  # recomputation, not a stored result, so a table already computed
-  # for the dataset is served even when its events lack the pair.
+  # Behind the cache lookup above: the hierarchy-pair check guards
+  # recomputation, not a stored result, so a surgery rate table
+  # already cached for the dataset is served even when its events
+  # lack the pair.
   assert_hierarchy_pair(x, fn_name = "get_surgery_rate_table")
 
   .surgery_rate_measures(x, reference = FALSE, use_cache = use_cache) |>
@@ -1862,6 +1882,12 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
 
   if(is_neoipcr_ref_ds(ref))
     return(ref$surgery_rate_table)
+
+  # The reference edition computed from a raw dataset reads the same cells as the
+  # dataset edition, so it carries the same fit gate, naming this function; the
+  # stored-slot path above returns a table already computed for the edition and
+  # stays ungated.
+  .assert_fit_for_calculation(ref, fn_name = "get_ref_surgery_rate_table")
 
   cache_key <- paste0("ref_surgery_rate_table.v",
                       .surgical_definitions_version())
@@ -1952,40 +1978,37 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
     cache(ref, cache_key)
 }
 
-# Assert the import tiers an SSI rate table reads, naming any it is below. The
-# cells read columns gated across four tiers. The surgery form's wound class,
-# closure and codes reach the strata from the per-event-type payload, kept even
-# under a pseudonymized import. The full event tier supplies the events table's
-# own `event_type_key` and `occurredAt` (the SSIs and their dates); the events
-# `patient_key` the cells carry and the design effect clusters on additionally
-# needs `include_patient` not `"no"`, and the events `enrollment_department_key`
-# the cells key on needs `include_department` not `"no"`. The enrolment tier rides
-# `include_incomplete`: the full tier supplies the `status` the cancelled-stay
-# exclusion reads, and only that column lets an import that kept incomplete
-# enrolments drop a cancelled stay, since `.with_status()` (R/validation.R) reads a
-# stay whose `status` column is absent as completed. An import naming
-# `"enrollments"` in `include_incomplete` keeps incomplete enrolments, so below
-# the full tier a cancelled stay among them reads completed and its procedures
-# count into the denominator; an import naming none drops every cancelled stay
-# that reports its status, so the pseudonymized tier counts the denominator on
-# the reported statuses. A cancelled stay whose payload omits the status reports
-# none, and the import reads a missing status as completed and keeps it
-# (R/import-dhis2.R), so its procedures enter the denominator at any tier.
-# Refuse an import below any tier, naming it, rather than miscount a reported
-# cancelled stay or fail in the cells on a missing column.
+# Assert the import tiers an SSI rate table reads, naming any it is below, then
+# refuse a dataset whose cells cannot compute honestly. The cells read columns
+# gated across four tiers. The surgery form's wound class, closure and codes
+# reach the strata from the per-event-type payload, kept even under a
+# pseudonymized import. The event tier, at either level, supplies the events
+# table's own `event_type_key` and `occurredAt` (the SSIs and their dates); the
+# events `patient_key` the cells carry and the design effect clusters on needs
+# `include_patient` not `"no"`, and the events `enrollment_department_key` the
+# cells key on needs `include_department` not `"no"`. The cancelled-stay
+# exclusion reads the enrolment `status`, and the pseudonymized tier carries it
+# as the full one does whenever the import keeps incomplete or cancelled
+# enrolments, since `schema-enrollments.R` gates `status` on
+# `include_enrollment != "no"` together with one of those kept; an import that
+# kept incomplete enrolments thus
+# reports each stay's status and drops a cancelled stay on return unless it
+# asked to keep cancelled enrolments. `.assert_fit_for_calculation()` refuses a
+# dataset that still keeps a cancelled stay or a deleted record, naming
+# `filter_for_calculation()` to drop them first. A dataset an earlier build
+# stored at this tier without the enrolment `status`, under options that kept
+# incomplete enrolments, holds a cancelled stay whose status the check cannot
+# read (a missing status reads completed, `import-dhis2.R`), so it is refused on
+# that option shape alone; refuse an import below any tier here, naming it,
+# rather than fail in the cells on a missing column.
 .ssi_rate_option_check <- function(x, fn_name) {
-  keeps_incomplete_enrolments <-
-    "enrollments" %in% x$metadata$dataset_options$include_incomplete
   assert_options_for(x, required = list(
     include_patient    = c("pseudo", "full"),
-    include_enrollment = if (keeps_incomplete_enrolments) "full" else
-      c("pseudo", "full"),
-    include_event      = "full",
+    include_enrollment = c("pseudo", "full"),
+    include_event      = c("pseudo", "full"),
     include_department = c("pseudo", "full")
-  ), reasons = if (keeps_incomplete_enrolments) list(
-    include_enrollment = gettext(
-      "The import is set to keep incomplete enrolments, so a cancelled stay could enter the denominator as completed below the full enrolment tier and miscount it.")
-  ) else list(), fn_name = fn_name)
+  ), fn_name = fn_name)
+  .assert_fit_for_calculation(x, fn_name = fn_name)
 }
 
 # The stored-shape part of the cache keys whose values rest on the SSI rate
@@ -2028,17 +2051,18 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
 #' clustering in the patients with a positive denominator of the row, falling
 #' back to a design effect of 1 (§13.1.4 item 4).
 #'
-#' @param x A `neoipcr_ds` imported with `include_event = "full"`, with
-#'  `include_patient` and `include_department` not `"no"`, and with
-#'  `include_enrollment = "full"` wherever `include_incomplete` names
-#'  `"enrollments"`: the events table's own columns, the stay's department and the
-#'  patient key the rows cluster on are what its cells read, and the full enrolment
-#'  tier supplies the `status` the cancelled-stay exclusion needs once the import
-#'  is set to keep incomplete enrolments. An import not so set drops every
-#'  cancelled stay that reports its status, so its cells count the denominator
-#'  on the reported statuses at the pseudonymized tier; a cancelled stay whose
-#'  payload omits the status reads completed and stays in, since a missing
-#'  status reads completed.
+#' @param x A `neoipcr_ds` imported with `include_patient`,
+#'  `include_enrollment`, `include_event`, and `include_department` each not
+#'  `"no"`: the events table's own columns, the stay's department, the
+#'  enrolment status the cancelled-stay exclusion reads, and the patient key
+#'  the rows cluster on are what its cells read, and each arrives at the
+#'  pseudonymized tier. An import set to keep incomplete enrolments reports
+#'  each stay's status at the pseudonymized tier and drops a cancelled stay on
+#'  return unless it asked to keep cancelled enrolments. A dataset that still
+#'  keeps a cancelled stay, or a deleted record, is refused, and the refusal
+#'  names `filter_for_calculation()` as the way to drop them first; so is one an
+#'  earlier build stored at this tier without the enrolment status under options
+#'  that kept incomplete enrolments, whose cancellation the check cannot read.
 #' @param use_cache Whether the builder may read the figures cached on `x`.
 #'   Either way it caches the figures it computes on `x`, unlike
 #'   [calculate_department_data()] and [calculate_reference_data()], which
@@ -2168,14 +2192,19 @@ get_ssi_rate_table <- function(x, use_cache = TRUE) {
 #' estimated effect (at least 1) where the estimate stands.
 #'
 #' @param ref A `neoipcr_ds` or `neoipcr_ref_ds`. A `neoipcr_ds` must be
-#'  imported with `include_event = "full"`, with `include_patient` and
-#'  `include_department` not `"no"`, and with `include_enrollment = "full"`
-#'  wherever `include_incomplete` names `"enrollments"`: the events table's own
-#'  columns, the stay's department and the patient key the rows cluster on are
-#'  what its cells read, and the full enrolment tier supplies the `status` the
-#'  cancelled-stay exclusion needs once the import is set to keep incomplete
-#'  enrolments. A classed `neoipcr_ref_ds` needs no tiers: it is answered from its
-#'  stored slot.
+#'  imported with `include_patient`, `include_enrollment`, `include_event`,
+#'  and `include_department` each not `"no"`: the events table's own columns,
+#'  the stay's department, the enrolment status the cancelled-stay exclusion
+#'  reads, and the patient key the rows cluster on are what its cells read, and
+#'  each arrives at the pseudonymized tier. An import set to keep incomplete
+#'  enrolments reports each stay's status at the pseudonymized tier and drops a
+#'  cancelled stay on return unless it asked to keep cancelled enrolments. As
+#'  for the dataset edition, a `neoipcr_ds` that still keeps a cancelled stay, or
+#'  a deleted record, is refused, the refusal naming `filter_for_calculation()`
+#'  as the way to drop them first; so is one an earlier build stored at this tier
+#'  without the enrolment status under options that kept incomplete enrolments.
+#'  A classed `neoipcr_ref_ds` needs no tiers: it is answered from its stored
+#'  slot.
 #' @param use_cache Whether the builder may read the figures cached on `ref`.
 #'   Either way it caches the figures it computes on `ref`, unlike
 #'   [calculate_department_data()] and [calculate_reference_data()], which
@@ -2229,6 +2258,11 @@ get_ref_ssi_rate_table <- function(ref, use_cache = TRUE) {
   # reaches the cells through this accessor or the dataset one. The stored-slot
   # path above needs no tiers and stays unaffected.
   .ssi_rate_option_check(ref, "get_ref_ssi_rate_table")
+
+  cache_key <- paste0("ref_ssi_rate_table.v", .surgical_definitions_version(),
+                     ".", rate_definition_versions[["ssi_rate_table"]])
+  if (use_cache && !is.null(r <- get_cached(ref, cache_key)))
+    return(r)
 
   assert_hierarchy_pair(ref, fn_name = "get_ref_ssi_rate_table")
 
@@ -2304,8 +2338,8 @@ get_ref_ssi_rate_table <- function(ref, use_cache = TRUE) {
 #' @param x The data set which can be either a neoipcr_ds or a neoipcr_rep_ds
 #'  object. In case of a neoipcr_rep_ds it has to be a neoipcr_ref_ds if
 #'  include_quartiles is TRUE. A `neoipcr_ds` must be imported with
-#'  `include_event = "full"`: the sepsis kinds read each finding's
-#'  `pathogen_key`, which the pseudonymized tier leaves out.
+#'  `include_event` not `"no"`: the sepsis kinds read each finding's
+#'  `pathogen_key`, which the pseudonymized tier carries.
 #' @param use_cache Whether the builder may read the figures cached on `x`.
 #'   Either way it caches the figures it computes on `x`, unlike
 #'   [calculate_department_data()] and [calculate_reference_data()], which
@@ -2314,6 +2348,11 @@ get_ref_ssi_rate_table <- function(ref, use_cache = TRUE) {
 #' @param include_quartiles Include quartile columns (q1, q2, q3) in the output.
 #'  Set to FALSE for department-level reports to simplify output.
 #'
+#' @details
+#' Every run reads `birth_weight` and `total_gestation_days` from the patient
+#' table; a dataset whose patient table lacks either is refused with an error of
+#' class `neoipcr_unmet_import_options`, naming this function and the
+#' `patient_columns` attribute to re-import.
 #' @returns A table containing incidence density rates of the infections with
 #'  time dependent risks, one row per infection type and kind: the sepsis
 #'  divided into recognized pathogen, common commensal, and clinical
@@ -2338,9 +2377,12 @@ get_incidence_density_rate_table <- function(
     x, use_cache = TRUE, include_quartiles = TRUE) {
   cache_key <- "incidence_density_rate_table"
   if(!is.null(r <- x |> check_ds_and_try_get_table(
-    cache_key, use_cache, include_quartiles, include_event = "full")))
+    cache_key, use_cache, include_quartiles,
+    fn_name = "get_incidence_density_rate_table")))
     return(r)
 
+  .assert_reference_import_columns(
+    x, fn_name = "get_incidence_density_rate_table")
   # The pooled rates and the departments' quartiles over patient-days: every
   # department with the minimum of them enters every type's quartiles, at 0
   # where it holds none of the type's infections. The rows are every type and
@@ -2402,6 +2444,11 @@ get_incidence_density_rate_table <- function(
 #' @param include_quartiles Include quartile columns (q1, q2, q3) in the output.
 #'  Set to FALSE for department-level reports to simplify output.
 #'
+#' @details
+#' Every run reads `birth_weight` and `total_gestation_days` from the patient
+#' table; a dataset whose patient table lacks either is refused with an error of
+#' class `neoipcr_unmet_import_options`, naming this function and the
+#' `patient_columns` attribute to re-import.
 #' @returns A table containing device associated incidence density rates of the
 #'  infections with device associated risks, one row per device: `n`, the
 #'  infections; `pooled`, the rate per 1000 device-days, and its Poisson
@@ -2420,9 +2467,12 @@ get_dev_ass_incidence_density_rate_table <- function(
     x, use_cache = TRUE, include_quartiles = TRUE) {
   cache_key <- "dev_ass_incidence_density_rate_table"
   if(!is.null(r <- x |> check_ds_and_try_get_table(
-    cache_key, use_cache, include_quartiles)))
+    cache_key, use_cache, include_quartiles,
+    fn_name = "get_dev_ass_incidence_density_rate_table")))
     return(r)
 
+  .assert_reference_import_columns(
+    x, fn_name = "get_dev_ass_incidence_density_rate_table")
   rates <- x |>
     get_dev_ass_incidence_density_rates(use_cache = use_cache)
   r <- rates |>
@@ -2494,9 +2544,9 @@ get_dev_ass_incidence_density_rate_table <- function(
 #' Wilson score interval, the house method for a proportion of discrete
 #' entities.
 #'
-#' @param x A `neoipcr_ds` object imported with `include_enrollment = "full"`
-#'  and `include_event = "full"`, and with `include_patient` and
-#'  `include_department` not `"no"`: the admission date, the event date and
+#' @param x A `neoipcr_ds` object imported with `include_patient`,
+#'  `include_enrollment`, `include_event`, and `include_department` each not
+#'  `"no"`: the admission date, the event date and
 #'  the department link are what this computation reads. The admission date
 #'  is the enrollment date (`enrolledAt`): in the NeoIPC data model the
 #'  enrollment is the admission, and an admission event dated differently is
@@ -2531,11 +2581,12 @@ get_cumulative_incidence_table <- function(
   check_neoipcr_ds(x)
   assert_options_for(x, required = list(
     include_patient    = c("pseudo", "full"),
-    include_enrollment = "full",
-    include_event      = "full",
+    include_enrollment = c("pseudo", "full"),
+    include_event      = c("pseudo", "full"),
     include_department = c("pseudo", "full")
   ), fn_name = "get_cumulative_incidence_table")
   assert_hierarchy_pair(x, fn_name = "get_cumulative_incidence_table")
+  .assert_fit_for_calculation(x, fn_name = "get_cumulative_incidence_table")
   require_cols(x$patients, "patient_key", "patients")
   require_cols(
     x$enrollments,
@@ -2672,7 +2723,8 @@ get_infectious_agent_detection_rate_per_inf_type_table <- function(
     x, use_cache = TRUE, include_quartiles = TRUE) {
   cache_key <- "infectious_agent_detection_rate_per_inf_type_table"
   if(!is.null(r <- x |> check_ds_and_try_get_table(
-    cache_key, use_cache, include_quartiles, include_event = "full")))
+    cache_key, use_cache, include_quartiles,
+    fn_name = "get_infectious_agent_detection_rate_per_inf_type_table")))
     return(r)
 
   types <- testing_infection_types
@@ -2805,7 +2857,8 @@ get_infectious_agent_detection_rate_per_agent_table <- function(
   rows <- rlang::arg_match(rows)
   cache_key <- infectious_agent_detection_table_names[[rows]]
   if(!is.null(r <- x |> check_ds_and_try_get_table(
-    cache_key, use_cache, include_quartiles, include_event = "full")))
+    cache_key, use_cache, include_quartiles,
+    fn_name = "get_infectious_agent_detection_rate_per_agent_table")))
     return(r)
 
   d <- get_infectious_agent_detection_rates(x, rows = rows, use_cache = use_cache)
@@ -2945,6 +2998,12 @@ infectious_agent_detection_table_names <- c(
 #'  their bootstrap intervals `q1_ci_lower` to `q3_ci_upper`, and
 #'  `quartile_departments`, the number of departments that enter them; and
 #'  `n_total_only`, on a Total only.
+#'
+#' @details
+#' Every run reads `birth_weight` and `total_gestation_days` from the patient
+#' table; a dataset whose patient table lacks either is refused with an error of
+#' class `neoipcr_unmet_import_options`, naming this function and the
+#' `patient_columns` attribute to re-import.
 #' @export
 get_abr_infection_rate_table <- function(
     x, use_cache = TRUE, include_quartiles = TRUE,
@@ -2952,9 +3011,11 @@ get_abr_infection_rate_table <- function(
   rows <- rlang::arg_match(rows)
   cache_key <- abr_infection_rate_table_names[[rows]]
   if(!is.null(r <- x |> check_ds_and_try_get_table(
-    cache_key, use_cache, include_quartiles, include_event = "full")))
+    cache_key, use_cache, include_quartiles,
+    fn_name = "get_abr_infection_rate_table")))
     return(r)
 
+  .assert_reference_import_columns(x, fn_name = "get_abr_infection_rate_table")
   d <- get_infectious_agent_resistance_rates(
     x, rows = rows, use_cache = use_cache)
   # The stay leg, renamed to the plain name the resistance counts carry.
@@ -3154,7 +3215,8 @@ get_infectious_agent_resistance_rate_table <- function(
   rows <- rlang::arg_match(rows)
   cache_key <- infectious_agent_resistance_rate_table_names[[rows]]
   if(!is.null(r <- x |> check_ds_and_try_get_table(
-    cache_key, use_cache, include_quartiles, include_event = "full")))
+    cache_key, use_cache, include_quartiles,
+    fn_name = "get_infectious_agent_resistance_rate_table")))
     return(r)
 
   d <- get_infectious_agent_resistance_rates(
@@ -3270,7 +3332,8 @@ get_resistance_test_rate_table <- function(
     x, use_cache = TRUE, include_quartiles = TRUE) {
   cache_key <- "resistance_test_rate_table"
   if(!is.null(r <- x |> check_ds_and_try_get_table(
-    cache_key, use_cache, include_quartiles, include_event = "full")))
+    cache_key, use_cache, include_quartiles,
+    fn_name = "get_resistance_test_rate_table")))
     return(r)
 
   r <- .infectious_agent_rate_columns(
@@ -3334,7 +3397,8 @@ get_secondary_bsi_rate_table <- function(
     x, use_cache = TRUE, include_quartiles = TRUE) {
   cache_key <- "secondary_bsi_rate_table"
   if(!is.null(r <- x |> check_ds_and_try_get_table(
-    cache_key, use_cache, include_quartiles, include_event = "full")))
+    cache_key, use_cache, include_quartiles,
+    fn_name = "get_secondary_bsi_rate_table")))
     return(r)
 
   # Calculate pooled rates

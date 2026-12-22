@@ -562,6 +562,23 @@ test_that("both editions of the surgery table read a pseudonymized dataset", {
   expect_no_error(get_ref_surgery_rate_table(ds, use_cache = FALSE))
 })
 
+test_that("get_ref_surgery_rate_table refuses a dataset that carries a deleted record", {
+  # The reference edition reads the same cells as the dataset edition, so the same
+  # fit gate stands here: a dataset that still carries a deleted patient is refused
+  # rather than divided, a deleted record standing in no numerator and no
+  # denominator. The dataset edition's refusal is its own; this pins the reference
+  # getter. The stored-slot path of a classed reference dataset stays ungated.
+  ds <- make_surgery_ds(c(4L, 4L), c(1L, 2L), c(2L, 3L))
+  ds$metadata$dataset_options$include_deleted <- TRUE
+  ds$patients$deleted <- seq_len(nrow(ds$patients)) == 1L
+  cnd <- expect_error(
+    get_ref_surgery_rate_table(ds, use_cache = FALSE),
+    class = "neoipcr_unmet_import_options")
+  expect_match(conditionMessage(cnd), "get_ref_surgery_rate_table", fixed = TRUE)
+  expect_match(conditionMessage(cnd), "include_deleted", fixed = TRUE)
+  expect_match(conditionMessage(cnd), "filter_for_calculation", fixed = TRUE)
+})
+
 test_that("pretty_names renames the reference surgery table's twelve measured columns", {
   # The method is the reporting layer's only handle on this table's headers,
   # so its rewrite for the two measures is pinned name by name: the twelve

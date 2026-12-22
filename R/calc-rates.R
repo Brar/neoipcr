@@ -16,11 +16,11 @@
 #' stay counts with the procedure it is attributed to, on the follow-up answer
 #' and named infectious agent of its stored slot row (§13.10.1).
 #'
-#' @param x A dataset imported by `import_dhis2()` with `include_event = "full"`
-#'  and the department, patient, and enrolment tiers at `"pseudo"` or `"full"`:
-#'  the counts read the infectious-agent findings, which carry a finding's
-#'  `pathogen_key` and its secondary-BSI marking only under the full event tier;
-#'  the pseudonymized tier leaves both out.
+#' @param x A dataset imported by `import_dhis2()` with `include_event`,
+#'  `include_department`, `include_patient`, and `include_enrollment` each not
+#'  `"no"`: the counts read the infectious-agent findings, which carry a
+#'  finding's `pathogen_key` and its secondary-BSI marking at the pseudonymized
+#'  tier.
 #' @param group_cols Columns to group the counts by, beside the infection type.
 #'  They are columns of `x$events`, which carries the stay's department
 #'  (`enrollment_department_key`, which the table groups by) beside the recording
@@ -54,8 +54,8 @@ get_secondary_bsi_rates <- function(x, group_cols = NULL, use_cache = TRUE) {
     include_department = c("pseudo", "full"),
     include_patient    = c("pseudo", "full"),
     include_enrollment = c("pseudo", "full"),
-    include_event      = "full"
-  ), reasons = calculation_option_reasons(), fn_name = "get_secondary_bsi_rates")
+    include_event      = c("pseudo", "full")
+  ), fn_name = "get_secondary_bsi_rates")
   assert_hierarchy_pair(x, fn_name = "get_secondary_bsi_rates")
   if (!is.null(group_cols) && !length(group_cols))
     rlang::abort(

@@ -490,29 +490,40 @@ test_that("get_ref_ssi_rate_table refuses an import below each tier its cells re
   # The reference edition computes through the same cells as the dataset edition
   # and reads the same four tiers, so it must refuse the same lowered imports
   # with the same actionable refusal — under its own name, since the message
-  # names the function the caller has to fix. The enrolment tier stands only where
-  # the import kept an incomplete enrolment, so it lowers together with
-  # `include_incomplete` naming `"enrollments"`, its refusal naming the cancelled
-  # stay. The stored-slot path of a classed reference dataset needs no tiers and is
-  # unaffected.
+  # names the function the caller has to fix. The stored-slot path of a classed
+  # reference dataset needs no tiers and is unaffected.
   lowered <- list(
     include_patient    = "no",
-    include_enrollment = "pseudo",
-    include_event      = "pseudo",
+    include_enrollment = "no",
+    include_event      = "no",
     include_department = "no")
   for (option in names(lowered)) {
     ds <- ssi_guard_ds()
     ds$metadata$dataset_options[[option]] <- lowered[[option]]
-    if (option == "include_enrollment")
-      ds$metadata$dataset_options$include_incomplete <- "enrollments"
     cnd <- expect_error(
       get_ref_ssi_rate_table(ds, use_cache = FALSE),
       class = "neoipcr_unmet_import_options")
     expect_match(conditionMessage(cnd), option, fixed = TRUE)
     expect_match(conditionMessage(cnd), "get_ref_ssi_rate_table", fixed = TRUE)
-    if (option == "include_enrollment")
-      expect_match(conditionMessage(cnd), "cancelled stay", fixed = TRUE)
   }
+})
+
+test_that("get_ref_ssi_rate_table refuses a dataset that carries a deleted record", {
+  # The reference edition reads the same cells as the dataset edition, so the
+  # same fit gate stands here: a full-tier import that still carries a deleted
+  # patient is refused rather than divided, a deleted record standing in no
+  # numerator and no denominator. `ssi_guard_ds()` is full-tier, so the refusal
+  # is the fit gate, not the tier guard. The stored-slot path of a classed
+  # reference dataset returns a table already computed and stays ungated.
+  ds <- ssi_guard_ds()
+  ds$metadata$dataset_options$include_deleted <- TRUE
+  ds$patients$deleted <- seq_len(nrow(ds$patients)) == 1L
+  cnd <- expect_error(
+    get_ref_ssi_rate_table(ds, use_cache = FALSE),
+    class = "neoipcr_unmet_import_options")
+  expect_match(conditionMessage(cnd), "get_ref_ssi_rate_table", fixed = TRUE)
+  expect_match(conditionMessage(cnd), "include_deleted", fixed = TRUE)
+  expect_match(conditionMessage(cnd), "filter_for_calculation", fixed = TRUE)
 })
 
 test_that("the reference overall row takes quartiles over the departments that reach the minimum", {
@@ -654,4 +665,43 @@ test_that("the reference SSI rate table counts a carried SSI from the stored att
   # The two editions agree: the reference counts the same SSI the dataset does.
   dataset <- get_ssi_rate_table(ds, use_cache = FALSE)
   expect_identical(unname(dataset$n_ssi[dataset$row_kind == "overall"]), 1L)
+})
+
+test_that("get_ref_ssi_rate_table takes the pseudonymized tiers as the option alone", {
+  # Same cells as the dataset edition, so this pins only that its guard accepts
+  # the pseudonymized tiers: `ssi_guard_ds()`'s tibbles are full and just the
+  # recorded option is set to "pseudo". The genuinely narrowed import is computed
+  # in the next test; the stored-slot path of a classed reference dataset stays
+  # unaffected by tiers either way.
+  ds <- ssi_guard_ds()
+  for (option in c("include_patient", "include_enrollment", "include_event",
+                   "include_department"))
+    ds$metadata$dataset_options[[option]] <- "pseudo"
+  expect_no_error(get_ref_ssi_rate_table(ds, use_cache = FALSE))
+})
+
+test_that("get_ref_ssi_rate_table reads a narrowed pseudonymized import but withholds its overall row below the minimum cell", {
+  # The reference edition takes the pseudonymized tiers and reads the narrowed
+  # import's procedures, but §13.10.4 withholds an overall row whose cell falls
+  # under the minimum: `make_pseudo_ssi_ds()`'s two procedures in two departments
+  # do, so the overall row's counts and pooled rate read NA and its coordinate is
+  # recorded as withheld. The pooled rate is NA both here and for a row that read
+  # nothing, so this pins the withholding on the counts and the withheld
+  # coordinate, never on the pooled rate alone. The dataset edition's test of the
+  # same import keeps its narrowed figures pinned (its overall row is not gated).
+  ds <- make_pseudo_ssi_ds()
+  tbl <- get_ref_ssi_rate_table(ds, use_cache = FALSE)
+  overall <- tbl[tbl$row_kind == "overall", ]
+  expect_identical(unname(overall$n_procedures), NA_integer_)
+  expect_identical(unname(overall$n_ssi), NA_integer_)
+  expect_identical(unname(overall$pooled), NA_real_)
+
+  # The whole-reference calculation additionally needs the birth-weight and
+  # gestation columns this import does not carry, so the withheld coordinate is
+  # read from the reference pair it records them from.
+  withheld <- neoipcr:::.ref_ssi_rate_pair(ds, use_cache = FALSE)$withheld
+  withheld_overall <- withheld[withheld$row_kind == "overall", ]
+  expect_identical(nrow(withheld_overall), 1L)
+  expect_true(all(is.na(withheld_overall$level)))
+  expect_true(all(is.na(withheld_overall$parent_group)))
 })
