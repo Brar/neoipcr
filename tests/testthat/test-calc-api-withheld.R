@@ -1675,9 +1675,10 @@ test_that("the blanking pass refuses a damaged slot under a mark over a table th
 
 test_that("the blanking pass refuses a contributors slot that lost its `table` column", {
   # A contributors mark keys and blanks the slot's own columns: a slot missing
-  # its `table` column answers a `logical(0)` to the key match, and the classed
-  # refusal comes from `.contributors_slot()` on the carry — validating before
-  # the key match only refuses earlier and skips a wrong `NA` write.
+  # its `table` column answers a `logical(0)` to the key match, and the blanking
+  # then fails on the tibble's row subscript with a `vctrs_error_subscript_size`
+  # rather than a refusal. The validation before the key match is what raises
+  # the classed `neoipcr_malformed_contributors_slot` this test asserts on.
   ds <- calculate_reference_data(make_calc_test_ds(), use_cache = FALSE)
   contrib <- ds$table_contributors
   expect_gt(nrow(contrib), 0L)

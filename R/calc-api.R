@@ -3343,9 +3343,10 @@ withheld_is_withheld <- function(index, table, part = "",
     if (identical(table, "table_contributors"))
       # The key match and the blanking below read this slot's own columns: a
       # slot that lost its `table` column answers a `logical(0)` to the match,
-      # so the blanking would write `NA` over rows it must not touch, and the
-      # carry's `.contributors_slot()` would only then refuse it as malformed.
-      # Validating here refuses it first, before that write.
+      # and the blanking then fails on the tibble's row subscript with a
+      # `vctrs_error_subscript_size`, not a refusal. Validating the slot here
+      # is what raises the classed `neoipcr_malformed_contributors_slot`
+      # instead, before that subscript runs.
       .contributors_slot(slot)
     rows <- if (length(keys) == 0L) rep(TRUE, nrow(slot)) else
       .withheld_row_matches(slot, keys)
