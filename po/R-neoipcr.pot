@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: neoipcr 0.0.0.9008\n"
 "Report-Msgid-Bugs-To: https://github.com/NeoIPC/neoipcr/issues\n"
-"POT-Creation-Date: 2026-12-22 00:49+0100\n"
+"POT-Creation-Date: 2026-12-22 13:13+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -591,7 +591,7 @@ msgid "DHIS2 %s (%s) could not be performed: %s"
 msgstr ""
 
 #: R/dhis2-metadata.R:104
-#: R/import-dhis2.R:392
+#: R/import-dhis2.R:412
 msgid "unknown"
 msgstr ""
 
@@ -685,91 +685,142 @@ msgstr ""
 msgid "DHIS2 returned a JSON response that does not parse (HTTP %d, URL: %s)."
 msgstr ""
 
-#: R/import-dhis2.R:147
+#: R/import-dhis2.R:167
 msgid "Validating patients needs the full enrollments and events to check them against."
 msgstr ""
 
-#: R/import-dhis2.R:149
+#: R/import-dhis2.R:169
 msgid "%s is \"%s\" and %s is \"%s\", while %s asks for validation."
 msgstr ""
 
-#: R/import-dhis2.R:153
+#: R/import-dhis2.R:173
 msgid "Import both with %s, or set %s to keep every patient unvalidated."
 msgstr ""
 
-#: R/import-dhis2.R:165
+#: R/import-dhis2.R:185
 msgid "%s must be %s, %s, or a data frame of exception records."
 msgstr ""
 
-#: R/import-dhis2.R:169
+#: R/import-dhis2.R:189
 msgid "An exception list needs the full patient tier: its records are matched by patient id."
 msgstr ""
 
-#: R/import-dhis2.R:170
-#: R/import-dhis2.R:177
-#: R/import-dhis2.R:194
+#: R/import-dhis2.R:190
+#: R/import-dhis2.R:197
+#: R/import-dhis2.R:214
 #: R/validation-exceptions.R:45
 msgid "%s is \"%s\"."
 msgstr ""
 
-#: R/import-dhis2.R:171
+#: R/import-dhis2.R:191
 msgid "Set %s (%s is kept for the matching whatever %s says), or drop the exception list."
 msgstr ""
 
-#: R/import-dhis2.R:176
+#: R/import-dhis2.R:196
 #: R/validation-exceptions.R:279
 msgid "An exception list needs a department tier: its records are matched within their department."
 msgstr ""
 
-#: R/import-dhis2.R:178
-#: R/import-dhis2.R:195
+#: R/import-dhis2.R:198
+#: R/import-dhis2.R:215
 msgid "Set %s to %s or %s, or set %s to keep every patient unvalidated."
 msgstr ""
 
-#: R/import-dhis2.R:193
+#: R/import-dhis2.R:213
 msgid "Validating patients needs a department tier: rules 64 and 65 compare a record's department with its stay's."
 msgstr ""
 
-#: R/import-dhis2.R:217
+#: R/import-dhis2.R:237
 #: R/validation-exceptions.R:288
 msgid "The exception list needs %s when more than one department is imported."
 msgstr ""
 
-#: R/import-dhis2.R:223
+#: R/import-dhis2.R:243
 #: R/validation-exceptions.R:294
 msgid "Add the column, or narrow the import to one department with %s."
 msgstr ""
 
-#: R/import-dhis2.R:307
+#: R/import-dhis2.R:327
 msgid "%s and %s matched no accessible %s org unit after metadata filtering; a tracker query with no org unit would be rejected by DHIS2."
 msgstr ""
 
-#: R/import-dhis2.R:311
+#: R/import-dhis2.R:331
 msgid "%s matched no accessible %s org unit after metadata filtering; a tracker query with no org unit would be rejected by DHIS2."
 msgstr ""
 
-#: R/import-dhis2.R:316
+#: R/import-dhis2.R:336
 msgid "If a test department was selected, set %s (it is %s)."
 msgstr ""
 
-#: R/import-dhis2.R:319
+#: R/import-dhis2.R:339
 msgid "A trial's member departments may lie outside the org units the account can see."
 msgstr ""
 
-#: R/import-dhis2.R:394
+#: R/import-dhis2.R:414
 msgid "DHIS2 %s returned HTTP %s.\nResponse body:\n%s"
 msgstr ""
 
-#: R/import-dhis2.R:1213
+#: R/import-dhis2.R:1244
 msgid "DHIS2 version %s is outside neoipcr's supported range."
 msgstr ""
 
-#: R/import-dhis2.R:1215
+#: R/import-dhis2.R:1246
 msgid "Supported DHIS2 lines: %s."
 msgstr ""
 
-#: R/import-dhis2.R:1218
+#: R/import-dhis2.R:1249
 msgid "Reading an unsupported server is unverified: it may fail outright, or return incomplete data without reporting an error."
+msgstr ""
+
+#: R/import-dhis2.R:1441
+#: R/import-dhis2.R:1461
+msgid "The import could not read the DHIS2 tracked-entity read limit."
+msgstr ""
+
+#: R/import-dhis2.R:1442
+msgid "The read of the %s setting met HTTP 403, which DHIS2 itself does not answer for this setting; a proxy in front of it or a future build might answer it."
+msgstr ""
+
+#: R/import-dhis2.R:1444
+msgid "An unpaged tracked-entity read cut off at the server's limit would go unnoticed."
+msgstr ""
+
+#: R/import-dhis2.R:1463
+msgid "The read of the %s setting met %s."
+msgstr ""
+
+#: R/import-dhis2.R:1466
+msgid "The answer to the %s setting held no whole number."
+msgstr ""
+
+#: R/import-dhis2.R:1468
+#: R/import-dhis2.R:1499
+#: R/import-dhis2.R:1508
+msgid "The import cannot tell whether its tracked-entity read was cut off at the server's limit, and never imports one that may be truncated. Retry the import."
+msgstr ""
+
+#: R/import-dhis2.R:1496
+msgid "The tracked-entity read returned exactly the server's limit of %s rows, and the verification read met %s."
+msgstr ""
+
+#: R/import-dhis2.R:1506
+msgid "The tracked-entity read returned exactly the server's limit of %s rows, and the verification read answered with a body the check could not read."
+msgstr ""
+
+#: R/import-dhis2.R:1524
+msgid "The DHIS2 answer to the tracked-entity limit probe carried no usable total."
+msgstr ""
+
+#: R/import-dhis2.R:1525
+msgid "The check whether an unpaged tracked-entity read was cut off at the server's limit is skipped."
+msgstr ""
+
+#: R/import-dhis2.R:1531
+msgid "The tracked-entity read returned exactly the server's limit of %s rows, but the server counts %s in the import's scope: the read is truncated."
+msgstr ""
+
+#: R/import-dhis2.R:1534
+msgid "Raise the server's %s setting, or narrow the import, for instance with %s, and import again."
 msgstr ""
 
 #: R/infectious-agents.R:64
