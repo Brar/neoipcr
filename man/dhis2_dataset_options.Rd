@@ -205,10 +205,12 @@ gated on "full". On the per-event-type data tables the audit columns of
 each data value (\verb{<field>_storedBy}, \verb{<field>_createdBy},
 \verb{<field>_updatedBy}, \verb{<field>_createdAt}, and \verb{<field>_updatedAt}) are not
 withheld by the tier but follow \code{include_user} and \code{include_timestamps}, as
-at full. \code{surgeryData} keeps its free-text \code{procedure_description} and
-\code{infection_signs} under "pseudo", though no calculation reads them and the
-validation rules and the SSI attribution that quote them take "full". \code{isTest} is the one exception:
-where \code{include_test_data}
+at full; \code{substanceDays} is the exception, gating its audit companions on
+\code{"full"}. \code{surgeryData} keeps its free-text \code{procedure_description} and
+\code{infection_signs} under "pseudo", though no figure reads them. The SSI
+attribution carries \code{procedure_description} where present, yet a figure never
+consumes it, and only the validation rules that quote these two fields take
+"full". \code{isTest} is kept for its own reason: where \code{include_test_data}
 opts in, the pseudo event tier carries it, since the import needs that flag
 to mark a test unit. \code{\link[=calculate_department_data]{calculate_department_data()}} and
 \code{\link[=calculate_reference_data]{calculate_reference_data()}}, whose infectious-agent figures read the

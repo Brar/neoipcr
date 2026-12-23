@@ -167,9 +167,10 @@
 #'  withheld by the tier but follow `include_user` and `include_timestamps`, as
 #'  at full; `substanceDays` is the exception, gating its audit companions on
 #'  `"full"`. `surgeryData` keeps its free-text `procedure_description` and
-#'  `infection_signs` under "pseudo", though no calculation reads them and the
-#'  validation rules and the SSI attribution that quote them take "full". `isTest` is the one exception:
-#'  where `include_test_data`
+#'  `infection_signs` under "pseudo", though no figure reads them. The SSI
+#'  attribution carries `procedure_description` where present, yet a figure never
+#'  consumes it, and only the validation rules that quote these two fields take
+#'  "full". `isTest` is kept for its own reason: where `include_test_data`
 #'  opts in, the pseudo event tier carries it, since the import needs that flag
 #'  to mark a test unit. [calculate_department_data()] and
 #'  [calculate_reference_data()], whose infectious-agent figures read the
