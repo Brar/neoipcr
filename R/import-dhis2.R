@@ -88,6 +88,26 @@
 #'  dataset, and the reference- and department-report datasets, which carry
 #'  the summaries, hold none of them.
 #'
+#'  A tracked-entity read the server silently cut off at its ceiling on one
+#'  unpaged read is refused, as `neoipcr_tracked_entity_limit_reached`, with
+#'  the count the server holds for the import's scope beside the ceiling it
+#'  stopped at; a read below the ceiling, one verified complete, one the
+#'  server does not cap (a ceiling of zero or below), an empty read, and the
+#'  read of an import that keeps no patients (`include_patient = "no"`,
+#'  which keeps nothing the read could change) are not. The import proceeds
+#'  under a warning where an answer settles the check without verifying: the
+#'  settings read is answered 403 — DHIS2 itself answers no 403 for this
+#'  setting on the supported lines, so such an answer comes from a proxy in
+#'  front of it or from a future build — or the verification is answered
+#'  without a usable count. Both warn once
+#'  (`neoipcr_tracked_entity_limit_unverified`) and
+#'  import without the verification. Every other way the check cannot
+#'  finish refuses the import (`neoipcr_tracked_entity_limit_check_failed`)
+#'  — the settings read fails or answers no whole number, the verification
+#'  read fails or answers a body that is unreadable — since whether the
+#'  read was cut off cannot then be established and a read that may be
+#'  truncated is never imported; a retry settles these failures.
+#'
 #'  Its `ssiAttribution` slot stores the wide read's attribution: one row
 #'  per completed, dated SSI attributed to a procedure,
 #'  the SSIs recorded on a readmission outside the surveillance period among
@@ -153,24 +173,21 @@ import_dhis2 <- function(
       i = gettextf("Import both with %s, or set %s to keep every patient unvalidated.",
                    "\"full\"", "`include_invalid_patients = TRUE`")),
       class = "neoipcr_validation_needs_facts")
-  # An exception list is mapped onto the imported records by its record
-  # columns and by the patients' ids, which only the full patient tier
-  # carries; a list without them would fail inside that mapping, after every
-  # request was made. Without patients the pass does not run and the list is
-  # not read, so it is not checked either.
+  # An exception list is matched onto the imported records by its record
+  # columns and by the patients' ids. The full tier keeps those ids on the
+  # returned patients; the pseudonymized tier reads each id only to resolve
+  # the list to record keys and drops it before the dataset returns (see
+  # the patient narrowing near the end of this function). A list without the
+  # tiers it matches on would fail inside that mapping, after every request
+  # was made, so the tiers are checked here before the first one. Without
+  # patients the pass does not run and the list is not read, so it is not
+  # checked either.
   if (dataset_options$include_patient != "no" &&
       !rlang::is_bool(dataset_options$include_invalid_patients)) {
     dataset_options$include_invalid_patients <- check_exception_list(
       dataset_options$include_invalid_patients,
       gettextf("%s must be %s, %s, or a data frame of exception records.",
                "`include_invalid_patients`", "`TRUE`", "`FALSE`"))
-    if (dataset_options$include_patient != "full")
-      rlang::abort(c(
-        gettext("An exception list needs the full patient tier: its records are matched by patient id."),
-        x = gettextf("%s is \"%s\".", "`include_patient`", dataset_options$include_patient),
-        i = gettextf("Set %s (%s is kept for the matching whatever %s says), or drop the exception list.",
-                     "`include_patient = \"full\"`", "`patient_id`", "`patient_columns`")),
-        class = "neoipcr_validation_needs_facts")
     if (dataset_options$include_department == "no")
       rlang::abort(c(
         gettext("An exception list needs a department tier: its records are matched within their department."),
@@ -456,20 +473,32 @@ import_dhis2 <- function(
     "DHIS2 imported: trackedEntities={nrow(trackedEntities_raw)} enrollments={nrow(enrollments_raw)} events={nrow(events_raw)}",
     namespace = "neoipcr")
 
+  # A read the server cut at its tracked-entity ceiling answers as a
+  # complete result, so an import past the ceiling would quietly hold fewer
+  # patients than the surveillance holds. Verified before the tracker rows
+  # are read into patients; see `check_tracked_entity_limit()`. An import
+  # that keeps no patients is not checked — it keeps nothing the read could
+  # change.
+  if (dataset_options$include_patient != "no")
+    check_tracked_entity_limit(
+      d2req_base, metadata$system$version, nrow(trackedEntities_raw),
+      te_enrl_reqs$trackedEntities)
+
   # The validation pass reads patient attributes whatever the caller selected
   # (`.pass_patient_columns`: rule 56 the multiple-birth flag and the number of
   # infants, rules 57 and 73 the birth weight and the gestational age, rule 58
   # the gestational-age text): with the pass to run, the patients are read as the
-  # full tier with those added to the selection (the pseudonymized tier's
-  # selection being its key alone), and are narrowed to the requested shape
-  # once the pass has run, the findings' context with them, so the dataset
-  # holds only the patient attributes that were asked for.
+  # full tier with those added to the caller's selection, so an attribute the
+  # caller selected under the pseudonymized tier rides the wide read and keeps
+  # its value (the schema narrowed it to the key alone would drop it), and are
+  # narrowed to the requested shape once the pass has run, the findings' context
+  # with them, so the dataset holds only the patient attributes that were asked
+  # for.
   patient_read_options <- dataset_options
   if (.validation_pass_runs(dataset_options)) {
     patient_read_options$include_patient <- "full"
     patient_read_options$patient_columns <- union(
-      if (dataset_options$include_patient == "full")
-        .selected_patient_columns(dataset_options),
+      .selected_patient_columns(dataset_options),
       .pass_patient_columns)
   }
   patients_result <- read_patients(trackedEntities_raw, metadata, patient_read_options)
@@ -494,10 +523,15 @@ import_dhis2 <- function(
   # dropped one. Both keys of the pair belong in the offer: the patient tier
   # gates `patient_key` on the enrolments on its own, independently of the
   # department tier that gates the stay's department key.
-  if (all(c("patient_key", "department_key") %in% names(enrollments)))
-    metadata$.stays_read <-
-      .non_cancelled_enrolments(enrollments) |>
-        dplyr::select("patient_key", "department_key")
+  if (all(c("patient_key", "department_key") %in% names(enrollments))) {
+    stays_read <- .drop_deleted_rows(.non_cancelled_enrolments(enrollments))
+    deleted_patient_keys_read <- .deleted_keys(patients, "patient_key")
+    if (length(deleted_patient_keys_read))
+      stays_read <- stays_read |>
+        dplyr::filter(!(.data$patient_key %in% deleted_patient_keys_read))
+    metadata$.stays_read <- stays_read |>
+      dplyr::select("patient_key", "department_key")
+  }
 
   events_result <- read_events(events_raw, enrollments, metadata, read_options)
   events <- events_result$public
@@ -521,15 +555,61 @@ import_dhis2 <- function(
     patients    <- narrowed$patients
     enrollments <- narrowed$enrollments
     events      <- narrowed$events
+    # The event map drives the form readers and the reconciliations below, so
+    # narrowing it here to the period's events keeps an out-of-period event's
+    # form data and notes out of the intermediate tables and unjudged by the
+    # reconciliations. No returned figure marks this saving: the post-filter
+    # drops those forms, the reconciliation summary intersects its counts with
+    # the records the dataset returns, and the reconciliation log is stripped
+    # before the return — so the map is narrowed here for what it keeps the
+    # readers and reconciliations from reading, not for the caller's output.
     if ("event_key" %in% names(events))
       metadata$.events_internal_map <- metadata$.events_internal_map |>
         dplyr::semi_join(events, dplyr::join_by("event_key"))
+    # The read fetched every program status whenever an open or a cancelled
+    # stay was asked for; the dataset keeps only the kinds the caller named, as
+    # the return-side filter does when the pass runs, so a cancelled-only
+    # request never returns an open stay. Only the status column can drop a stay
+    # here, so where none is present the dataset is left exactly as the
+    # narrowing made it; where one does drop, its events, forms, and notes leave
+    # with it and a patient left without a stay of its own leaves too.
+    if ("status" %in% names(enrollments)) {
+      kept <- .keep_named_program_status(enrollments, dataset_options)
+      if (!identical(kept$enrollment_key, enrollments$enrollment_key)) {
+        had_stay <- unique(enrollments$patient_key)
+        enrollments <- kept
+        if ("enrollment_key" %in% names(events))
+          events <- events |>
+            dplyr::semi_join(enrollments, dplyr::join_by("enrollment_key"))
+        if ("patient_key" %in% names(patients))
+          patients <- patients |>
+            dplyr::filter(!(.data$patient_key %in% had_stay) |
+                          .data$patient_key %in%
+                            unique(enrollments$patient_key))
+        metadata$.enrollments_internal_map <-
+          metadata$.enrollments_internal_map |>
+          dplyr::semi_join(enrollments, dplyr::join_by("enrollment_key"))
+        if ("event_key" %in% names(events))
+          metadata$.events_internal_map <- metadata$.events_internal_map |>
+            dplyr::semi_join(events, dplyr::join_by("event_key"))
+      }
+    }
   }
 
   admissionData <- read_event_data(
     events_raw, metadata$.events_internal_map, metadata, dataset_options, "adm")
 
-  metadata$dataset_options <- dataset_options
+  # A dataset below the full patient tier is shareable without the patient id,
+  # so the exception list it echoes back is the marker, not the patient ids the
+  # list holds: the schema reads those only to resolve the list to record keys,
+  # and neither the pseudonymized nor the no-patient tier returns those ids, so
+  # the options must not carry them back. Only the full tier keeps the list. The
+  # department filter is the caller's own input and echoes unchanged.
+  metadata$dataset_options <-
+    if (dataset_options$include_patient != "full")
+      serializable_dataset_options(dataset_options, keep_department_filter = TRUE)
+    else
+      dataset_options
 
   # The notes are matched to their enrolment on the DHIS2 enrolment id,
   # which the internal map always carries and the public enrolments only
@@ -685,10 +765,21 @@ import_dhis2 <- function(
     # into the returned dataset and the SSI rate table counts a stay the period
     # dropped among the denominator.
     wide <- new_cache(wide)
-    wide$enrollments <- r$enrollments |>
-      dplyr::filter(is.na(.data$status) | .data$status != "CANCELLED")
-    wide$events <- r$events |>
-      dplyr::filter(is.na(.data$status) | .data$status == "COMPLETED") |>
+    # No rule of this pass judges a deleted record or builds on one, whatever
+    # `include_deleted` let the read keep: the deleted patients, enrolments, and
+    # events leave first, and the cascade below carries their stays, events,
+    # forms, findings, and unknown names out with them.
+    deleted_patient_keys <- .deleted_keys(r$patients, "patient_key")
+    wide$patients <- .drop_deleted_rows(r$patients)
+    wide$enrollments <- .drop_deleted_rows(
+      r$enrollments |>
+        dplyr::filter(is.na(.data$status) | .data$status != "CANCELLED"))
+    if (length(deleted_patient_keys) && "patient_key" %in% names(wide$enrollments))
+      wide$enrollments <- wide$enrollments |>
+        dplyr::filter(!(.data$patient_key %in% deleted_patient_keys))
+    wide$events <- .drop_deleted_rows(
+      r$events |>
+        dplyr::filter(is.na(.data$status) | .data$status == "COMPLETED")) |>
       dplyr::semi_join(wide$enrollments, dplyr::join_by("enrollment_key"))
     for (slot in c("admissionData", "surveillanceEndData", "sepsisData",
                    "necData", "pneumoniaData", "surgeryData", "ssiData",
@@ -749,9 +840,10 @@ import_dhis2 <- function(
     cancelled <- r$enrollments |>
       dplyr::filter(.data$status == "CANCELLED") |>
       dplyr::pull(.data$enrollment_key)
-    if (!("enrollments" %in% dataset_options$include_incomplete))
-      r$enrollments <- r$enrollments |>
-        dplyr::filter(is.na(.data$status) | .data$status == "COMPLETED")
+    # Keep each program status the caller named; the events and forms that
+    # rode in with a stay left out leave with it below, where every slot
+    # semi-joins back onto the stays this filter keeps.
+    r$enrollments <- .keep_named_program_status(r$enrollments, dataset_options)
     # The filters above replay the parent relations built into the reads: the
     # event read is scoped to what the enrolment read covers, by the enrolment
     # uids it returned or by the org units asked for, and a patient query that
@@ -833,9 +925,13 @@ import_dhis2 <- function(
     # every stay is cancelled, so rule 1 reports none of them; the returned
     # dataset keeps all of them.
     narrow <- r
-    narrow$enrollments <- narrow$enrollments |>
-      dplyr::filter(!(.data$enrollment_key %in% cancelled))
-    narrow$events <- narrow$events |>
+    narrow$enrollments <- .drop_deleted_rows(
+      narrow$enrollments |>
+        dplyr::filter(!(.data$enrollment_key %in% cancelled)))
+    if (length(deleted_patient_keys) && "patient_key" %in% names(narrow$enrollments))
+      narrow$enrollments <- narrow$enrollments |>
+        dplyr::filter(!(.data$patient_key %in% deleted_patient_keys))
+    narrow$events <- .drop_deleted_rows(narrow$events) |>
       dplyr::semi_join(narrow$enrollments, dplyr::join_by("enrollment_key"))
     for (slot in c("admissionData", "surveillanceEndData", "sepsisData",
                    "necData", "pneumoniaData", "surgeryData", "ssiData",
@@ -855,6 +951,7 @@ import_dhis2 <- function(
         dplyr::semi_join(narrow$enrollments,
                          dplyr::join_by("enrollment_key"))
     narrow$patients <- narrow$patients |>
+      .drop_deleted_rows() |>
       dplyr::filter(!(.data$patient_key %in% had_stay) |
                     .data$patient_key %in%
                       unique(narrow$enrollments$patient_key))
@@ -950,6 +1047,13 @@ import_dhis2 <- function(
   # so do the values of them the findings recorded.
   if (.validation_pass_runs(dataset_options)) {
     narrowed <- finalize_to_schema(r$patients, patients_cols, dataset_options)
+    # A pseudonymized dataset never returns the patient id: the schema
+    # carries it while an exception list is resolved, so `finalize_to_schema`
+    # keeps it, and it is dropped here so no returned pseudonymized dataset
+    # holds it, list or no list. The full tier keeps it.
+    if (dataset_options$include_patient == "pseudo")
+      narrowed <- narrowed |>
+        dplyr::select(-tidyselect::any_of("patient_id"))
     class(narrowed) <- c("neoipcr_pat", setdiff(class(narrowed), "neoipcr_pat"))
     r$patients <- narrowed
     # The kept class values hold no attribute the returned patients table
@@ -1136,6 +1240,25 @@ import_dhis2 <- function(
   list(surviving = surviving, flags = dplyr::bind_rows(flag_rows))
 }
 
+# Keep each program status the caller named, on either return path. The
+# enrolment read fetches every program status whenever an open or a cancelled
+# stay is asked for, so a cancelled-only request still brings the open stays;
+# the dataset narrows them on return rather than sending the API a
+# multi-valued programStatus whose treatment would need its own check. A
+# missing status reads completed here, as the import's convention for a missing
+# status has always read it.
+.keep_named_program_status <- function(enrollments, dataset_options) {
+  if (!("status" %in% names(enrollments)))
+    return(enrollments)
+  keep_active <- "enrollments" %in% dataset_options$include_incomplete
+  keep_cancelled <- isTRUE(dataset_options$include_cancelled_enrollments)
+  enrollments |>
+    dplyr::filter(
+      is.na(.data$status) | .data$status == "COMPLETED" |
+        (keep_active & .data$status == "ACTIVE") |
+        (keep_cancelled & .data$status == "CANCELLED"))
+}
+
 #' Supported DHIS2, metadata-package, and infectious-agent list versions
 #'
 #' The version combinations `neoipcr` declares support for: the DHIS2 releases
@@ -1294,6 +1417,216 @@ dhis2_paging_query <- function(version)
     # `neoipcr_supported_versions()` lists no DHIS2 2.40 release, since every
     # later line takes `paging`.
     list(skipPaging = "true")
+}
+
+# The name under which a server's tracked-entity ceiling is stored as a
+# system setting: `KeyTrackedEntityInstanceMaxLimit` at 2.40.12 (its
+# `SettingKey`) and `KeyTrackedEntityMaxLimit` from 2.41 on, which 2.41.0
+# already carries. `version` is a `numeric_version`.
+dhis2_tracked_entity_limit_key <- function(version)
+{
+  if (version >= "2.41")
+    "KeyTrackedEntityMaxLimit"
+  else
+    # NEOIPC-COMPAT(dhis2-240-settings-key): 2.41 renamed this key along
+    # with the paging parameter of dhis2_paging_query(); remove this branch
+    # once `neoipcr_supported_versions()` lists no DHIS2 2.40 release.
+    "KeyTrackedEntityInstanceMaxLimit"
+}
+
+# What a DHIS2 request failure met: the status the server sent, or the
+# transport error that ended the request before any answer, such as a
+# timeout.
+.tracked_entity_read_failure <- function(cnd) {
+  status <- tryCatch(httr2::resp_status(cnd$resp), error = function(e) NULL)
+  if (is.null(status)) conditionMessage(cnd) else paste0("HTTP ", status)
+}
+
+# Refuse an unpaged tracked-entity read the server cut short at its ceiling.
+#
+# The ceiling bites silently: the tracked-entity store's limit clause
+# appends the setting as a SQL LIMIT and raises nothing (2.40.12
+# `getFromSubQueryLimitAndOffset`, 2.41.11 `addLimitAndOffset`, 2.42.7.1
+# `getFromSubQueryLimitAndOffset`, 2.43.3 `JdbcTrackedEntityStore`), so the
+# only sign is a read whose row count equals the setting — which is equally
+# a scope holding exactly that many. A one-row paged probe over the very
+# criteria of the read settles it: with `totalPages` the server answers the
+# total from its count query, which skips the limit clause on every line
+# (2.40.12 `getTrackedEntityInstanceCount`, 2.41.11 `getTrackedEntityCount`
+# over `getCountQuery`, 2.42.7.1 and 2.43.3 the total supplier handed to the
+# pager). More rows in the scope than the read returned means the read is
+# truncated and a dataset built on it would count fewer patients than the
+# surveillance holds, so the import refuses. A read below the ceiling
+# cannot have been cut, and a setting of zero or below switches the ceiling
+# off — then no count of a real read equals it, and the check stays silent.
+#
+# The setting is read over `GET /api/systemSettings/{key}` with
+# `Accept: text/plain`. The endpoint answers two ways on every supported
+# line: a `*/*` request (httr2's default) gets a JSON map, because its
+# content negotiation sends JSON by default (2.40.12 and 2.41.11
+# `ContentNegotiationConfig`, 2.42.7.1 and 2.43.3 `WebMvcConfig`), and only
+# a request naming plain text is answered with the plain value the check
+# reads (2.40.12 and 2.41.11 `SystemSettingController`, 2.42.7.1 and 2.43.3
+# `SystemSettingsController`). A 403 on this setting is not DHIS2's own
+# answer on the supported lines: the 2.40/2.41 GET carries no authority
+# gate, and the 2.42/2.43 one answers 403 only for a confidential key read
+# without superuser, which this setting is not. Where a 403 is met all the
+# same — a proxy answering in front of the server, or a future build — a
+# retry would answer the same, so the check takes it as settled: it warns
+# once and proceeds; an unpaged read cut off at the ceiling then goes
+# undetected. A settings read that fails for any
+# other reason, and an answer that holds no whole number, leave the check
+# without the server's ceiling: it neither assumes the factory default, a
+# deployment that lowered its ceiling being exactly the one the check is
+# for, nor guesses; it refuses the import
+# (`neoipcr_tracked_entity_limit_check_failed`), since a read whose
+# truncation cannot be settled is never imported and a retry settles these
+# failures. A probe that answers no
+# usable total — no count, or one the check cannot count — gets a warning
+# that the verification could not confirm
+# (`neoipcr_tracked_entity_limit_unverified`): the server did page as asked
+# and held the count back or gave one no reader could use, and a retry would
+# answer the same. A probe
+# request that fails outright, or answers a body that is no JSON, refuses
+# like a failed settings read.
+#
+# Not every import is checked: one that keeps no patients
+# (`include_patient = "no"`) is not, since the patients and their internal
+# map are empty, the enrolments inner-join that map, `read_events()`
+# returns its empty result, and the validation pass does not run — no
+# record the tracked-entity read could change reaches the dataset.
+#
+# `n_read` is the row count of the parsed tracked-entity answer and `te_req`
+# the request the read went out on. The check's two requests are traced
+# through `log_dhis2_request()` as the import's other requests are; the
+# probe re-asks the very criteria of the read.
+check_tracked_entity_limit <- function(d2req_base, version, n_read, te_req)
+{
+  if (n_read == 0L)
+    # A ceiling that caps allows at least one row and a setting of zero or
+    # below lifts it, so an empty read cannot have been cut off: the check
+    # asks the server nothing, not even where its answer would have warned.
+    return(invisible(NULL))
+  key <- dhis2_tracked_entity_limit_key(version)
+  outcome <- tryCatch(
+    {
+      # DHIS2 answers a `*/*` request to this endpoint with a JSON map; the
+      # plain value the check reads only comes to a request naming plain
+      # text itself.
+      resp <- httr2::req_perform(d2req_base |>
+        httr2::req_url_path_append("systemSettings", key) |>
+        httr2::req_headers(Accept = "text/plain"))
+      log_dhis2_request(resp, "systemSettings")
+      list(read = "ok", resp = resp)
+    },
+    httr2_http_403 = function(cnd) {
+      log_dhis2_request(cnd, "systemSettings")
+      list(read = "forbidden")
+    },
+    error = function(cnd) {
+      log_dhis2_request(cnd, "systemSettings")
+      list(read = "failed", cnd = cnd)
+    })
+  if (identical(outcome$read, "forbidden"))
+  {
+    rlang::warn(
+      c(gettext("The import could not read the DHIS2 tracked-entity read limit."),
+        i = gettextf("The read of the %s setting met HTTP 403, which DHIS2 itself does not answer for this setting; a proxy in front of it or a future build might answer it.",
+                     sprintf("`%s`", key)),
+        i = gettext("An unpaged tracked-entity read cut off at the server's limit would go unnoticed.")),
+      class = "neoipcr_tracked_entity_limit_unverified")
+    return(invisible(NULL))
+  }
+  text <- if (identical(outcome$read, "ok"))
+    tryCatch(httr2::resp_body_string(outcome$resp), error = function(e) NA_character_)
+  else
+    NA_character_
+  # A number, not an integer cast: only a whole number can stand as the
+  # ceiling. A fractional or infinite answer equals no row count and
+  # proves nothing about a truncation, so it is refused as an unreadable
+  # answer is.
+  limit <- suppressWarnings(as.numeric(trimws(text)))
+  if (identical(outcome$read, "failed") || is.na(limit) ||
+      !is.finite(limit) || limit != floor(limit))
+  {
+    rlang::abort(
+      c(gettext("The import could not read the DHIS2 tracked-entity read limit."),
+        i = if (identical(outcome$read, "failed"))
+          gettextf("The read of the %s setting met %s.", sprintf("`%s`", key),
+                   .tracked_entity_read_failure(outcome$cnd))
+        else
+          gettextf("The answer to the %s setting held no whole number.",
+                   sprintf("`%s`", key)),
+        i = gettext("The import cannot tell whether its tracked-entity read was cut off at the server's limit, and never imports one that may be truncated. Retry the import.")),
+      class = "neoipcr_tracked_entity_limit_check_failed")
+  }
+  if (limit <= 0L || n_read != limit)
+    return(invisible(NULL))
+
+  probe_req <- te_req |>
+    httr2::req_url_query(page = 1, pageSize = 1, totalPages = "true")
+  probe_req <- if (version >= "2.41")
+    httr2::req_url_query(probe_req, paging = "true")
+  else
+    # The 2.40 paging adapter reads a standing `skipPaging` as the request
+    # for everything and answers no total at all, so the probe goes without
+    # the read's flag.
+    # NEOIPC-COMPAT(dhis2-240-paging): see dhis2_paging_query().
+    httr2::req_url_query(probe_req, skipPaging = NULL)
+  probe <- tryCatch(
+    {
+      resp <- httr2::req_perform(probe_req)
+      log_dhis2_request(resp, "trackedEntities")
+      list(read = "ok", resp = resp)
+    },
+    error = function(cnd) {
+      log_dhis2_request(cnd, "trackedEntities")
+      list(read = "failed", cnd = cnd)
+    })
+  if (identical(probe$read, "failed"))
+    rlang::abort(
+      c(gettextf("The tracked-entity read returned exactly the server's limit of %s rows, and the verification read met %s.",
+                 format(limit, big.mark = ",", scientific = FALSE),
+                 .tracked_entity_read_failure(probe$cnd)),
+        i = gettext("The import cannot tell whether its tracked-entity read was cut off at the server's limit, and never imports one that may be truncated. Retry the import.")),
+      class = "neoipcr_tracked_entity_limit_check_failed")
+  parsed <- tryCatch(
+    list(read = "ok", body = httr2::resp_body_json(probe$resp)),
+    error = function(cnd) list(read = "unreadable"))
+  if (identical(parsed$read, "unreadable"))
+    rlang::abort(
+      c(gettextf("The tracked-entity read returned exactly the server's limit of %s rows, and the verification read answered with a body the check could not read.",
+                 format(limit, big.mark = ",", scientific = FALSE)),
+        i = gettext("The import cannot tell whether its tracked-entity read was cut off at the server's limit, and never imports one that may be truncated. Retry the import.")),
+      class = "neoipcr_tracked_entity_limit_check_failed")
+  body <- parsed$body
+  # 2.40 unwraps the pager into the response's top level (`PagingWrapper`
+  # with a `@JsonUnwrapped` pager), 2.41 onward nests it under `pager`. The
+  # server's total is a Java long, so JSON delivers a number; the coercion
+  # keeps the comparison numeric whatever the answer holds and turns
+  # anything uncountable into the missing-total case below.
+  raw_total <- if (version >= "2.41") body$pager$total else body$total
+  total <- if (length(raw_total) == 1L)
+    suppressWarnings(as.numeric(raw_total))
+  else
+    NA_real_
+  if (is.na(total))
+  {
+    rlang::warn(
+      c(gettext("The DHIS2 answer to the tracked-entity limit probe carried no usable total."),
+        i = gettext("The check whether an unpaged tracked-entity read was cut off at the server's limit is skipped.")),
+      class = "neoipcr_tracked_entity_limit_unverified")
+    return(invisible(NULL))
+  }
+  if (total > n_read)
+    rlang::abort(
+      c(gettextf("The tracked-entity read returned exactly the server's limit of %s rows, but the server counts %s in the import's scope: the read is truncated.",
+                 format(limit, big.mark = ",", scientific = FALSE),
+                 format(total, big.mark = ",", scientific = FALSE)),
+        i = gettextf("Raise the server's %s setting, or narrow the import, for instance with %s, and import again.",
+                     sprintf("`%s`", key), "`department_filter`")),
+      class = "neoipcr_tracked_entity_limit_reached")
+  invisible(NULL)
 }
 
 # Enrolment UIDs carried per event request, as repeated `enrollments`

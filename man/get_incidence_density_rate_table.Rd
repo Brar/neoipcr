@@ -11,8 +11,8 @@ get_incidence_density_rate_table(x, use_cache = TRUE, include_quartiles = TRUE)
 \item{x}{The data set which can be either a neoipcr_ds or a neoipcr_rep_ds
 object. In case of a neoipcr_rep_ds it has to be a neoipcr_ref_ds if
 include_quartiles is TRUE. A \code{neoipcr_ds} must be imported with
-\code{include_event = "full"}: the sepsis kinds read each finding's
-\code{pathogen_key}, which the pseudonymized tier leaves out.}
+\code{include_event} not \code{"no"}: the sepsis kinds read each finding's
+\code{pathogen_key}, which the pseudonymized tier carries.}
 
 \item{use_cache}{Whether the builder may read the figures cached on \code{x}.
 Either way it caches the figures it computes on \code{x}, unlike
@@ -47,4 +47,10 @@ shown.
 \description{
 Get the table with incidence density rates of the infections with time
 dependent risks
+}
+\details{
+Every run reads \code{birth_weight} and \code{total_gestation_days} from the patient
+table; a dataset whose patient table lacks either is refused with an error of
+class \code{neoipcr_unmet_import_options}, naming this function and the
+\code{patient_columns} attribute to re-import.
 }

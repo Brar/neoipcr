@@ -70,11 +70,12 @@ import_test_opts <- function(...) {
 # patients have neither, which rule 57 flags wherever the pass runs.
 import_test_fixtures <- function(version = "2.40.12.0", me = "me-nested.json",
                                  org_unit_attributes = FALSE,
-                                 patient_eligibility = FALSE) {
+                                 patient_eligibility = FALSE, sex = FALSE) {
   fx <- list(
     me                = read_fixture_text(me),
     metadata          = build_metadata_response(
-      version, org_unit_attributes, patient_eligibility = patient_eligibility),
+      version, org_unit_attributes, patient_eligibility = patient_eligibility,
+      sex = sex),
     organisationUnits = read_fixture_text("orgunits-departments.json"),
     trackedEntities   = read_fixture_text(
       if (patient_eligibility) "tracker-trackedEntities-eligibility.json"
@@ -143,15 +144,14 @@ test_that("import_dhis2 makes no real HTTP call for an unmocked endpoint", {
   expect_error(import_dhis2(conn, import_test_opts()), "unmocked DHIS2 request")
 })
 
-test_that("import_dhis2 materializes the links and hierarchy keys pseudonymized events hand to the forms", {
-  # Under the pseudonymized event tier the per-event-type tibbles carry
-  # the links and hierarchy keys of their events directly, since the
-  # events tibble holds only the `event_key` to join by. The schema
-  # declares them; the reader must materialize them with the values of
-  # the event each form row belongs to. Keys are per-import pseudonyms,
-  # renumbered at every import, so the pseudo import is checked against
-  # itself: the pair must hold the department of the enrolment each
-  # form reaches through this import's own `enrollment_key`.
+test_that("import_dhis2 puts the links and hierarchy keys on pseudonymized events, which the forms reach by event_key", {
+  # Under the pseudonymized event tier the events table itself carries the
+  # links and hierarchy keys, and the per-event-type tibbles inherit them —
+  # they reach them through their `event_key` instead of materializing them.
+  # Keys are per-import pseudonyms, renumbered at every import, so the pseudo
+  # import is checked against itself: the stay's department is the department
+  # of the enrolment each form reaches through this import's own `event_key →
+  # events → enrollment_key`.
   m <- new_dhis2_mock(import_test_fixtures())
   httr2::local_mocked_responses(m$mock)
 
@@ -160,13 +160,26 @@ test_that("import_dhis2 materializes the links and hierarchy keys pseudonymized 
 
   pseudo <- import_dhis2(conn, import_test_opts(include_event = "pseudo"))
 
+  ev <- pseudo$events
+  key_cols <- c("enrollment_key", "patient_key",
+                "event_department_key", "enrollment_department_key")
+  expect_true(all(key_cols %in% names(ev)))
+  expect_gt(nrow(ev), 0L)
+  expect_false(anyNA(ev$enrollment_key))
+  expect_false(anyNA(ev$patient_key))
+  expect_false(anyNA(ev$event_department_key))
+  expect_false(anyNA(ev$enrollment_department_key))
+
   forms <- pseudo$admissionData
   expect_identical(nrow(forms), 2L)
-  expect_false(anyNA(forms$enrollment_key))
-  expect_false(anyNA(forms$patient_key))
-  expect_false(anyNA(forms$event_department_key))
-  expect_false(anyNA(forms$enrollment_department_key))
+  expect_false("enrollment_key"            %in% names(forms))
+  expect_false("enrollment_department_key" %in% names(forms))
+
   keyed <- forms |>
+    dplyr::left_join(
+      ev |>
+        dplyr::select("event_key", "enrollment_key", "enrollment_department_key"),
+      dplyr::join_by("event_key")) |>
     dplyr::left_join(
       pseudo$enrollments |>
         dplyr::select("enrollment_key", "department_key"),
@@ -246,7 +259,7 @@ test_that("import_dhis2 keeps an event recorded outside the imported departments
   expect_identical(nrow(drifted |> dplyr::filter(is.na(.data$department_key))), 0L)
 })
 
-test_that("import_dhis2 materializes the department pair on pseudonymized forms", {
+test_that("import_dhis2 puts the department pair on pseudonymized events, which the forms reach by event_key", {
   m <- new_dhis2_mock(import_drift_fixtures())
   httr2::local_mocked_responses(m$mock)
 
@@ -255,16 +268,25 @@ test_that("import_dhis2 materializes the department pair on pseudonymized forms"
 
   pseudo <- import_dhis2(conn, import_test_opts(include_event = "pseudo"))
 
-  # Keys are per-import pseudonyms, so this import is checked against
-  # itself, with the payload values as row anchors: the form of the
-  # drifted event (5 days) carries two different departments, the form
-  # of the recorded-at-home event (3 days) one and the same, and the
-  # stay's side always holds the department of the enrolment the form
-  # reaches through this import's own `enrollment_key`.
-  forms <- pseudo$admissionData
-  expect_false(anyNA(forms$event_department_key))
-  expect_false(anyNA(forms$enrollment_department_key))
-  keyed <- forms |>
+  # The events table carries the department pair under "pseudo"; the forms
+  # reach it through this import's own `event_key`, with the payload values as
+  # row anchors: the form of the drifted event (5 days) carries two different
+  # departments, the form of the recorded-at-home event (3 days) one and the
+  # same, and the stay's side always holds the department of the enrolment the
+  # form reaches through this import's own `enrollment_key`.
+  ev <- pseudo$events
+  pair_cols <- c("event_department_key", "enrollment_department_key")
+  expect_true(all(pair_cols %in% names(ev)))
+  expect_gt(nrow(ev), 0L)
+  expect_false(anyNA(ev$event_department_key))
+  expect_false(anyNA(ev$enrollment_department_key))
+
+  keyed <- pseudo$admissionData |>
+    dplyr::left_join(
+      ev |>
+        dplyr::select("event_key", "enrollment_key", "event_department_key",
+                      "enrollment_department_key"),
+      dplyr::join_by("event_key")) |>
     dplyr::left_join(
       pseudo$enrollments |>
         dplyr::select("enrollment_key", "department_key"),
@@ -1333,27 +1355,49 @@ test_that("import_dhis2 refuses to validate patients without the full enrollment
     class = "neoipcr_invalid_exception_list")
   expect_length(m$urls(), 0L)
 
-  # A well-formed list needs the full patient tier, which keeps `patient_id`
-  # for the matching whatever `patient_columns` says; a pseudonymized tier
-  # is refused before the first request.
+  # A well-formed list is matched by the patients' ids, and across
+  # departments by the department key. The full tier keeps the id on the
+  # returned patients; a pseudonymized tier reads it only to resolve the list
+  # to record keys and drops it before the dataset returns, so a
+  # pseudonymized import with a list succeeds and carries no id. A
+  # pseudonymized department tier satisfies the department matching.
   exceptions <- tibble::tibble(
     RULE_ID           = integer(),
     NEOIPC_PATIENT_ID = character(),
     ENROLMENT_DATE    = as.Date(character()),
     EVENT_TYPE        = character(),
     EVENT_DATE        = as.Date(character()))
-  expect_error(
-    import_dhis2(test_conn(), import_test_opts(
-      include_patient          = "pseudo",
-      include_invalid_patients = exceptions)),
-    class = "neoipcr_validation_needs_facts")
-  expect_length(m$urls(), 0L)
+  ds <- import_dhis2(test_conn(), import_test_opts(
+    include_patient          = "pseudo",
+    patient_columns          = character(),
+    include_invalid_patients = exceptions))
+  expect_true(is.data.frame(ds$validationResults))
+  expect_false("patient_id" %in% names(ds$patients))
+  # The pseudonymized options echo the marker, not the list: the ids it holds
+  # are exactly what this tier promises to return none of.
+  expect_identical(ds$metadata$dataset_options$include_invalid_patients,
+                   "exception_list_applied")
   ds <- import_dhis2(test_conn(), import_test_opts(
     include_patient          = "full",
     patient_columns          = character(),
     include_invalid_patients = exceptions))
   expect_true(is.data.frame(ds$validationResults))
   expect_true("patient_id" %in% names(ds$patients))
+  # The full tier keeps the list itself.
+  expect_true(is.data.frame(ds$metadata$dataset_options$include_invalid_patients))
+
+  # The no-patient tier echoes the marker too, not the list: the scrub that
+  # keeps the patient ids out of the echoed options covers every tier below the
+  # full one, because the no-patient tier promises to return no id just as the
+  # pseudonymized one does. A scrub keyed to "pseudo" alone leaks the list here.
+  ds <- import_dhis2(test_conn(), dhis2_dataset_options(
+    include_patient          = "no",
+    include_enrollment       = "no",
+    include_event            = "no",
+    include_department       = "pseudo",
+    include_invalid_patients = exceptions))
+  expect_identical(ds$metadata$dataset_options$include_invalid_patients,
+                   "exception_list_applied")
 
   # The list's columns must be of the types the records join on, and an
   # event type outside the stage vocabulary would silently match nothing.
@@ -1557,6 +1601,46 @@ test_that("import_dhis2 keeps the records an exception list names", {
   expect_equal(ncol(ds$validationSummary), 0L)
 })
 
+test_that("import_dhis2 resolves an exception list at the pseudonymized patient tier and returns no id", {
+  # The same two enrolment-level findings as the full-tier test, imported at
+  # the "pseudo" patient tier: the list is resolved to record keys while the
+  # id is in hand, both patients survive, and the returned dataset carries the
+  # department key the records matched within but never the `patient_id`.
+  flagged <- tibble::tibble(
+    RULE_ID           = c(3L, 3L, 25L, 25L),
+    NEOIPC_PATIENT_ID = c("PAT_1", "PAT_2", "PAT_1", "PAT_2"),
+    ENROLMENT_DATE    = as.Date(c("2024-01-01", "2024-01-05", "2024-01-01", "2024-01-05")),
+    EVENT_TYPE        = NA_character_,
+    EVENT_DATE        = as.Date(NA))
+
+  m <- new_dhis2_mock(import_test_fixtures(patient_eligibility = TRUE))
+  httr2::local_mocked_responses(m$mock)
+  kept <- import_dhis2(test_conn(), import_test_opts(
+    include_patient          = "pseudo",
+    patient_columns          = character(),
+    include_department       = "pseudo",
+    include_invalid_patients = flagged))
+  expect_equal(nrow(kept$validationResults), 0L)
+  expect_equal(nrow(kept$patients), 2L)
+  expect_false("patient_id" %in% names(kept$patients))
+  expect_true("department_key" %in% names(kept$patients))
+
+  # Across two departments the records match on the department code the list
+  # carries; the id is read for that matching and stays out of the result.
+  fx <- import_test_fixtures(patient_eligibility = TRUE)
+  fx$organisationUnits <- read_fixture_text("orgunits-departments-2.json")
+  m <- new_dhis2_mock(fx)
+  httr2::local_mocked_responses(m$mock)
+  kept <- import_dhis2(test_conn(), import_test_opts(
+    include_patient          = "pseudo",
+    patient_columns          = character(),
+    include_department       = "pseudo",
+    include_invalid_patients = flagged |> dplyr::mutate(DEPARTMENT_CODE = "DEPT_01")))
+  expect_equal(nrow(kept$validationResults), 0L)
+  expect_equal(nrow(kept$patients), 2L)
+  expect_false("patient_id" %in% names(kept$patients))
+})
+
 test_that("import_dhis2 runs the open-enrolment rules on the active enrolments it requests", {
   # The mock's first enrolment made active: dated 2024-01-01, it is 312 days
   # old on the fixture's server date and has no end form, which is rule 43's
@@ -1681,15 +1765,70 @@ test_that("import_dhis2 reads the multiple-birth flag and the number of infants 
   ds <- import_dhis2(test_conn(), import_test_opts(include_invalid_patients = TRUE))
   expect_false(any(c("multiple_birth", "siblings") %in% names(ds$patients)))
 
-  # The pseudonymized tier reads both for the pass and narrows to its key
-  # afterwards, the finding's number with it.
+  # The pseudonymized tier reads both for the pass and narrows to the key and
+  # the department key afterwards (a department tier is open), the finding's
+  # number with it.
   m <- new_dhis2_mock(with_multiple_birth(import_test_fixtures()))
   httr2::local_mocked_responses(m$mock)
   ds <- import_dhis2(test_conn(), import_test_opts(
     include_patient          = "pseudo",
+    patient_columns          = character(),
     include_invalid_patients = FALSE))
-  expect_named(ds$patients, "patient_key")
+  expect_named(ds$patients, c("patient_key", "department_key"))
   expect_identical(siblings_of(ds), NA_integer_)
+})
+
+test_that("import_dhis2 keeps a patient attribute the caller selected under the pseudonymized tier", {
+  # The validation pass widens the patient read to the full tier so its rules
+  # can run, whatever the caller selected (`R/import-dhis2.R`). That wide read
+  # must carry the caller's own selection too, so an attribute selected under
+  # the pseudonymized tier keeps its value; were it to carry only the pass's
+  # columns, the narrowing back to the requested shape would leave the selected
+  # attribute a schema column with every value missing.
+  #
+  # The sex the pass does not itself read is the one that proves this: a pass
+  # column is read for the pass regardless of the selection, so only a non-pass
+  # attribute shows whether the selection rode the wide read. Its option set and
+  # two options come through the metadata builder's `sex` flag and the values
+  # onto the tracked entities here, leaving every fixture file untouched; a real
+  # instance carries the option set and values, the baseline graph neither.
+  with_sex <- function(fx) {
+    te <- jsonlite::fromJSON(fx$trackedEntities, simplifyVector = FALSE)
+    te$trackedEntities <- lapply(seq_along(te$trackedEntities), function(i) {
+      te$trackedEntities[[i]]$attributes <- c(
+        te$trackedEntities[[i]]$attributes,
+        list(list(attribute = "E5OMg8BC8be",
+                  value = if (i == 1L) "M" else "F")))
+      te$trackedEntities[[i]]
+    })
+    fx$trackedEntities <- as.character(
+      jsonlite::toJSON(te, auto_unbox = TRUE, null = "null"))
+    fx
+  }
+
+  # The baseline patients trip rules 3 and 25, which the pass would remove them
+  # on; an exception list exempts both patients from both rules so they survive
+  # the pass, whose wide read is the thing that must carry the selected sex.
+  flagged <- tibble::tibble(
+    RULE_ID           = c(3L, 3L, 25L, 25L),
+    NEOIPC_PATIENT_ID = c("PAT_1", "PAT_2", "PAT_1", "PAT_2"),
+    ENROLMENT_DATE    = as.Date(c("2024-01-01", "2024-01-05", "2024-01-01", "2024-01-05")),
+    EVENT_TYPE        = NA_character_,
+    EVENT_DATE        = as.Date(NA))
+
+  m <- new_dhis2_mock(with_sex(
+    import_test_fixtures(patient_eligibility = TRUE, sex = TRUE)))
+  httr2::local_mocked_responses(m$mock)
+  ds <- import_dhis2(test_conn(), import_test_opts(
+    include_patient          = "pseudo",
+    patient_columns          = "sex",
+    include_department       = "pseudo",
+    include_invalid_patients = flagged))
+
+  expect_equal(nrow(ds$patients), 2L)
+  expect_true("sex" %in% names(ds$patients))
+  expect_false(anyNA(ds$patients$sex))
+  expect_setequal(as.character(ds$patients$sex), c("M", "F"))
 })
 
 test_that("import_dhis2 leaves the eligibility rule out of its pass when ineligible patients are requested", {
@@ -1901,7 +2040,8 @@ test_that("import_dhis2 validates pseudonymized patients none of which records a
   httr2::local_mocked_responses(m$mock)
 
   ds <- import_dhis2(test_conn(), import_test_opts(
-    include_patient = "pseudo", include_invalid_patients = FALSE))
+    include_patient = "pseudo", patient_columns = character(),
+    include_invalid_patients = FALSE))
 
   expect_equal(sum(ds$validationResults$rule_id == 57L), 2L)
 })
@@ -1914,7 +2054,8 @@ test_that("import_dhis2 reports a pseudonymized patient without birth weight or 
   httr2::local_mocked_responses(m$mock)
 
   ds <- import_dhis2(test_conn(), import_test_opts(
-    include_patient = "pseudo", include_invalid_patients = FALSE))
+    include_patient = "pseudo", patient_columns = character(),
+    include_invalid_patients = FALSE))
 
   expect_equal(sum(ds$validationResults$rule_id == 57L), 1L)
   per_rule <- ds$validationSummary[ds$validationSummary$rule_id %in% 57L, ]
@@ -2019,15 +2160,17 @@ test_that("import_dhis2 narrows a reporting period to the enrolments that ended 
   expect_equal(per_rule$n_removed, c(1L, 1L))
 
   # A tier without enrolments has nothing the period can select by and
-  # imports as without one; one whose enrolments carry no patient link reads
-  # the enrolled patients off the events.
+  # imports as without one. A "pseudo" tier carries the enrolments'
+  # patient link, so it narrows to the enrolled patients the same way the
+  # full tier does: a patient with no stay goes unless
+  # include_unenrolled_patients is set.
   ds <- import_dhis2(test_conn(), import_test_opts(
     include_enrollment = "no", surveillance_end_from = from_february))
   expect_equal(nrow(ds$patients), 3L)
   expect_equal(ncol(ds$enrollments), 0L)
   ds <- import_dhis2(test_conn(), import_test_opts(
     include_enrollment = "pseudo", surveillance_end_from = from_march))
-  expect_setequal(as.character(ds$patients$patient_id), c("PAT_2", "PAT_3"))
+  expect_setequal(as.character(ds$patients$patient_id), "PAT_2")
 })
 
 test_that("import_dhis2 keeps a within-network transfer silent under a reporting period", {
@@ -3077,7 +3220,8 @@ test_that("import_dhis2 records rule 58's text only where the returned patients 
                   c("19+6", "25+7", "25 +4"))
   # The pass read the text for the rule, but the dataset does not return it.
   expect_identical(texts(patient_columns = "id"), rep(NA_character_, 3L))
-  expect_identical(texts(include_patient = "pseudo"), rep(NA_character_, 3L))
+  expect_identical(texts(include_patient = "pseudo",
+                         patient_columns = character()), rep(NA_character_, 3L))
 })
 
 test_that("import_dhis2 counts the reconciled records the reporting period keeps", {
@@ -3184,6 +3328,7 @@ test_that("import_dhis2 reconciles the same records under the pseudonymized tier
 
   pseudo <- import_dhis2(test_conn(), import_test_opts(
     include_patient    = "pseudo",
+    patient_columns    = character(),
     include_enrollment = "pseudo",
     include_event      = "pseudo"))
 
@@ -4783,6 +4928,7 @@ test_that("import_dhis2 judges no cancelled stay in its narrow pass", {
 
   ds <- import_dhis2(test_conn(), pass_opts(
     include_incomplete = c("enrollments", "events"),
+    include_cancelled_enrollments = TRUE,
     surveillance_end_from = NULL))
 
   # Both records of the cancelled stay return, as the options ask, and no
@@ -4805,6 +4951,7 @@ test_that("import_dhis2 neither flags nor removes a patient whose only stay is c
 
   ds <- import_dhis2(test_conn(), pass_opts(
     include_incomplete = c("enrollments", "events"),
+    include_cancelled_enrollments = TRUE,
     surveillance_end_from = NULL))
 
   # The cancelled stay and its open form return as records the options
@@ -4813,6 +4960,173 @@ test_that("import_dhis2 neither flags nor removes a patient whose only stay is c
   expect_equal(nrow(ds$validationResults), 0L)
   expect_equal(as.character(ds$patients$patient_id), "PAT_1")
   expect_equal(nrow(ds$enrollments), 1L)
+})
+
+# A cancelled stay stands on its own under include_cancelled_enrollments
+# and never rides in with include_incomplete "enrollments". These two
+# lock that split: absent by default, present on request.
+test_that("a cancelled stay stays out of the returned dataset unless include_cancelled_enrollments asks", {
+  record <- list(
+    enrolments = list(
+      pass_enrolment("ENR_1", "TE_1", "2024-01-01"),
+      pass_enrolment("ENR_0", "TE_1", "2023-12-15", status = "CANCELLED")),
+    events = list(
+      pass_admission("EVT_A1", "ENR_1", "TE_1", "2024-01-01", 1),
+      pass_bsi("EVT_B1", "ENR_1", "TE_1", "2024-01-05"),
+      pass_end("EVT_E1", "ENR_1", "TE_1", "2024-01-10"),
+      pass_admission("EVT_A0", "ENR_0", "TE_1", "2023-12-15", 1,
+                     status = "ACTIVE")))
+  m <- new_dhis2_mock(pass_fixtures(record$enrolments, record$events))
+  httr2::local_mocked_responses(m$mock)
+
+  ds <- import_dhis2(test_conn(), pass_opts(
+    include_incomplete = c("enrollments", "events"),
+    surveillance_end_from = NULL))
+
+  expect_equal(nrow(ds$enrollments), 1L)
+  expect_false(any(as.character(ds$enrollments$status) == "CANCELLED"))
+})
+
+test_that("include_cancelled_enrollments = TRUE returns a cancelled stay and its open form", {
+  record <- list(
+    enrolments = list(
+      pass_enrolment("ENR_1", "TE_1", "2024-01-01"),
+      pass_enrolment("ENR_0", "TE_1", "2023-12-15", status = "CANCELLED")),
+    events = list(
+      pass_admission("EVT_A1", "ENR_1", "TE_1", "2024-01-01", 1),
+      pass_bsi("EVT_B1", "ENR_1", "TE_1", "2024-01-05"),
+      pass_end("EVT_E1", "ENR_1", "TE_1", "2024-01-10"),
+      pass_admission("EVT_A0", "ENR_0", "TE_1", "2023-12-15", 1,
+                     status = "ACTIVE")))
+  m <- new_dhis2_mock(pass_fixtures(record$enrolments, record$events))
+  httr2::local_mocked_responses(m$mock)
+
+  ds <- import_dhis2(test_conn(), pass_opts(
+    include_incomplete = c("enrollments", "events"),
+    include_cancelled_enrollments = TRUE,
+    surveillance_end_from = NULL))
+
+  expect_equal(nrow(ds$enrollments), 2L)
+  expect_true(any(as.character(ds$enrollments$status) == "CANCELLED"))
+})
+
+test_that("import_dhis2 runs its pass with include_cancelled_enrollments = TRUE alone", {
+  # A cancelled stay is its own ask, so asking for it with the validation pass
+  # on — and no `include_incomplete` — must complete, not abort. That shape
+  # leaves the events completed-only with no status column, but no ACTIVE stay
+  # stands among the completed and cancelled ones, so rule 43 has nothing to
+  # misjudge: it runs and finds nothing rather than skipping, and the import's
+  # check for a skipped rule stays silent.
+  record <- list(
+    enrolments = list(
+      pass_enrolment("ENR_1", "TE_1", "2024-01-01"),
+      pass_enrolment("ENR_0", "TE_1", "2023-12-15", status = "CANCELLED")),
+    events = list(
+      pass_admission("EVT_A1", "ENR_1", "TE_1", "2024-01-01", 1),
+      pass_bsi("EVT_B1", "ENR_1", "TE_1", "2024-01-05"),
+      pass_end("EVT_E1", "ENR_1", "TE_1", "2024-01-10"),
+      pass_admission("EVT_A0", "ENR_0", "TE_1", "2023-12-15", 1)))
+  m <- new_dhis2_mock(pass_fixtures(record$enrolments, record$events))
+  httr2::local_mocked_responses(m$mock)
+
+  ds <- import_dhis2(test_conn(), pass_opts(
+    include_cancelled_enrollments = TRUE,
+    surveillance_end_from = NULL))
+
+  expect_equal(nrow(ds$enrollments), 2L)
+  expect_true(any(as.character(ds$enrollments$status) == "CANCELLED"))
+})
+
+test_that("import_dhis2 without its pass returns no open stay when only cancelled ones are asked", {
+  # The enrolment read fetches every program status whenever an open or a
+  # cancelled stay is asked for, and the dataset drops what the caller did not
+  # name on return. Under the pass that drop is the return-side filter; with
+  # `include_invalid_patients = TRUE` it runs no pass, and without the same
+  # drop on that path the open stay the read fetched would reach the caller
+  # though only cancelled stays were asked. The URL-faithful mock serves every
+  # enrolment here, as no program status is requested, so the dataset's shape
+  # rests on the drop alone.
+  record <- list(
+    enrolments = list(
+      pass_enrolment("ENR_1", "TE_1", "2024-01-01"),
+      pass_enrolment("ENR_2", "TE_1", "2024-01-02", status = "ACTIVE"),
+      pass_enrolment("ENR_0", "TE_1", "2023-12-15", status = "CANCELLED")),
+    events = list(
+      pass_admission("EVT_A1", "ENR_1", "TE_1", "2024-01-01", 1),
+      pass_end("EVT_E1", "ENR_1", "TE_1", "2024-01-10"),
+      pass_admission("EVT_A2", "ENR_2", "TE_1", "2024-01-02", 1,
+                     status = "ACTIVE"),
+      pass_admission("EVT_A0", "ENR_0", "TE_1", "2023-12-15", 1,
+                     status = "ACTIVE")))
+  m <- new_dhis2_mock(pass_fixtures(record$enrolments, record$events))
+  httr2::local_mocked_responses(m$mock)
+
+  ds <- import_dhis2(test_conn(), pass_opts(
+    include_invalid_patients    = TRUE,
+    include_cancelled_enrollments = TRUE,
+    surveillance_end_from = NULL))
+
+  expect_setequal(as.character(ds$enrollments$status),
+                  c("COMPLETED", "CANCELLED"))
+  expect_false(any(as.character(ds$enrollments$status) == "ACTIVE"))
+})
+
+test_that("import_dhis2 fetches a patient whose only stay is cancelled when cancelled stays are asked", {
+  # The patient request narrows to a completed program status only where the
+  # caller asked for no open and no cancelled stay. A cancelled stay is its own
+  # ask, so asking for one must widen the patient request: a patient held by a
+  # cancelled stay alone carries no completed stay, a completed-only query
+  # answers with nothing for it, and the patient the options ask for never
+  # reaches the dataset. The URL-faithful mock serves this patient only when no
+  # completed program status is requested, so both the observed request and the
+  # returned row show the widening; neither reads nor alters what the import
+  # built.
+  record <- list(
+    enrolments = list(
+      pass_enrolment("ENR_0", "TE_1", "2023-12-15", status = "CANCELLED")),
+    events = list(
+      pass_admission("EVT_A0", "ENR_0", "TE_1", "2023-12-15", 1,
+                     status = "ACTIVE")))
+  m <- new_dhis2_mock(pass_fixtures(record$enrolments, record$events))
+  httr2::local_mocked_responses(m$mock)
+
+  ds <- import_dhis2(test_conn(), pass_opts(
+    include_invalid_patients    = TRUE,
+    include_cancelled_enrollments = TRUE,
+    surveillance_end_from = NULL))
+
+  request <- tracked_entity_request(m$urls())
+  expect_false("programStatus" %in% names(request$query))
+  expect_equal(as.character(ds$patients$patient_id), "PAT_1")
+})
+
+test_that("import_dhis2 fetches a cancelled stay's events when cancelled stays are asked", {
+  # The events endpoint filters an event by its ENROLMENT's program status, so
+  # a cancelled stay's forms are only served when the events request carries no
+  # completed-program-status pin. Asking for cancelled stays must widen the
+  # events request the same way it widens the enrolment request, or the stay
+  # returns with no events, forms, or notes while the option promises them. The
+  # admission event is itself COMPLETED, so the completed-event filter still
+  # serves it; only the enrolment-status pin can be what leaves it out. The
+  # URL-faithful mock applies that pin as the server does (it keeps an event
+  # only when its enrolment is COMPLETED), so the returned event and form show
+  # the widening; nothing here reads or alters what the import built.
+  record <- list(
+    enrolments = list(
+      pass_enrolment("ENR_0", "TE_1", "2023-12-15", status = "CANCELLED")),
+    events = list(
+      pass_admission("EVT_A0", "ENR_0", "TE_1", "2023-12-15", 1,
+                     status = "COMPLETED")))
+  m <- new_dhis2_mock(pass_fixtures(record$enrolments, record$events))
+  httr2::local_mocked_responses(m$mock)
+
+  ds <- import_dhis2(test_conn(), pass_opts(
+    include_invalid_patients      = TRUE,
+    include_cancelled_enrollments = TRUE,
+    surveillance_end_from = NULL))
+
+  expect_equal(nrow(ds$events), 1L)
+  expect_equal(nrow(ds$admissionData), 1L)
 })
 
 # The pass fixtures with a second department: the organisation-unit
@@ -4920,6 +5234,7 @@ test_that("validate() on a returned dataset that holds a cancelled stay reports 
 
   ds <- import_dhis2(test_conn(), pass_opts(
     include_incomplete = c("enrollments", "events"),
+    include_cancelled_enrollments = TRUE,
     surveillance_end_from = NULL))
 
   # The premises: both stays stand in the dataset, and the pass reported
@@ -5324,4 +5639,586 @@ test_that("import_dhis2 and a later validate() break one same-instant pair alike
   expect_equal(sum(ds2$events$event_type_key == "bsi"), 1L)
   expect_equal(as.integer(ds2$infectiousAgentFindings$pathogen_key), 42L)
   expect_equal(nrow(validate(ds2, rules = 49L)), 0L)
+})
+
+# ---------------------------------------------------------------------------
+# Unpaged tracked-entity reads against the server's silent cap.
+#
+# An unpaged tracker query answers with at most the system setting
+# `KeyTrackedEntityMaxLimit` (2.40's `KeyTrackedEntityInstanceMaxLimit`,
+# 50,000 by default) and raises nothing for the entities left out: the store
+# limit branch appends `LIMIT <setting>` (read at 2.40.12
+# HibernateTrackedEntityInstanceStore.getFromSubQueryLimitAndOffset, at
+# 2.41.11 HibernateTrackedEntityStore.addLimitAndOffset, at 2.42.7.1
+# getFromSubQueryLimitAndOffset, and at 2.43.3
+# JdbcTrackedEntityStore.addLimitAndOffset). A setting of zero or below
+# disables that branch on all four lines. The total a paged answer carries
+# with `totalPages=true` is not capped — its count query skips the limit
+# clause (2.40.12 `if (!isCountQuery)`, 2.41.11 getTrackedEntityCount over
+# getCountQuery, 2.42.7.1 and 2.43.3 the pager's total supplier) — so a
+# one-item paged probe with the very criteria of the full read tells whether
+# the scope holds more tracked entities than the read returned. The setting
+# is read over `GET /api/systemSettings/{key}` with `Accept: text/plain`:
+# every supported DHIS2 line answers a `*/*` (httr2's default) or JSON
+# request to it with a JSON map and gives the bare number the check reads
+# only to a request naming plain text. A 403 on this setting is not DHIS2's
+# own answer on any supported line (the 2.40/2.41 GET carries no authority
+# gate, and the 2.42/2.43 one answers 403 only for a confidential key read
+# without superuser, which this setting is not), so where something in front
+# of DHIS2 or a future build answers 403 the check takes it as settled and
+# warns instead of failing or silently skipping the check; a check that
+# cannot finish for any other reason — a settings or verification read that
+# fails or an answer it cannot read — refuses the import, since a read that
+# may be truncated is never imported and a retry settles these failures.
+# ---------------------------------------------------------------------------
+
+# A body answering GET /api/systemSettings/{key}: the plain number the
+# setting holds, as the server answers it.
+tracked_entity_limit_setting_fixture <- function(value) as.character(value)
+
+# A body answering the limit probe: a paged one-item answer carrying `total`,
+# in the line's pager shape — 2.40 unwraps the pager fields flat into the
+# response (PagingWrapper's @JsonUnwrapped pager) and 2.41+ nests them under
+# `pager` (the tracker view Page's Pager). A `total` of NULL answers without
+# one, as a server that did not page as asked does.
+tracked_entity_total_fixture <- function(total, version) {
+  if (is.null(total))
+    pager <- list(page = 1L, pageSize = 1L)
+  else
+    pager <- list(page = 1L, pageSize = 1L, total = total, pageCount = total)
+  body <- list(trackedEntities = list(list(trackedEntity = "PAT_1")))
+  if (as.numeric_version(version) >= "2.41") body$pager <- pager
+  else body <- utils::modifyList(body, pager)
+  as.character(jsonlite::toJSON(body, auto_unbox = TRUE, null = "null"))
+}
+
+# A trackedEntities fixture answering the unpaged read with the whole
+# fixture and the limit probe — the one tracked-entity request naming
+# `pageSize` — with `total`.
+serve_tracked_entities_with_total <- function(full_json, total, version) {
+  # force(): the callers rebind fx$trackedEntities to the returned function,
+  # and R would otherwise force this promise when the function runs — after
+  # the rebinding — handing it itself instead of the fixture text.
+  force(full_json)
+  force(total)
+  force(version)
+  function(req) {
+    if ("pageSize" %in% names(httr2::url_parse(req$url)$query))
+      tracked_entity_total_fixture(total, version)
+    else
+      full_json
+  }
+}
+
+# The full-import fixtures with a server setting of `setting`, a scope of
+# `total` tracked entities and the two-patient tracker fixture as the whole
+# read.
+tracked_entity_cap_fixtures <- function(version, setting, total) {
+  fx <- import_test_fixtures(version, me_fixture_for(version))
+  fx$systemSettings <- tracked_entity_limit_setting_fixture(setting)
+  fx$trackedEntities <- serve_tracked_entities_with_total(
+    fx$trackedEntities, total, version)
+  fx
+}
+
+# The tracker tracked-entity requests, split: a probe pages with
+# `pageSize`, the full read does not.
+tracked_entity_probe_urls <- function(urls)
+  Filter(function(u)
+    grepl("/tracker/trackedEntities", u, fixed = TRUE) &&
+      "pageSize" %in% names(httr2::url_parse(u)$query), urls)
+
+tracked_entity_read_urls <- function(urls)
+  Filter(function(u)
+    grepl("/tracker/trackedEntities", u, fixed = TRUE) &&
+      !"pageSize" %in% names(httr2::url_parse(u)$query), urls)
+
+# The query a request carries apart from the paging parameters, so a probe
+# can be compared to the full read it verifies.
+tracked_entity_criteria_of <- function(url) {
+  q <- httr2::url_parse(url)$query
+  q[!names(q) %in%
+      c("paging", "skipPaging", "page", "pageSize", "totalPages")]
+}
+
+tracked_entity_setting_url <- function(urls) {
+  hit <- Filter(function(u) grepl("/systemSettings/", u, fixed = TRUE), urls)
+  if (length(hit) == 0L) NA_character_ else hit[[1]]
+}
+
+test_that("import_dhis2 refuses a tracked-entity read truncated at the server limit", {
+  # The mocked setting is 2, not the default 50,000: only reading the
+  # server's setting fires the refusal on a two-patient read.
+  m <- new_dhis2_mock(tracked_entity_cap_fixtures("2.41.9.0", setting = 2L, total = 3L))
+  httr2::local_mocked_responses(m$mock)
+
+  err <- expect_error(
+    import_dhis2(test_conn(), import_test_opts()),
+    class = "neoipcr_tracked_entity_limit_reached")
+  # The refusal names the server's limit and the true count, so the reader
+  # knows what to raise and how far the read falls short. Pinned as text: a
+  # digit-only match would pass on a message that swapped the two.
+  expect_match(conditionMessage(err), "limit of 2 rows")
+  expect_match(conditionMessage(err), "counts 3 in the import's scope")
+  # The >= 2.41 key, not 2.40's, on a 2.41 server.
+  expect_match(tracked_entity_setting_url(m$urls()), "/KeyTrackedEntityMaxLimit$")
+  probe <- tracked_entity_probe_urls(m$urls())
+  expect_length(probe, 1L)
+  q <- httr2::url_parse(probe[[1]])$query
+  expect_equal(q$paging, "true")
+  expect_equal(q$pageSize, "1")
+  expect_equal(q$totalPages, "true")
+  # The probe asks with the very criteria of the full read, which is what
+  # makes its total comparable to the read's count.
+  expect_equal(tracked_entity_criteria_of(probe[[1]]),
+               tracked_entity_criteria_of(tracked_entity_read_urls(m$urls())[[1]]))
+})
+
+test_that("the tracked-entity limit check keeps the >= 2.41 shapes on 2.42 and 2.43", {
+  # The check picks its settings key, the probe's paging flag, and where it
+  # reads the probe's total by `version >= "2.41"`. The other cap tests pin
+  # those branches on 2.41.9.0 and 2.40.12.0; on these two lines a branch
+  # narrowed to 2.41 alone would stay green, and the pre-tag runs decide
+  # support for these lines. The refusal is part of the pin: it comes only
+  # when the check reads the total from the nested `pager` these fixtures
+  # answer with — a check that looked for the flat 2.40 fields would find no
+  # total and warn instead of refusing.
+  for (v in c("2.42.5.1", "2.43.0.1")) {
+    m <- new_dhis2_mock(
+      tracked_entity_cap_fixtures(v, setting = 2L, total = 3L))
+    httr2::local_mocked_responses(m$mock)
+
+    expect_error(
+      without_unsupported_warning(
+        import_dhis2(test_conn(), import_test_opts())),
+      "limit of 2 rows",
+      class = "neoipcr_tracked_entity_limit_reached",
+      info = v)
+    # The >= 2.41 key, not 2.40's, on these lines.
+    expect_match(tracked_entity_setting_url(m$urls()),
+                 "/KeyTrackedEntityMaxLimit$", info = v)
+    probe <- tracked_entity_probe_urls(m$urls())
+    expect_equal(length(probe), 1L, info = v)
+    q <- httr2::url_parse(probe[[1]])$query
+    # The probe pages with `paging=true`, as 2.42 and 2.43 parse it; they do
+    # not know `skipPaging` and would answer no total at all to it.
+    expect_equal(q$paging, "true", info = v)
+    expect_false("skipPaging" %in% names(q), info = v)
+    expect_equal(q$pageSize, "1", info = v)
+    expect_equal(q$totalPages, "true", info = v)
+  }
+})
+
+test_that("import_dhis2 accepts a read of exactly the limit once the probe says the scope is that large", {
+  m <- new_dhis2_mock(tracked_entity_cap_fixtures("2.41.9.0", setting = 2L, total = 2L))
+  httr2::local_mocked_responses(m$mock)
+
+  ds <- import_dhis2(test_conn(), import_test_opts())
+  expect_s3_class(ds, "neoipcr_ds")
+  expect_equal(nrow(ds$patients), 2L)
+  # The probe is what settled the ambiguity: one paged read.
+  expect_length(tracked_entity_probe_urls(m$urls()), 1L)
+})
+
+test_that("import_dhis2 neither probes nor refuses below the limit", {
+  # Setting 3 over two patients: the read cannot have been truncated, so
+  # no verification request is spent, whatever the scope really holds.
+  # The test stands against a check that probed below the limit.
+  m <- new_dhis2_mock(tracked_entity_cap_fixtures("2.41.9.0", setting = 3L, total = 99L))
+  httr2::local_mocked_responses(m$mock)
+
+  ds <- import_dhis2(test_conn(), import_test_opts())
+  expect_s3_class(ds, "neoipcr_ds")
+  expect_length(tracked_entity_probe_urls(m$urls()), 0L)
+})
+
+test_that("a server limit of zero disables the tracked-entity check", {
+  # Every supported line disables the cap when the setting is zero or
+  # below; the import must not refuse, and must not even probe.
+  m <- new_dhis2_mock(tracked_entity_cap_fixtures("2.41.9.0", setting = 0L, total = 3L))
+  httr2::local_mocked_responses(m$mock)
+
+  ds <- import_dhis2(test_conn(), import_test_opts())
+  expect_s3_class(ds, "neoipcr_ds")
+  expect_length(tracked_entity_probe_urls(m$urls()), 0L)
+  # The setting was still read: zero is known to mean "no cap" only
+  # because the read answers what the server holds.
+  expect_false(is.na(tracked_entity_setting_url(m$urls())))
+})
+
+test_that("a forbidden settings read warns and lets the import proceed", {
+  # DHIS2 itself answers no 403 for this setting on the supported lines; a
+  # 403 reaches the check from something in front of the server or from a
+  # future build, and the check takes it as settled.
+  fx <- tracked_entity_cap_fixtures("2.41.9.0", setting = 2L, total = 3L)
+  m <- new_dhis2_mock(fx, status = list(systemSettings = 403L))
+  httr2::local_mocked_responses(m$mock)
+
+  w <- NULL
+  n_w <- 0L
+  ds <- withCallingHandlers(
+    import_dhis2(test_conn(), import_test_opts()),
+    neoipcr_tracked_entity_limit_unverified = function(cond) {
+      w <<- cond
+      n_w <<- n_w + 1L
+      rlang::cnd_muffle(cond)
+    })
+  expect_false(is.null(w))
+  # The documentation promises one warning per import, not one per layer.
+  expect_equal(n_w, 1L)
+  # The warning names the setting whose read met the 403 and says the
+  # answer is not DHIS2's own, so the reader knows to look at what stands
+  # in front of the server.
+  expect_match(conditionMessage(w), "KeyTrackedEntityMaxLimit")
+  expect_match(conditionMessage(w), "HTTP 403")
+  expect_match(conditionMessage(w), "does not answer for this setting")
+  expect_s3_class(ds, "neoipcr_ds")
+  # Nothing was verified, so nothing was probed either.
+  expect_length(tracked_entity_probe_urls(m$urls()), 0L)
+})
+
+test_that("the settings read asks the server for the plain value", {
+  # A `*/*` or JSON request to `GET /api/systemSettings/{key}` is answered
+  # with a JSON map on every supported line, and the bare number the check
+  # reads only comes to a request naming `Accept: text/plain` (confirmed on
+  # 2.40.12, 2.41.11, 2.42.7.1, and 2.43.3). The mock behaves like
+  # those servers and answers the settings request only when the header is
+  # there; without it the settings read fails and the import refuses. With
+  # it, this read sits below the limit and the import proceeds unprobed.
+  fx <- tracked_entity_cap_fixtures("2.41.9.0", setting = 3L, total = 99L)
+  seen_accept <- NULL
+  m <- new_dhis2_mock(
+    fx,
+    status = list(systemSettings = function(req) {
+      acc <- req$headers[tolower(names(req$headers)) == "accept"]
+      seen_accept <<- if (length(acc)) acc[[1]] else NULL
+      if (identical(seen_accept, "text/plain")) 200L else 406L
+    }))
+  httr2::local_mocked_responses(m$mock)
+
+  ds <- import_dhis2(test_conn(), import_test_opts())
+  expect_s3_class(ds, "neoipcr_ds")
+  expect_equal(seen_accept, "text/plain")
+})
+
+test_that("a settings read that fails for another reason refuses the import", {
+  # A transient server error on the settings read leaves the check unable to
+  # tell whether the read was cut off, and a read that may be truncated is
+  # never imported: the import is refused, not warned through. The setting is
+  # 2 and the scope 3 here, so the read really is truncated and only the
+  # settings failure hides it.
+  fx <- tracked_entity_cap_fixtures("2.41.9.0", setting = 2L, total = 3L)
+  m <- new_dhis2_mock(fx, status = list(systemSettings = 500L))
+  httr2::local_mocked_responses(m$mock)
+
+  err <- expect_error(
+    import_dhis2(test_conn(), import_test_opts()),
+    class = "neoipcr_tracked_entity_limit_check_failed")
+  # The refusal says what the settings read met, so the reader can tell a
+  # server error from the settled 403, and what to do about it.
+  expect_match(conditionMessage(err), "HTTP 500")
+  expect_match(conditionMessage(err), "Retry the import")
+  # Nothing was verified, so nothing was probed either.
+  expect_length(tracked_entity_probe_urls(m$urls()), 0L)
+})
+
+test_that("a settings read that times out refuses the import", {
+  fx <- tracked_entity_cap_fixtures("2.41.9.0", setting = 2L, total = 3L)
+  # The shape a transport failure takes in the pinned httr2 (1.3.0): an
+  # httr2_failure carrying no response, so the refusal quotes the message.
+  fx$systemSettings <- function(req)
+    rlang::abort("Timeout was reached [dhis2.example]: Operation timed out",
+                 class = c("httr2_failure", "httr2_error"))
+  m <- new_dhis2_mock(fx)
+  httr2::local_mocked_responses(m$mock)
+
+  err <- expect_error(
+    import_dhis2(test_conn(), import_test_opts()),
+    class = "neoipcr_tracked_entity_limit_check_failed")
+  expect_match(conditionMessage(err), "Timeout")
+  # The refusal names the setting it could not read and points at the retry
+  # that settles this failure.
+  expect_match(conditionMessage(err), "KeyTrackedEntityMaxLimit")
+  expect_match(conditionMessage(err), "Retry the import")
+  expect_length(tracked_entity_probe_urls(m$urls()), 0L)
+})
+
+test_that("a settings answer that holds no whole number refuses the import", {
+  # Not an error, an answer the check cannot read: it holds neither a
+  # ceiling to compare against nor a reason to assume one. The fraction
+  # and the infinity parse as numbers but stand as no ceiling — neither
+  # can ever equal a row count, and a value that says nothing about a
+  # truncation is not an answer to read below.
+  for (answer in c("unavailable", "2.5", "Inf"))
+  {
+    fx <- tracked_entity_cap_fixtures("2.41.9.0", setting = 2L, total = 3L)
+    fx$systemSettings <- answer
+    m <- new_dhis2_mock(fx)
+    httr2::local_mocked_responses(m$mock)
+
+    err <- expect_error(
+      import_dhis2(test_conn(), import_test_opts()),
+      class = "neoipcr_tracked_entity_limit_check_failed")
+    expect_match(conditionMessage(err), "held no whole number")
+    # The refusal names the setting whose answer it could not read and the
+    # retry the reader should try next.
+    expect_match(conditionMessage(err), "KeyTrackedEntityMaxLimit")
+    expect_match(conditionMessage(err), "Retry the import")
+    expect_length(tracked_entity_probe_urls(m$urls()), 0L)
+  }
+})
+
+test_that("a zero-row read is not checked at all", {
+  # Every limit that caps at all allows at least one row, so a read that
+  # returned nothing cannot have been cut off: the check asks the server
+  # nothing, not even where its answer would have warned (a 403). The
+  # test stands against a check that probed even an empty read.
+  fx <- import_test_fixtures("2.41.9.0", me_fixture_for("2.41.9.0"))
+  fx$trackedEntities <- '{"trackedEntities":[]}'
+  m <- new_dhis2_mock(fx, status = list(systemSettings = 403L))
+  httr2::local_mocked_responses(m$mock)
+
+  w <- 0L
+  ds <- withCallingHandlers(
+    import_dhis2(test_conn(), import_test_opts()),
+    neoipcr_tracked_entity_limit_unverified = function(cond) {
+      w <<- w + 1L
+      rlang::cnd_muffle(cond)
+    })
+  expect_s3_class(ds, "neoipcr_ds")
+  expect_equal(w, 0L)
+  expect_identical(tracked_entity_setting_url(m$urls()), NA_character_)
+})
+
+test_that("an import that keeps no patients is not checked", {
+  # Under `include_patient = "no"` nothing the tracked-entity read could
+  # change is kept: the patients and their internal map come back empty,
+  # the enrolments inner-join that empty map, the events return empty, and
+  # the validation pass does not run — so the check asks the server
+  # nothing. The setting here is 2 over a two-row read with a scope of 3:
+  # were the check to run, it would refuse this import as truncated. If the
+  # assertions below ever show records, the exemption is a hole.
+  fx <- tracked_entity_cap_fixtures("2.41.9.0", setting = 2L, total = 3L)
+  m <- new_dhis2_mock(fx)
+  httr2::local_mocked_responses(m$mock)
+
+  ds <- import_dhis2(
+    test_conn(),
+    import_test_opts(include_patient = "no", include_enrollment = "full"))
+  expect_s3_class(ds, "neoipcr_ds")
+  expect_equal(nrow(ds$patients), 0L)
+  expect_equal(nrow(ds$enrollments), 0L)
+  expect_equal(nrow(ds$events), 0L)
+  expect_identical(tracked_entity_setting_url(m$urls()), NA_character_)
+  expect_length(tracked_entity_probe_urls(m$urls()), 0L)
+})
+
+test_that("a probe answered without a total warns and lets the import proceed", {
+  # The ceiling was read (2) and the read hit it, but the paged answer came
+  # back with no count — a server that did not page as asked leaves the
+  # verification unsettled, which is told, not swallowed.
+  fx <- tracked_entity_cap_fixtures("2.41.9.0", setting = 2L, total = NULL)
+  m <- new_dhis2_mock(fx)
+  httr2::local_mocked_responses(m$mock)
+
+  w <- NULL
+  n_w <- 0L
+  ds <- withCallingHandlers(
+    import_dhis2(test_conn(), import_test_opts()),
+    neoipcr_tracked_entity_limit_unverified = function(cond) {
+      w <<- cond
+      n_w <<- n_w + 1L
+      rlang::cnd_muffle(cond)
+    })
+  expect_false(is.null(w))
+  # The documentation promises one warning per import, not one per layer.
+  expect_equal(n_w, 1L)
+  expect_match(conditionMessage(w), "carried no usable total")
+  expect_s3_class(ds, "neoipcr_ds")
+  # The probe went out once — the refusal needs it, the warning follows it.
+  expect_length(tracked_entity_probe_urls(m$urls()), 1L)
+})
+
+test_that("a probe total that is no countable number warns and lets the import proceed", {
+  # The answer holds a total where the pager's total stands, but not one
+  # the check can count. An uncountable total leaves the verification
+  # unsettled like a missing one does: told once under the same class,
+  # never refused — an unsettled check is not a failed read.
+  fx <- tracked_entity_cap_fixtures("2.41.9.0", setting = 2L, total = "abc")
+  m <- new_dhis2_mock(fx)
+  httr2::local_mocked_responses(m$mock)
+
+  w <- NULL
+  n_w <- 0L
+  ds <- withCallingHandlers(
+    import_dhis2(test_conn(), import_test_opts()),
+    neoipcr_tracked_entity_limit_unverified = function(cond) {
+      w <<- cond
+      n_w <<- n_w + 1L
+      rlang::cnd_muffle(cond)
+    })
+  expect_false(is.null(w))
+  # The documentation promises one warning per import, not one per layer.
+  expect_equal(n_w, 1L)
+  expect_s3_class(w, "neoipcr_tracked_entity_limit_unverified")
+  expect_s3_class(ds, "neoipcr_ds")
+  expect_length(tracked_entity_probe_urls(m$urls()), 1L)
+})
+
+test_that("a verification read that meets a server error refuses the import", {
+  # The verification cannot read the scope, so whether the read was cut off
+  # stays unsettled — and an unsettled read is never imported. The scope
+  # holds a third patient here, so were the probe answered the refusal
+  # would be the truncation one; the server error must surface as the
+  # check's own refusal instead.
+  fx <- tracked_entity_cap_fixtures("2.41.9.0", setting = 2L, total = 3L)
+  m <- new_dhis2_mock(
+    fx,
+    status = list(trackedEntities = function(req)
+      if ("pageSize" %in% names(httr2::url_parse(req$url)$query)) 500L else 200L))
+  httr2::local_mocked_responses(m$mock)
+
+  err <- expect_error(
+    import_dhis2(test_conn(), import_test_opts()),
+    class = "neoipcr_tracked_entity_limit_check_failed")
+  # The refusal names the limit the read met and what the verification met,
+  # so the reader can tell it from the truncation refusal and from the
+  # settled 403.
+  expect_match(conditionMessage(err), "limit of 2 rows")
+  expect_match(conditionMessage(err), "HTTP 500")
+  expect_match(conditionMessage(err), "Retry the import")
+  expect_length(tracked_entity_probe_urls(m$urls()), 1L)
+})
+
+test_that("a verification read that times out refuses the import", {
+  fx <- tracked_entity_cap_fixtures("2.41.9.0", setting = 2L, total = 3L)
+  serve_full <- fx$trackedEntities
+  # A timeout is no HTTP status, so the fixture fails the probe outright
+  # and lets the full read through, in the class shape the pinned httr2
+  # gives a transport failure.
+  fx$trackedEntities <- function(req) {
+    if ("pageSize" %in% names(httr2::url_parse(req$url)$query))
+      rlang::abort("Timeout was reached [dhis2.example]: Operation timed out",
+                   class = c("httr2_failure", "httr2_error"))
+    serve_full(req)
+  }
+  m <- new_dhis2_mock(fx)
+  httr2::local_mocked_responses(m$mock)
+
+  err <- expect_error(
+    import_dhis2(test_conn(), import_test_opts()),
+    class = "neoipcr_tracked_entity_limit_check_failed")
+  expect_match(conditionMessage(err), "limit of 2 rows")
+  expect_match(conditionMessage(err), "Timeout")
+  expect_match(conditionMessage(err), "Retry the import")
+  expect_length(tracked_entity_probe_urls(m$urls()), 1L)
+})
+
+test_that("a verification answer the check cannot read refuses the import", {
+  # A 2xx whose body is no JSON at all — an intermediate proxy's page —
+  # leaves the verification unmet like a failed request, and the import is
+  # refused with the check's own class, not a raw parser error.
+  fx <- tracked_entity_cap_fixtures("2.41.9.0", setting = 2L, total = 3L)
+  serve_full <- fx$trackedEntities
+  fx$trackedEntities <- function(req) {
+    if ("pageSize" %in% names(httr2::url_parse(req$url)$query))
+      "<html>proxy error</html>"
+    else
+      serve_full(req)
+  }
+  m <- new_dhis2_mock(fx)
+  httr2::local_mocked_responses(m$mock)
+
+  err <- expect_error(
+    import_dhis2(test_conn(), import_test_opts()),
+    class = "neoipcr_tracked_entity_limit_check_failed")
+  expect_match(conditionMessage(err), "limit of 2 rows")
+  expect_match(conditionMessage(err), "body the check could not read")
+  expect_match(conditionMessage(err), "Retry the import")
+})
+
+test_that("a total the server answers as a string still settles the check numerically", {
+  # The server's total is a Java long, so JSON answers a number; should an
+  # answer ever hand back a digit string, the comparison must not fall back
+  # to the lexicographic one, where "10" below "2" would let a truncated
+  # read through.
+  m <- new_dhis2_mock(
+    tracked_entity_cap_fixtures("2.41.9.0", setting = 2L, total = "10"))
+  httr2::local_mocked_responses(m$mock)
+
+  expect_error(
+    import_dhis2(test_conn(), import_test_opts()),
+    class = "neoipcr_tracked_entity_limit_reached")
+})
+
+test_that("import_dhis2 refuses a truncated 2.40 read through the 2.40 key and pager", {
+  m <- new_dhis2_mock(tracked_entity_cap_fixtures("2.40.12.0", setting = 2L, total = 3L))
+  httr2::local_mocked_responses(m$mock)
+
+  expect_error(
+    import_dhis2(test_conn(), import_test_opts()),
+    class = "neoipcr_tracked_entity_limit_reached")
+  expect_match(tracked_entity_setting_url(m$urls()),
+               "/KeyTrackedEntityInstanceMaxLimit$")
+  probe <- tracked_entity_probe_urls(m$urls())
+  expect_length(probe, 1L)
+  q <- httr2::url_parse(probe[[1]])$query
+  # The 2.40 paging request must drop the full read's `skipPaging`: the
+  # adapter treats it as the request for everything, and the probe needs a
+  # paged answer with the total.
+  expect_false("skipPaging" %in% names(q))
+  expect_equal(q$totalPages, "true")
+  expect_equal(q$pageSize, "1")
+})
+
+test_that("the refusals print a round ceiling and total as grouped digits", {
+  # `format(1e5, big.mark = ",")` gives "1e+05" unless scientific notation is
+  # switched off, so a deployment whose ceiling sits at a round hundred
+  # thousand or above gets it printed as "1e+05" in the refusals that name
+  # it. A read of 100,000 rows cannot be a fixture, so the check itself is
+  # driven with the import's request shapes over the mocked endpoints — the
+  # same function the import calls, a round ceiling, and all three of the
+  # refusals' format calls.
+  version <- as.numeric_version("2.41.9.0")
+  base <- httr2::request("https://dhis2.example.org/api/")
+  te_req <- httr2::request("https://dhis2.example.org/api/tracker/trackedEntities") |>
+    httr2::req_url_query(orgUnits = "OU_DEPT_1", paging = "false")
+
+  run_check <- function(probe_response)
+    httr2::with_mocked_responses(function(req)
+      if (grepl("/systemSettings/", req$url, fixed = TRUE))
+        mock_json_response(req$url, "100000", 200L)
+      else
+        probe_response(req),
+      neoipcr:::check_tracked_entity_limit(
+        base, version, n_read = 100000L, te_req = te_req))
+
+  # The truncation refusal carries both the ceiling and the server's count.
+  err <- expect_error(
+    run_check(function(req)
+      mock_json_response(
+        req$url,
+        list(pager = list(page = 1L, pageSize = 1L, total = 200000L)), 200L)),
+    class = "neoipcr_tracked_entity_limit_reached")
+  msg <- conditionMessage(err)
+  expect_match(msg, "limit of 100,000 rows")
+  expect_match(msg, "counts 200,000 in the import's scope")
+  expect_false(grepl("e+", msg, fixed = TRUE))
+
+  # The failed-verification refusal prints the ceiling too.
+  err <- expect_error(
+    run_check(function(req) mock_json_response(req$url, "{}", 500L)),
+    class = "neoipcr_tracked_entity_limit_check_failed")
+  msg <- conditionMessage(err)
+  expect_match(msg, "limit of 100,000 rows")
+  expect_false(grepl("e+", msg, fixed = TRUE))
+
+  # And so does the refusal of an unreadable verification answer.
+  err <- expect_error(
+    run_check(function(req)
+      mock_json_response(req$url, "<html>no</html>", 200L)),
+    class = "neoipcr_tracked_entity_limit_check_failed")
+  msg <- conditionMessage(err)
+  expect_match(msg, "limit of 100,000 rows")
+  expect_false(grepl("e+", msg, fixed = TRUE))
 })

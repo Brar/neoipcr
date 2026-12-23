@@ -544,3 +544,47 @@ test_that("validate checks a key-form list as it checks the written form", {
   expect_equal(nrow(neoipcr::validate(
     ds, rules = 3L, exceptions = tibble::tibble(rule_id = 3, enrollment_key = 1))), 0L)
 })
+
+test_that("validate judges no deleted record", {
+  # An open enrolment is measured against the server date (rule 43), which the
+  # fixture metadata reads as 2024-11-08. A deleted record stands in no rule, so
+  # flagging the stay deleted leaves rule 43 nothing to measure. The first
+  # assertion is the positive control: the same stay, not deleted, does trip.
+  ds <- make_test_ds(
+    patients    = make_test_patients(1),
+    enrollments = make_test_enrollments(1,
+      patient_keys = 1L,
+      enrolledAt = as.Date("2024-01-01"),
+      status = factor("ACTIVE", levels = c("ACTIVE", "COMPLETED", "CANCELLED"))),
+    events = make_test_events(1,
+      enrollment_keys = 1L,
+      patient_keys    = 1L,
+      event_type_keys = "adm"))
+  expect_equal(nrow(neoipcr::validate(ds, rules = 43L)), 1L)
+
+  ds$enrollments$deleted <- TRUE
+  expect_equal(nrow(neoipcr::validate(ds, rules = 43L)), 0L)
+})
+
+test_that("validate refuses an import that asked for deleted records but read the patient at the pseudonymized tier", {
+  # The pass judges no deleted record, but a patient read at "pseudo" carries no
+  # `deleted` column, so a deleted patient the import kept would hide from every
+  # rule. `validate()` refuses that shape rather than judge a deleted patient
+  # unseen, and points at a re-import with the patient tier at full. An import may
+  # still ask for the combination — only the pass refuses it.
+  ds <- make_test_ds(
+    patients    = make_test_patients(2),
+    enrollments = make_test_enrollments(2, patient_keys = c(1L, 2L)),
+    events      = make_test_events(
+      n = 2, enrollment_keys = c(1L, 2L), patient_keys = c(1L, 2L),
+      event_type_keys = c("adm", "adm")))
+  ds$metadata$dataset_options$include_patient <- "pseudo"
+  ds$metadata$dataset_options$include_deleted <- TRUE
+  ds$patients$deleted <- NULL
+
+  cnd <- expect_error(neoipcr::validate(ds, rules = 43L),
+                      class = "neoipcr_unmet_import_options")
+  expect_match(conditionMessage(cnd), "include_patient", fixed = TRUE)
+  expect_match(conditionMessage(cnd), "full", fixed = TRUE)
+  expect_match(conditionMessage(cnd), "include_deleted", fixed = TRUE)
+})
