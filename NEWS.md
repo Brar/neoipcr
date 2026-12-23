@@ -15,13 +15,15 @@ section above it for the next changes.
 # neoipcr (development version)
 
 * `dhis2_dataset_options()` now refuses a surveillance-end bound that is
-  neither a date, a string written as YYYY-MM-DD, nor `NULL`: a missing bound
-  filtered every enrolment out and a longer one recycled the comparison, both
-  without an error, and `as.Date()` reads several other written forms into
-  wrong dates just as quietly. Such bounds are now refused where they are
-  read, by an error naming the argument with class
-  `neoipcr_invalid_surveillance_end_options`; dates, YYYY-MM-DD strings, and
-  `NULL` behave as they did.
+  neither a date holding a whole day, a string written as YYYY-MM-DD, nor
+  `NULL`: a missing bound filtered every enrolment out and a longer one
+  recycled the comparison, both without an error, `as.Date()` reads several
+  other written forms into wrong dates just as quietly, and a `Date` holding
+  a part of a day prints one date but is compared as another, losing a day
+  at the bound. Such bounds are now refused where they are read, by an error
+  naming the argument with class `neoipcr_invalid_surveillance_end_options`;
+  dates holding a whole day, YYYY-MM-DD strings, and `NULL` behave as they
+  did.
 * `calculate_reference_data()` gains the `edition` argument: a named list of
   the four range options (`birth_weight_from`, `birth_weight_to`,
   `gestational_age_from`, `gestational_age_to`), each a whole number within

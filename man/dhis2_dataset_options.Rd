@@ -56,8 +56,9 @@ between a stay in the period and one that ended outside it (rule 17) is
 not visible to the pass either. The bounds select by the enrolments'
 link to their events, so a tier without it — \code{include_enrollment} at
 \code{"no"}, or \code{include_event} below \code{"full"}, whose events carry no link —
-leaves them without effect and the dataset as it is. A bound is a date, a
-string written as YYYY-MM-DD, or \code{NULL}; everything else is refused with
+leaves them without effect and the dataset as it is. A bound is a date
+holding a whole day, a string written as YYYY-MM-DD, or \code{NULL};
+everything else is refused with
 an error of class \code{neoipcr_invalid_surveillance_end_options} naming the
 argument, since a missing or longer bound lets the enrolment filter keep
 no row or recycle its comparison, and \code{as.Date()} reads other written

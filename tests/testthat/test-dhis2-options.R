@@ -71,6 +71,9 @@ test_that("dhis2_dataset_options() accepts a date, a YYYY-MM-DD string, and NULL
   leap <- dhis2_dataset_options(surveillance_end_to = "2024-02-29")
   expect_identical(leap$surveillance_end_to, as.Date("2024-02-29"))
   expect_null(leap$surveillance_end_from)
+  today <- Sys.Date()
+  from_today <- dhis2_dataset_options(surveillance_end_from = today)
+  expect_identical(from_today$surveillance_end_from, today)
   defaults <- dhis2_dataset_options(
     surveillance_end_from = NULL,
     surveillance_end_to = NULL)
@@ -79,18 +82,20 @@ test_that("dhis2_dataset_options() accepts a date, a YYYY-MM-DD string, and NULL
 })
 
 test_that("dhis2_dataset_options() refuses a bound that is no date, no YYYY-MM-DD string, and not NULL", {
-  # One rule for both bounds: a bound is a date, a string written as
-  # YYYY-MM-DD, or NULL. The rest reaches this refusal naming the argument,
-  # because the enrolment filter guards only `is.null`: a missing bound makes
-  # every comparison against it missing and keeps no row, a longer one
-  # recycles the comparison row by row, and `as.Date()` reads several of the
-  # forms below into a wrong date without any error at all. The message
-  # beside the class is the rule's own sentence.
+  # One rule for both bounds: a bound is a date holding a whole day, a
+  # string written as YYYY-MM-DD, or NULL. The rest reaches this refusal
+  # naming the argument, because the enrolment filter guards only `is.null`:
+  # a missing bound makes every comparison against it missing and keeps no
+  # row, a longer one recycles the comparison row by row, and `as.Date()`
+  # reads several of the forms below into a wrong date without any error at
+  # all. The message beside the class names the accepted forms.
   bounds <- list(
     missing_logical = NA,
     missing_string = NA_character_,
     missing_date = as.Date(NA),
     infinite_date = structure(Inf, class = "Date"),
+    part_of_a_day = seq(as.Date("2024-01-01"), as.Date("2026-10-31"),
+                        length.out = 4)[2],
     not_a_number = NaN,
     empty_string = "",
     trailing_garbage = "2026-01-01xyz",

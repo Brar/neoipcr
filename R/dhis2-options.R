@@ -35,8 +35,9 @@
 #'  not visible to the pass either. The bounds select by the enrolments'
 #'  link to their events, so a tier without it — `include_enrollment` at
 #'  `"no"`, or `include_event` below `"full"`, whose events carry no link —
-#'  leaves them without effect and the dataset as it is. A bound is a date, a
-#'  string written as YYYY-MM-DD, or `NULL`; everything else is refused with
+#'  leaves them without effect and the dataset as it is. A bound is a date
+#'  holding a whole day, a string written as YYYY-MM-DD, or `NULL`;
+#'  everything else is refused with
 #'  an error of class `neoipcr_invalid_surveillance_end_options` naming the
 #'  argument, since a missing or longer bound lets the enrolment filter keep
 #'  no row or recycle its comparison, and `as.Date()` reads other written
@@ -447,11 +448,16 @@ dhis2_dataset_options <- function(
   # is therefore matched against the written form before any conversion,
   # and converted with the explicit `format` after it: without one,
   # `as.Date("2026-02-30")` stops in R's own words instead of falling to
-  # this refusal as an impossible day.
+  # this refusal as an impossible day. A `Date` must further hold a whole
+  # day: `seq()` over a range with `length.out`, adding a fraction of a
+  # day, and `as.Date()` on a non-integer number of days each build a
+  # `Date` that prints a date but holds a part of one, and the comparisons
+  # then read the bound differently from what it prints.
   date_bound <- function(value, name, call = rlang::caller_env()) {
     if (is.null(value))
       return(NULL)
-    if (inherits(value, "Date") && length(value) == 1L && is.finite(value))
+    if (inherits(value, "Date") && length(value) == 1L && is.finite(value) &&
+        unclass(value) %% 1 == 0)
       return(value)
     if (is.character(value) && length(value) == 1L && !is.na(value) &&
         grepl("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", value)) {
