@@ -2244,6 +2244,60 @@ make_ssi_cascade_contrib_grown_calc_ds <- function() {
                               patient_days = c(100L, 120L, 90L))
 }
 
+# The cascade's whole-entry pair: the edition without the SSI holds one BSI of
+# department 1 and one tested HAP of department 2, and the edition beside it
+# alone adds a superficial SSI of department 3 that grew Pseudomonas
+# aeruginosa (1958) and answered the secondary-BSI follow-up. The whole-table
+# entries of the per-infection-type and secondary-BSI tables count every
+# infection type, this SSI among them: they read two departments and two
+# patients against three, and one against two, between the editions — and
+# standing in the withheld editions they would tell the third department's
+# presence, or its absence, from the blanked tables the take leaves alike.
+make_ssi_cascade_type_pair_calc_ds <- function() {
+  forms <- tibble::tibble(
+    event_type_key = c("bsi", "hap"),
+    department_key = c(1L, 2L),
+    sec_bsi = c(NA, "1"),
+    microbiological_test_result = c(NA, "1"),
+    infection_type = c(NA_character_, NA_character_),
+    organisms_superf = NA_character_,
+    organisms_deep = NA_character_,
+    organisms_organ = NA_character_,
+    no_pos_culture = c(FALSE, NA))
+  findings <- tibble::tibble(
+    form = 1:2,
+    pathogen_key = c(1807L, 390L),
+    `3gcr` = c("no", "no"),
+    mrsa = c(NA_character_, NA_character_))
+  make_infection_calc_test_ds(forms, findings, patient_days = c(100L, 120L))
+}
+
+# The whole-entry pair's edition with the third department's SSI: the BSI and
+# the tested HAP stand as in the edition without it; the SSI of department 3 is
+# superficial, tested with a positive culture growing the agent no other
+# detection of the edition names, and answers the secondary-BSI follow-up with
+# no preceding bloodstream infection, which stands it in that table's
+# denominator alone.
+make_ssi_cascade_type_pair_ssi_calc_ds <- function() {
+  forms <- tibble::tibble(
+    event_type_key = c("bsi", "hap", "ssi"),
+    department_key = c(1L, 2L, 3L),
+    sec_bsi = c(NA, "1", "0"),
+    microbiological_test_result = c(NA, "1", NA),
+    infection_type = c(NA_character_, NA_character_, "1"),
+    organisms_superf = c(NA_character_, NA_character_, "1"),
+    organisms_deep = c(NA_character_, NA_character_, "-1"),
+    organisms_organ = NA_character_,
+    no_pos_culture = c(FALSE, NA, FALSE))
+  findings <- tibble::tibble(
+    form = 1:3,
+    pathogen_key = c(1807L, 390L, 1958L),
+    `3gcr` = c("no", "no", "no"),
+    mrsa = c(NA_character_, NA_character_, NA_character_))
+  make_infection_calc_test_ds(forms, findings,
+                              patient_days = c(100L, 120L, 90L))
+}
+
 # The SSI cascade fixture with the *Shigella* rows of the full ontology: the
 # second NEC grows the genus code for *Shigella* (86) where the base fixture
 # grows *Enterococcus faecium*, and the first HAP grows *Shigella sonnei*

@@ -1827,6 +1827,79 @@ test_that("withholding the overall SSI cell withholds every contributors entry",
   expect_error(neoipcr:::check_neoipcr_rep_ds(b), NA)
 })
 
+test_that("the overall cell withholds the whole-table entries of the per-infection-type and secondary-BSI tables", {
+  # Two editions whose only difference is a superficial SSI of a third
+  # department that grew an infectious agent, beside a BSI of department 1 and
+  # a tested HAP of department 2. The whole-table entries of the
+  # per-infection-type and secondary-BSI tables count over every infection
+  # type, this SSI among them, and the editions differ in them while nothing
+  # withholds: two departments against three, and one against two. With the
+  # overall SSI cell withheld these entries read alike between any two
+  # editions of their own making, yet each states how many departments stand
+  # behind the blanked tables — the give-back the cascade owes the cell — and
+  # it withholds them as marks beside it, while the keyed entries of those two
+  # tables read per row and stand.
+  base_raw <- calculate_reference_data(make_ssi_cascade_type_pair_calc_ds(),
+                                       use_cache = FALSE)
+  ssi_raw <- calculate_reference_data(make_ssi_cascade_type_pair_ssi_calc_ds(),
+                                      use_cache = FALSE)
+  a <- withhold_cells(base_raw, "ssi_rate_table", keys = .ssi_overall_key)
+  b <- withhold_cells(ssi_raw, "ssi_rate_table", keys = .ssi_overall_key)
+  entry <- function(ds, tbl, row = NULL) {
+    tc <- ds$table_contributors
+    hit <- tc$table == tbl & is.na(tc$abr) &
+      (if (is.null(row)) is.na(tc$row) else !is.na(tc$row) & tc$row == row)
+    expect_identical(sum(hit), 1L,
+                     label = paste0("the contributors slot holds one entry of `",
+                                    tbl,
+                                    if (is.null(row)) "` standing alone"
+                                    else paste0("` for row `", row, "`")))
+    c(n_departments = tc$n_departments[hit],
+      n_patients = tc$n_patients[hit])
+  }
+  per_inf_type <- "infectious_agent_detection_rate_per_inf_type_table"
+  sec_bsi <- "secondary_bsi_rate_table"
+  # The unwithheld editions differ where the withheld cell would hide it.
+  expect_identical(entry(base_raw, per_inf_type),
+                   c(n_departments = 2L, n_patients = 2L),
+                   label = paste("without the SSI the per-infection-type",
+                                 "table's whole entry counts two departments"))
+  expect_identical(entry(ssi_raw, per_inf_type),
+                   c(n_departments = 3L, n_patients = 3L),
+                   label = paste("the SSI's department stands in the",
+                                 "per-infection-type table's whole entry"))
+  expect_identical(entry(base_raw, sec_bsi),
+                   c(n_departments = 1L, n_patients = 1L),
+                   label = paste("without the SSI the secondary-BSI table's",
+                                 "whole entry counts one department"))
+  expect_identical(entry(ssi_raw, sec_bsi),
+                   c(n_departments = 2L, n_patients = 2L),
+                   label = paste("the SSI's department stands in the",
+                                 "secondary-BSI table's whole entry"))
+  # Withheld, both whole entries stand blank in both editions.
+  for (ds in list(a, b)) {
+    tc <- ds$table_contributors
+    held <- tc$table %in% c(per_inf_type, sec_bsi) &
+      is.na(tc$abr) & is.na(tc$row)
+    expect_identical(sum(held), 2L,
+                     label = "both whole-table entries stand in the frame")
+    expect_true(all(is.na(tc$n_departments[held])) &&
+                  all(is.na(tc$n_patients[held])),
+                label = paste("no whole-table entry of the two tables keeps",
+                              "a figure once the overall cell stands withheld"))
+  }
+  # The keyed entries of those two tables read per row: the withheld SSI
+  # stands in no row of theirs, and these entries keep their figures.
+  for (ds in list(a, b))
+    for (row in c("bsi", "hap"))
+      expect_identical(entry(ds, per_inf_type, row = row),
+                       c(n_departments = 1L, n_patients = 1L),
+                       label = paste0("the keyed `", row,
+                                      "` entry stands beside the withheld cell"))
+  expect_error(neoipcr:::check_neoipcr_rep_ds(a), NA)
+  expect_error(neoipcr:::check_neoipcr_rep_ds(b), NA)
+})
+
 test_that("the cascade re-reads the tree whole, parent before child, residual last", {
   # The edition where a NEC grows the genus-level *Shigella* code and an HAP
   # grows *Shigella sonnei*: the full-ontology table prints the genus row, the
