@@ -8,15 +8,20 @@ get_ref_ssi_rate_table(ref, use_cache = TRUE)
 }
 \arguments{
 \item{ref}{A \code{neoipcr_ds} or \code{neoipcr_ref_ds}. A \code{neoipcr_ds} must be
-imported with \code{include_event = "full"}, with \code{include_patient} and
-\code{include_department} not \code{"no"}, and with \code{include_enrollment = "full"}
-wherever \code{include_incomplete} names \code{"enrollments"}: the events table's own
-columns, the stay's department and the patient key the rows cluster on are
-what its cells read, and the full enrolment tier supplies the \code{status} the
-cancelled-stay exclusion needs once the import is set to keep incomplete
-enrolments. A classed \code{neoipcr_ref_ds} needs no tiers: it is answered from its
-stored slot, and one that stores no such table — a class or range edition,
-or a whole-range dataset built before this table — is refused
+imported with \code{include_patient}, \code{include_enrollment}, \code{include_event},
+and \code{include_department} each not \code{"no"}: the events table's own columns,
+the stay's department, the enrolment status the cancelled-stay exclusion
+reads, and the patient key the rows cluster on are what its cells read, and
+each arrives at the pseudonymized tier. An import set to keep incomplete
+enrolments reports each stay's status at the pseudonymized tier and drops a
+cancelled stay on return unless it asked to keep cancelled enrolments. As
+for the dataset edition, a \code{neoipcr_ds} that still keeps a cancelled stay, or
+a deleted record, is refused, the refusal naming \code{filter_for_calculation()}
+as the way to drop them first; so is one an earlier build stored at this tier
+without the enrolment status under options that kept incomplete enrolments.
+A classed \code{neoipcr_ref_ds} needs no tiers: it is answered from its stored
+slot, and one that stores no such table — a class or range edition, or a
+whole-range dataset built before this table — is refused
 (\code{neoipcr_table_not_in_dataset}) with the reason.}
 
 \item{use_cache}{Whether the builder may read the figures cached on \code{ref}.

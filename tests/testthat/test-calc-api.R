@@ -491,22 +491,41 @@ test_that("calculate_department_data aborts when include_department = 'no'", {
     "include_department")
 })
 
-test_that("the calculation functions refuse pseudonymized events, naming the option and the reason", {
-  # The findings carry `pathogen_key` and `secondary_bsi` only under the full
-  # event tier; the fixture's tibbles are full, so only the precondition can
-  # refuse the dataset.
+test_that("the calculation functions run on a pseudonymized event tier", {
+  # Under the "pseudo" tier the findings carry `pathogen_key` and the events
+  # carry the links, hierarchy, `occurredAt`, and `event_type_key`; a
+  # rare infectious agent's small cells are the published
+  # figures' own disclosure controls' concern, not the import tier's, so a
+  # dataset imported with `include_event = "pseudo"` calculates. The
+  # fixture's tibbles are full and only the recorded option is set to
+  # "pseudo", so this pins the precondition alone; a dataset below any
+  # required tier is still refused (the `"no"` cases above).
   ds <- make_calc_test_ds()
   ds$metadata$dataset_options$include_event <- "pseudo"
-  for (calculate in list(calculate_department_data, calculate_reference_data)) {
-    cnd <- expect_error(calculate(ds), class = "neoipcr_unmet_import_options")
-    expect_match(conditionMessage(cnd),
-                 "`include_event` is \"pseudo\"; need one of \"full\".",
-                 fixed = TRUE)
-    expect_match(conditionMessage(cnd), "`pathogen_key`", fixed = TRUE)
-    expect_match(conditionMessage(cnd),
-                 "a rare infectious agent can single out a patient",
-                 fixed = TRUE)
-  }
+  expect_no_error(calculate_department_data(ds, use_cache = FALSE))
+  expect_no_error(calculate_reference_data(ds, use_cache = FALSE))
+})
+
+test_that("the unwithheld route runs on a pseudonymized event tier, with the full tier's figures", {
+  # The audit compares a published edition with the unwithheld figures of the
+  # same import, so its route cannot refuse an import the published route
+  # accepts: an edition imported at "pseudo" could not be audited at all. Both
+  # routes run the same build, so the audit route has no tier of its own. The
+  # fixture's tibbles are full and only the recorded option is set, so the tier
+  # is pinned alone; its figures are the full tier's, the claim behind the
+  # import-options refusal in the refusal cases that follow.
+  ds_pseudo <- make_calc_test_ds()
+  ds_pseudo$metadata$dataset_options$include_event <- "pseudo"
+  ds_full <- make_calc_test_ds()
+  ds_full$metadata$dataset_options$include_event <- "full"
+  expect_no_error(calculate_unwithheld_reference_data(ds_pseudo, use_cache = FALSE))
+  fig_pseudo <- calculate_unwithheld_reference_data(ds_pseudo, use_cache = FALSE)
+  fig_full <- calculate_unwithheld_reference_data(ds_full, use_cache = FALSE)
+  slots <- names(fig_full)[vapply(fig_full, is.data.frame, logical(1))]
+  expect_gt(length(slots), 0L)
+  for (slot in slots)
+    expect_equal(fig_pseudo[[slot]], fig_full[[slot]],
+                 label = paste0("`", slot, "` is the full tier's figure on a pseudonymized import"))
 })
 
 test_that("the unwithheld route's refusals name calculate_unwithheld_reference_data()", {
@@ -517,7 +536,7 @@ test_that("the unwithheld route's refusals name calculate_unwithheld_reference_d
     list(
       "the import options",
       function(d) {
-        d$metadata$dataset_options$include_event <- "pseudo"
+        d$metadata$dataset_options$include_event <- "no"
         d
       },
       NULL, "neoipcr_unmet_import_options"

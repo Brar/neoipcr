@@ -64,6 +64,120 @@ filter_dataset <- function(x, dataset_options, remove_orphans = TRUE)
   return(x)
 }
 
+#' Drop the cancelled and deleted records so a dataset can be calculated
+#'
+#' A dataset imported with `include_cancelled_enrollments = TRUE` or
+#' `include_deleted = TRUE` holds records its reports read but the
+#' epidemiological calculations refuse: a cancelled stay, a deleted patient,
+#' enrolment, or event stands in no numerator and no denominator, so a rate would
+#' divide a numerator that counts it by a denominator that leaves it out
+#' (§13.10.1). This removes
+#'   1. every deleted patient, with its enrolments, events, per-event-type forms,
+#'      notes, and SSI attributions;
+#'   2. every deleted or cancelled enrolment, with its events, forms, notes, and
+#'      SSI attributions;
+#'   3. every deleted event, with its forms and notes.
+#'
+#' Unless its `include_unenrolled_patients` option names otherwise, it also drops
+#' any patient and department the removal leaves with no record, leaving a dataset
+#' the calculations accept — as if those records had
+#' never been imported. It removes what a `status` or `deleted` column marks: the
+#' import options and those columns are carried unchanged, so a table that came
+#' with one of them keeps it as it was, one that came without it gains none, and
+#' no kept record names a cancelled or deleted one. An entity imported below the
+#' full tier carries no `deleted` column, so a record deleted there is neither seen
+#' nor dropped, and the calculation gate still refuses such a dataset — a
+#' pseudonymized import asked for with `include_deleted`. A dataset that holds no
+#' cancelled stay and no deleted record is returned as it came.
+#'
+#' @param x A `neoipcr_ds` object, imported with `include_cancelled_enrollments`
+#'   or `include_deleted`.
+#' @returns A `neoipcr_ds` with every cancelled stay, every deleted record its
+#'   `deleted` column marks, and the records keyed to them removed, on a fresh
+#'   cache.
+#' @export
+filter_for_calculation <- function(x) {
+  check_neoipcr_ds(x)
+  x$patients <- .drop_deleted_rows(x$patients)
+  x$enrollments <- .drop_deleted_rows(x$enrollments)
+  if ("status" %in% names(x$enrollments))
+    x$enrollments <- dplyr::filter(
+      x$enrollments, is.na(.data$status) | .data$status != "CANCELLED")
+  x$events <- .drop_deleted_rows(x$events)
+  x <- apply_postfilter(x)
+  new_cache(x)
+}
+
+# Keep the rows a `deleted` column does not flag; a table imported without
+# `include_deleted` carries no such column and is returned as it came.
+.drop_deleted_rows <- function(df) {
+  if (!("deleted" %in% names(df)))
+    return(df)
+  dplyr::filter(df, !(.data$deleted %in% TRUE))
+}
+
+# The keys of the rows a `deleted` column flags; an empty vector when the table
+# carries no such column, so an exclusion built from it drops nothing.
+.deleted_keys <- function(df, key) {
+  if (!("deleted" %in% names(df)) || !(key %in% names(df)))
+    return(character())
+  df[[key]][df[["deleted"]] %in% TRUE]
+}
+
+# Drop every deleted patient, enrolment, and event from a full-tier dataset,
+# with the records keyed to them: the stays of a deleted patient, the events of
+# a removed stay, the form data and notes of a removed event, and the unknown
+# names of a removed finding. The validation pass judges none of these. Unlike
+# `apply_postfilter()`, this removes no patient for losing every stay (the pass
+# still reports such a patient under rule 1) and narrows on nothing but the
+# `deleted` column — no eligibility, country, or department filter, no factor
+# levels dropped.
+.drop_deleted_records <- function(x) {
+  deleted_patients <- .deleted_keys(x$patients, "patient_key")
+  x$patients <- .drop_deleted_rows(x$patients)
+  x$enrollments <- .drop_deleted_rows(x$enrollments)
+  if (length(deleted_patients) && "patient_key" %in% names(x$enrollments))
+    x$enrollments <- x$enrollments |>
+      dplyr::filter(!(.data$patient_key %in% deleted_patients))
+  x$events <- .drop_deleted_rows(x$events)
+  if ("enrollment_key" %in% names(x$events))
+    x$events <- x$events |>
+      dplyr::semi_join(x$enrollments, dplyr::join_by("enrollment_key"))
+  for (slot in c("admissionData", "surveillanceEndData", "sepsisData",
+                 "necData", "pneumoniaData", "surgeryData", "ssiData",
+                 "infectiousAgentFindings", "substanceDays", "eventNotes"))
+    if (slot %in% names(x) && "event_key" %in% names(x[[slot]]) &&
+        "event_key" %in% names(x$events))
+      x[[slot]] <- x[[slot]] |>
+        dplyr::semi_join(x$events, dplyr::join_by("event_key"))
+  if ("agent_finding_key" %in% names(x$unknownPathogenNames) &&
+      "agent_finding_key" %in% names(x$infectiousAgentFindings))
+    x$unknownPathogenNames <- x$unknownPathogenNames |>
+      dplyr::semi_join(x$infectiousAgentFindings,
+                       dplyr::join_by("agent_finding_key"))
+  if ("enrollment_key" %in% names(x$enrollment_notes) &&
+      "enrollment_key" %in% names(x$enrollments))
+    x$enrollment_notes <- x$enrollment_notes |>
+      dplyr::semi_join(x$enrollments, dplyr::join_by("enrollment_key"))
+  # ssiAttribution ← events and patients, pruned exactly as `apply_postfilter()`
+  # prunes it: an attribution of a deleted procedure, patient, or SSI form leaves
+  # with the record it stood on, and one carried in from another period goes when
+  # its patient does. The guard is on the column, not the member: a slot the wide
+  # pass never filled is 0×0, which is a shape, not rows to cascade.
+  if ("attributed_key" %in% names(x$ssiAttribution) &&
+      "event_key" %in% names(x$events) &&
+      "patient_key" %in% names(x$patients)) {
+    outside <- x$ssiAttribution$attributed_outside_period
+    x$ssiAttribution <- x$ssiAttribution |>
+      dplyr::filter(
+        .data$attributed_key %in% x$events$event_key | .env$outside,
+        .data$patient_key %in% x$patients$patient_key,
+        .data$from_other_period |
+          .data$event_key %in% x$events$event_key)
+  }
+  x
+}
+
 # Narrow a dataset to its reporting period: the enrolments whose
 # surveillance ended in the window (`filter_enrollments_by_surveillance_end()`),
 # the events of those enrolments, and the patients they leave enrolled. A
@@ -524,9 +638,11 @@ apply_postfilter <- function(x)
 #     `country_key` / `world_bank_class_key` comes from
 #     `metadata$departments`.
 #
-#   - Pseudo-event case: `events` is 1-column PK-only; per-event-type
-#     data tibbles materialize hierarchy keys via inheritance. Anchor
-#     for those keys comes from the per-event-type data tibbles.
+#   - Pseudo-event case: `events` materializes the hierarchy keys
+#     directly (each gated `include_event != "no"` with its level
+#     option), while the per-event-type data tibbles carry only their
+#     payload plus `event_key`. Anchor for those keys comes from
+#     `events`.
 #
 #   - Full-fact-chain case: hierarchy keys materialize on every fact
 #     level. Anchor is the union across every non-empty fact tibble

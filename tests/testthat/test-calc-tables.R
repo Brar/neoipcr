@@ -952,17 +952,16 @@ test_that("a stay without a department stands in none of the build's department 
   expect_identical(ref$n_enrollments$total, ref_without$n_enrollments$total + 1L)
 })
 
-test_that("a procedure on a cancelled stay without a department stands in none of the build's surgical department counts", {
-  # The min-cell pool fixture once as built and once with patient 33's
-  # cancelled stay added without a department, carrying one procedure — a
-  # stay a dataset can hold outright, and one an import can hold as
-  # completed when it does not keep the incomplete enrolments that report
-  # their status (R/calc-tables.R, `.ssi_rate_option_check`). The procedure
-  # counts in the totals: `get_surgery_counts()` reads no enrolment status,
-  # and §13.9 takes the totals from that denominator's overall row. It
-  # stands in no department count and no distribution: the stay records no
-  # department, and the §13.10.1 denominator behind the SSI rate table
-  # skips a cancelled stay's procedure outright.
+test_that("a procedure on a form not yet completed on a stay without a department stands in none of the build's surgical department counts", {
+  # The min-cell pool fixture once as built and once with patient 33's stay
+  # added without a department, its procedure on a form not yet completed — a
+  # stay a dataset can hold outright, on a form its status has not completed.
+  # The procedure counts in the totals: `get_surgery_counts()` reads every
+  # event, with no form status and no enrolment status, and §13.9 takes the
+  # totals from that denominator's overall row. It stands in no department
+  # count and no distribution: §13.10.1's denominator behind the SSI rate
+  # table reads only completed forms, so this open one reaches it as neither a
+  # department's procedure nor the blank-department procedure its check names.
   base <- make_ssi_min_ds(
     code = c(rep("MAA.FA.AA", 16L), rep("PAK.FC.AA", 10L), rep("PAM.MK.AA", 6L)),
     department = c(rep(1L, 6L), rep(2L, 5L), rep(3L, 5L),
@@ -978,12 +977,14 @@ test_that("a procedure on a cancelled stay without a department stands in none o
     with$enrollments,
     make_test_enrollments(1L, patient_keys = 33L, enrollment_key = 33L,
                           enrollment = "ENR_33", department_key = NA_integer_,
-                          status = factor("CANCELLED",
+                          status = factor("COMPLETED",
                             levels = c("ACTIVE", "COMPLETED", "CANCELLED"))))
   stay_event <- make_test_events(
     1L, enrollment_keys = 33L, patient_keys = 33L,
     event_type_keys = "pro", occurredAt = as.Date("2024-01-06"),
-    department_key = NA_integer_)
+    department_key = NA_integer_,
+    status = factor("ACTIVE",
+      levels = c("ACTIVE", "COMPLETED", "VISITED", "SCHEDULE", "OVERDUE", "SKIPPED")))
   stay_event$event_key <- 200L
   stay_event$event <- "EVT_200"
   with$events <- dplyr::bind_rows(with$events, stay_event)
@@ -1069,34 +1070,58 @@ for (entry in table_fns) {
   })
 }
 
-test_that("the infectious-agent table builders refuse pseudonymized events, and the others take them", {
-  # The findings carry `pathogen_key` and `secondary_bsi` only under the full
-  # event tier; the fixture's tibbles are full, so only the precondition can
-  # refuse the dataset.
+# The exported getters below reach get_risk_time() without passing either
+# calculate_* entry point, so each guards the patient eligibility columns at its
+# own entry: the classed refusal must then name the getter the caller wrote, not
+# the internal get_risk_time() it reaches, because that getter is the function
+# whose help the reader opens. Removing a getter's entry guard sends the refusal
+# back to get_risk_time() and turns that getter's test red.
+
+guard_entry_fns <- list(
+  list(name = "get_usage_density_rate_table", fn = get_usage_density_rate_table),
+  list(name = "get_antibiotic_utilization_table", fn = get_antibiotic_utilization_table),
+  list(name = "get_abr_infection_rate_table", fn = get_abr_infection_rate_table),
+  list(name = "get_incidence_density_rate_table", fn = get_incidence_density_rate_table),
+  list(name = "get_dev_ass_incidence_density_rate_table",
+       fn = get_dev_ass_incidence_density_rate_table)
+)
+
+for (entry in guard_entry_fns) {
+  local({
+    nm <- entry$name
+    fn <- entry$fn
+    test_that(paste0(
+      nm,
+      " refuses a dataset lacking the eligibility columns, naming itself"), {
+      ds <- calc_ds
+      ds$patients <- dplyr::select(
+        ds$patients, -"birth_weight", -"total_gestation_days")
+      cnd <- expect_error(
+        fn(ds, use_cache = FALSE, include_quartiles = FALSE),
+        class = "neoipcr_unmet_import_options")
+      msg <- conditionMessage(cnd)
+      expect_match(msg, nm, fixed = TRUE)
+      expect_match(msg, "birth_weight", fixed = TRUE)
+      expect_match(msg, "total_gestation_days", fixed = TRUE)
+    })
+  })
+}
+
+test_that("every table builder takes a pseudonymized event tier", {
+  # Under the "pseudo" tier the findings carry `pathogen_key` and
+  # `secondary_bsi` and the events carry the dates, types, and links, and a rare
+  # infectious agent's small cells are the published figures' own disclosure
+  # controls' concern, not the import tier's — so every wired table computes from
+  # a pseudonymized import. The fixture's tibbles are full and only the recorded
+  # option is set to "pseudo", so this pins the precondition alone.
   ds <- calc_ds
   ds$metadata$dataset_options$include_event <- "pseudo"
-  needs_full_events <- c(
-    "get_incidence_density_rate_table",
-    "get_infectious_agent_detection_rate_per_inf_type_table",
-    "get_infectious_agent_detection_rate_per_agent_table",
-    "get_infectious_agent_detection_rate_per_agent_table over the full ontology",
-    "get_abr_infection_rate_table",
-    "get_abr_infection_rate_table over the full ontology",
-    "get_infectious_agent_resistance_rate_table",
-    "get_infectious_agent_resistance_rate_table over the full ontology",
-    "get_resistance_test_rate_table",
-    "get_secondary_bsi_rate_table")
   for (entry in table_fns) {
     build <- if (entry$has_q)
       \() entry$fn(ds, use_cache = FALSE, include_quartiles = FALSE)
     else
       \() entry$fn(ds, use_cache = FALSE)
-    if (entry$name %in% needs_full_events) {
-      cnd <- expect_error(build(), class = "neoipcr_unmet_import_options")
-      expect_match(conditionMessage(cnd), "`pathogen_key`", fixed = TRUE)
-    } else {
-      expect_no_error(build(), class = "neoipcr_unmet_import_options")
-    }
+    expect_no_error(build())
   }
 })
 
@@ -2354,6 +2379,8 @@ test_that("get_cumulative_incidence_table rejects malformed windows, unknown eve
 
   expect_error(get_cumulative_incidence_table(calc_ds, windows, event_types = "adm"))
 
+  # Enrolment at the pseudonymized tier is accepted (the columns the table reads
+  # reach there); only below it is the dataset refused.
   narrowed <- calc_ds
   narrowed$metadata$dataset_options <- dhis2_dataset_options(
     include_department = "full",
@@ -2361,6 +2388,8 @@ test_that("get_cumulative_incidence_table rejects malformed windows, unknown eve
     include_patient    = "full",
     include_enrollment = "pseudo",
     include_event      = "full")
+  expect_no_error(get_cumulative_incidence_table(narrowed, windows))
+  narrowed$metadata$dataset_options$include_enrollment <- "no"
   expect_error(
     get_cumulative_incidence_table(narrowed, windows), "include_enrollment")
 })

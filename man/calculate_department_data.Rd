@@ -43,22 +43,30 @@ value; a dataset as calculated carries it empty.
 }
 \details{
 The dataset must have been imported with \code{include_department},
-\code{include_patient}, and \code{include_enrollment} not \code{"no"} and with
-\code{include_event = "full"} (see \code{\link[=dhis2_dataset_options]{dhis2_dataset_options()}}): the
-infectious-agent figures read the findings' \code{pathogen_key}, which the
-\code{"pseudo"} tier leaves out. Another dataset is refused with an error of
-class \code{neoipcr_unmet_import_options}. Every run, on any tier, likewise
-aborts with that class when the patient table lacks \code{birth_weight} or
-\code{total_gestation_days}, which the department calculation reads for every
-dataset it builds; the patient table decides, not the options.
+\code{include_patient}, \code{include_enrollment}, and \code{include_event} each not
+\code{"no"} (see \code{\link[=dhis2_dataset_options]{dhis2_dataset_options()}}): the calculations group on the
+department, weight on the patients and enrolments, and read the events'
+dates, types, and links, and under the \code{"pseudo"} event tier the findings
+carry the infectious-agent \code{pathogen_key}. A dataset below any of these
+tiers is refused with an error of class \code{neoipcr_unmet_import_options}.
+Every run, on any tier, likewise aborts with that class when the patient
+table lacks \code{birth_weight} or \code{total_gestation_days}, which the department
+calculation reads for every dataset it builds; the patient table decides,
+not the options. A caller at the pseudonymized tier therefore selects
+\code{birth_weight} and \code{gestational_age} in \code{patient_columns} (see
+\code{\link[=dhis2_dataset_options]{dhis2_dataset_options()}}), since only a selected attribute arrives there.
 
-The department's \code{ssi_rate_table} asks more of the enrolment tier: it needs
-\code{include_enrollment = "full"} wherever \code{include_incomplete} names
-\code{"enrollments"}. Only the full tier's \code{status} column lets a cancelled stay
-leave the denominator; below it an import that kept incomplete enrolments
-reads a cancelled stay as completed and counts its procedures in. A dataset
-imported below that tier is refused with the same class, naming
-\code{calculate_department_data}.
+The department's \code{ssi_rate_table} adds no further demand on the enrolment tier
+beyond the four above: as the single-dataset table does, it reads the stay's
+department and the enrolment \code{status} the cancelled-stay exclusion needs, and
+both arrive at the pseudonymized tier (§13.10.1). As every calculation does,
+this one refuses an import whose dataset still holds a kept cancelled stay or a
+deleted record with the same class, naming \code{calculate_department_data} and the
+\code{filter_for_calculation()} that drops them; the pseudonymized tier is not
+refused for its own sake. The shape an earlier build left is closed the same
+way: a dataset that stored no enrolment \code{status} under options that kept
+incomplete enrolments is refused on that option shape, since its cancelled stay
+carries no status for the check to read.
 
 Where the findings hold codes the NeoIPC infectious-agent list lacks, a
 warning of class \code{neoipcr_unknown_infectious_agent_code} is raised once,

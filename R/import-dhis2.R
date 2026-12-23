@@ -173,24 +173,21 @@ import_dhis2 <- function(
       i = gettextf("Import both with %s, or set %s to keep every patient unvalidated.",
                    "\"full\"", "`include_invalid_patients = TRUE`")),
       class = "neoipcr_validation_needs_facts")
-  # An exception list is mapped onto the imported records by its record
-  # columns and by the patients' ids, which only the full patient tier
-  # carries; a list without them would fail inside that mapping, after every
-  # request was made. Without patients the pass does not run and the list is
-  # not read, so it is not checked either.
+  # An exception list is matched onto the imported records by its record
+  # columns and by the patients' ids. The full tier keeps those ids on the
+  # returned patients; the pseudonymized tier reads each id only to resolve
+  # the list to record keys and drops it before the dataset returns (see
+  # the patient narrowing near the end of this function). A list without the
+  # tiers it matches on would fail inside that mapping, after every request
+  # was made, so the tiers are checked here before the first one. Without
+  # patients the pass does not run and the list is not read, so it is not
+  # checked either.
   if (dataset_options$include_patient != "no" &&
       !rlang::is_bool(dataset_options$include_invalid_patients)) {
     dataset_options$include_invalid_patients <- check_exception_list(
       dataset_options$include_invalid_patients,
       gettextf("%s must be %s, %s, or a data frame of exception records.",
                "`include_invalid_patients`", "`TRUE`", "`FALSE`"))
-    if (dataset_options$include_patient != "full")
-      rlang::abort(c(
-        gettext("An exception list needs the full patient tier: its records are matched by patient id."),
-        x = gettextf("%s is \"%s\".", "`include_patient`", dataset_options$include_patient),
-        i = gettextf("Set %s (%s is kept for the matching whatever %s says), or drop the exception list.",
-                     "`include_patient = \"full\"`", "`patient_id`", "`patient_columns`")),
-        class = "neoipcr_validation_needs_facts")
     if (dataset_options$include_department == "no")
       rlang::abort(c(
         gettext("An exception list needs a department tier: its records are matched within their department."),
@@ -491,16 +488,17 @@ import_dhis2 <- function(
   # (`.pass_patient_columns`: rule 56 the multiple-birth flag and the number of
   # infants, rules 57 and 73 the birth weight and the gestational age, rule 58
   # the gestational-age text): with the pass to run, the patients are read as the
-  # full tier with those added to the selection (the pseudonymized tier's
-  # selection being its key alone), and are narrowed to the requested shape
-  # once the pass has run, the findings' context with them, so the dataset
-  # holds only the patient attributes that were asked for.
+  # full tier with those added to the caller's selection, so an attribute the
+  # caller selected under the pseudonymized tier rides the wide read and keeps
+  # its value (the schema narrowed it to the key alone would drop it), and are
+  # narrowed to the requested shape once the pass has run, the findings' context
+  # with them, so the dataset holds only the patient attributes that were asked
+  # for.
   patient_read_options <- dataset_options
   if (.validation_pass_runs(dataset_options)) {
     patient_read_options$include_patient <- "full"
     patient_read_options$patient_columns <- union(
-      if (dataset_options$include_patient == "full")
-        .selected_patient_columns(dataset_options),
+      .selected_patient_columns(dataset_options),
       .pass_patient_columns)
   }
   patients_result <- read_patients(trackedEntities_raw, metadata, patient_read_options)
@@ -525,10 +523,15 @@ import_dhis2 <- function(
   # dropped one. Both keys of the pair belong in the offer: the patient tier
   # gates `patient_key` on the enrolments on its own, independently of the
   # department tier that gates the stay's department key.
-  if (all(c("patient_key", "department_key") %in% names(enrollments)))
-    metadata$.stays_read <-
-      .non_cancelled_enrolments(enrollments) |>
-        dplyr::select("patient_key", "department_key")
+  if (all(c("patient_key", "department_key") %in% names(enrollments))) {
+    stays_read <- .drop_deleted_rows(.non_cancelled_enrolments(enrollments))
+    deleted_patient_keys_read <- .deleted_keys(patients, "patient_key")
+    if (length(deleted_patient_keys_read))
+      stays_read <- stays_read |>
+        dplyr::filter(!(.data$patient_key %in% deleted_patient_keys_read))
+    metadata$.stays_read <- stays_read |>
+      dplyr::select("patient_key", "department_key")
+  }
 
   events_result <- read_events(events_raw, enrollments, metadata, read_options)
   events <- events_result$public
@@ -552,15 +555,61 @@ import_dhis2 <- function(
     patients    <- narrowed$patients
     enrollments <- narrowed$enrollments
     events      <- narrowed$events
+    # The event map drives the form readers and the reconciliations below, so
+    # narrowing it here to the period's events keeps an out-of-period event's
+    # form data and notes out of the intermediate tables and unjudged by the
+    # reconciliations. No returned figure marks this saving: the post-filter
+    # drops those forms, the reconciliation summary intersects its counts with
+    # the records the dataset returns, and the reconciliation log is stripped
+    # before the return — so the map is narrowed here for what it keeps the
+    # readers and reconciliations from reading, not for the caller's output.
     if ("event_key" %in% names(events))
       metadata$.events_internal_map <- metadata$.events_internal_map |>
         dplyr::semi_join(events, dplyr::join_by("event_key"))
+    # The read fetched every program status whenever an open or a cancelled
+    # stay was asked for; the dataset keeps only the kinds the caller named, as
+    # the return-side filter does when the pass runs, so a cancelled-only
+    # request never returns an open stay. Only the status column can drop a stay
+    # here, so where none is present the dataset is left exactly as the
+    # narrowing made it; where one does drop, its events, forms, and notes leave
+    # with it and a patient left without a stay of its own leaves too.
+    if ("status" %in% names(enrollments)) {
+      kept <- .keep_named_program_status(enrollments, dataset_options)
+      if (!identical(kept$enrollment_key, enrollments$enrollment_key)) {
+        had_stay <- unique(enrollments$patient_key)
+        enrollments <- kept
+        if ("enrollment_key" %in% names(events))
+          events <- events |>
+            dplyr::semi_join(enrollments, dplyr::join_by("enrollment_key"))
+        if ("patient_key" %in% names(patients))
+          patients <- patients |>
+            dplyr::filter(!(.data$patient_key %in% had_stay) |
+                          .data$patient_key %in%
+                            unique(enrollments$patient_key))
+        metadata$.enrollments_internal_map <-
+          metadata$.enrollments_internal_map |>
+          dplyr::semi_join(enrollments, dplyr::join_by("enrollment_key"))
+        if ("event_key" %in% names(events))
+          metadata$.events_internal_map <- metadata$.events_internal_map |>
+            dplyr::semi_join(events, dplyr::join_by("event_key"))
+      }
+    }
   }
 
   admissionData <- read_event_data(
     events_raw, metadata$.events_internal_map, metadata, dataset_options, "adm")
 
-  metadata$dataset_options <- dataset_options
+  # A dataset below the full patient tier is shareable without the patient id,
+  # so the exception list it echoes back is the marker, not the patient ids the
+  # list holds: the schema reads those only to resolve the list to record keys,
+  # and neither the pseudonymized nor the no-patient tier returns those ids, so
+  # the options must not carry them back. Only the full tier keeps the list. The
+  # department filter is the caller's own input and echoes unchanged.
+  metadata$dataset_options <-
+    if (dataset_options$include_patient != "full")
+      serializable_dataset_options(dataset_options, keep_department_filter = TRUE)
+    else
+      dataset_options
 
   # The notes are matched to their enrolment on the DHIS2 enrolment id,
   # which the internal map always carries and the public enrolments only
@@ -716,10 +765,21 @@ import_dhis2 <- function(
     # into the returned dataset and the SSI rate table counts a stay the period
     # dropped among the denominator.
     wide <- new_cache(wide)
-    wide$enrollments <- r$enrollments |>
-      dplyr::filter(is.na(.data$status) | .data$status != "CANCELLED")
-    wide$events <- r$events |>
-      dplyr::filter(is.na(.data$status) | .data$status == "COMPLETED") |>
+    # No rule of this pass judges a deleted record or builds on one, whatever
+    # `include_deleted` let the read keep: the deleted patients, enrolments, and
+    # events leave first, and the cascade below carries their stays, events,
+    # forms, findings, and unknown names out with them.
+    deleted_patient_keys <- .deleted_keys(r$patients, "patient_key")
+    wide$patients <- .drop_deleted_rows(r$patients)
+    wide$enrollments <- .drop_deleted_rows(
+      r$enrollments |>
+        dplyr::filter(is.na(.data$status) | .data$status != "CANCELLED"))
+    if (length(deleted_patient_keys) && "patient_key" %in% names(wide$enrollments))
+      wide$enrollments <- wide$enrollments |>
+        dplyr::filter(!(.data$patient_key %in% deleted_patient_keys))
+    wide$events <- .drop_deleted_rows(
+      r$events |>
+        dplyr::filter(is.na(.data$status) | .data$status == "COMPLETED")) |>
       dplyr::semi_join(wide$enrollments, dplyr::join_by("enrollment_key"))
     for (slot in c("admissionData", "surveillanceEndData", "sepsisData",
                    "necData", "pneumoniaData", "surgeryData", "ssiData",
@@ -780,9 +840,10 @@ import_dhis2 <- function(
     cancelled <- r$enrollments |>
       dplyr::filter(.data$status == "CANCELLED") |>
       dplyr::pull(.data$enrollment_key)
-    if (!("enrollments" %in% dataset_options$include_incomplete))
-      r$enrollments <- r$enrollments |>
-        dplyr::filter(is.na(.data$status) | .data$status == "COMPLETED")
+    # Keep each program status the caller named; the events and forms that
+    # rode in with a stay left out leave with it below, where every slot
+    # semi-joins back onto the stays this filter keeps.
+    r$enrollments <- .keep_named_program_status(r$enrollments, dataset_options)
     # The filters above replay the parent relations built into the reads: the
     # event read is scoped to what the enrolment read covers, by the enrolment
     # uids it returned or by the org units asked for, and a patient query that
@@ -864,9 +925,13 @@ import_dhis2 <- function(
     # every stay is cancelled, so rule 1 reports none of them; the returned
     # dataset keeps all of them.
     narrow <- r
-    narrow$enrollments <- narrow$enrollments |>
-      dplyr::filter(!(.data$enrollment_key %in% cancelled))
-    narrow$events <- narrow$events |>
+    narrow$enrollments <- .drop_deleted_rows(
+      narrow$enrollments |>
+        dplyr::filter(!(.data$enrollment_key %in% cancelled)))
+    if (length(deleted_patient_keys) && "patient_key" %in% names(narrow$enrollments))
+      narrow$enrollments <- narrow$enrollments |>
+        dplyr::filter(!(.data$patient_key %in% deleted_patient_keys))
+    narrow$events <- .drop_deleted_rows(narrow$events) |>
       dplyr::semi_join(narrow$enrollments, dplyr::join_by("enrollment_key"))
     for (slot in c("admissionData", "surveillanceEndData", "sepsisData",
                    "necData", "pneumoniaData", "surgeryData", "ssiData",
@@ -886,6 +951,7 @@ import_dhis2 <- function(
         dplyr::semi_join(narrow$enrollments,
                          dplyr::join_by("enrollment_key"))
     narrow$patients <- narrow$patients |>
+      .drop_deleted_rows() |>
       dplyr::filter(!(.data$patient_key %in% had_stay) |
                     .data$patient_key %in%
                       unique(narrow$enrollments$patient_key))
@@ -981,6 +1047,13 @@ import_dhis2 <- function(
   # so do the values of them the findings recorded.
   if (.validation_pass_runs(dataset_options)) {
     narrowed <- finalize_to_schema(r$patients, patients_cols, dataset_options)
+    # A pseudonymized dataset never returns the patient id: the schema
+    # carries it while an exception list is resolved, so `finalize_to_schema`
+    # keeps it, and it is dropped here so no returned pseudonymized dataset
+    # holds it, list or no list. The full tier keeps it.
+    if (dataset_options$include_patient == "pseudo")
+      narrowed <- narrowed |>
+        dplyr::select(-tidyselect::any_of("patient_id"))
     class(narrowed) <- c("neoipcr_pat", setdiff(class(narrowed), "neoipcr_pat"))
     r$patients <- narrowed
     # The kept class values hold no attribute the returned patients table
@@ -1165,6 +1238,25 @@ import_dhis2 <- function(
     flag_rows[[length(flag_rows) + 1L]] <- one$flags
   }
   list(surviving = surviving, flags = dplyr::bind_rows(flag_rows))
+}
+
+# Keep each program status the caller named, on either return path. The
+# enrolment read fetches every program status whenever an open or a cancelled
+# stay is asked for, so a cancelled-only request still brings the open stays;
+# the dataset narrows them on return rather than sending the API a
+# multi-valued programStatus whose treatment would need its own check. A
+# missing status reads completed here, as the import's convention for a missing
+# status has always read it.
+.keep_named_program_status <- function(enrollments, dataset_options) {
+  if (!("status" %in% names(enrollments)))
+    return(enrollments)
+  keep_active <- "enrollments" %in% dataset_options$include_incomplete
+  keep_cancelled <- isTRUE(dataset_options$include_cancelled_enrollments)
+  enrollments |>
+    dplyr::filter(
+      is.na(.data$status) | .data$status == "COMPLETED" |
+        (keep_active & .data$status == "ACTIVE") |
+        (keep_cancelled & .data$status == "CANCELLED"))
 }
 
 #' Supported DHIS2, metadata-package, and infectious-agent list versions
