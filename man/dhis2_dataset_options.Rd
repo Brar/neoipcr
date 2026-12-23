@@ -56,16 +56,17 @@ between a stay in the period and one that ended outside it (rule 17) is
 not visible to the pass either. The bounds select by the enrolments'
 link to their events, so a tier without it — \code{include_enrollment} at
 \code{"no"}, or \code{include_event} below \code{"full"}, whose events carry no link —
-leaves them without effect and the dataset as it is. A missing value for
-the bound — \code{NA} or \code{NA_character_} — is refused with an error of class
-\code{neoipcr_invalid_surveillance_end_options} naming the argument, since a
-bound stored missing filters every enrolment out and the empty dataset
-would arrive without an error.}
+leaves them without effect and the dataset as it is. A bound is a date, a
+string written as YYYY-MM-DD, or \code{NULL}; everything else is refused with
+an error of class \code{neoipcr_invalid_surveillance_end_options} naming the
+argument, since a missing or longer bound lets the enrolment filter keep
+no row or recycle its comparison, and \code{as.Date()} reads other written
+forms into wrong dates without an error.}
 
 \item{surveillance_end_to}{The latest surveillance-end date of the
 enrolments to include: an enrolment is included when its surveillance-end
-form is dated on or before it. A missing value is refused as it is for
-\code{surveillance_end_from}.}
+form is dated on or before it. The same rule for the bound, and the same
+refusal, apply as for \code{surveillance_end_from}.}
 
 \item{birth_weight_from}{The lowest birth weight (in grams) of patient
 records to include into the dataset. A bound is a whole number within R's

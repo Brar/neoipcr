@@ -35,15 +35,16 @@
 #'  not visible to the pass either. The bounds select by the enrolments'
 #'  link to their events, so a tier without it — `include_enrollment` at
 #'  `"no"`, or `include_event` below `"full"`, whose events carry no link —
-#'  leaves them without effect and the dataset as it is. A missing value for
-#'  the bound — `NA` or `NA_character_` — is refused with an error of class
-#'  `neoipcr_invalid_surveillance_end_options` naming the argument, since a
-#'  bound stored missing filters every enrolment out and the empty dataset
-#'  would arrive without an error.
+#'  leaves them without effect and the dataset as it is. A bound is a date, a
+#'  string written as YYYY-MM-DD, or `NULL`; everything else is refused with
+#'  an error of class `neoipcr_invalid_surveillance_end_options` naming the
+#'  argument, since a missing or longer bound lets the enrolment filter keep
+#'  no row or recycle its comparison, and `as.Date()` reads other written
+#'  forms into wrong dates without an error.
 #' @param surveillance_end_to The latest surveillance-end date of the
 #'  enrolments to include: an enrolment is included when its surveillance-end
-#'  form is dated on or before it. A missing value is refused as it is for
-#'  `surveillance_end_from`.
+#'  form is dated on or before it. The same rule for the bound, and the same
+#'  refusal, apply as for `surveillance_end_from`.
 #' @param birth_weight_from The lowest birth weight (in grams) of patient
 #'  records to include into the dataset. A bound is a whole number within R's
 #'  integer range and zero or above; a negative one is refused, and so is a
@@ -434,22 +435,36 @@ dhis2_dataset_options <- function(
   check_bool(reconcile)
   check_bool(translate)
 
-  # A missing bound survives `as.Date()` as a missing `Date` (`NA` and
-  # `NA_character_` both convert without an error), and every comparison
-  # against a missing date is missing, so the filter would keep no row and
-  # store the dataset empty without an error. The bound is refused here,
-  # where it is read; a malformed string is not this guard's path, since
-  # `as.Date()` already stops it loudly.
+  # One rule for both bounds: a bound is a `Date`, a string written as
+  # YYYY-MM-DD, or `NULL`. Everything else is refused here, where the bound
+  # is read: a missing or non-scalar bound reaches the enrolment filter,
+  # which guards only `is.null` — a missing one makes every comparison
+  # missing and keeps no row, a longer one recycles the comparison row by
+  # row — and the wrong event set arrives without an error. Several forms
+  # `as.Date()` reads wrongly without stopping fall to the same refusal:
+  # "2026-01-01xyz" to 2026-01-01, "26-01-01" to the year 26, "01/02/2026"
+  # to the year 1, and a plain number to days since 1970-01-01. The string
+  # is therefore matched against the written form before any conversion,
+  # and converted with the explicit `format` after it: without one,
+  # `as.Date("2026-02-30")` stops in R's own words instead of falling to
+  # this refusal as an impossible day.
   date_bound <- function(value, name, call = rlang::caller_env()) {
     if (is.null(value))
       return(NULL)
-    converted <- as.Date(value)
-    if (any(is.na(converted)))
-      rlang::abort(
-        gettextf("`%s` must be a date or `NULL`, not a missing value.", name),
-        class = "neoipcr_invalid_surveillance_end_options",
-        call = call)
-    converted
+    if (inherits(value, "Date") && length(value) == 1L && is.finite(value))
+      return(value)
+    if (is.character(value) && length(value) == 1L && !is.na(value) &&
+        grepl("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", value)) {
+      converted <- as.Date(value, format = "%Y-%m-%d")
+      if (!is.na(converted))
+        return(converted)
+    }
+    rlang::abort(
+      gettextf(
+        "`%s` must be a date, a string written as YYYY-MM-DD, or `NULL`.",
+        name),
+      class = "neoipcr_invalid_surveillance_end_options",
+      call = call)
   }
   surveillance_end_from <- date_bound(surveillance_end_from, "surveillance_end_from")
   surveillance_end_to <- date_bound(surveillance_end_to, "surveillance_end_to")

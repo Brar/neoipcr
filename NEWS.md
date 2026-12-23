@@ -14,12 +14,14 @@ section above it for the next changes.
 
 # neoipcr (development version)
 
-* `dhis2_dataset_options()` now refuses a missing surveillance-end bound: `NA`
-  and `NA_character_` pass `as.Date()` as a missing date, and a bound stored
-  missing filtered every enrolment out, the empty dataset arriving without an
-  error. A missing bound is refused where it is read, by an error naming the
-  argument with class `neoipcr_invalid_surveillance_end_options`; a real date
-  and `NULL` behave as they did.
+* `dhis2_dataset_options()` now refuses a surveillance-end bound that is
+  neither a date, a string written as YYYY-MM-DD, nor `NULL`: a missing bound
+  filtered every enrolment out and a longer one recycled the comparison, both
+  without an error, and `as.Date()` reads several other written forms into
+  wrong dates just as quietly. Such bounds are now refused where they are
+  read, by an error naming the argument with class
+  `neoipcr_invalid_surveillance_end_options`; dates, YYYY-MM-DD strings, and
+  `NULL` behave as they did.
 * `calculate_reference_data()` gains the `edition` argument: a named list of
   the four range options (`birth_weight_from`, `birth_weight_to`,
   `gestational_age_from`, `gestational_age_to`), each a whole number within
