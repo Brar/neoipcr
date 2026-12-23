@@ -551,15 +551,43 @@ test_that("the surgery tables survive empty data", {
   expect_identical(empty_overall$n_operations, 0L)
 })
 
-test_that("both editions of the surgery table read a pseudonymized dataset", {
+test_that("both editions of the surgery table compute over a genuinely pseudonymized dataset", {
   # The surgery table needs no `pathogen_key`: like the other tables of the
   # pseudonymized tier, it computes over the materialized hierarchy keys of
-  # the form-data tables its measures read.
-  ds <- make_surgery_ds(c(4L, 4L), c(1L, 2L), c(2L, 3L))
-  ds$metadata$dataset_options$include_event <- "pseudo"
+  # the form-data tables its measures read, and its entry check asks every tier
+  # it reads from the pseudonymized tier up. The fixture narrows every tibble
+  # through its own pseudonymized schema, so the raw event and patient identifiers
+  # are gone and only the birth-weight and gestational-age columns the fixture
+  # opts into remain: this exercises the pseudonymized schema path, not a full
+  # dataset relabelled with pseudo options.
+  ds <- make_pseudo_calc_test_ds()
   tab <- expect_no_error(get_surgery_rate_table(ds, use_cache = FALSE))
-  expect_equal(tab$n_patients_operated[tab$pro_cat == "overall"], 3L)
+  # The overall row is present even for a dataset with no surgery, so an
+  # existence check would pass on an empty fixture; assert that the narrowed
+  # surgery data is actually counted, so a fixture that dropped the surgery rows
+  # fails here rather than reading as a clean pseudonymized compute.
+  expect_gt(tab$n_operations[tab$pro_cat == "overall"], 0L)
+  expect_gt(tab$n_patients_operated[tab$pro_cat == "overall"], 0L)
   expect_no_error(get_ref_surgery_rate_table(ds, use_cache = FALSE))
+})
+
+test_that("both editions of the surgery table refuse an import below a tier they read", {
+  # get_surgery_rate_table() and get_ref_surgery_rate_table() read patients,
+  # events, the enrolments' department linkage, and departments. Given an import
+  # that leaves one of them at "no", they refuse at the entry with the classed
+  # refusal naming the option, as their siblings do, instead of failing deep in
+  # the denominator join. The fixture's tibbles are full, so only the
+  # precondition refuses the dataset.
+  for (fn in list(get_surgery_rate_table, get_ref_surgery_rate_table)) {
+    for (opt in c("include_patient", "include_enrollment",
+                  "include_event", "include_department")) {
+      ds <- make_calc_test_ds()
+      ds$metadata$dataset_options[[opt]] <- "no"
+      cnd <- expect_error(fn(ds, use_cache = FALSE),
+                          class = "neoipcr_unmet_import_options")
+      expect_match(conditionMessage(cnd), opt, fixed = TRUE)
+    }
+  }
 })
 
 test_that("get_ref_surgery_rate_table refuses a dataset that carries a deleted record", {
@@ -577,6 +605,50 @@ test_that("get_ref_surgery_rate_table refuses a dataset that carries a deleted r
   expect_match(conditionMessage(cnd), "get_ref_surgery_rate_table", fixed = TRUE)
   expect_match(conditionMessage(cnd), "include_deleted", fixed = TRUE)
   expect_match(conditionMessage(cnd), "filter_for_calculation", fixed = TRUE)
+})
+
+test_that("get_surgery_rate_table refuses a dataset that carries a deleted record", {
+  # The dataset edition reads the same cells as the reference edition and shares
+  # the fit gate: a full-tier dataset that still carries a deleted patient is
+  # refused at the entry, naming this function and the way to drop the record,
+  # rather than dividing with a deleted record standing in no numerator and no
+  # denominator.
+  ds <- make_surgery_ds(c(4L, 4L), c(1L, 2L), c(2L, 3L))
+  ds$metadata$dataset_options$include_deleted <- TRUE
+  ds$patients$deleted <- seq_len(nrow(ds$patients)) == 1L
+  cnd <- expect_error(
+    get_surgery_rate_table(ds, use_cache = FALSE),
+    class = "neoipcr_unmet_import_options")
+  expect_match(conditionMessage(cnd), "get_surgery_rate_table", fixed = TRUE)
+  expect_match(conditionMessage(cnd), "filter_for_calculation", fixed = TRUE)
+})
+
+test_that("the surgery getter refuses a stored pseudonymized dataset that asked for deleted records", {
+  # A dataset a build persisted before dhis2_dataset_options() began refusing
+  # include_deleted below the full tier can carry those options at the
+  # pseudonymized tier, where no deleted column exists to tell a deleted record
+  # apart. The fit gate refuses it for the calculation rather than read its
+  # records as live.
+  ds <- make_pseudo_ssi_ds()
+  ds$metadata$dataset_options$include_deleted <- TRUE
+  cnd <- expect_error(
+    get_surgery_rate_table(ds, use_cache = FALSE),
+    class = "neoipcr_unmet_import_options")
+  expect_match(conditionMessage(cnd), "include_deleted", fixed = TRUE)
+})
+
+test_that("the surgery guard runs ahead of the cache", {
+  # A table already cached for the full dataset must not be served to a caller
+  # who has lowered a tier the calculation reads: the options guard runs before
+  # the cache lookup, so the lowered import is refused even though a full table
+  # sits in the cache under the same key.
+  ds <- make_calc_test_ds()
+  expect_no_error(get_surgery_rate_table(ds, use_cache = TRUE))
+  ds$metadata$dataset_options$include_patient <- "no"
+  cnd <- expect_error(
+    get_surgery_rate_table(ds, use_cache = TRUE),
+    class = "neoipcr_unmet_import_options")
+  expect_match(conditionMessage(cnd), "include_patient", fixed = TRUE)
 })
 
 test_that("pretty_names renames the reference surgery table's twelve measured columns", {
