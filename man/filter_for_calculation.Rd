@@ -2,7 +2,7 @@
 % Please edit documentation in R/filter.R
 \name{filter_for_calculation}
 \alias{filter_for_calculation}
-\title{Drop the cancelled and deleted records so a dataset can be calculated}
+\title{Drop the records the calculations refuse so a dataset can be calculated}
 \usage{
 filter_for_calculation(x)
 }
@@ -13,15 +13,18 @@ filter_for_calculation(x)
 \value{
 A \code{neoipcr_ds} with every cancelled stay, every deleted record its
 \code{deleted} column marks, every patient without a stay, and the records keyed
-to them removed, on a fresh cache.
+to them removed, on a fresh cache and, where the import left a
+\code{reconciliationLog}, with \code{reconciliationSummary} recounted from it.
 }
 \description{
-A dataset imported with \code{include_cancelled_enrollments = TRUE} or
-\code{include_deleted = TRUE} holds records its reports read but the
-epidemiological calculations refuse: a cancelled stay, a deleted patient,
-enrolment, or event stands in no numerator and no denominator, so a rate would
-divide a numerator that counts it by a denominator that leaves it out
-(§13.10.1). This removes
+A dataset imported with \code{include_cancelled_enrollments = TRUE},
+\code{include_deleted = TRUE}, or \code{include_unenrolled_patients = TRUE} holds
+records its reports read but the epidemiological calculations refuse: a
+cancelled stay, a deleted patient, enrolment, or event stands in no numerator
+and no denominator, so a rate would divide a numerator that counts it by a
+denominator that leaves it out (§13.10.1), and a patient without a stay moves
+the birth-weight and gestational-age case-mix figures while standing in none
+of the stay-based ones. This removes
 \enumerate{
 \item every deleted patient, with its enrolments, events, per-event-type forms,
 notes, and SSI attributions;
@@ -38,7 +41,10 @@ keyed to that patient alone.
 It also drops
 any patient and department the removal leaves with no record, leaving a dataset
 the calculations accept — as if those records had
-never been imported. It removes what a \code{status} or \code{deleted} column marks and
+never been imported. It recounts \code{reconciliationSummary} from the
+\code{reconciliationLog} the import kept beside the public tables, so that slot
+counts only the records that remain; a dataset stored without that log keeps
+the summary as it came. It removes what a \code{status} or \code{deleted} column marks and
 what the enrolment link tells: the
 import options and those columns are carried unchanged, so a table that came
 with one of them keeps it as it was, one that came without it gains none, and

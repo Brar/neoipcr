@@ -90,6 +90,17 @@ test_that("calculate_reference_data and calculate_department_data refuse a patie
   expect_match(conditionMessage(cnd), "filter_for_calculation", fixed = TRUE)
 })
 
+test_that("get_secondary_bsi_rates refuses a dataset that carries a patient without a stay", {
+  # These counts are what the secondary-BSI table is built from; the table's
+  # refusal reaches them too now that they run the shared gate themselves.
+  ds <- make_unenrolled_patient_calc_ds()
+  cnd <- expect_error(
+    get_secondary_bsi_rates(ds, use_cache = FALSE),
+    class = "neoipcr_unmet_import_options")
+  expect_match(conditionMessage(cnd), "get_secondary_bsi_rates", fixed = TRUE)
+  expect_match(conditionMessage(cnd), "filter_for_calculation", fixed = TRUE)
+})
+
 test_that("the gate refuses as unable to tell a dataset that kept unenrolled patients but lost the patient link", {
   # A dataset whose enrolments carry no patient link cannot tell which
   # patients have no stay, and its option says the import kept such patients.
@@ -106,6 +117,16 @@ test_that("the gate refuses as unable to tell a dataset that kept unenrolled pat
   # The drop names no remedy here: without the link the function cannot find
   # the patients without a stay, so the refusal must not send the caller to it.
   expect_no_match(conditionMessage(cnd), "filter_for_calculation", fixed = TRUE)
+
+  # The drop cannot tell them either, and must not pretend to: it hands on
+  # every patient it holds, and the calculation on that result is still
+  # refused, so no run through the filter makes the dataset look fit.
+  kept <- filter_for_calculation(ds)
+  expect_equal(nrow(kept$patients), 4L)
+  cnd <- expect_error(
+    calculate_department_data(kept, ref = NULL, use_cache = FALSE),
+    class = "neoipcr_unmet_import_options")
+  expect_match(conditionMessage(cnd), "import_dhis2", fixed = TRUE)
 })
 
 test_that("the gate accepts a pruned dataset with the option still recorded", {

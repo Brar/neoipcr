@@ -15,8 +15,9 @@ reads, and the patient key the rows cluster on are what its cells read, and
 each arrives at the pseudonymized tier. An import set to keep incomplete
 enrolments reports each stay's status at the pseudonymized tier and drops a
 cancelled stay on return unless it asked to keep cancelled enrolments. As
-for the dataset edition, a \code{neoipcr_ds} that still keeps a cancelled stay, or
-a deleted record, is refused, the refusal naming \code{filter_for_calculation()}
+for the dataset edition, a \code{neoipcr_ds} that still keeps a cancelled stay, a
+deleted record, or a patient without a stay is refused, the refusal naming
+\code{filter_for_calculation()}
 as the way to drop them first; so is one an earlier build stored at this tier
 without the enrolment status under options that kept incomplete enrolments.
 A classed \code{neoipcr_ref_ds} needs no tiers: it is answered from its stored

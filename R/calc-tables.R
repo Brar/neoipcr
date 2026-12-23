@@ -2059,8 +2059,9 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
 #'  pseudonymized tier. An import set to keep incomplete enrolments reports
 #'  each stay's status at the pseudonymized tier and drops a cancelled stay on
 #'  return unless it asked to keep cancelled enrolments. A dataset that still
-#'  keeps a cancelled stay, or a deleted record, is refused, and the refusal
-#'  names `filter_for_calculation()` as the way to drop them first; so is one an
+#'  keeps a cancelled stay, a deleted record, or a patient without a stay is
+#'  refused, and the refusal names `filter_for_calculation()` as the way to drop
+#'  them first; so is one an
 #'  earlier build stored at this tier without the enrolment status under options
 #'  that kept incomplete enrolments, whose cancellation the check cannot read.
 #' @param use_cache Whether the builder may read the figures cached on `x`.
@@ -2199,8 +2200,9 @@ get_ssi_rate_table <- function(x, use_cache = TRUE) {
 #'  each arrives at the pseudonymized tier. An import set to keep incomplete
 #'  enrolments reports each stay's status at the pseudonymized tier and drops a
 #'  cancelled stay on return unless it asked to keep cancelled enrolments. As
-#'  for the dataset edition, a `neoipcr_ds` that still keeps a cancelled stay, or
-#'  a deleted record, is refused, the refusal naming `filter_for_calculation()`
+#'  for the dataset edition, a `neoipcr_ds` that still keeps a cancelled stay, a
+#'  deleted record, or a patient without a stay is refused, the refusal naming
+#'  `filter_for_calculation()`
 #'  as the way to drop them first; so is one an earlier build stored at this tier
 #'  without the enrolment status under options that kept incomplete enrolments.
 #'  A classed `neoipcr_ref_ds` needs no tiers: it is answered from its stored
