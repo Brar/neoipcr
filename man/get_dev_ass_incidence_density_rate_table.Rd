@@ -45,8 +45,9 @@ Get the table with device associated incidence density rates of the
 infections with device associated risks
 }
 \details{
-Every run reads \code{birth_weight} and \code{total_gestation_days} from the patient
-table; a dataset whose patient table lacks either is refused with an error of
-class \code{neoipcr_unmet_import_options}, naming this function and the
-\code{patient_columns} attribute to re-import.
+A run that computes rather than reading the table already on \code{x} reads
+\code{birth_weight} and \code{total_gestation_days} from the patient table, and a dataset
+whose patient table lacks either is refused with an error of class
+\code{neoipcr_unmet_import_options}, naming this function and the \code{patient_columns}
+attribute to re-import; a table already on \code{x} returns before that read.
 }

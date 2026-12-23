@@ -651,6 +651,21 @@ test_that("the surgery guard runs ahead of the cache", {
   expect_match(conditionMessage(cnd), "include_patient", fixed = TRUE)
 })
 
+test_that("the reference surgery guard runs ahead of the cache", {
+  # The reference edition caches its table under its own key, as the dataset
+  # edition does, so one already cached for the full dataset must not be served
+  # to a caller who has lowered a tier this calculation reads: the options
+  # guard runs before the cache lookup, so the lowered import is refused even
+  # though a full reference table sits in the cache under the same key.
+  ds <- make_calc_test_ds()
+  expect_no_error(get_ref_surgery_rate_table(ds, use_cache = TRUE))
+  ds$metadata$dataset_options$include_patient <- "no"
+  cnd <- expect_error(
+    get_ref_surgery_rate_table(ds, use_cache = TRUE),
+    class = "neoipcr_unmet_import_options")
+  expect_match(conditionMessage(cnd), "include_patient", fixed = TRUE)
+})
+
 test_that("pretty_names renames the reference surgery table's twelve measured columns", {
   # The method is the reporting layer's only handle on this table's headers,
   # so its rewrite for the two measures is pinned name by name: the twelve

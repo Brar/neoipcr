@@ -17,8 +17,11 @@ enrolments reports each stay's status at the pseudonymized tier and drops a
 cancelled stay on return unless it asked to keep cancelled enrolments. As
 for the dataset edition, a \code{neoipcr_ds} that still keeps a cancelled stay, or
 a deleted record, is refused, the refusal naming \code{filter_for_calculation()}
-as the way to drop them first; so is one an earlier build stored at this tier
-without the enrolment status under options that kept incomplete enrolments.
+to drop them where its columns mark them; an import that asked to keep
+deleted records below the full tier cannot tell one from a live record and is
+refused with a re-import named instead; so is one an earlier build stored at
+this tier without the enrolment status under options that kept incomplete
+enrolments.
 A classed \code{neoipcr_ref_ds} needs no tiers: it is answered from its stored
 slot.}
 
