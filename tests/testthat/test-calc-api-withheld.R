@@ -1395,3 +1395,60 @@ test_that("the backstop refuses a withheld row whose contributors entry stands",
   expect_error(neoipcr:::.assert_withheld_cells_blank(bad),
                class = "neoipcr_withheld_value")
 })
+
+test_that("a repeated keyless mark of a withheld figure or count records no second cell", {
+  # The keyless coordinate the first mark wrote answers the same query again:
+  # a figure withheld whole, marked again whole or as one of its pieces, and a
+  # scalar count marked again, record nothing — a fresh duplicate cell would
+  # read as a second decision about figures the edition already withheld.
+  own <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
+  fig <- withhold_cells(own, "birth_weight_figure")
+  again <- expect_no_error(withhold_cells(fig, "birth_weight_figure"))
+  expect_identical(again$withheld, fig$withheld,
+                   label = "the second whole-figure mark records no new cell")
+  parted <- expect_no_error(withhold_cells(fig, "birth_weight_figure",
+                                           part = "density"))
+  expect_identical(parted$withheld, fig$withheld,
+                   label = "a piece mark under the whole figure records no new cell")
+  cnt <- withhold_cells(own, "n_departments")
+  again <- expect_no_error(withhold_cells(cnt, "n_departments"))
+  expect_identical(again$withheld, cnt$withheld,
+                   label = "the second mark of the count records no new cell")
+  parted <- expect_no_error(withhold_cells(cnt, "n_departments", part = "n"))
+  expect_identical(parted$withheld, cnt$withheld,
+                   label = "the count's own part under its whole mark records no new cell")
+})
+
+test_that("a detection table damaged below the post-mark re-read stands as stored", {
+  # The re-read walks the infectious-agent tree. A stored table whose tree
+  # rows hold a duplicated node_id, or rows caught in a parent cycle, would
+  # loop the walk or drop those rows out of its permutation; both tables
+  # stand as stored: the mark still lands, and the re-read never rewrites a
+  # damaged table from a walk that does not cover its rows.
+  slot <- "infectious_agent_detection_rate_per_agent_table"
+  ds <- calculate_reference_data(make_ssi_cascade_calc_ds(), use_cache = FALSE)
+  summary_keys <- paste0(
+    neoipcr:::internal_infectious_agent_attribute_values$attribute, "|",
+    neoipcr:::internal_infectious_agent_attribute_values$key)
+  tree_rows <- which(!is.na(ds[[slot]]$node_id) &
+                       !ds[[slot]]$node_id %in% summary_keys)
+  expect_gte(length(tree_rows), 3L,
+             label = "the fixture's table holds a tree block to damage")
+  stored <- as.character(ds[[slot]]$node_id)
+  dup <- ds
+  dup[[slot]]$node_id[tree_rows[2]] <- dup[[slot]]$node_id[tree_rows[1]]
+  dup_stored <- as.character(dup[[slot]]$node_id)
+  marked <- expect_no_error(withhold_cells(dup, slot, part = "pooled"))
+  expect_true(all(is.na(marked[[slot]]$pooled)),
+              label = "the mark of the duplicated table blanks the pooled rate")
+  expect_identical(as.character(marked[[slot]]$node_id), dup_stored,
+                   label = "the duplicated node_id leaves the table in its stored order")
+  cycle <- ds
+  cycle[[slot]]$parent_id[tree_rows[1]] <- as.character(ds[[slot]]$node_id[tree_rows[2]])
+  cycle[[slot]]$parent_id[tree_rows[2]] <- as.character(ds[[slot]]$node_id[tree_rows[1]])
+  marked <- expect_no_error(withhold_cells(cycle, slot, part = "pooled"))
+  expect_true(all(is.na(marked[[slot]]$pooled)),
+              label = "the mark of the cycling table blanks the pooled rate")
+  expect_identical(as.character(marked[[slot]]$node_id), stored,
+                   label = "the parent cycle leaves the table in its stored order")
+})

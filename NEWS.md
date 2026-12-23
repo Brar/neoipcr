@@ -445,8 +445,75 @@ section above it for the next changes.
   keeps a withheld reference row figureless, so its absent count is never read as the
   zero of a row the reference lacks. A dataset serialized before the slot existed
   carries no index and is accepted without one.
-* The import's validation pass gains 2 department warnings: an event recorded under a department other than its
-  stay's (rule 64), and a patient whose record sits in a department none of the patient's stays stands under (65).
+* A withheld SSI cell of the SSI rate table now carries the edition's other SSI
+  figures with it (§13.10.4): a table-level or an overall-row mark of
+  `ssi_rate_table` through `withhold_cells()` marks and blanks the SSI rows of
+  `infectious_agent_detection_rate_per_inf_type_table`, `secondary_bsi_rate_table`,
+  and `n_infections` beside it, the `n_infections` row over all infection types,
+  and the SSI columns `n_ssi`, `total_ssi`, `pooled_ssi`, `ci_lower_ssi`, and
+  `ci_upper_ssi` of both versions of the table of the infectious agents
+  detected — beside them the columns over all infection types of those tables,
+  the measures `n`, `total`, `pooled`, `ci_lower`, and `ci_upper`, the quartiles
+  `q1` to `q3` with their intervals, `quartile_departments`, and `n_total_only`.
+  Every
+  row of either version of the table of the infectious agents detected whose
+  `n_bsi`, `n_hap`, and `n_nec` all stand recorded at 0 is taken whole: such a
+  node states an SSI with that infectious agent by standing at all, so its row
+  leaves the detection table and the index records it as removed under the part
+  `row_removed`, told apart from the caller's row-wide mark, which keeps the
+  rows the cascade left standing blanked. Whenever the overall cell stands
+  withheld, the two resistance-rate tables — `infectious_agent_resistance_rate_table`
+  and its ontology version — the two antibiotic-resistance infection tables —
+  `abr_infection_rate_table` and its ontology version — and
+  `resistance_test_rate_table`, the completeness of antimicrobial susceptibility
+  testing, go whole: every row leaves each of the five tables and the index
+  records each as the removal of the whole table under no keys, taken node or
+  not — a category's resistant counts beside the agent's printed detections of
+  the other infection types state the SSI the withheld cell hides, and every
+  figure of the completeness table counts detections of every infection type —
+  which also leaves the taken nodes unnamed in them. The Tested share `tested_n`,
+  `tested_total`, `tested_pooled`, `tested_ci_lower`, and `tested_ci_upper` of
+  both versions of the resistance-rate table with the block's denominator
+  `total`, rate `pooled`, and interval `ci_lower` and `ci_upper`, and every
+  figure of the completeness table, are gone with the rows, their coordinates
+  covered by the whole-table cells. A benchmark keeps such a taken reference row figureless in
+  every reference column of its row, and a whole-removed reference table
+  figureless in every row:
+  the department's own figures show with no reference figure
+  beside them, never the zero a join would read into an absent row. A table the
+  edition removes whole counts, for the benchmark, as carried rather than absent,
+  so its reference columns join and stand missing instead of the table leaving
+  the join. A mark
+  of another row, or of one measure of the overall cell, starts no cascade; a
+  slot or column the dataset lacks gains no coordinate, and a mark of a
+  coordinate the index already covers is absorbed, recording nothing — a row
+  the take removed, a table removed whole, and a whole-table mark beside an
+  earlier whole-table mark of the same table alike — while a repeated full-key
+  mark of the overall cell records its coordinate again and starts no second
+  cascade. Marking the overall
+  cell, or the whole table, over any mark of the infectious-agent tables the
+  caller placed before it, whether row-wide, of one measure, or whole-table,
+  is refused with class `neoipcr_withheld_order`: the take reads the detection
+  tables' counts and the cascade removes the five tables whole, so the overall
+  cell is withheld first and the marks on those
+  tables go after it. Where the marks leave no figure standing that could
+  order the rows of the two infectious-agent detection tables, those rows
+  re-read their places from the figures that do stand: a row whose rate no
+  longer prints stands after every row that prints one, and the tree re-enters
+  itself so that a moved parent carries its children with it and a residual
+  row stays last among its siblings. The contributors' frame withholds with
+  the overall cell every entry of the two detection tables — the whole-table
+  and `Total` entries and the entries of the rows the cascade leaves standing,
+  each of which states a part of the edition's microbiologically confirmed
+  infections, so an entry of a standing detection row leaves with the table's
+  withheld denominator, not because its row is withheld — beside the
+  whole-table entries of the per-infection-type and secondary-BSI tables; a
+  row the take removes leaves no contributors entry standing for it, so the
+  frame counts no contribution that no printed figure rests on.
+* The import's validation pass gains 2 department warnings: an event
+  recorded under a department other than its stay's (rule 64), and a patient
+  whose record sits in a department none of the patient's stays stands under
+  (65).
   The counts already answer to the stay's department wherever a record was recorded, so both query the record and
   remove nothing; a rule leaves a record alone where the comparison proves nothing, a recording department left
   empty or a patient whose record sits in one of its stays' departments. An import that validates now needs a
