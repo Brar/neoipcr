@@ -24,14 +24,17 @@
 #' the completeness table's `row` holding the test condition; the measures are
 #' `n_departments` and `n_patients`, and no entry names a department.
 #'
-#' The dataset must have been imported with `include_department` and
-#' `include_enrollment` not `"no"`, with `include_patient = "full"`, and with
-#' `include_event = "full"` (see [dhis2_dataset_options()]): the
-#' infectious-agent figures read the findings' `pathogen_key`, which the
-#' `"pseudo"` tier leaves out, and the reference calculation reads the patient
-#' table's `birth_weight` and `total_gestation_days`, which only the `"full"`
-#' patient tier carries. Another dataset is refused with an error of
-#' class `neoipcr_unmet_import_options`.
+#' The dataset must have been imported with `include_department`,
+#' `include_patient`, `include_enrollment`, and `include_event` each not
+#' `"no"` (see [dhis2_dataset_options()]): the calculations group on the
+#' department, weight on the patients and enrolments, and read the events'
+#' dates, types, and links, and under the `"pseudo"` event tier the findings
+#' carry the infectious-agent `pathogen_key`. The reference calculation also
+#' reads the patient table's `birth_weight` and `total_gestation_days`, which
+#' the patient table carries at the `"pseudo"` and the `"full"` tier alike when
+#' `patient_columns` selects `birth_weight` and `gestational_age`. A dataset
+#' below any of these tiers, or missing either column, is refused with an error
+#' of class `neoipcr_unmet_import_options`.
 #'
 #' Where the findings hold codes the NeoIPC infectious-agent list lacks, a
 #' warning of class `neoipcr_unknown_infectious_agent_code` is raised once,
@@ -130,20 +133,21 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE,
   # Three-valued gates all need to be non-"no" for the reference
   # pipeline: department grouping, per-patient / per-enrollment / per-
   # event denominators, and hierarchy metadata for the country-level
-  # joins all feed into the computed reference data. The events need the
-  # full tier, whose findings carry the infectious agents.
+  # joins all feed into the computed reference data. The `"pseudo"` event
+  # tier supplies the dates, types, and links these read, and the findings'
+  # infectious-agent keys. The reference route additionally reads
+  # `birth_weight` and `total_gestation_days` from the patient records on
+  # every run, so `include_patient` cannot be `"no"`; the pseudonymized
+  # tier carries both through `patient_columns` (reference-withholding.R).
   assert_options_for(x, required = list(
     include_department = c("pseudo", "full"),
-    include_patient    = "full",
+    include_patient    = c("pseudo", "full"),
     include_enrollment = c("pseudo", "full"),
-    include_event      = "full"
-  ), reasons = c(
-    calculation_option_reasons(),
-    include_patient = gettextf(
-      "The reference calculation reads %s and %s from the patient table of every dataset it builds, which the pseudonymized tiers do not carry.",
-      "`birth_weight`", "`total_gestation_days`")
-  ),
-  fn_name = "calculate_reference_data")
+    include_event      = c("pseudo", "full")
+  ), fn_name = "calculate_reference_data", reasons = list(
+    include_patient = gettext(
+      "The reference calculation reads `birth_weight` and `total_gestation_days` from the patient records on every run.")
+  ))
   assert_validation_summary(x, fn_name = "calculate_reference_data")
   assert_reconciliation_summary(x, fn_name = "calculate_reference_data")
   assert_hierarchy_pair(x, fn_name = "calculate_reference_data")
@@ -154,6 +158,7 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE,
   # every run, edition or no edition (reference-withholding.R).
   edition_bounds <- .edition_to_bounds(edition)
   .assert_reference_import_columns(x)
+  .assert_fit_for_calculation(x)
   # The effective analysis period is the whole-range import's: the few
   # surveillance-end dates a small part holds must not shrink the period the
   # dataset states, so it is computed before the narrowing.
@@ -472,22 +477,30 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE,
 #' value; a dataset as calculated carries it empty.
 #'
 #' The dataset must have been imported with `include_department`,
-#' `include_patient`, and `include_enrollment` not `"no"` and with
-#' `include_event = "full"` (see [dhis2_dataset_options()]): the
-#' infectious-agent figures read the findings' `pathogen_key`, which the
-#' `"pseudo"` tier leaves out. Another dataset is refused with an error of
-#' class `neoipcr_unmet_import_options`. Every run, on any tier, likewise
-#' aborts with that class when the patient table lacks `birth_weight` or
-#' `total_gestation_days`, which the department calculation reads for every
-#' dataset it builds; the patient table decides, not the options.
+#' `include_patient`, `include_enrollment`, and `include_event` each not
+#' `"no"` (see [dhis2_dataset_options()]): the calculations group on the
+#' department, weight on the patients and enrolments, and read the events'
+#' dates, types, and links, and under the `"pseudo"` event tier the findings
+#' carry the infectious-agent `pathogen_key`. A dataset below any of these
+#' tiers is refused with an error of class `neoipcr_unmet_import_options`.
+#' Every run, on any tier, likewise aborts with that class when the patient
+#' table lacks `birth_weight` or `total_gestation_days`, which the department
+#' calculation reads for every dataset it builds; the patient table decides,
+#' not the options. A caller at the pseudonymized tier therefore selects
+#' `birth_weight` and `gestational_age` in `patient_columns` (see
+#' [dhis2_dataset_options()]), since only a selected attribute arrives there.
 #'
-#' The department's `ssi_rate_table` asks more of the enrolment tier: it needs
-#' `include_enrollment = "full"` wherever `include_incomplete` names
-#' `"enrollments"`. Only the full tier's `status` column lets a cancelled stay
-#' leave the denominator; below it an import that kept incomplete enrolments
-#' reads a cancelled stay as completed and counts its procedures in. A dataset
-#' imported below that tier is refused with the same class, naming
-#' `calculate_department_data`.
+#' The department's `ssi_rate_table` adds no further demand on the enrolment tier
+#' beyond the four above: as the single-dataset table does, it reads the stay's
+#' department and the enrolment `status` the cancelled-stay exclusion needs, and
+#' both arrive at the pseudonymized tier (§13.10.1). As every calculation does,
+#' this one refuses an import whose dataset still holds a kept cancelled stay or a
+#' deleted record with the same class, naming `calculate_department_data` and the
+#' `filter_for_calculation()` that drops them; the pseudonymized tier is not
+#' refused for its own sake. The shape an earlier build left is closed the same
+#' way: a dataset that stored no enrolment `status` under options that kept
+#' incomplete enrolments is refused on that option shape, since its cancelled stay
+#' carries no status for the check to read.
 #'
 #' Where the findings hold codes the NeoIPC infectious-agent list lacks, a
 #' warning of class `neoipcr_unknown_infectious_agent_code` is raised once,
@@ -542,15 +555,14 @@ calculate_department_data <- function(x, use_cache = TRUE, ref = NULL,
   assert_whole_range_reference(ref, fn_name = "calculate_department_data")
   # Three-valued gates all need to be non-"no" for the department
   # pipeline: department grouping, per-patient / per-enrollment / per-
-  # event denominators. The events need the full tier, whose findings carry
-  # the infectious agents.
+  # event denominators. The `"pseudo"` event tier supplies the dates, types,
+  # and links these read, and the findings' infectious-agent keys.
   assert_options_for(x, required = list(
     include_department = c("pseudo", "full"),
     include_patient    = c("pseudo", "full"),
     include_enrollment = c("pseudo", "full"),
-    include_event      = "full"
-  ), reasons = calculation_option_reasons(),
-  fn_name = "calculate_department_data")
+    include_event      = c("pseudo", "full")
+  ), fn_name = "calculate_department_data")
   assert_validation_summary(x, fn_name = "calculate_department_data")
   assert_reconciliation_summary(x, fn_name = "calculate_department_data")
   assert_hierarchy_pair(x, fn_name = "calculate_department_data")
@@ -558,6 +570,7 @@ calculate_department_data <- function(x, use_cache = TRUE, ref = NULL,
   # columns of the patient table on every run, as the reference calculation
   # does (reference-withholding.R).
   .assert_reference_import_columns(x, fn_name = "calculate_department_data")
+  .assert_fit_for_calculation(x, fn_name = "calculate_department_data")
   .warn_unknown_infectious_agent_codes(x)
   check_number_whole(sparse_threshold, min = 1)
   # The threshold every row's sparse-data flag of this dataset tests against

@@ -54,3 +54,9 @@ pooled rate gives one infection.
 Get the table with device associated incidence density rates of the
 infections with device associated risks
 }
+\details{
+Every run reads \code{birth_weight} and \code{total_gestation_days} from the patient
+table; a dataset whose patient table lacks either is refused with an error of
+class \code{neoipcr_unmet_import_options}, naming this function and the
+\code{patient_columns} attribute to re-import.
+}

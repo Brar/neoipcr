@@ -7,17 +7,18 @@
 get_ssi_rate_table(x, use_cache = TRUE)
 }
 \arguments{
-\item{x}{A \code{neoipcr_ds} imported with \code{include_event = "full"}, with
-\code{include_patient} and \code{include_department} not \code{"no"}, and with
-\code{include_enrollment = "full"} wherever \code{include_incomplete} names
-\code{"enrollments"}: the events table's own columns, the stay's department and the
-patient key the rows cluster on are what its cells read, and the full enrolment
-tier supplies the \code{status} the cancelled-stay exclusion needs once the import
-is set to keep incomplete enrolments. An import not so set drops every
-cancelled stay that reports its status, so its cells count the denominator
-on the reported statuses at the pseudonymized tier; a cancelled stay whose
-payload omits the status reads completed and stays in, since a missing
-status reads completed.}
+\item{x}{A \code{neoipcr_ds} imported with \code{include_patient},
+\code{include_enrollment}, \code{include_event}, and \code{include_department} each not
+\code{"no"}: the events table's own columns, the stay's department, the
+enrolment status the cancelled-stay exclusion reads, and the patient key
+the rows cluster on are what its cells read, and each arrives at the
+pseudonymized tier. An import set to keep incomplete enrolments reports
+each stay's status at the pseudonymized tier and drops a cancelled stay on
+return unless it asked to keep cancelled enrolments. A dataset that still
+keeps a cancelled stay, or a deleted record, is refused, and the refusal
+names \code{filter_for_calculation()} as the way to drop them first; so is one an
+earlier build stored at this tier without the enrolment status under options
+that kept incomplete enrolments, whose cancellation the check cannot read.}
 
 \item{use_cache}{Whether the builder may read the figures cached on \code{x}.
 Either way it caches the figures it computes on \code{x}, unlike

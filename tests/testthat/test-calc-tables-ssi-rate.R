@@ -545,35 +545,57 @@ test_that("the dataset edition carries the wired figure columns of its own rows"
 })
 
 test_that("get_ssi_rate_table refuses an import below each tier its cells read, naming it", {
-  # The cells read four tiers: the full event tier for the events columns, whose
+  # The cells read four tiers, each of which their columns reach at the
+  # pseudonymized level: the event tier for the events columns, whose
   # `patient_key` and `enrollment_department_key` additionally need the patient
-  # and department tiers not `"no"`, and the full enrolment tier for the `status`
-  # the cancelled-stay exclusion reads (§13.10.1). Each import below its tier must
-  # abort with the actionable import-options refusal naming the option, not a
-  # tidyselect error deep in the cells or a miscounted cancelled stay. The patient,
-  # event and department tiers stand whatever the import held; the enrolment tier
-  # stands only where the import kept an incomplete enrolment, since below the full
-  # tier the absent `status` would read a kept cancelled stay completed. Enrolment
-  # therefore lowers together with `include_incomplete` naming `"enrollments"`,
-  # which the `status` column then has to cover, and its refusal additionally names
-  # the cancelled stay it protects.
+  # and department tiers not `"no"`, and the enrolment tier for the `status` the
+  # cancelled-stay exclusion reads (§13.10.1). Each tier set to `"no"` must abort
+  # with the actionable import-options refusal naming the option, not a tidyselect
+  # error deep in the cells or a miscounted cancelled stay.
   lowered <- list(
     include_patient    = "no",
-    include_enrollment = "pseudo",
-    include_event      = "pseudo",
+    include_enrollment = "no",
+    include_event      = "no",
     include_department = "no")
   for (option in names(lowered)) {
     ds <- ssi_guard_ds()
     ds$metadata$dataset_options[[option]] <- lowered[[option]]
-    if (option == "include_enrollment")
-      ds$metadata$dataset_options$include_incomplete <- "enrollments"
     cnd <- expect_error(
       get_ssi_rate_table(ds, use_cache = FALSE),
       class = "neoipcr_unmet_import_options")
     expect_match(conditionMessage(cnd), option, fixed = TRUE)
-    if (option == "include_enrollment")
-      expect_match(conditionMessage(cnd), "cancelled stay", fixed = TRUE)
   }
+})
+
+test_that("get_ssi_rate_table takes the pseudonymized tiers as the option alone", {
+  # `ssi_guard_ds()` is a full-tier dataset whose tibbles carry every column, so
+  # only the recorded option is set here: this pins the guard's acceptance of the
+  # pseudonymized tiers alone — that an option at "pseudo" is not refused. The
+  # genuinely narrowed import, whose tibbles are read through the pseudonymized
+  # schema so the raw `event` identifier is gone, is computed by the "computes
+  # from a genuinely narrowed pseudonymized import" test.
+  ds <- ssi_guard_ds()
+  for (option in c("include_patient", "include_enrollment", "include_event",
+                   "include_department"))
+    ds$metadata$dataset_options[[option]] <- "pseudo"
+  expect_no_error(get_ssi_rate_table(ds, use_cache = FALSE))
+})
+
+test_that("get_ssi_rate_table computes from a genuinely narrowed pseudonymized import", {
+  # `make_pseudo_ssi_ds()` reads every tibble through its own pseudonymized
+  # schema, so the raw `event` identifier drops: that assertion is what pins this
+  # as a narrowed import and not a full one wearing pseudo options, which the
+  # option-alone test cannot tell apart. It carries two clean-contaminated
+  # procedures and two superficial SSIs on two patients across two departments,
+  # and the table stands non-degenerate: two eligible SSIs over two procedures
+  # (§13.10.1).
+  ds <- make_pseudo_ssi_ds()
+  expect_false("event" %in% names(ds$events))
+  tbl <- get_ssi_rate_table(ds, use_cache = FALSE)
+  overall <- tbl[tbl$row_kind == "overall", ]
+  expect_identical(unname(overall$n_procedures), 2L)
+  expect_identical(unname(overall$n_ssi), 2L)
+  expect_equal(overall$pooled, 2 / 2 * 100)
 })
 
 test_that("the SSI rate table's per-row contributors are the units in its own procedure scope", {
@@ -682,14 +704,14 @@ test_that("the SSI rate table's per-row contributors split stratum and remainder
 })
 
 test_that("get_ssi_rate_table computes on a genuine pseudonymized-enrolment import that keeps no incomplete enrolment", {
-  # The full enrolment tier is needed only for the `status` the cancelled-stay
-  # exclusion reads, and that column matters only once the import is set to keep
-  # incomplete enrolments. An import not so set has already dropped every
-  # cancelled stay, so its cells count the denominator without the `status` and
-  # the table must build at the pseudonymized enrolment tier — a report runs on a
-  # pseudonymized import (§13.10.1). The enrolments are built at that tier, so the
-  # frame carries no `status` column at all: this is the absent-status shape the
-  # guard accepts, not a full-tier frame relabelled as pseudonymized.
+  # The enrolment `status` the cancelled-stay exclusion reads matters only once
+  # the import is set to keep incomplete enrolments. An import not so set has
+  # already dropped every cancelled stay, so its cells count the denominator
+  # without the `status` and the table builds at the pseudonymized enrolment tier
+  # — a report runs on a pseudonymized import (§13.10.1). The enrolments are built
+  # at that tier, so the frame carries no `status` column at all: this is the
+  # absent-status shape the guard accepts, not a full-tier frame relabelled as
+  # pseudonymized.
   ds <- make_test_ds(
     patients = make_test_patients(1),
     enrollments = make_test_enrollments(
