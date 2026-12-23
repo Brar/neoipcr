@@ -7,7 +7,12 @@
 get_surgery_rate_table(x, use_cache = TRUE)
 }
 \arguments{
-\item{x}{A \code{neoipcr_ds} dataset.}
+\item{x}{A \code{neoipcr_ds} imported with \code{include_patient},
+\code{include_enrollment}, \code{include_event}, and \code{include_department} none \code{"no"}:
+the patients it counts, the events that carry its procedures, the stay's
+department and the departments the rows group on are what its measures read,
+and an import below the pseudonymized tier of any of these is refused at the
+entry with \code{neoipcr_unmet_import_options} naming the option.}
 
 \item{use_cache}{Whether the builder may read the figures cached on \code{x}.
 Either way it caches the figures it computes on \code{x}, unlike

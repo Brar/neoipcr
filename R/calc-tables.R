@@ -2287,7 +2287,12 @@ get_antibiotic_utilization_table <- function(
 #' operated on below eight, and the fallback alone where no effect can be
 #' estimated; no lower limit of the ratio prints below one operation.
 #'
-#' @param x A `neoipcr_ds` dataset.
+#' @param x A `neoipcr_ds` imported with `include_patient`,
+#'  `include_enrollment`, `include_event`, and `include_department` none `"no"`:
+#'  the patients it counts, the events that carry its procedures, the stay's
+#'  department and the departments the rows group on are what its measures read,
+#'  and an import below the pseudonymized tier of any of these is refused at the
+#'  entry with `neoipcr_unmet_import_options` naming the option.
 #' @param use_cache Whether the builder may read the figures cached on `x`.
 #'   Either way it caches the figures it computes on `x`, unlike
 #'   [calculate_department_data()] and [calculate_reference_data()], which
@@ -2310,6 +2315,18 @@ get_antibiotic_utilization_table <- function(
 get_surgery_rate_table <- function(x, use_cache = TRUE) {
   check_neoipcr_ds(x)
   .assert_fit_for_calculation(x, fn_name = "get_surgery_rate_table")
+
+  # The tiers the calculation reads (the patients it counts, the events that
+  # carry its procedures, the enrolments' department linkage, and the
+  # departments) are asked at the entry, ahead of the cache, as the options
+  # check in check_ds_and_try_get_table() is: an import below one of them
+  # cannot answer for the surgery data.
+  assert_options_for(x, required = list(
+    include_patient    = c("pseudo", "full"),
+    include_enrollment = c("pseudo", "full"),
+    include_event      = c("pseudo", "full"),
+    include_department = c("pseudo", "full")
+  ), fn_name = "get_surgery_rate_table")
 
   cache_key <- paste0("surgery_rate_table.v", .surgical_definitions_version())
   if(use_cache && !is.null(r <- get_cached(x, cache_key)))
@@ -2347,8 +2364,12 @@ get_surgery_rate_table <- function(x, use_cache = TRUE) {
 #' quartiles' intervals are the order-statistic ones (§13.1.4 item 1), and
 #' no lower limit of the operations quartiles prints below one operation.
 #'
-#' @param ref The reference data set which can be either a neoipcr_ref_ds or a
-#'  neoipcr_ds object
+#' @param ref The reference data set, either a `neoipcr_ref_ds` or a
+#'  `neoipcr_ds` object. A `neoipcr_ds` is read as [get_surgery_rate_table()]
+#'  reads it: imported with `include_patient`, `include_enrollment`,
+#'  `include_event`, and `include_department` none `"no"`, and an import below
+#'  the pseudonymized tier of any of these is refused at the entry with
+#'  `neoipcr_unmet_import_options` naming the option.
 #' @param use_cache Whether the builder may read the figures cached on `ref`.
 #'   Either way it caches the figures it computes on `ref`, unlike
 #'   [calculate_department_data()] and [calculate_reference_data()], which
@@ -2388,11 +2409,23 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
   # stays ungated.
   .assert_fit_for_calculation(ref, fn_name = "get_ref_surgery_rate_table")
 
+  # Ahead of the cache, as the options check in check_ds_and_try_get_table()
+  # is: an import below one of the tiers this calculation reads cannot answer
+  # for the surgery data.
+  assert_options_for(ref, required = list(
+    include_patient    = c("pseudo", "full"),
+    include_enrollment = c("pseudo", "full"),
+    include_event      = c("pseudo", "full"),
+    include_department = c("pseudo", "full")
+  ), fn_name = "get_ref_surgery_rate_table")
+
   cache_key <- paste0("ref_surgery_rate_table.v",
                       .surgical_definitions_version())
   if(use_cache && !is.null(r <- get_cached(ref, cache_key)))
     return(r)
 
+  # Behind the cache lookup, as the hierarchy refusal is in
+  # get_surgery_rate_table(): it guards recomputation only.
   assert_hierarchy_pair(ref, fn_name = "get_ref_surgery_rate_table")
 
   r <- .surgery_rate_measures(ref, reference = TRUE, use_cache = use_cache)
@@ -3441,7 +3474,10 @@ get_infectious_agent_detection_rate_per_inf_type_table <- function(
 #' share need not be the sum of its children's, and the shares can add up to
 #' more than 100%. A table has a row for each node at or above an infectious
 #' agent found; each row's children follow it, siblings by their share,
-#' descending.
+#' descending. Where a withheld mark has blanked figures, the rows stand again by
+#' the shares they print: a row whose share no longer prints takes the place a
+#' label-ordered row without a share holds, and its children with it, so the
+#' order states no more than the printed figures.
 #'
 #' Over the reporting groups (`rows = "groups"`), the rows are the groups of
 #' the reporting classification of the NeoIPC infectious-agent list, nested as
