@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: neoipcr 0.0.0.9008\n"
 "Report-Msgid-Bugs-To: https://github.com/NeoIPC/neoipcr/issues\n"
-"POT-Creation-Date: 2026-12-22 18:10+0100\n"
+"POT-Creation-Date: 2026-12-23 00:35+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -312,14 +312,14 @@ msgid "Pass `NULL` to pool the counts over the dataset."
 msgstr ""
 
 #: R/calc-tables.R:461
-#: R/calc-tables.R:2248
-#: R/calc-tables.R:2286
+#: R/calc-tables.R:2281
+#: R/calc-tables.R:2319
 msgid "The calculated dataset has no table %s."
 msgstr ""
 
 #: R/calc-tables.R:463
-#: R/calc-tables.R:2250
-#: R/calc-tables.R:2288
+#: R/calc-tables.R:2283
+#: R/calc-tables.R:2321
 msgid "It was calculated by a version of neoipcr that did not compute this table; calculate it again from its raw dataset."
 msgstr ""
 
@@ -327,27 +327,27 @@ msgstr ""
 msgid "No ATC group"
 msgstr ""
 
-#: R/calc-tables.R:2601
+#: R/calc-tables.R:2634
 msgid "%s must be a data frame."
 msgstr ""
 
-#: R/calc-tables.R:2606
+#: R/calc-tables.R:2639
 msgid "%s lacks a required column:"
 msgstr ""
 
-#: R/calc-tables.R:2608
+#: R/calc-tables.R:2641
 msgid "%s lacks required columns:"
 msgstr ""
 
-#: R/calc-tables.R:2612
+#: R/calc-tables.R:2645
 msgid "%s and %s must be %s columns."
 msgstr ""
 
-#: R/calc-tables.R:2615
+#: R/calc-tables.R:2648
 msgid "Every window needs %s, with neither date missing."
 msgstr ""
 
-#: R/calc-tables.R:2618
+#: R/calc-tables.R:2651
 msgid "Every window must have a non-missing %s."
 msgstr ""
 
@@ -590,32 +590,46 @@ msgstr ""
 msgid "Invalid DHIS2 metadata. The %s tracked-entity type is missing."
 msgstr ""
 
-#: R/dhis2-options.R:416
+#: R/dhis2-options.R:422
 msgid "`%s` must be a whole number or `NULL`, not a character `NA`."
 msgstr ""
 
-#: R/dhis2-options.R:424
+#: R/dhis2-options.R:430
 msgid "`%s` must be a whole number or `NULL`, not the string \"%s\"."
 msgstr ""
 
-#: R/dhis2-options.R:453
+#: R/dhis2-options.R:459
 msgid "`birth_weight_from` must not be above `birth_weight_to`."
 msgstr ""
 
-#: R/dhis2-options.R:457
+#: R/dhis2-options.R:463
 msgid "`gestational_age_from` must not be above `gestational_age_to`."
 msgstr ""
 
-#: R/dhis2-options.R:489
+#: R/dhis2-options.R:495
 msgid "`patient_columns` cannot select \"id\" at the pseudonymized patient tier."
 msgstr ""
 
-#: R/dhis2-options.R:490
+#: R/dhis2-options.R:496
 msgid "`include_patient` is \"pseudo\"; \"id\" names the patient's DHIS2 id, which only the \"full\" tier carries."
 msgstr ""
 
-#: R/dhis2-options.R:491
+#: R/dhis2-options.R:497
 msgid "Set %s, or drop \"id\" from %s."
+msgstr ""
+
+#: R/dhis2-options.R:516
+#: R/dhis2-options.R:520
+#: R/dhis2-options.R:524
+msgid "`%s` is \"pseudo\"; only the full tier carries its `deleted` flag, so a deleted record would stand as a live one."
+msgstr ""
+
+#: R/dhis2-options.R:528
+msgid "`include_deleted` is not available below the full tier."
+msgstr ""
+
+#: R/dhis2-options.R:531
+msgid "Set %s, or import every entity you keep at %s."
 msgstr ""
 
 #: R/dhis2-users.R:24

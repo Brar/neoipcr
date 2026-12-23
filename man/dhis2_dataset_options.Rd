@@ -205,7 +205,8 @@ gated on "full". On the per-event-type data tables the audit columns of
 each data value (\verb{<field>_storedBy}, \verb{<field>_createdBy},
 \verb{<field>_updatedBy}, \verb{<field>_createdAt}, and \verb{<field>_updatedAt}) are not
 withheld by the tier but follow \code{include_user} and \code{include_timestamps}, as
-at full. \code{surgeryData} keeps its free-text \code{procedure_description} and
+at full; \code{substanceDays} is the exception, gating its audit companions on
+\code{"full"}. \code{surgeryData} keeps its free-text \code{procedure_description} and
 \code{infection_signs} under "pseudo", though no calculation reads them and the
 validation rules and the SSI attribution that quote them take "full". \code{isTest} is the one exception:
 where \code{include_test_data}
@@ -357,7 +358,13 @@ calculate over it.}
 \item{include_notes}{Include notes into the dataset. Possible values are
 "enrollments" and "events"}
 
-\item{include_deleted}{Include deleted records into the dataset.}
+\item{include_deleted}{Include deleted records into the dataset. The
+\code{deleted} flag stands only at the full tier, so an entity kept at the
+pseudonymized tier would import its deleted records with no column to tell
+them from live ones; \code{include_deleted = TRUE} is therefore refused
+wherever \code{include_patient}, \code{include_enrollment}, or \code{include_event} is
+\code{"pseudo"}, naming that option (class \code{neoipcr_unmet_import_options}). An
+entity left at \code{"no"} holds no records and is no reason to refuse.}
 
 \item{reconcile}{Repair, before the import's filters and its validation
 pass, the stored values the NeoIPC coordinating centre reconciles: values
