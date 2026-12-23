@@ -359,7 +359,13 @@ calculate over it.}
 \item{include_notes}{Include notes into the dataset. Possible values are
 "enrollments" and "events"}
 
-\item{include_deleted}{Include deleted records into the dataset.}
+\item{include_deleted}{Include deleted records into the dataset. The
+\code{deleted} flag stands only at the full tier, so an entity kept at the
+pseudonymized tier would import its deleted records with no column to tell
+them from live ones; \code{include_deleted = TRUE} is therefore refused
+wherever \code{include_patient}, \code{include_enrollment}, or \code{include_event} is
+\code{"pseudo"}, naming that option (class \code{neoipcr_unmet_import_options}). An
+entity left at \code{"no"} holds no records and is no reason to refuse.}
 
 \item{reconcile}{Repair, before the import's filters and its validation
 pass, the stored values the NeoIPC coordinating centre reconciles: values

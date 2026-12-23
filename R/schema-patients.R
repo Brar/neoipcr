@@ -233,6 +233,8 @@ patients_cols <- with_entity_gate(
                              isTRUE(opts$include_timestamps)
     )),
 
+    # NEOIPC-PERMANENT(dataset-format): see the `deleted` schema_col in
+    # `R/schema-events.R` for why a persisted full-tier dataset keeps the column.
     # Deletion marker — only requested when the caller opts in.
     list(schema_col(
       "deleted", logical(),

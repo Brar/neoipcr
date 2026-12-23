@@ -14,6 +14,15 @@ section above it for the next changes.
 
 # neoipcr (development version)
 
+* `dhis2_dataset_options()` now refuses `include_deleted = TRUE` wherever a
+  kept entity sits at the pseudonymized tier, and the two surgery-table
+  builders now check the tiers they read at their entry. A pseudonymized
+  entity carries no `deleted` column, so its deleted records could only stand
+  as live ones; asking for them is now refused at the option build with
+  `neoipcr_unmet_import_options`, naming the entity and the two ways out. A
+  surgery-table builder given an import below the pseudonymized tier of the
+  patients, events, enrolments, or departments it reads is now refused at the
+  entry, naming the option, instead of failing deep in its denominator join.
 * Rule 56's `siblings`, the number of infants the finding records, is `NA` in the import's
   `validationResults` wherever the returned patients do not carry it, which is wherever
   `patient_columns` does not select `"siblings"`: the validation pass reads the attribute whatever the

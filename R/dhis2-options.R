@@ -308,7 +308,13 @@
 #'  calculate over it.
 #' @param include_notes Include notes into the dataset. Possible values are
 #'  "enrollments" and "events"
-#' @param include_deleted Include deleted records into the dataset.
+#' @param include_deleted Include deleted records into the dataset. The
+#'  `deleted` flag stands only at the full tier, so an entity kept at the
+#'  pseudonymized tier would import its deleted records with no column to tell
+#'  them from live ones; `include_deleted = TRUE` is therefore refused
+#'  wherever `include_patient`, `include_enrollment`, or `include_event` is
+#'  `"pseudo"`, naming that option (class `neoipcr_unmet_import_options`). An
+#'  entity left at `"no"` holds no records and is no reason to refuse.
 #' @param reconcile Repair, before the import's filters and its validation
 #'  pass, the stored values the NeoIPC coordinating centre reconciles: values
 #'  Tracker Capture derives itself and the partner never chooses, and values
@@ -498,6 +504,35 @@ dhis2_dataset_options <- function(
 
   if(!is.null(surveillance_end_to))
     surveillance_end_to <- as.Date(surveillance_end_to)
+
+  # `include_deleted` asks the import for deleted records, whose `deleted` flag
+  # the schema materializes only at the full tier. An entity kept below that
+  # tier would import its deleted records with no column to tell them from live
+  # ones, so they would stand as live in the calculation; an entity left at
+  # "no" holds no records, so it is no reason to refuse.
+  if (isTRUE(include_deleted)) {
+    bullets <- character()
+    if (rlang::arg_match(include_patient) == "pseudo")
+      bullets <- c(bullets, "x" = gettextf(
+        "`%s` is \"pseudo\"; only the full tier carries its `deleted` flag, so a deleted record would stand as a live one.",
+        "include_patient"))
+    if (rlang::arg_match(include_enrollment) == "pseudo")
+      bullets <- c(bullets, "x" = gettextf(
+        "`%s` is \"pseudo\"; only the full tier carries its `deleted` flag, so a deleted record would stand as a live one.",
+        "include_enrollment"))
+    if (rlang::arg_match(include_event) == "pseudo")
+      bullets <- c(bullets, "x" = gettextf(
+        "`%s` is \"pseudo\"; only the full tier carries its `deleted` flag, so a deleted record would stand as a live one.",
+        "include_event"))
+    if (length(bullets) > 0L)
+      rlang::abort(
+        c(gettext("`include_deleted` is not available below the full tier."),
+          bullets,
+          "i" = gettextf(
+            "Set %s, or import every entity you keep at %s.",
+            "`include_deleted = FALSE`", "`\"full\"`")),
+        class = "neoipcr_unmet_import_options")
+  }
 
   structure(list(
     surveillance_end_from = surveillance_end_from,
