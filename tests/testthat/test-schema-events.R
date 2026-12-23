@@ -280,9 +280,9 @@ test_that("events_cols: deleted gated by include_deleted × full", {
     dhis2_dataset_options(include_event = "full", include_deleted = TRUE))
   # `dhis2_dataset_options()` refuses a pseudonymized entity combined with
   # `include_deleted`. These options stand for one a dataset persisted before
-  # that refusal. NEOIPC-PERMANENT(dataset-format): see the refusal in
-  # `dhis2_dataset_options()`; a dataset an import wrote outlives it, and its
-  # options still read this way. The schema leaves the `deleted` column off
+  # that refusal. NEOIPC-PERMANENT(dataset-format): see the marker on the
+  # `deleted` schema_col in `R/schema-events.R`, the path that keeps the column
+  # for a persisted full-tier dataset. The schema leaves the `deleted` column off
   # below the full tier.
   pseudo_opts <- dhis2_dataset_options(
     include_event = "full", include_deleted = TRUE)
