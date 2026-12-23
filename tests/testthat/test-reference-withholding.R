@@ -1518,9 +1518,22 @@ test_that("the unwithheld route keeps the §13.10.4 suppressed SSI cells blank a
   expect_true(all(is.na(tbl$n_procedures[suppressed])))
   expect_true(all(is.na(tbl$n_ssi[suppressed])))
   expect_true(all(is.na(tbl$pooled[suppressed])))
-  # No §13.11.2 mark rides along: the whole-range route records only the SSI
-  # table, so no edition slot the published route would mark stands among them.
-  expect_setequal(unique(twin$withheld$table), "ssi_rate_table")
+  # The whole-range run withholds nothing under §13.11.2 and records only the
+  # §13.10.4 marks the cascade reaches, so the twin's index stands identical to
+  # the published route's: the two share the build, and the whole-range
+  # `.apply_reference_withholding()` step marks no edition cell. The written set
+  # of marked tables names the cascade's reach and rules out every §13.11.2 slot.
+  published <- calculate_reference_data(ds, use_cache = FALSE)
+  expect_identical(twin$withheld, published$withheld)
+  expect_setequal(unique(twin$withheld$table), c(
+    "ssi_rate_table", "n_infections", "secondary_bsi_rate_table",
+    "infectious_agent_detection_rate_per_inf_type_table",
+    "infectious_agent_detection_rate_per_agent_table",
+    "infectious_agent_detection_rate_per_agent_ontology_table",
+    "infectious_agent_resistance_rate_table",
+    "infectious_agent_resistance_rate_ontology_table",
+    "abr_infection_rate_table", "abr_infection_rate_ontology_table",
+    "resistance_test_rate_table", "table_contributors"))
 })
 
 test_that("a class report marks what §13.11.2 withholds, and its unwithheld twin keeps every cell", {
