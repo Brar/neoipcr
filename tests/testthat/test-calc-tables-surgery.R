@@ -644,6 +644,7 @@ test_that("the surgery guard runs ahead of the cache", {
   # sits in the cache under the same key.
   ds <- make_calc_test_ds()
   expect_no_error(get_surgery_rate_table(ds, use_cache = TRUE))
+  expect_true(any(startsWith(ls(ds$.cache), "surgery_rate_table.v")))
   ds$metadata$dataset_options$include_patient <- "no"
   cnd <- expect_error(
     get_surgery_rate_table(ds, use_cache = TRUE),
@@ -659,6 +660,7 @@ test_that("the reference surgery guard runs ahead of the cache", {
   # though a full reference table sits in the cache under the same key.
   ds <- make_calc_test_ds()
   expect_no_error(get_ref_surgery_rate_table(ds, use_cache = TRUE))
+  expect_true(any(startsWith(ls(ds$.cache), "ref_surgery_rate_table.v")))
   ds$metadata$dataset_options$include_patient <- "no"
   cnd <- expect_error(
     get_ref_surgery_rate_table(ds, use_cache = TRUE),
