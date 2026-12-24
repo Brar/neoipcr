@@ -1676,23 +1676,24 @@ network of 7 departments, one that states no kangaroo-care days would so give ba
 patients, and a single blank count the length of 1 infant's stay. `calculate_reference_data()` therefore withholds the
 entry in `table_contributors` of a row whose left-out stays come from fewer than 5 departments, and the row's figure
 
-1. stands at 1 decimal where each department's stays left out have fewer than 100 patient-days and the figure, taken over
-   all of the table's patient-days, reads the same with 100 of them fewer. Its interval then rests on all of the table's
-   patient-days. So 1 stay of 46 days is hidden among 60,000 patient-days at 25 CVC-days per 100: the figure is 25.0 with
-   the stay and without it, as it would be without up to 168 patient-days. Where 2 to 4 departments left stays out, the
-   figure can lie below that over the row's own patient-days, in a table of 2,000 patient-days or more by at most 0.2
-   with 2 departments and 0.4 with 4, whose stays have 396 patient-days at most;
-2. is withheld otherwise, with its interval and flags, as beside 15,000 patient-days, where 1 decimal hides fewer than
-   100 patient-days, or where a department's stays left out have 100 or more. A row at 0 tells nothing of its
-   patient-days and stands.
+1. stands at 1 decimal where the table has 8,000 patient-days or more, each department's stays left out have fewer than
+   100, and the figure, taken over all of the table's patient-days, reads the same with 100 of them fewer. Its interval
+   then rests on all of the table's patient-days. So 1 stay of 46 days is hidden among 60,000 patient-days at 25 CVC-days
+   per 100: the figure is 25.0 with the stay and without it, as it would be without up to 168 patient-days. Where 2 to 4
+   departments left stays out, the figure can lie below that over the row's own patient-days, before rounding by the
+   share of the table's patient-days that these stays have. Those of 4 departments have at most 396, which is 5 in 100 of
+   8,000, and at 1 decimal the figure is at most 0.2 too low with 2 departments and 0.4 with 4;
+2. is withheld otherwise, with its interval and flags: in a smaller table, as a class's can be; where 1 decimal hides
+   fewer than 100 patient-days, as at 25 per 100 beside 15,000; or where a department's stays left out have 100 or more.
+   A row at 0 tells nothing of its patient-days and stands.
 
-A reader can work out for each row whether 1 decimal hides 100 patient-days, from the row's days and the table's
-patient-days. For a row where it does, a figure that stands thus says that no department left out 100 or more, and a
-withheld one that a department did, unless it is withheld beside another row or, in a class's report, for the stays
-outside it (both below). The 100 are the same for every row, every report, and every department, so that several rows,
-or the overall report and that of a class, which leave out the same stays, tell no more together than 1 of them alone.
-Two other lines would let the figures that stand and those that are withheld bracket the patient-days of a stay whose
-form states no count, as a search in invented networks of 40 departments shows:
+A reader can work out for each row whether the table is large enough and 1 decimal hides 100 patient-days, from the row's
+days and the table's patient-days. For a row where both hold, a figure that stands thus says that no department left out
+100 or more, and a withheld one that a department did, unless it is withheld beside another row or, in a class's report,
+for the stays outside it (both below). The 100 are the same for every row, every report, and every department, so that
+several rows, or the overall report and that of a class, which leave out the same stays, tell no more together than 1 of
+them alone. Two other lines would let the figures that stand and those that are withheld bracket the patient-days of a
+stay whose form states no count, as a search in invented networks of 40 departments shows:
 
 1. Were a figure to stand wherever its own decimal hides the patient-days left out, every reader would know a stay of
    100 to 160 days to within 20 days in 9% of the networks.

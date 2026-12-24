@@ -1190,6 +1190,11 @@ day_denominator_columns <- c("patient_days", "vs_days",
 # department that knows its own among them, which differ from row to row.
 .usage_row_open_days <- 100L
 
+# The fewest patient-days of a table in which such a figure stands: the stays
+# that 4 departments left out, each with fewer than `.usage_row_open_days`, are
+# then at most 5 in 100 of them, by which the figure lies below the row's own.
+.usage_row_least_table_days <- 8000L
+
 # How a reference may store the usage figure of each factor, so that nobody can
 # work out the patient-days of stays that too few departments left blank
 # (API-DESIGN.md §13.1.6). A row's days over its figure are the patient-days of
@@ -1197,14 +1202,14 @@ day_denominator_columns <- c("patient_days", "vs_days",
 # row, less these are the patient-days of the stays that only one of the two
 # counts. Where the stays that a row leaves out come from fewer than 5
 # departments, its figure stands at 1 decimal, over all of the table's
-# patient-days, if this hides `.usage_row_open_days` of them and each department
-# left out fewer, and else not at all. It then reads the same over the row's own
-# patient-days where 1 department left stays out, and at most 0.4 lower where 4
-# did in a table of 2,000 patient-days or more. The first condition rests on
-# numbers that every reader has. The second one tells whether a department's
-# patient-days left out reach that number, and no more, since every row and
-# report draws the same line for each. Stays without a department count as those
-# of 1.
+# patient-days, if these are at least `.usage_row_least_table_days`, 1 decimal
+# hides `.usage_row_open_days` of them, and each department left out fewer, and
+# else not at all. It then reads the same over the row's own patient-days where 1
+# department left stays out, and at most 0.4 lower where 4 did. The first 2
+# conditions rest on numbers that every reader has. The third one tells whether a
+# department's patient-days left out reach that number, and no more, since every
+# row and report draws the same line for each. Stays without a department count
+# as those of 1.
 #
 # The rows are taken in the order of the patient-days they leave out, each
 # compared with the table and with the rows before it whose patient-days stand
@@ -1233,7 +1238,8 @@ day_denominator_columns <- c("patient_days", "vs_days",
     fewest <- max(days[[row]], days[[row]] / (stored + 0.05) * 100)
     left_out <- tapply(stays$patient_days * out[, row], department, sum,
                        default = 0)
-    table_days - fewest >= .usage_row_open_days &&
+    table_days >= .usage_row_least_table_days &&
+      table_days - fewest >= .usage_row_open_days &&
       all(left_out < .usage_row_open_days)
   }
   figure <- rlang::rep_named(factors, "calculated")

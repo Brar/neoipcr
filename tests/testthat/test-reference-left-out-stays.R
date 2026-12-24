@@ -197,15 +197,17 @@ test_that("a figure stands at 1 decimal where this hides 100 patient-days and ea
   withr::local_seed(20261224)
   seen <- c(calculated = 0L, rounded = 0L, withheld = 0L)
   several <- 0L
-  for (network in 1:90) {
-    n <- sample(c(60L, 300L, 1500L), 1L)
+  for (network in 1:150) {
+    # The smallest networks have about 8,000 patient-days.
+    n <- sample(c(170L, 300L, 1500L), 1L)
     share <- sample(c(0.003, 0.02, 0.1, 0.5, 0.9), 1L) *
       stats::runif(1L, 0.8, 1.1)
     patient_days <- sample(5:90, n, replace = TRUE)
     days <- stats::rbinom(n, patient_days, share)
     departments <- sample.int(9L, n, replace = TRUE)
     gone <- which(departments <= sample.int(7L, 1L) &
-                    stats::runif(n) < sample(c(0.005, 0.05, 1), 1L))
+                    stats::runif(n) <
+                      sample(c(0.002, 0.01, 1), 1L, prob = c(1, 2, 1)))
     days[gone] <- NA
     of_few <- length(gone) > 0L && length(unique(departments[gone])) < 5L
     figures <- matrix(0, n, 4L,
@@ -229,14 +231,16 @@ test_that("a figure stands at 1 decimal where this hides 100 patient-days and ea
     }
     figure <- round(total / sum(patient_days) * 100, 1)
     open <- possible_left_out(total, sum(patient_days), figure)
-    # The numbers tried are whole, which misses less than 1 at the upper end.
     by_department <- tapply(patient_days[!known], departments[!known], sum)
-    hidden <- max(open) >= 99 && all(by_department < 100)
+    hidden <- max(open) >= 100 && all(by_department < 100) &&
+      sum(patient_days) >= 8000
     expect_identical(stored$figure, if (hidden) "rounded" else "withheld",
                      label = paste(network, max(open), "open"))
     # A figure that stands is also that of the row's own patient-days, or no
-    # more than 0.4 below it where several departments' stays are left out.
+    # more than 0.4 below it where several departments' stays are left out,
+    # which have no more than 5 in 100 of the table's patient-days.
     if (hidden) {
+      expect_lte(sum(by_department), 0.05 * sum(patient_days))
       own <- round(total / sum(patient_days[known]) * 100, 1)
       if (sum(by_department) < 100)
         expect_equal(own, figure)
@@ -250,6 +254,36 @@ test_that("a figure stands at 1 decimal where this hides 100 patient-days and ea
   # several departments leave out 100 patient-days together.
   expect_true(all(seen >= 5L), label = paste(names(seen), seen, collapse = ", "))
   expect_gte(several, 3L)
+})
+
+test_that("a figure stands at 1 decimal only in a table of 8,000 patient-days or more", {
+  # Of 160 stays with 1 CVC-day each, 159 state it: 2.0 per 100 patient-days,
+  # which hides 243 of the 8,000 or 7,999.
+  stored <- function(last_stay) {
+    days <- matrix(1, 160L, 4L,
+                   dimnames = list(NULL, c("cvc", "vs", "inv", "niv")))
+    days[[1L, "cvc"]] <- NA
+    neoipcr:::.usage_row_storage(list(
+      stay = 1:160, department = rep_len(1:10, 160L),
+      patient_days = c(rep(50, 159L), last_stay), days = days))$figure[[1L]]
+  }
+  expect_identical(stored(50), "rounded")
+  expect_identical(stored(49), "withheld")
+
+  # A class's report goes by its own table. Ten departments of 40 stays of 50
+  # patient-days have 1 day of probiotics each, a quarter of them at 700 g: 2.0
+  # per 100 hides 537 of the 20,000 patient-days and 171 of the class's 5,000.
+  stays <- tibble::tibble(
+    patient_key = 1:400, department_key = rep(1:10, each = 40L),
+    patient_days = 50L, probiotic_days = c(NA, rep(1L, 399L)))
+  ds <- make_clustered_calc_test_ds(stays)
+  ds$patients$birth_weight <- rep(c(700L, 1200L, 2000L, 2000L), 100L)
+  expect_identical(
+    usage_row(calculate_reference_data(ds, use_cache = FALSE), "probiotic")$pooled,
+    2)
+  expect_withheld_figure(
+    calculate_reference_data(ds, edition = "500–999 g", use_cache = FALSE),
+    "probiotic")
 })
 
 test_that("a row at 0 stands, since it tells nothing of its patient-days", {
