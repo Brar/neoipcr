@@ -138,27 +138,22 @@ test_that("a suppressed cell's row holds none of the engine's measure columns ei
 test_that("the pooled row's interval rests on the departments contributing to its counts", {
   # §13.1.4 item 2 over the pool's own grid entries: the pooled row's interval
   # rests on the departments contributing to the pooled counts — 5, 3, 3, 3,
-  # and 2 procedures, with the five pooled SSIs falling in two of the five
-  # departments, three in one and two in the next — the design effect the row
+  # and 2 procedures, with four of the pool's 12 SSIs in the first department
+  # and two in each other — the design effect the row
   # stores is the patients' estimate over the pooled stays, up to the next
   # 1 decimal, and the flag tests the effective count the interval divides by.
   tbl <- get_ref_ssi_rate_table(make_five_department_pool_ds())
   pooled <- tbl[tbl$row_kind == "pooled", ]
-  dept_effect <- neoipcr:::.design_effect(c(3, 2, 0, 0, 0), c(5, 3, 3, 3, 2),
+  dept_effect <- neoipcr:::.design_effect(c(4, 2, 2, 2, 2), c(5, 3, 3, 3, 2),
                                           family = "poisson")
   expect_identical(dept_effect$status, "ok")
-  g <- neoipcr:::.gamma_rate_ci(5 / dept_effect$effect,
+  g <- neoipcr:::.gamma_rate_ci(12 / dept_effect$effect,
                                16 / dept_effect$effect, multiplier = 100)
   expect_equal(unname(pooled$ci_lower), round(g$lower, 1))
   expect_equal(unname(pooled$ci_upper), round(g$upper, 1))
-  # The 16 pooled procedures are one per patient, five of them with one SSI
-  # each: their variance lies below Poisson's, which leaves the widening for 15
-  # degrees of freedom alone, 1.183, stored as 1.2.
-  patient_effect <- neoipcr:::.design_effect(
-    c(1, 1, 1, 1, 1, rep(0, 11)), rep(1, 16), family = "poisson")
-  expect_equal(patient_effect$effect,
-               (stats::qt(0.975, 15) / stats::qnorm(0.975))^2)
-  expect_equal(unname(pooled$design_effect), 1.2)
+  # The 16 pooled procedures are one per patient, six of them with two SSIs
+  # each, whose effect by the 7 steps of §13.1.4 is 1.577.
+  expect_equal(unname(pooled$design_effect), 1.6)
   expect_true(unname(pooled$sparse_data))
 
   # The same pool over three departments has a rate and neither an interval nor

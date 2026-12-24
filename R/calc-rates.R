@@ -2273,9 +2273,9 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
 # than 5 contributing departments, over a pooled 0, or on a degenerate estimate
 # (item 2). Beside the figure it returns `design_effect`, the
 # patient-clustering estimate as [.stored_design_effect()] stores it, `NA`
-# where there is none or fewer than 5 departments contribute: the fallback a
-# department's own figure takes (item 4), not the effect the reference's own
-# interval rests on. The flag tests the
+# where there is none or fewer than 5 departments have an SSI of the row: the
+# fallback a department's own figure takes (item 4), not the effect the
+# reference's own interval rests on. The flag tests the
 # effective count of the SSIs (the measure §13.10.3: not the procedures),
 # divided by the design effect the row's own interval rests on — so a
 # reference row §13.1.4 item 2 leaves without an interval is flagged
@@ -2312,10 +2312,10 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
       own <- patient_effect(of_key(clusters, i))
       # The stored fallback of item 4 is the patients' estimate or none: a
       # stored 1 would tell a department that the network estimated no
-      # clustering, which is not what a row without an estimate says. A row of
-      # few departments stores none either (item 2).
+      # clustering, which is not what a row without an estimate says. A row
+      # whose SSIs come from few departments stores none either.
       stored <- identical(own$status, "ok") &&
-        nrow(departments) >= reference_interval_minimum_departments
+        .effect_may_stand(departments$n_ssi)
       .wired_rate_figure(
         departments$n_ssi, departments$n_procedures,
         totals = c(rows$n_ssi[[i]], rows$n_procedures[[i]]),
@@ -2343,8 +2343,8 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
     # to estimate an effect from, and take that reference effect too. Where the
     # reference stores none for the row, the row takes 1, as any row that
     # counts no days does, except where the reference holds the effect back,
-    # by its §13.10.4 control or for the row's few departments: then it takes
-    # what `.ssi_ref_fallback()` resolved in its place, and 1 only where
+    # by its §13.10.4 control or because the row or its SSIs come from few
+    # departments: then it takes what `.ssi_ref_fallback()` resolved in its place, and 1 only where
     # nothing stands there either.
     d <- 1
     if (!is.null(ref_de)) {
@@ -2403,14 +2403,27 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
   few
 }
 
+# Whether the reference SSI rate table holds back each row's effect for the
+# row's departments (§13.1.4 item 4): because few contribute to it, or because
+# its SSIs come from few, which a row with SSIs and no effect shows. A row of 0
+# SSIs has nothing to estimate an effect from and holds none back.
+.ref_effect_held_back <- function(reference_table) {
+  held_back <- .ref_few_departments(reference_table)
+  if ("n_ssi" %in% names(reference_table))
+    held_back <- held_back |
+      (is.na(reference_table$design_effect) &
+         !is.na(reference_table$n_ssi) & reference_table$n_ssi > 0)
+  held_back
+}
+
 # The fallback effect §13.1.4 item 4 gives a department row whose effect the
-# reference holds back, by its §13.10.4 control or because fewer than 5
-# departments contribute to the row. `rows` are the department edition's
+# reference holds back, by its §13.10.4 control or for the row's departments
+# (`.ref_effect_held_back()`). `rows` are the department edition's
 # rows by their public triple, `reference_table` the reference edition's
 # published rate table and `withheld` the withheld index of the reference
 # dataset. The resolver returns, per row: `ref_effect`, the effect the reference
 # published on the row's own triple; `ref_withheld`, whether the index covers
-# that triple or fewer than 5 departments contribute to the row, none in a row
+# that triple or the row's departments hold the effect back, as in a row
 # the reference table does not hold; and, for such a row,
 # `donor_effect`: where a pooled row's
 # `pooled_groups` names the row's own level or its `parent_group` — the row's
@@ -2422,8 +2435,8 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
 # group or depth row the overall row; the overall row nothing), a blanked or
 # not-estimable ancestor being passed over. Only effects the reference actually
 # publishes stand behind a fallback: a withheld row's figures are blanked in the
-# published table, so no path here reaches a withheld count. A row of 5 or more
-# departments whose effect the reference could not estimate, as over a pooled 0,
+# published table, so no path here reaches a withheld count. A pooled 0 of 5 or
+# more departments, from which the reference could not estimate an effect,
 # is not held back: it takes no donor and keeps the ladder's 1. A row
 # held back with nothing standing resolves to no donor either, the 1 remaining
 # the ladder's last resort. The index is queried on the row's `design_effect` part: the whole-row
@@ -2435,7 +2448,7 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
     dplyr::left_join(
       reference_table[
         c("row_kind", "level", "parent_group", "design_effect")] |>
-        dplyr::mutate(few = .ref_few_departments(reference_table)),
+        dplyr::mutate(held_back = .ref_effect_held_back(reference_table)),
       by = c("row_kind", "level", "parent_group"),
       na_matches = "na")
   ref_effect <- reference_row$design_effect
@@ -2443,7 +2456,7 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
     withheld_is_withheld(withheld, "ssi_rate_table", "design_effect", keys = c(
       row_kind = rows$row_kind[[i]], level = rows$level[[i]],
       parent_group = rows$parent_group[[i]]))
-  }, logical(1)) | !reference_row$few %in% FALSE
+  }, logical(1)) | !reference_row$held_back %in% FALSE
   # The pooled rows' members by group level, on the effect the pooled row
   # publishes; `pooled_groups` names the members comma-separated (§13.10.4).
   # Coerced to character because a stored table can carry a factor column,

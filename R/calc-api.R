@@ -641,7 +641,7 @@ calculate_unwithheld_reference_data <- function(x, edition = NULL,
 #' or takes that effect outright where its own cannot be estimated; where the
 #' reference holds that effect back, by its §13.10.4 control, by a
 #' `withhold_cells()` mark on the effect, or because fewer than 5 departments
-#' contribute to the row, the effect item 4 puts in
+#' contribute to the row or have one of its infections, the effect item 4 puts in
 #' its place (that of a pooled row naming the row's own name or the group above
 #' it, else of the nearest standing ancestor); and 1 where none of these stands.
 #' Without `ref` the table keeps each row's own design effect or 1, as

@@ -231,22 +231,24 @@ test_that("a stored figure, limits, and flags single out no split of the others'
   expect_identical(told_apart(3L)[["rows"]], 1L)
   expect_identical(told_apart(4L)[["rows"]], 1L)
   # From 5 on, limits at 1 decimal leave most splits of even so small a cell
-  # among others: 110 of the 696 stand alone. At 4 decimals 509 would.
+  # among others: 110 of the 696 stand alone. At 4 decimals 492 would.
   five <- told_apart(5L)
   expect_identical(five[["splits"]], 696L)
   expect_lte(five[["singled_out"]], 110L)
 })
 
 test_that("a stored design effect singles out few patterns of the patients' procedures and SSIs, and more beside the number of patients", {
-  # Every way 16 or 24 procedures and their SSIs can fall to patients with 1 to
-  # 3 procedures and no more SSIs than these: the effect at 1 decimal, rounded
-  # up, singles out 2 patterns of 158, 6 of 411, and none of 1,119. A reference
-  # also stores the row's number of patients in `table_contributors`; the two
-  # together single out 48, 72, and 77.
+  # Every way 6 SSIs and 16 or 24 procedures can fall to patients with 1 to 3
+  # procedures and no more SSIs than these, at least 5 of whom have an SSI, as
+  # the 5 departments of a stored effect ask: at 1 decimal, rounded up, it
+  # singles out 3 patterns of 323 and 2 of 1,234. A reference also stores the
+  # row's number of patients in `table_contributors`; the two together single
+  # out 9 and 11.
   singled_out <- function(n_ssi, n_procedures) {
     kinds <- expand.grid(y = 0:n_ssi, w = 3:1)
     kinds <- kinds[kinds$y <= kinds$w, ]
     patterns <- splits_of(kinds, n_ssi, n_procedures)
+    patterns <- patterns[rowSums(patterns[, kinds$y > 0]) >= 5L, ]
     stored <- apply(patterns, 1L, \(k)
       neoipcr:::.stored_design_effect(neoipcr:::.design_effect(
         rep(kinds$y, k), rep(kinds$w, k), family = "poisson")$effect))
@@ -254,16 +256,33 @@ test_that("a stored design effect singles out few patterns of the patients' proc
     c(patterns = length(stored), effect = alone(stored),
       with_patients = alone(paste(stored, rowSums(patterns))))
   }
-  small <- singled_out(2, 16)
-  expect_identical(small[["patterns"]], 158L)
-  expect_lte(small[["effect"]], 2L)
-  expect_lte(small[["with_patients"]], 48L)
-  middle <- singled_out(4, 16)
-  expect_identical(middle[["patterns"]], 411L)
-  expect_lte(middle[["effect"]], 6L)
-  expect_lte(middle[["with_patients"]], 72L)
-  large <- singled_out(4, 24)
-  expect_identical(large[["patterns"]], 1119L)
-  expect_identical(large[["effect"]], 0L)
-  expect_lte(large[["with_patients"]], 77L)
+  small <- singled_out(6, 16)
+  expect_identical(small[["patterns"]], 323L)
+  expect_lte(small[["effect"]], 3L)
+  expect_lte(small[["with_patients"]], 9L)
+  large <- singled_out(6, 24)
+  expect_identical(large[["patterns"]], 1234L)
+  expect_lte(large[["effect"]], 2L)
+  expect_lte(large[["with_patients"]], 11L)
+})
+
+test_that("a surgical site infection row stores its design effect only where 5 departments have an SSI", {
+  # Six departments of 4 patients with 1 procedure each, 3 SSIs on the first
+  # patient of the departments given. Both rows have their interval.
+  overall <- function(departments) {
+    row <- get_ref_ssi_rate_table(make_ssi_min_ds(
+      rep("PAK.FC.AA", 24L), rep(1:6, each = 4L),
+      ssi_cases = rep(4L * departments - 3L, each = 3L)), use_cache = FALSE)
+    row[row$row_kind == "overall", ]
+  }
+  five <- overall(1:5)
+  expect_equal(five$n_ssi, 15L)
+  expect_false(is.na(five$ci_upper))
+  # Five patients of 24 with 3 SSIs each: 2.761 by the 7 steps of §13.1.4.
+  expect_equal(five$design_effect, 2.8)
+  four <- overall(1:4)
+  expect_equal(four$n_ssi, 12L)
+  expect_false(is.na(four$ci_upper))
+  expect_false(four$few_departments)
+  expect_true(is.na(four$design_effect))
 })

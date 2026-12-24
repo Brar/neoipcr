@@ -197,9 +197,9 @@ section above it for the next changes.
   patient-clustering design effect
   a department's own figure takes as its fallback added in `design_effect`
   (§13.1.4 item 4): `NA` wherever that estimate does not stand — a row
-  holds no procedures, or nothing can be estimated — or fewer than five
-  departments contribute, the estimated effect at one decimal, rounded up,
-  elsewhere. The overall row takes the quartiles of the overall rate over the
+  holds no procedures, or nothing can be estimated — or the row's infections
+  come from fewer than five departments, the estimated effect at one decimal,
+  rounded up, elsewhere. The overall row takes the quartiles of the overall rate over the
   departments (API design §13.10.3): `q1` to `q3` of the departments' own
   overall rates per 100 procedures, with their order-statistic intervals
   (§13.1.4 item 1), the departments entering at 5 procedures and §13.1.1's
@@ -220,7 +220,7 @@ section above it for the next changes.
   and, below that, widens its interval to at least the effect the reference
   stored for the row, or takes that effect outright where its own cannot be
   estimated, falling back to the effect that stands in place of one that the
-  reference's §13.10.4 control blanked or that fewer than five departments left
+  reference's §13.10.4 control blanked or that the row's few departments left
   out, or to 1 where neither stands (§13.1.4 item 4); without a `ref` it keeps each row's own effect or 1. A reference
   dataset whose import bounds birth weight or gestational age is refused, naming
   the bound, as §13.1.4 item 4 needs the design effect the reference stores for a
@@ -250,7 +250,8 @@ section above it for the next changes.
    `get_ssi_rate_table()` prints what it holds: the dataset edition is
    unaffected.
 * Where the reference's §13.10.4 control blanks a row's stored effect, or fewer
-  than five departments contribute to the row, the department rows of
+  than five departments contribute to the row or have one of its infections, the
+  department rows of
   `calculate_department_data()` no longer fall back to 1: a
   row whose own name, or the name of the group above it, a pooled row lists in
   `pooled_groups` takes that pooled row's effect — its counts went into the
@@ -259,8 +260,8 @@ section above it for the next changes.
   failing which the overall row's — and 1 stands only where none of these does
   (§13.1.4 item 4). Because that fallback changes what a build answers for a
   reference that holds a row's effect back, the department build's cache key now
-  carries the reference table's `pooled_groups`, its rows of few departments,
-  and the coordinates of its withheld rows beside its published effects. The fallback answers any coverage of the
+  carries the reference table's `pooled_groups`, the rows whose few departments
+  hold the effect back, and the coordinates of its withheld rows beside its published effects. The fallback answers any coverage of the
   row's effect in the reference's withheld index — the control's whole-row
   marks and a `withhold_cells()` mark on `design_effect` alike — and the build
   refuses a reference whose stored index is malformed

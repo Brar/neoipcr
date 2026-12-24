@@ -104,13 +104,13 @@ test_that("the reference pooled interval rests on the departments as its cluster
   # effective counts that divide both the events and the denominator by the CR2
   # design effect of their clustering in the departments, as the surgery
   # table's reference edition does. The fixture: nine patients in five
-  # departments, three procedures each, and the ten SSIs of department 1's two
-  # patients over that department's six procedures.
+  # departments, three procedures each, and 14 SSIs, 7 of them on department 1's
+  # two patients and the others on one patient of each other department.
   dept_pats <- c(2, 1, 2, 2, 2)
   departments <- rep(seq_along(dept_pats), times = dept_pats)
   pro_keys <- seq_len(sum(dept_pats) * 3L)
-  ssi_keys <- seq(max(pro_keys) + 1L, length.out = 10L)
-  ssi_patient <- rep(c(1L, 2L), each = 5L)
+  ssi_keys <- seq(max(pro_keys) + 1L, length.out = 14L)
+  ssi_patient <- rep(c(1L, 2L, 3L, 4L, 6L, 8L), times = c(4L, 3L, 1L, 2L, 2L, 2L))
   pro_patient <- rep(seq_along(departments), each = 3L)
   ds <- make_test_ds(
     patients = make_test_patients(9),
@@ -123,26 +123,25 @@ test_that("the reference pooled interval rests on the departments as its cluster
                           rep("ssi", length(ssi_keys))),
       occurredAt = as.Date("2024-01-01") +
         c(rep(0L, length(pro_keys)), rep(10L, length(ssi_keys))),
-      enrollment_department_key = c(departments[pro_patient],
-                                    rep(1L, length(ssi_keys)))),
+      enrollment_department_key = departments[c(pro_patient, ssi_patient)]),
     surgeryData = make_test_surgery_data(
       pro_keys, main_procedure_code = rep("PAK.FC.AA", length(pro_keys))),
     ssiData = make_test_ssi_data(
-      ssi_keys, infection_type = attrib_ssi_type(rep("1", 10L)),
-      infection_present = rep(FALSE, 10L)))
+      ssi_keys, infection_type = attrib_ssi_type(rep("1", 14L)),
+      infection_present = rep(FALSE, 14L)))
 
   dataset <- get_ssi_rate_table(ds, use_cache = FALSE)
   reference <- get_ref_ssi_rate_table(ds, use_cache = FALSE)
   overall <- dataset$row_kind == "overall"
-  expect_identical(unname(reference$n_ssi[overall]), 10L)
+  expect_identical(unname(reference$n_ssi[overall]), 14L)
 
-  # The department counts the interval rests on: 10 SSIs over 6 procedures in
-  # department 1, none over the 3, 6, 6, and 6 procedures of the others. The
-  # reference stores the limits at 1 decimal.
-  de <- neoipcr:::.design_effect(c(10, 0, 0, 0, 0), c(6, 3, 6, 6, 6),
+  # The department counts the interval rests on: 7 SSIs over 6 procedures in
+  # department 1, and 1, 2, 2, and 2 over the 3, 6, 6, and 6 procedures of the
+  # others. The reference stores the limits at 1 decimal.
+  de <- neoipcr:::.design_effect(c(7, 1, 2, 2, 2), c(6, 3, 6, 6, 6),
                                  family = "poisson")
   expect_identical(de$status, "ok")
-  g <- neoipcr:::.gamma_rate_ci(10 / de$effect, 27 / de$effect,
+  g <- neoipcr:::.gamma_rate_ci(14 / de$effect, 27 / de$effect,
                                multiplier = 100)
   expect_equal(unname(reference$ci_lower[overall]), round(g$lower, 1))
   expect_equal(unname(reference$ci_upper[overall]), round(g$upper, 1))
@@ -152,7 +151,7 @@ test_that("the reference pooled interval rests on the departments as its cluster
   # its fallback (§13.1.4 item 4), here the nine patients' effect over the
   # row's procedures, stored up to the next 1 decimal.
   de_patients <- neoipcr:::.design_effect(
-    c(5, 5, rep(0, 7)), rep(3, 9), family = "poisson")
+    c(4, 3, 1, 2, 0, 2, 0, 2, 0), rep(3, 9), family = "poisson")
   expect_identical(de_patients$status, "ok")
   stored <- unname(reference$design_effect[overall])
   expect_equal(stored * 10, ceiling(de_patients$effect * 10))
@@ -161,7 +160,7 @@ test_that("the reference pooled interval rests on the departments as its cluster
   # The dataset edition keeps the patient method: the same counts intervalled
   # over the patients, which is a narrower interval than the departments'.
   expect_equal(unname(dataset$ci_lower[overall]),
-               neoipcr:::.gamma_rate_ci(10 / de_patients$effect,
+               neoipcr:::.gamma_rate_ci(14 / de_patients$effect,
                                         27 / de_patients$effect,
                                         multiplier = 100)$lower)
   expect_lt(unname(reference$ci_lower[overall]),

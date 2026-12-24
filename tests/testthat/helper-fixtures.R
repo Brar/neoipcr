@@ -4132,13 +4132,13 @@ make_pool_ds <- function() {
 # The pool of make_pool_ds() over five departments, enough for the pooled row
 # to have an interval and store its design effect: the same procedures per
 # group, of which the pooled abdominal and inguinal ones fall 5, 3, 3, 3, and 2
-# to the departments, with three of the pool's five SSIs in department 1 and
-# two in department 2.
+# to the departments. Two patients of department 1 and one of each other
+# department have two SSIs, so that the pool's 12 come from all five.
 make_five_department_pool_ds <- function() {
   make_ssi_min_ds(
     code = c(rep("MAA.FA.AA", 16L), rep("PAK.FC.AA", 10L), rep("PAM.MK.AA", 6L)),
     department = c(rep(1:5, c(4L, 3L, 3L, 3L, 3L)),
                    rep(1:5, c(3L, 2L, 2L, 2L, 1L)),
                    rep(1:5, c(2L, 1L, 1L, 1L, 1L))),
-    ssi_cases = c(17L, 18L, 20L, 27L, 29L))
+    ssi_cases = rep(c(17L, 20L, 22L, 24L, 27L, 32L), each = 2L))
 }

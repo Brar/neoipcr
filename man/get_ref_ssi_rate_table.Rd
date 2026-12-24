@@ -41,10 +41,10 @@ effect of the row's SSIs clustering in the network's patients — the effect a
 department's own figure takes as its fallback, not the
 department-clustered effect the row's own pooled interval rests on
 (item 2) — at 1 decimal, rounded up, and \code{NA} where it cannot be estimated
-or fewer than 5 departments contribute to the row. Where this table's
+or fewer than 5 departments have an SSI of the row. Where this table's
 §13.10.4 blanking reaches a row, \code{design_effect} stands \code{NA} with its other
-measures; the substitute item 4 gives in its place, as in that of a row of
-few departments — the effect of a pooled row naming the row's own name or the
+measures; the substitute item 4 gives in its place, as in that of a row whose
+SSIs come from few departments — the effect of a pooled row naming the row's own name or the
 group above it, else of the nearest standing ancestor — the department
 edition resolves from the standing rows of this table. \code{pooled_groups} names
 the pooled row's member groups, comma-separated in the order of §13.9.2, and
@@ -63,9 +63,9 @@ be estimated (§13.1.4 item 2); such a row without an interval is flagged
 (§13.1.2). It adds, after the dataset edition's columns, the CR2 design
 effect of the row's SSIs clustering in the network's patients (§13.1.4
 item 4), the effect a department's own figure takes as its fallback — a row
-of fewer than five departments and one the disclosure control below blanks
-hold none, the substitute item 4 gives in its place resolving in the
-department edition — and
+whose SSIs come from fewer than five departments and one the disclosure
+control below blanks hold none, the substitute item 4 gives in its place
+resolving in the department edition — and
 after it the overall row's quartiles of the departments' own overall rates
 (§13.10.3): the departments that reach the five-procedure minimum enter,
 the overall row shows its quartiles where at least five of them enter and

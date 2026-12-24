@@ -1403,6 +1403,21 @@ reference_interval_minimum_departments <- 5L
 #' @noRd
 .stored_design_effect <- function(x) ceiling(round(x * 10, 6)) / 10
 
+#' Whether a reference may store a row's design effect, by the row's events
+#'
+#' An effect tells how the row's events split over the patients who have one,
+#' the more surely the more patients have none. So the events, and not only the
+#' denominator, have to come from enough departments that a department cannot
+#' tell from it how many of them the others' patients have (§13.1.4, item 4).
+#'
+#' @param events Numeric vector. The row's events in each department.
+#'
+#' @returns A logical scalar.
+#'
+#' @noRd
+.effect_may_stand <- function(events)
+  sum(events > 0) >= reference_interval_minimum_departments
+
 #' The zero-row shape of [.wired_rate_figure()]'s columns
 #'
 #' A table built on data holding nothing has no row to wire; this is the

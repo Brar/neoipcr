@@ -371,9 +371,9 @@ make_ssi_withheld_ref_ds <- function() {
                            at = rep(base + 5L, 3L), dept = c(1L, 2L, 3L))
   n_pro <- 8L * 3L + 3L
   pro_key <- seq_len(n_pro)
-  # SSIs on four patients, two of them twice: the clustering the stored effect
-  # rests on.
-  ssi_pat <- c(1L, 1L, 2L, 4L, 9L, 2L)
+  # Thirteen SSIs on six patients of all five departments: the clustering the
+  # stored effect rests on.
+  ssi_pat <- rep(c(1L, 3L, 5L, 7L, 8L, 9L), times = c(3L, 3L, 2L, 2L, 2L, 1L))
   ssi_key <- n_pro + seq_along(ssi_pat)
   ssi_events <- data.frame(enroll = ssi_pat, patient = ssi_pat, type = "ssi",
                            at = base + 10L, dept = pat_dept[ssi_pat])
@@ -718,21 +718,22 @@ test_that("a part-level mark on the reference row's design_effect withholds the 
 
 # A reference whose abdominal group holds two strata: 24 clean procedures of 12
 # patients in departments 1 to 3, and 16 clean-contaminated ones of 8 patients in
-# departments 4 to 7. Every patient has two procedures; the SSIs fall on three
-# patients of the clean stratum, three each. The group stands on 7 departments
-# and stores its effect, the clean stratum on 3 and stores none.
+# departments 4 to 7. Every patient has two procedures. One patient in each of
+# departments 1 to 3 has three superficial SSIs, one in each of departments 4 and
+# 5 two deep ones. The group's SSIs come from 5 of its 7 departments and store
+# their effect; the clean stratum stands on 3 departments and stores none.
 make_ssi_few_department_stratum_ds <- function() {
   dept <- c(rep(1:3, each = 4L), rep(4:7, each = 2L))
-  ssi_pat <- rep(c(1L, 5L, 9L), each = 3L)
+  ssi_pat <- rep(c(1L, 5L, 9L, 13L, 15L), times = c(3L, 3L, 3L, 2L, 2L))
   make_test_ds(
     patients = make_test_patients(20, department_key = dept),
     enrollments = make_test_enrollments(20, department_key = dept),
     events = make_test_events(
-      n = 49, enrollment_keys = c(rep(1:20, times = 2L), ssi_pat),
+      n = 53, enrollment_keys = c(rep(1:20, times = 2L), ssi_pat),
       patient_keys = c(rep(1:20, times = 2L), ssi_pat),
-      event_type_keys = c(rep("pro", 40), rep("ssi", 9)),
+      event_type_keys = c(rep("pro", 40), rep("ssi", 13)),
       occurredAt = as.Date("2024-01-01") +
-        c(rep(0L, 20), rep(1L, 20), rep(5L, 9)),
+        c(rep(0L, 20), rep(1L, 20), rep(5L, 13)),
       enrollment_department_key = dept[c(rep(1:20, times = 2L), ssi_pat)]),
     surgeryData = make_test_surgery_data(
       1:40, main_procedure_code = rep("PAK.FC.AA", 40L),
@@ -740,8 +741,8 @@ make_ssi_few_department_stratum_ds <- function() {
                            levels = c("1", "2", "3", "4")),
       primary_closure = rep(TRUE, 40L), implant = rep(FALSE, 40L)),
     ssiData = make_test_ssi_data(
-      41:49, infection_type = attrib_ssi_type(rep("1", 9L)),
-      infection_present = rep(FALSE, 9L)))
+      41:53, infection_type = attrib_ssi_type(rep(c("1", "2"), c(9L, 4L))),
+      infection_present = rep(FALSE, 13L)))
 }
 
 test_that("a department row whose reference row few departments carry takes the effect above it, never 1", {
@@ -764,8 +765,9 @@ test_that("a department row whose reference row few departments carry takes the 
   expect_true(is.na(stratum_ref$design_effect))
   expect_false(any(ref$withheld$table == "ssi_rate_table" &
                      ref$withheld$key_value %in% "clean"))
-  # The group's 20 patients of 2 procedures, three of them with 3 SSIs.
-  de <- neoipcr:::.design_effect(c(3, 3, 3, rep(0, 17)), rep(2, 20), "poisson")
+  # The group's 20 patients of 2 procedures, five of them with SSIs.
+  de <- neoipcr:::.design_effect(c(3, 3, 3, 2, 2, rep(0, 15)), rep(2, 20),
+                                 "poisson")
   expect_false(group_ref$few_departments)
   expect_equal(group_ref$design_effect, ceiling(de$effect * 10) / 10)
   expect_gt(group_ref$design_effect, 2)
@@ -784,11 +786,42 @@ test_that("a department row whose reference row few departments carry takes the 
   expect_gt(unname(row$ci_upper), limit(1))
 })
 
+test_that("a department row whose reference row has its SSIs from few departments takes the effect above it", {
+  # Seven departments operate, so that the depths have their intervals. The 9
+  # superficial SSIs come from 3 of them and the 4 deep ones from 2, too few to
+  # store how these cluster within patients. Of the organ/space SSIs there is
+  # none, which leaves nothing to estimate and nothing to hold back.
+  ref <- calculate_reference_data(make_ssi_few_department_stratum_ds(),
+                                  use_cache = FALSE)
+  depths <- c("superficial_incisional", "deep_incisional", "organ_space")
+  depth_of <- function(tbl) {
+    tbl <- tbl[tbl$row_kind == "depth", ]
+    tbl[match(depths, as.character(tbl$level)), ]
+  }
+  depth_ref <- depth_of(ref$ssi_rate_table)
+  expect_equal(depth_ref$n_ssi, c(9L, 4L, 0L))
+  expect_false(any(depth_ref$few_departments))
+  expect_identical(is.na(depth_ref$ci_upper), c(FALSE, FALSE, TRUE))
+  expect_true(all(is.na(depth_ref$design_effect)))
+
+  # One patient with three procedures and one superficial SSI.
+  own <- depth_of(calculate_department_data(
+    make_ssi_department_ds(), use_cache = FALSE, ref = ref)$ssi_rate_table)
+  expect_equal(own$n_ssi, c(1L, 0L, 0L))
+  overall <- ref$ssi_rate_table$design_effect[
+    ref$ssi_rate_table$row_kind == "overall"]
+  expect_gt(overall, 2)
+  limit <- function(n_ssi, d)
+    stats::qgamma(0.975, n_ssi / d + 1) / (3 / d) * 100
+  expect_equal(own$ci_upper, c(limit(1, overall), limit(0, overall),
+                               limit(0, 1)))
+})
+
 test_that("the department cache key does not answer for a reference whose row lacks its effect for another reason", {
   # The clean stratum of the reference has no effect because 3 departments
   # carry it, so the department's row takes the group's. In the second
-  # reference it has none because it could not be estimated, and the row stays
-  # at 1.
+  # reference it has none because none of its 5 or more departments had an SSI,
+  # and the row stays at 1.
   ref <- calculate_reference_data(make_ssi_few_department_stratum_ds(),
                                   use_cache = FALSE)
   not_estimated <- ref
@@ -796,6 +829,7 @@ test_that("the department cache key does not answer for a reference whose row la
                    ref$ssi_rate_table$level %in% "clean")
   expect_true(ref$ssi_rate_table$few_departments[[clean]])
   not_estimated$ssi_rate_table$few_departments[[clean]] <- FALSE
+  not_estimated$ssi_rate_table$n_ssi[[clean]] <- 0L
 
   ds <- make_ssi_department_ds()
   ds$surgeryData$primary_closure <- TRUE
@@ -851,10 +885,10 @@ test_that("a stored reference without the flag gives no effect of a row that few
   # stored without the flag holds effects of fewer than 5 departments, in full.
   # Its contributors say how many there were, and what the department takes is
   # what a reference that has the flag gives it. The effect of the 3
-  # departments' stratum is set to 5, unlike the group's 3.1.
+  # departments' stratum is set to 5, unlike the group's 2.5.
   ref <- calculate_reference_data(make_ssi_few_department_stratum_ds(),
                                   use_cache = FALSE)
-  full <- neoipcr:::.design_effect(c(3, 3, 3, rep(0, 17)), rep(2, 20),
+  full <- neoipcr:::.design_effect(c(3, 3, 3, 2, 2, rep(0, 15)), rep(2, 20),
                                    "poisson")$effect
   old <- ref
   tbl <- old$ssi_rate_table

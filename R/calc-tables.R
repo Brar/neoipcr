@@ -2066,8 +2066,8 @@ get_ssi_rate_table <- function(x, use_cache = TRUE) {
 # effect the reference stored below that, and the reference's effect outright
 # where its own is not estimable, falling back to 1 where the reference stores
 # none — except where the reference holds the row's effect back, by its
-# §13.10.4 control or because fewer than 5 departments contribute to the row:
-# that row takes the effect of the pooled row its group went into or,
+# §13.10.4 control or because fewer than 5 departments contribute to the row or
+# have one of its SSIs: that row takes the effect of the pooled row its group went into or,
 # outside any pool, of its nearest standing ancestor, and 1 only where none of
 # these stands. `.ssi_ref_fallback()` resolves that per row against the
 # reference's published table and its dataset's withheld index, on the public
@@ -2100,7 +2100,7 @@ get_ssi_rate_table <- function(x, use_cache = TRUE) {
   key_table <- reference_de[
     c("row_kind", "level", "parent_group", "design_effect")]
   key_table$pooled_groups <- .ref_pooled_groups(reference_de)
-  key_table$few_departments <- reference_de$few_departments
+  key_table$held_back <- .ref_effect_held_back(reference_de)
   cache_key <- paste0("ssi_rate_table.dept.v", .surgical_definitions_version(),
                       ".", rate_definition_versions[["ssi_rate_table"]],
                       ".", rlang::hash(key_table),
@@ -2126,9 +2126,9 @@ get_ssi_rate_table <- function(x, use_cache = TRUE) {
 #' (§13.1.2). It adds, after the dataset edition's columns, the CR2 design
 #' effect of the row's SSIs clustering in the network's patients (§13.1.4
 #' item 4), the effect a department's own figure takes as its fallback — a row
-#' of fewer than five departments and one the disclosure control below blanks
-#' hold none, the substitute item 4 gives in its place resolving in the
-#' department edition — and
+#' whose SSIs come from fewer than five departments and one the disclosure
+#' control below blanks hold none, the substitute item 4 gives in its place
+#' resolving in the department edition — and
 #' after it the overall row's quartiles of the departments' own overall rates
 #' (§13.10.3): the departments that reach the five-procedure minimum enter,
 #' the overall row shows its quartiles where at least five of them enter and
@@ -2180,10 +2180,10 @@ get_ssi_rate_table <- function(x, use_cache = TRUE) {
 #'  department's own figure takes as its fallback, not the
 #'  department-clustered effect the row's own pooled interval rests on
 #'  (item 2) — at 1 decimal, rounded up, and `NA` where it cannot be estimated
-#'  or fewer than 5 departments contribute to the row. Where this table's
+#'  or fewer than 5 departments have an SSI of the row. Where this table's
 #'  §13.10.4 blanking reaches a row, `design_effect` stands `NA` with its other
-#'  measures; the substitute item 4 gives in its place, as in that of a row of
-#'  few departments — the effect of a pooled row naming the row's own name or the
+#'  measures; the substitute item 4 gives in its place, as in that of a row whose
+#'  SSIs come from few departments — the effect of a pooled row naming the row's own name or the
 #'  group above it, else of the nearest standing ancestor — the department
 #'  edition resolves from the standing rows of this table. `pooled_groups` names
 #'  the pooled row's member groups, comma-separated in the order of §13.9.2, and
