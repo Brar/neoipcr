@@ -185,11 +185,10 @@ filter_for_calculation <- function(x) {
 # the validation pass reports it under rule 1 and the post-filter prunes it,
 # as without a period — so the patients narrowed are the ones that had an
 # enrolment and keep none. Which patients are enrolled is read off the
-# enrolments where they link to patients, else off the events (the pseudo
-# enrolment tier carries no patient link, the full event tier does). No
-# bound, or a tier without the enrolment link on the events, leaves all three
-# as they are: there is then nothing the period can select by. The form data
-# of the events left out is the caller's to prune.
+# enrolments where they link to patients, else off the events. No bound, or a
+# tier without the enrolment link on the events, leaves all three as they are:
+# there is then nothing the period can select by. The form data of the events
+# left out is the caller's to prune.
 narrow_to_surveillance_period <- function(
     patients,
     enrollments,

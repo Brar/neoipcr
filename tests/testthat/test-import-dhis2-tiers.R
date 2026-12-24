@@ -1,0 +1,535 @@
+# Tests for the protection tiers of import_dhis2(): what a validated import at
+# the pseudonymized tiers has in common with one at the full tiers, and what it
+# must not hold. Every dataset here comes out of import_dhis2() on the mocked
+# replies of helper-import-tiers.R, whose surrogate keys are the same for the
+# same record in every import, so that datasets compare row by row.
+
+# The imports several tests read, each made once.
+.tier_imports <- new.env(parent = emptyenv())
+network_import <- function(tier) {
+  if (is.null(.tier_imports[[tier]]))
+    .tier_imports[[tier]] <- import_tier(tier_opts(tier))
+  .tier_imports[[tier]]
+}
+
+# Whether the rows of a table `x` are all rows of the table `y`, column by
+# column and value by value.
+expect_rows_among <- function(x, y, label) {
+  expect_identical(lapply(x, class), lapply(y, class), label = label)
+  rows <- function(table) do.call(paste, c(
+    lapply(table, \(column) if (is.list(column)) vapply(
+      column, \(value) paste(deparse(value), collapse = ""), character(1))
+      else as.character(column)), sep = "\r"))
+  if (nrow(x) > 0L)
+    expect_identical(setdiff(rows(x), rows(y)), character(), label = label)
+}
+
+# Every value `x` holds at any depth, as text: the elements of lists and data
+# frames, their attributes, and the contents of environments.
+held_values <- function(x) {
+  if (is.environment(x))
+    return(unlist(lapply(as.list(x, all.names = TRUE), held_values)))
+  within <- attributes(x)
+  own <- if (is.list(x)) unlist(lapply(unclass(x), held_values))
+    else if (inherits(x, "POSIXct")) format(x, "%Y-%m-%dT%H:%M:%S", tz = "UTC")
+    else if (is.atomic(x)) as.character(unclass(x))
+    else if (is.function(x) || is.language(x)) deparse(x)
+  unique(c(unname(own), unlist(lapply(unname(within), held_values))))
+}
+
+test_that("a validated pseudonymized import gives every figure of the validated full one", {
+  # A protection tier withholds who, never a computed figure. The network holds
+  # patients that errors only the full event tier shows remove, an infection
+  # carried in from a readmission after the period, and one attributed to a
+  # procedure before it, so a pass that read less would keep other records.
+  full <- network_import("full")
+  pseudo <- network_import("pseudo")
+
+  # The pass found the defects placed for it at both tiers, those included that
+  # need the slot of an infectious agent or a substance or the free-text name.
+  placed <- c(20L, 49L, 52L, 53L, 54L, 59L, 62L, 63L, 71L)
+  expect_setequal(full$validationResults$rule_id, placed)
+  expect_identical(pseudo$validationSummary, full$validationSummary)
+  # The import repairs stored values before the pass judges them, those of the
+  # enrolments and events included.
+  repaired <- full$reconciliationSummary$n_repaired > 0L
+  expect_identical(full$reconciliationSummary$reconciliation_id[repaired],
+                   c(1L, 2L, 5L, 6L))
+  expect_identical(pseudo$reconciliationSummary, full$reconciliationSummary)
+  expect_identical(pseudo$patients$patient_key, full$patients$patient_key)
+  expect_true(any(full$ssiAttribution$from_other_period))
+  expect_true(any(full$ssiAttribution$attributed_outside_period))
+  expect_identical(pseudo$ssiAttribution, full$ssiAttribution)
+
+  # Two metadata slots differ by construction: the moment each calculation ran,
+  # and the options, which name the tiers.
+  slots <- function(calculated) {
+    expect_identical(calculated$metadata$dataset_options$include_event,
+                     calculated$metadata$dataset_options$include_patient)
+    calculated$metadata[c("calculated", "dataset_options")] <- NULL
+    calculated
+  }
+  for (calculate in list(calculate_reference_data, calculate_department_data)) {
+    of_full <- slots(calculate(full, use_cache = FALSE))
+    of_pseudo <- slots(calculate(pseudo, use_cache = FALSE))
+    expect_named(of_pseudo, names(of_full))
+    for (slot in names(of_full))
+      expect_identical(of_pseudo[[slot]], of_full[[slot]], label = slot)
+    # Every table holds a figure above 0, so that no comparison rests on an
+    # empty one.
+    for (table in grep("_table$", names(of_full), value = TRUE))
+      expect_true(
+        any(vapply(Filter(is.numeric, of_full[[table]]),
+                   \(column) any(column > 0, na.rm = TRUE), logical(1))),
+        label = table)
+  }
+})
+
+test_that("a validated pseudonymized import is the full one less the columns its tiers leave out", {
+  # Every table of records holds the rows of the full import's, in its order
+  # and with its values, whatever the caller asks for beside the tiers. An open
+  # stay, a cancelled one, and an open form stand among the records, since the
+  # pass treats them apart from the completed ones.
+  sepsis <- function(day, ...)
+    tier_form("bsi", day, los = day - 1L, dol = day, dev_ass = "0",
+              agents = list(list(1L, 9L), list(97L, 0L, name = "CANARY_NAME")), ...)
+  fixtures <- tier_fixtures(c(.tier_defective_stays(), list(
+    tier_stay("OPEN", 3L, "2024-01-02", 20L, sepsis(6L), status = "ACTIVE"),
+    tier_stay("CANCELLED", 4L, "2024-01-02", 20L, sepsis(6L), status = "CANCELLED"),
+    tier_stay("DRAFT", 5L, "2024-01-02", 20L, sepsis(6L, .status = "ACTIVE")))))
+  asked <- list(
+    `the period and an exception list` = list(),
+    `every status` = list(
+      include_incomplete = c("enrollments", "events"),
+      include_cancelled_enrollments = TRUE),
+    `every stay, no exception` = list(
+      surveillance_end_from = NULL, surveillance_end_to = NULL,
+      include_invalid_patients = FALSE, include_ineligible_patients = TRUE,
+      include_unenrolled_patients = TRUE, reconcile = FALSE))
+  for (what in names(asked)) {
+    imports <- lapply(c(full = "full", pseudo = "pseudo"), \(tier)
+      import_tier(rlang::exec(tier_opts, tier, !!!asked[[what]]), fixtures))
+    slots <- setdiff(names(imports$full), c("metadata", ".cache", "validationResults"))
+    expect_setequal(names(imports$pseudo), names(imports$full))
+    for (slot in slots) {
+      pseudo <- imports$pseudo[[slot]]
+      expect_true(all(names(pseudo) %in% names(imports$full[[slot]])),
+                  label = paste(what, slot))
+      expect_identical(pseudo, imports$full[[slot]][names(pseudo)],
+                       label = paste(what, slot))
+    }
+    expect_gt(nrow(imports$pseudo$infectiousAgentFindings), 0L)
+  }
+  # Without an exception list the reviewed finding removes its patient too.
+  expect_identical(
+    imports$pseudo$validationSummary$n_exempted,
+    rep(0L, nrow(imports$pseudo$validationSummary)))
+})
+
+test_that("a class or range edition computes the same report on a pseudonymized import", {
+  # Both kinds of edition run on a patient table that is narrower yet still
+  # holds the two columns the calculation reads, brought by `patient_columns`.
+  # The organisation-unit tiers stand at "pseudo" beside the others here. That
+  # takes one readable slot out of the report: the countries and their World
+  # Bank classes, which the full report names and the pseudonymized one leaves
+  # `NULL`, since that tier withholds both labels. The figures rest on the
+  # keys, which it keeps.
+  full <- network_import("full")
+  pseudo <- import_tier(tier_opts(
+    "pseudo", include_world_bank_class = "pseudo", include_country = "pseudo",
+    include_hospital = "pseudo", include_department = "pseudo"))
+  expect_false("patient_id" %in% names(pseudo$patients))
+
+  # The published route blanks the figures an edition withholds, so the
+  # unwithheld one beside it is what compares them.
+  editions <- list(
+    class = list(birth_weight_from = 500L, birth_weight_to = 999L),
+    range = list(gestational_age_from = 28L, gestational_age_to = 31L))
+  runs <- expand.grid(edition = editions, calculate = list(
+    calculate_reference_data, calculate_unwithheld_reference_data))
+  for (i in seq_len(nrow(runs))) {
+    edition <- runs$edition[[i]]
+    calculate <- runs$calculate[[i]]
+    of_full <- calculate(full, edition = edition, use_cache = FALSE)
+    of_pseudo <- calculate(pseudo, edition = edition, use_cache = FALSE)
+    if (identical(calculate, calculate_unwithheld_reference_data)) {
+      expect_gt(of_full$n_patients$total, 0L)
+      expect_lt(of_full$n_patients$total, nrow(full$patients))
+    }
+    expect_identical(as.character(of_full$metadata$countries$name),
+                     c("Germany", "Switzerland"))
+    expect_identical(as.character(of_full$metadata$countries$wb_class),
+                     c("UM", "H"))
+    expect_null(of_pseudo$metadata$countries)
+    for (slot in c("calculated", "dataset_options", "countries")) {
+      of_full$metadata[[slot]] <- NULL
+      of_pseudo$metadata[[slot]] <- NULL
+    }
+    for (slot in names(of_full))
+      expect_identical(of_pseudo[[slot]], of_full[[slot]], label = slot)
+  }
+})
+
+test_that("a validated pseudonymized import holds nothing its unvalidated twin lacks but the pass's findings", {
+  # Everything a caller can ask for beside the tiers is asked for, on stays the
+  # period does not narrow, so that both imports read the same records.
+  opts <- function(...) tier_opts(
+    "pseudo", surveillance_end_from = NULL, surveillance_end_to = NULL,
+    include_user = "full", include_timestamps = TRUE, include_test_data = TRUE,
+    include_notes = c("enrollments", "events"),
+    include_dhis2_ids = c("countries", "hospitals", "departments", "patients",
+                          "enrollments", "events", "notes", "event_types",
+                          "users"),
+    ...)
+  fixtures <- tier_fixtures(.tier_defective_stays())
+  validated <- import_tier(opts(), fixtures)
+  unvalidated <- import_tier(opts(include_invalid_patients = TRUE), fixtures)
+
+  # The slots the pass fills. Beside keys, rule ids, and counts, they hold the
+  # findings' context and the attribution's dates and form answers, which the
+  # pseudonymized tier returns on the events and the forms.
+  filled <- c("validationResults", "validationSummary", "validationExempted",
+              "editionClassValues", "ssiAttribution")
+  expect_setequal(setdiff(names(validated), filled), setdiff(names(unvalidated), filled))
+  for (slot in setdiff(names(validated), c(filled, "metadata", ".cache"))) {
+    # The summary counts the records each dataset holds.
+    if (slot == "reconciliationSummary") next
+    expect_rows_among(validated[[slot]], unvalidated[[slot]], slot)
+    expect_identical(names(attributes(validated[[slot]])),
+                     names(attributes(unvalidated[[slot]])), label = slot)
+  }
+  expect_gt(nrow(validated$infectiousAgentFindings), 0L)
+  expect_gt(nrow(validated$substanceDays), 0L)
+  expect_named(validated$metadata, names(unvalidated$metadata))
+  expect_length(ls(validated$.cache, all.names = TRUE), 0L)
+
+  # What the tier leaves out stands nowhere in the dataset, at whatever depth:
+  # the ids of the records, the instants of the enrolments and events and of
+  # the substance slots, the infectious agents' names, the notes' texts, and
+  # the number of a slot. The free texts and instants of the forms' own values
+  # are not among them, since the forms keep both at every tier. The full
+  # import of the same replies holds each, so the search finds what is there.
+  # The metadata number rows of their own, so a slot is looked for beside them.
+  second <- \(kind) sub("[.]000$", "", tier_instants[[kind]])
+  withheld <- c("^TE_", "^ENR_", "^EVT_", "^PAT_", "^CANARY_NAME",
+                "^CANARY_NOTE", second("record"), second("slot"), "^97$")
+  found <- function(ds) {
+    values <- held_values(ds)
+    beside <- held_values(ds[setdiff(names(ds), "metadata")])
+    vapply(withheld, \(pattern) any(grepl(
+      pattern, if (pattern == "^97$") beside else values)), logical(1))
+  }
+  expect_identical(names(which(found(validated))), character())
+  full <- import_tier(utils::modifyList(opts(), list(
+    include_patient = "full", include_enrollment = "full",
+    include_event = "full", patient_columns = character())), fixtures)
+  expect_identical(names(which(found(full))), withheld)
+})
+
+test_that("the reconciliation log names only records the returned dataset holds", {
+  # The import repairs whatever it reads: here the forms and the gestational age
+  # of a stay the dataset keeps, of one after the period, of one still open, and
+  # of a patient the pass removes. The log is returned beside the tables, so it
+  # must not name a record that they leave out.
+  repaired <- function(patient, from = "2024-01-02", ...)
+    tier_stay(patient, 2L, from, 20L,
+              tier_form("bsi", 6L, los = 5L, dol = 10L, dev_ass = "0",
+                        no_pos_culture = TRUE, ab_treatment = TRUE,
+                        temperature = TRUE, wbc = TRUE, agents = list(list(1L, 9L))),
+              stored_dol = 5L, ...)
+  fixtures <- tier_fixtures(list(
+    repaired("KEPT"), repaired("LATER", "2024-06-02"),
+    repaired("OPEN", status = "ACTIVE"),
+    repaired("REMOVED", substances = list(list(1L, "J01CA04", 9L)))))
+  patients <- jsonlite::fromJSON(fixtures$trackedEntities, simplifyVector = FALSE)
+  patients$trackedEntities <- lapply(patients$trackedEntities, \(patient) {
+    total <- vapply(patient$attributes, \(a) a$attribute == "Qyu9KOWyazL", logical(1))
+    patient$attributes[[which(total)]]$value <- "300"
+    patient
+  })
+  fixtures$trackedEntities <- as.character(jsonlite::toJSON(
+    patients, auto_unbox = TRUE, null = "null"))
+
+  for (tier in c("full", "pseudo"))
+    for (unvalidated in c(FALSE, TRUE)) {
+      ds <- import_tier(tier_opts(tier, include_invalid_patients = unvalidated), fixtures)
+      label <- paste(tier, if (unvalidated) "unvalidated" else "validated")
+      # Without the pass the patient it removes stays, and so does the open
+      # stay, which a server would have left out of the reply.
+      expect_identical(nrow(ds$patients), if (unvalidated) 3L else 1L, label = label)
+      log <- ds$reconciliationLog
+      # Two reconciliations of forms act on each stay's sepsis, one on its
+      # admission, and one on its patient.
+      expect_setequal(log$reconciliation_id, c(1L, 2L, 3L, 6L))
+      expect_identical(nrow(log), 4L * nrow(ds$patients), label = label)
+      for (table in c("patients", "enrollments", "events")) {
+        key <- c(patients = "patient_key", enrollments = "enrollment_key",
+                 events = "event_key")[[table]]
+        expect_true(all(is.na(log[[key]]) | log[[key]] %in% ds[[table]][[key]]),
+                    label = paste(label, table))
+      }
+    }
+})
+
+test_that("a validated pseudonymized import marks the records of a test unit as the full one does", {
+  # Below the full tier the enrolments and events carry no `isTest`, so the
+  # tables beneath them do. The pass reads two of these at the full tier, where
+  # they carry none, and the import has to give them theirs back. One of the
+  # five departments is a test unit here.
+  fixtures <- tier_fixtures(.tier_defective_stays())
+  metadata <- jsonlite::fromJSON(fixtures$metadata, simplifyVector = FALSE)
+  metadata$organisationUnitGroups <- c(metadata$organisationUnitGroups, list(list(
+    code = "TEST_UNITS", organisationUnits = list(list(id = "OU_D2")))))
+  fixtures$metadata <- as.character(jsonlite::toJSON(
+    metadata, auto_unbox = TRUE, null = "null"))
+  opts <- lapply(c(full = "full", pseudo = "pseudo"), \(tier) tier_opts(
+    tier, include_test_data = TRUE, include_notes = c("enrollments", "events")))
+  full <- import_tier(opts$full, fixtures)
+  pseudo <- import_tier(opts$pseudo, fixtures)
+
+  of_events <- c("sepsisData", "surveillanceEndData", "infectiousAgentFindings",
+                 "substanceDays", "eventNotes")
+  for (slot in c(of_events, "enrollment_notes")) {
+    parent <- if (slot %in% of_events) "events" else "enrollments"
+    key <- if (slot %in% of_events) "event_key" else "enrollment_key"
+    expect_false("isTest" %in% names(full[[slot]]), label = slot)
+    expect_false("isTest" %in% names(pseudo[[parent]]), label = parent)
+    expected <- full[[parent]]$isTest[match(pseudo[[slot]][[key]], full[[parent]][[key]])]
+    expect_setequal(expected, c(TRUE, FALSE))
+    expect_identical(pseudo[[slot]]$isTest, expected, label = slot)
+  }
+})
+
+test_that("a finding's context holds no value of a column the returned tier leaves out", {
+  # The rules judged on the slot and the free-text name, and their findings
+  # stand in the pseudonymized dataset as in the full one, with the same
+  # fields, but for the values of those columns. The second pair asks for the
+  # audit columns too, of which the enrolments' `occurredAt` bears the name of
+  # the date that rule 49 records.
+  asked <- list(include_user = "full", include_timestamps = TRUE)
+  fixtures <- tier_fixtures(.tier_defective_stays())
+  audited <- lapply(c(full = "full", pseudo = "pseudo"), \(tier)
+    import_tier(rlang::exec(tier_opts, tier, !!!asked), fixtures)$validationResults)
+  bare <- lapply(c(full = "full", pseudo = "pseudo"), \(tier)
+    network_import(tier)$validationResults)
+
+  withheld <- list(`20` = c("index", "name"), `52` = "index", `53` = "index",
+                   `54` = c("index", "index_other"))
+  for (results in list(bare, audited)) {
+    full <- results$full
+    pseudo <- results$pseudo
+    keys <- c("rule_id", "patient_key", "enrollment_key", "event_key")
+    expect_identical(pseudo[keys], full[keys])
+    for (i in seq_len(nrow(full))) {
+      rule <- as.character(full$rule_id[[i]])
+      of_full <- full$context[[i]]
+      of_pseudo <- pseudo$context[[i]]
+      expect_identical(lapply(of_pseudo, class), lapply(of_full, class), label = rule)
+      kept <- setdiff(names(of_full), withheld[[rule]])
+      expect_identical(of_pseudo[kept], of_full[kept], label = rule)
+      for (field in withheld[[rule]]) {
+        expect_false(anyNA(of_full[[field]]), label = paste(rule, field))
+        expect_true(all(is.na(of_pseudo[[field]])), label = paste(rule, field))
+      }
+    }
+    expect_true(all(c(names(withheld), "49") %in% full$rule_id))
+  }
+  pseudo <- bare$pseudo
+  # The procedure description stays readable, so that a finding says which
+  # procedure it means. These two stand in the period, on `surgeryData` too.
+  named <- pseudo$context[pseudo$rule_id == 71L][[1L]]$procedure_description
+  expect_setequal(named, c("First of two", "Second of two"))
+  expect_true(all(named %in% network_import("pseudo")$surgeryData$procedure_description))
+})
+
+# The options of a pseudonymized import that asks for everything else, the
+# columns of the enrolments' and events' audit trail and of the test units
+# included, with the enrolments and the events at the tiers named.
+everything_opts <- function(enrollment = "pseudo", event = "pseudo") {
+  dhis2_dataset_options(
+    include_patient = "pseudo", include_enrollment = enrollment,
+    include_event = event, include_department = "pseudo",
+    patient_columns = setdiff(neoipcr:::.patient_column_choices, "id"),
+    include_incomplete = c("enrollments", "events"),
+    include_user = "full", include_timestamps = TRUE, include_test_data = TRUE,
+    include_dhis2_ids = c("enrollments", "events", "event_types", "users"))
+}
+
+test_that("every context field of a rule is returned, withheld, or derived from what is returned", {
+  forms <- lapply(c("adm", "end", "bsi", "nec", "hap", "pro", "ssi"),
+                  neoipcr:::event_data_cols_for)
+  returned_under <- function(opts) unique(unlist(lapply(
+    c(list(neoipcr:::patients_cols), unname(neoipcr:::.pass_wide_tables()), forms),
+    neoipcr:::schema_codes, opts)))
+
+  # A field that holds no column under the column's own name is harmless where
+  # it holds, counts, or computes from returned columns alone. Each names them;
+  # a new field that fits nowhere fails here until someone has said where its
+  # value comes from.
+  derived <- list(
+    # Dates and statuses under a name that says whose they are.
+    admOccurredAt = "occurredAt", endOccurredAt = "occurredAt",
+    bsiOccurredAt = "occurredAt", necOccurredAt = "occurredAt",
+    hapOccurredAt = "occurredAt", proOccurredAt = "occurredAt",
+    enrolledAt_this = "enrolledAt", enrolledAt_other = "enrolledAt",
+    enrolledAt_previous = "enrolledAt", endOccurredAt_this = "occurredAt",
+    endOccurredAt_other = "occurredAt", occurredAt_previous = "occurredAt",
+    death_date = c("occurredAt", "reason"),
+    enrollment_status = "status", end_status = "status", bsi_status = "status",
+    nec_status = "status", hap_status = "status", pro_status = "status",
+    ssi_status = "status",
+    # Days computed from dates.
+    patient_days_calculated = c("enrolledAt", "occurredAt"),
+    dol_calc = c("dol", "enrolledAt", "occurredAt"),
+    los_calc = c("enrolledAt", "occurredAt"),
+    dos = c("enrolledAt", "occurredAt"), days_between = "occurredAt",
+    days_open = "enrolledAt",
+    # Items and counts of the forms.
+    ab_substance_days = "days", substance_days = "days", days_other = "days",
+    device = "dev_ass",
+    device_days = c("cvc_days", "pvc_days", "niv_days", "inv_days"),
+    count = "patient_days", organisms = c("pathogen_key", "secondary_bsi"),
+    findings = c("temperature", "wbc"),
+    imaging_count = "pneumatosis_intestinalis_img",
+    clinical_count = "abdominal_distension",
+    surgical_count = "bowel_necrosis",
+    procedure_code = c("main_procedure_code", "side_procedure_code_1",
+                       "side_procedure_code_2"),
+    # The name the option set gives the substance's code.
+    substance = "substance_code")
+
+  fields <- neoipcr::validation_rule_context_fields()
+  # The list names no field that no rule records.
+  expect_identical(setdiff(names(derived), unlist(fields)), character())
+
+  # A declaration names a field its rule records and a column of a table the
+  # pass reads, so that a misspelt one cannot stand for a returned column.
+  readable <- unlist(purrr::imap(neoipcr:::.pass_wide_tables(), \(cols, table)
+    paste0(table, "$", neoipcr:::schema_codes(cols, everything_opts("full", "full")))))
+  declared <- purrr::compact(rlang::set_names(
+    lapply(neoipcr:::validation_rules, \(rule) rule$columns), names(fields)))
+  expect_named(declared, c("3", "49", "54"))
+  for (rule in names(declared)) {
+    expect_true(all(names(declared[[rule]]) %in% fields[[rule]]))
+    expect_true(all(declared[[rule]] %in% readable))
+  }
+
+  slots <- list(`20` = c("index", "name"), `52` = "index", `53` = "index",
+                `54` = c("index", "index_other"))
+  for (tiers in list(c("pseudo", "pseudo"), c("full", "pseudo"), c("pseudo", "full"))) {
+    opts <- everything_opts(tiers[[1L]], tiers[[2L]])
+    returned <- returned_under(opts)
+    expect_true(all(unlist(derived) %in% returned))
+    # A declared column is returned or withheld as its own table has it. So an
+    # event's date stays, though the enrolments withhold a column of that name.
+    withheld <- neoipcr:::.withheld_context_fields(opts)
+    if (tiers[[2L]] == "pseudo") expect_mapequal(withheld, slots)
+    else expect_length(withheld, 0L)
+    for (rule in names(fields))
+      expect_identical(
+        setdiff(fields[[rule]],
+                c(returned, withheld[[rule]], names(derived), names(declared[[rule]]))),
+        character(), label = paste("rule", rule))
+  }
+})
+
+test_that("a context field is withheld wherever one table withholds a column of its name", {
+  # Several tables carry columns of one name, the audit columns above all, so a
+  # name that one table returns says nothing about the value of another's. A
+  # rule recording such a column is the next rule that could leak, so the test
+  # gives one to a rule of the registry.
+  registry <- neoipcr:::validation_rules
+  at <- match(59L, neoipcr::validation_rule_ids())
+  registry[[at]]$context <- c("findings", "createdAt")
+  withheld <- function(enrollment, event) {
+    testthat::local_mocked_bindings(validation_rules = registry, .package = "neoipcr")
+    neoipcr:::.withheld_context_fields(everything_opts(enrollment, event))[["59"]]
+  }
+  expect_identical(withheld("pseudo", "pseudo"), "createdAt")
+  expect_identical(withheld("full", "pseudo"), "createdAt")
+  expect_identical(withheld("pseudo", "full"), "createdAt")
+
+  # A rule that declares the table is judged by that table alone.
+  registry[[at]]$columns <- c(createdAt = "events$createdAt")
+  expect_identical(withheld("pseudo", "pseudo"), "createdAt")
+  expect_identical(withheld("full", "pseudo"), "createdAt")
+  expect_null(withheld("pseudo", "full"))
+})
+
+test_that("the columns to withhold follow the enrolment and the event tier, each table on its own", {
+  withheld <- function(enrollment, event)
+    neoipcr:::.withheld_tier_columns(everything_opts(enrollment, event))
+  of_enrollments <- paste0("enrollments$", c(
+    "enrollment", "followUp", "occurredAt", "createdAt", "storedBy", "isTest"))
+  of_events <- c(paste0("events$", c(
+    "event", "followup", "scheduledAt", "createdAt", "storedBy", "isTest")),
+    "infectiousAgentFindings$index", "substanceDays$index",
+    "unknownPathogenNames$name")
+  expect_identical(withheld("full", "full"), character())
+  expect_true(all(of_enrollments %in% withheld("pseudo", "full")))
+  expect_false(any(of_events %in% withheld("pseudo", "full")))
+  expect_true(all(of_events %in% withheld("full", "pseudo")))
+  expect_false(any(of_enrollments %in% withheld("full", "pseudo")))
+  # The date of an event stays at every tier.
+  expect_false("events$occurredAt" %in% withheld("pseudo", "pseudo"))
+})
+
+test_that("an import returns the enrolments and events at the tier asked for, each on its own", {
+  # Either tier may stand at the full one beside a pseudonymized other, and
+  # the dataset says which it was asked for.
+  fixtures <- tier_fixtures(.tier_defective_stays())
+  figures <- network_import("full")$validationSummary
+  tables <- neoipcr:::.pass_wide_tables()
+  for (tiers in list(c("pseudo", "full"), c("full", "pseudo"))) {
+    opts <- tier_opts("full", include_enrollment = tiers[[1L]],
+                      include_event = tiers[[2L]])
+    ds <- import_tier(opts, fixtures)
+    expect_identical(ds$metadata$dataset_options, opts)
+    for (slot in names(tables))
+      expect_named(ds[[slot]], neoipcr:::schema_codes(tables[[slot]], opts))
+    expect_identical(ds$validationSummary, figures)
+  }
+})
+
+test_that("validate() asks for the full tiers on a dataset a validated pseudonymized import returned", {
+  # The pass judged on the full records; the dataset no longer carries what a
+  # second one would read.
+  pseudo <- network_import("pseudo")
+  cnd <- expect_error(validate(pseudo), class = "neoipcr_unmet_import_options")
+  expect_match(conditionMessage(cnd), "include_enrollment", fixed = TRUE)
+  expect_match(conditionMessage(cnd), "include_event", fixed = TRUE)
+  expect_match(conditionMessage(cnd), "\"full\"", fixed = TRUE)
+})
+
+test_that("a pseudonymized import that asks for the open enrolments alone is told which option it lacks", {
+  # Rule 43 cannot judge that shape at any tier, so the refusal must not send
+  # the caller to a full import.
+  stays <- .tier_defective_stays()[1:2]
+  fixtures <- tier_fixtures(stays)
+  enrolments <- jsonlite::fromJSON(fixtures$enrollments, simplifyVector = FALSE)
+  enrolments$enrollments[[1L]]$status <- "ACTIVE"
+  fixtures$enrollments <- as.character(jsonlite::toJSON(
+    enrolments, auto_unbox = TRUE, null = "null"))
+  cnd <- expect_error(
+    import_tier(tier_opts("pseudo", include_incomplete = "enrollments"), fixtures),
+    class = "neoipcr_validation_rule_skipped")
+  expect_match(conditionMessage(cnd), "include_incomplete", fixed = TRUE)
+  expect_no_match(conditionMessage(cnd), "full", fixed = TRUE)
+})
+
+test_that("make_pseudo_calc_test_ds() has the shape a validated pseudonymized import returns", {
+  # The calculation tests that build on the fixture test a dataset an import
+  # can return only while this holds.
+  fixture <- make_pseudo_calc_test_ds()
+  opts <- fixture$metadata$dataset_options
+  imported <- import_tier(opts, tier_fixtures(.tier_sound_stays()[1:4]))
+  expect_setequal(names(fixture), names(imported))
+  for (slot in setdiff(names(imported), c("metadata", ".cache"))) {
+    expect_named(fixture[[slot]], names(imported[[slot]]), label = slot)
+    expect_identical(lapply(fixture[[slot]], class), lapply(imported[[slot]], class),
+                     label = slot)
+  }
+  for (slot in c("departments", "hospitals", "countries"))
+    expect_named(fixture$metadata[[slot]], names(imported$metadata[[slot]]),
+                 label = slot)
+})

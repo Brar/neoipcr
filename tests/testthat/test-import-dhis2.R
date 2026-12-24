@@ -1292,34 +1292,32 @@ test_that("import_dhis2 completes a metadata-only import under the public defaul
   expect_gt(nrow(ds$metadata$departments), 0L)
 })
 
-test_that("import_dhis2 refuses to validate patients without the full enrollments and events to check them against", {
+test_that("import_dhis2 refuses to validate patients without their enrolments and events", {
   m <- new_dhis2_mock(import_test_fixtures())
   httr2::local_mocked_responses(m$mock)
 
-  expect_error(
-    import_dhis2(test_conn(), import_test_opts(
-      include_enrollment       = "no",
-      include_event            = "no",
-      include_invalid_patients = FALSE)),
-    class = "neoipcr_validation_needs_facts")
-  # The pseudonymized tiers do not carry what the rules read either.
-  expect_error(
-    import_dhis2(test_conn(), import_test_opts(
-      include_enrollment       = "pseudo",
-      include_invalid_patients = FALSE)),
-    class = "neoipcr_validation_needs_facts")
-  expect_error(
-    import_dhis2(test_conn(), import_test_opts(
-      include_event            = "pseudo",
-      include_invalid_patients = FALSE)),
-    class = "neoipcr_validation_needs_facts")
+  # Either one left out leaves nothing to check the patients against.
+  for (tiers in list(c("no", "no"), c("no", "full"), c("pseudo", "no"))) {
+    error <- expect_error(
+      import_dhis2(test_conn(), import_test_opts(
+        include_enrollment       = tiers[[1L]],
+        include_event            = tiers[[2L]],
+        include_invalid_patients = FALSE)),
+      class = "neoipcr_validation_needs_facts")
+    expect_match(conditionMessage(error), "\"pseudo\" or \"full\"", fixed = TRUE)
+  }
   # The precondition reads the options alone, so it fails before any request.
   expect_length(m$urls(), 0L)
 
-  # With the full tiers the pass runs.
-  ds <- import_dhis2(test_conn(), import_test_opts(
-    include_invalid_patients = FALSE))
-  expect_true(is.data.frame(ds$validationResults))
+  # At every tier that holds them the pass runs, and its summary stands.
+  for (tiers in list(c("pseudo", "full"), c("full", "pseudo"),
+                     c("full", "full"))) {
+    ds <- import_dhis2(test_conn(), import_test_opts(
+      include_enrollment       = tiers[[1L]],
+      include_event            = tiers[[2L]],
+      include_invalid_patients = FALSE))
+    expect_gt(nrow(ds$validationSummary), 0L)
+  }
 
   # An exception list must be a data frame of exception records; anything
   # else is refused before the first request, since the list is mapped onto
