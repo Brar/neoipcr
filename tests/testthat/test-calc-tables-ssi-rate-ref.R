@@ -471,6 +471,21 @@ test_that("the SSI rate cache keys name the surgical tag, the rate-definitions v
   expect_identical(sort(keys), sort(expected))
 })
 
+test_that("a second get_ref_ssi_rate_table call is served from the dataset's cache", {
+  # The public accessor caches no table of its own: reuse across calls comes
+  # from the pair builder, which stores the assembled pair on the dataset and
+  # answers a later call from that entry. A served call hands back the very
+  # table stored there, so the second call computes nothing afresh. The check is
+  # on object identity, not value: a rebuilt table is equal to the cached one, so
+  # only the shared address tells a cache hit from a recomputation. Dropping the
+  # pair builder's cache call makes the second call build a fresh pair and hand
+  # back a new table, which turns this red.
+  ds <- make_calc_test_ds()
+  first <- get_ref_ssi_rate_table(ds, use_cache = TRUE)
+  second <- get_ref_ssi_rate_table(ds, use_cache = TRUE)
+  expect_true(rlang::is_reference(first, second))
+})
+
 test_that("a quartile-less table cached before the block is retired by the version", {
   # A raw dataset serialized from a build that predates the quartile block
   # carries the block-less table under the key its version named: the

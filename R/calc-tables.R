@@ -539,10 +539,11 @@ usage_density_access_share_level <- "access_share"
 #'  Set to FALSE for department-level reports to simplify output.
 #'
 #' @details
-#' Every run reads `birth_weight` and `total_gestation_days` from the patient
-#' table; a dataset whose patient table lacks either is refused with an error of
-#' class `neoipcr_unmet_import_options`, naming this function and the
-#' `patient_columns` attribute to re-import.
+#' A run that computes rather than reading the table already on `x` reads
+#' `birth_weight` and `total_gestation_days` from the patient table, and a dataset
+#' whose patient table lacks either is refused with an error of class
+#' `neoipcr_unmet_import_options`, naming this function and the `patient_columns`
+#' attribute to re-import; a table already on `x` returns before that read.
 #' @returns A table containing usage density rates of the time dependent risk
 #'  factors: one row per factor, at 0 where no stay had it, the Not
 #'  classified (`nc`) row of the substance-days its AWaRe metadata gives
@@ -1302,10 +1303,11 @@ get_patients_exposed_table <- function(
 #'  Set to FALSE for department-level reports to simplify output.
 #'
 #' @details
-#' Every run reads `birth_weight` and `total_gestation_days` from the patient
-#' table; a dataset whose patient table lacks either is refused with an error of
-#' class `neoipcr_unmet_import_options`, naming this function and the
-#' `patient_columns` attribute to re-import.
+#' A run that computes rather than reading the table already on `x` reads
+#' `birth_weight` and `total_gestation_days` from the patient table, and a dataset
+#' whose patient table lacks either is refused with an error of class
+#' `neoipcr_unmet_import_options`, naming this function and the `patient_columns`
+#' attribute to re-import; a table already on `x` returns before that read.
 #' @returns A table containing antibiotic use rates per 1000 patient-days,
 #'  per substance and ATC5 group, with hierarchical row structure: every
 #'  substance and group with an entry keeps its row, at 0 known days where
@@ -2046,12 +2048,15 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
 # reports each stay's status and drops a cancelled stay on return unless it
 # asked to keep cancelled enrolments. `.assert_fit_for_calculation()` refuses a
 # dataset that still keeps a cancelled stay, a deleted record, or a patient with
-# no stay, naming `filter_for_calculation()` to drop them first. A dataset an
-# earlier build stored at this tier without the enrolment `status`, under options
-# that kept incomplete enrolments, holds a cancelled stay whose status the check
-# cannot read (a missing status reads completed, `import-dhis2.R`), so it is
-# refused on that option shape alone; refuse an import below any tier here,
-# naming it, rather than fail in the cells on a missing column.
+# no stay, naming `filter_for_calculation()` to drop them where its columns mark
+# them; at the pseudonymized tier a kept deleted record carries no `deleted`
+# column, so the check cannot tell it from a live one and names a re-import
+# instead. A dataset an earlier build stored at this tier without the enrolment
+# `status`, under options that kept incomplete enrolments, holds a cancelled stay
+# whose status the check cannot read (a missing status reads completed,
+# `import-dhis2.R`), so it is refused on that option shape alone; refuse an
+# import below any tier here, naming it, rather than fail in the cells on a
+# missing column.
 .ssi_rate_option_check <- function(x, fn_name) {
   assert_options_for(x, required = list(
     include_patient    = c("pseudo", "full"),
@@ -2111,10 +2116,12 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
 #'  each stay's status at the pseudonymized tier and drops a cancelled stay on
 #'  return unless it asked to keep cancelled enrolments. A dataset that still
 #'  keeps a cancelled stay, a deleted record, or a patient without a stay is
-#'  refused, and the refusal names `filter_for_calculation()` as the way to drop
-#'  them first; so is one an
-#'  earlier build stored at this tier without the enrolment status under options
-#'  that kept incomplete enrolments, whose cancellation the check cannot read.
+#'  refused, and the refusal names `filter_for_calculation()` to drop them where
+#'  its columns mark them; an import that asked to keep deleted records below the
+#'  full tier cannot tell a deleted record from a live one and is refused with a
+#'  re-import named instead; so is one an earlier build stored at this tier
+#'  without the enrolment status under options that kept incomplete enrolments,
+#'  whose cancellation the check cannot read.
 #' @param use_cache Whether the builder may read the figures cached on `x`.
 #'   Either way it caches the figures it computes on `x`, unlike
 #'   [calculate_department_data()] and [calculate_reference_data()], which
@@ -2253,9 +2260,11 @@ get_ssi_rate_table <- function(x, use_cache = TRUE) {
 #'  cancelled stay on return unless it asked to keep cancelled enrolments. As
 #'  for the dataset edition, a `neoipcr_ds` that still keeps a cancelled stay, a
 #'  deleted record, or a patient without a stay is refused, the refusal naming
-#'  `filter_for_calculation()`
-#'  as the way to drop them first; so is one an earlier build stored at this tier
-#'  without the enrolment status under options that kept incomplete enrolments.
+#'  `filter_for_calculation()` to drop them where its columns mark them; an
+#'  import that asked to keep deleted records below the full tier cannot tell one
+#'  from a live record and is refused with a re-import named instead; so is one
+#'  an earlier build stored at this tier without the enrolment status under
+#'  options that kept incomplete enrolments.
 #'  A classed `neoipcr_ref_ds` needs no tiers: it is answered from its stored
 #'  slot, and one that stores no such table — a class or range edition, or a
 #'  whole-range dataset built before this table — is refused
@@ -2310,13 +2319,11 @@ get_ref_ssi_rate_table <- function(ref, use_cache = TRUE) {
   # path above needs no tiers and stays unaffected.
   .ssi_rate_option_check(ref, "get_ref_ssi_rate_table")
 
-  cache_key <- paste0("ref_ssi_rate_table.v", .surgical_definitions_version(),
-                     ".", rate_definition_versions[["ssi_rate_table"]])
-  if (use_cache && !is.null(r <- get_cached(ref, cache_key)))
-    return(r)
-
   assert_hierarchy_pair(ref, fn_name = "get_ref_ssi_rate_table")
 
+  # Reuse across calls comes from the pair builder below: it caches the assembled
+  # pair on `ref` and answers a later call from that entry, so this accessor
+  # reads no cached table and stores no table of its own.
   .ref_ssi_rate_pair(ref, use_cache)$table
 }
 
@@ -2355,7 +2362,7 @@ get_ref_ssi_rate_table <- function(ref, use_cache = TRUE) {
 # The reference SSI rate table together with the coordinates it withholds
 # (§13.10.4): the table as the accessor builds it, and the suppressed cells'
 # row coordinates read from the disclosure decision that blanked them. The
-# pair is cached under the accessors' key; `calculate_reference_data()` takes
+# pair is cached under its own key; `calculate_reference_data()` takes
 # the withheld coordinates from here to record them in the dataset's index,
 # and the public accessor hands out the table alone. The accessor runs the
 # import-tier and hierarchy guards above before it. The dataset pipeline's own
@@ -2400,10 +2407,11 @@ get_ref_ssi_rate_table <- function(ref, use_cache = TRUE) {
 #'  Set to FALSE for department-level reports to simplify output.
 #'
 #' @details
-#' Every run reads `birth_weight` and `total_gestation_days` from the patient
-#' table; a dataset whose patient table lacks either is refused with an error of
-#' class `neoipcr_unmet_import_options`, naming this function and the
-#' `patient_columns` attribute to re-import.
+#' A run that computes rather than reading the table already on `x` reads
+#' `birth_weight` and `total_gestation_days` from the patient table, and a dataset
+#' whose patient table lacks either is refused with an error of class
+#' `neoipcr_unmet_import_options`, naming this function and the `patient_columns`
+#' attribute to re-import; a table already on `x` returns before that read.
 #' @returns A table containing incidence density rates of the infections with
 #'  time dependent risks, one row per infection type and kind: the sepsis
 #'  divided into recognized pathogen, common commensal, and clinical
@@ -2496,10 +2504,11 @@ get_incidence_density_rate_table <- function(
 #'  Set to FALSE for department-level reports to simplify output.
 #'
 #' @details
-#' Every run reads `birth_weight` and `total_gestation_days` from the patient
-#' table; a dataset whose patient table lacks either is refused with an error of
-#' class `neoipcr_unmet_import_options`, naming this function and the
-#' `patient_columns` attribute to re-import.
+#' A run that computes rather than reading the table already on `x` reads
+#' `birth_weight` and `total_gestation_days` from the patient table, and a dataset
+#' whose patient table lacks either is refused with an error of class
+#' `neoipcr_unmet_import_options`, naming this function and the `patient_columns`
+#' attribute to re-import; a table already on `x` returns before that read.
 #' @returns A table containing device associated incidence density rates of the
 #'  infections with device associated risks, one row per device: `n`, the
 #'  infections; `pooled`, the rate per 1000 device-days, and its Poisson
@@ -3054,10 +3063,11 @@ infectious_agent_detection_table_names <- c(
 #'  `n_total_only`, on a Total only.
 #'
 #' @details
-#' Every run reads `birth_weight` and `total_gestation_days` from the patient
-#' table; a dataset whose patient table lacks either is refused with an error of
-#' class `neoipcr_unmet_import_options`, naming this function and the
-#' `patient_columns` attribute to re-import.
+#' A run that computes rather than reading the table already on `x` reads
+#' `birth_weight` and `total_gestation_days` from the patient table, and a dataset
+#' whose patient table lacks either is refused with an error of class
+#' `neoipcr_unmet_import_options`, naming this function and the `patient_columns`
+#' attribute to re-import; a table already on `x` returns before that read.
 #' @export
 get_abr_infection_rate_table <- function(
     x, use_cache = TRUE, include_quartiles = TRUE,

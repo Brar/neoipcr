@@ -528,8 +528,7 @@ dhis2_dataset_options <- function(
   # `include_deleted` asks the import for deleted records, whose `deleted` flag
   # the schema materializes only at the full tier. An entity kept below that
   # tier would import its deleted records with no column to tell them from live
-  # ones, so they would stand as live in the calculation; an entity left at
-  # "no" holds no records, so it is no reason to refuse.
+  # ones; an entity left at "no" holds no records, so it is no reason to refuse.
   if (isTRUE(include_deleted)) {
     bullets <- character()
     if (rlang::arg_match(include_patient) == "pseudo")

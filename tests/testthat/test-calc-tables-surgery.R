@@ -644,9 +644,26 @@ test_that("the surgery guard runs ahead of the cache", {
   # sits in the cache under the same key.
   ds <- make_calc_test_ds()
   expect_no_error(get_surgery_rate_table(ds, use_cache = TRUE))
+  expect_true(any(startsWith(ls(ds$.cache), "surgery_rate_table.v")))
   ds$metadata$dataset_options$include_patient <- "no"
   cnd <- expect_error(
     get_surgery_rate_table(ds, use_cache = TRUE),
+    class = "neoipcr_unmet_import_options")
+  expect_match(conditionMessage(cnd), "include_patient", fixed = TRUE)
+})
+
+test_that("the reference surgery guard runs ahead of the cache", {
+  # The reference edition caches its table under its own key, as the dataset
+  # edition does, so one already cached for the full dataset must not be served
+  # to a caller who has lowered a tier this calculation reads: the options
+  # guard runs before the cache lookup, so the lowered import is refused even
+  # though a full reference table sits in the cache under the same key.
+  ds <- make_calc_test_ds()
+  expect_no_error(get_ref_surgery_rate_table(ds, use_cache = TRUE))
+  expect_true(any(startsWith(ls(ds$.cache), "ref_surgery_rate_table.v")))
+  ds$metadata$dataset_options$include_patient <- "no"
+  cnd <- expect_error(
+    get_ref_surgery_rate_table(ds, use_cache = TRUE),
     class = "neoipcr_unmet_import_options")
   expect_match(conditionMessage(cnd), "include_patient", fixed = TRUE)
 })

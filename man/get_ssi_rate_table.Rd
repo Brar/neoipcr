@@ -16,10 +16,12 @@ pseudonymized tier. An import set to keep incomplete enrolments reports
 each stay's status at the pseudonymized tier and drops a cancelled stay on
 return unless it asked to keep cancelled enrolments. A dataset that still
 keeps a cancelled stay, a deleted record, or a patient without a stay is
-refused, and the refusal names \code{filter_for_calculation()} as the way to drop
-them first; so is one an
-earlier build stored at this tier without the enrolment status under options
-that kept incomplete enrolments, whose cancellation the check cannot read.}
+refused, and the refusal names \code{filter_for_calculation()} to drop them where
+its columns mark them; an import that asked to keep deleted records below the
+full tier cannot tell a deleted record from a live one and is refused with a
+re-import named instead; so is one an earlier build stored at this tier
+without the enrolment status under options that kept incomplete enrolments,
+whose cancellation the check cannot read.}
 
 \item{use_cache}{Whether the builder may read the figures cached on \code{x}.
 Either way it caches the figures it computes on \code{x}, unlike
