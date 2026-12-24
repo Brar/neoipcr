@@ -24,7 +24,9 @@ removed what its errors flag: the pass judges rules 19 and 49, and the
 attribution warnings 70 to 72, by the patient's every stay the import's
 org units hold, another period's and still-open ones included, and
 reports neither those stays nor the infections on them, though the
-context of warnings 70 to 72 can name a procedure of such a stay.
+context of warnings 70 to 72 can name a procedure of such a stay, with
+its free-text \code{procedure_description}, and that of rule 49 the date of an
+infection on one (\code{occurredAt_previous}).
 The slot lacks the attributes that describe its run (\code{rules_run},
 \code{rules_skipped} and \code{findings_exempted}), and a context value is \code{NA}
 where it comes from a column that the returned dataset leaves out: rule
@@ -108,9 +110,10 @@ the pass removed included, whom no public table holds — judged as the
 pass judged them, the text alone standing for a patient whose stored
 total is missing; and \code{reconciliationLog}, the per-record log the
 reconciliation summary counts from, trimmed to reconciliation, action,
-and keys. The class values hold only the columns the returned patients
-table carries, shadowing the caller's selection rather than keeping an
-attribute the dataset dropped; \code{assert_data_protection()} guards all
+and keys, and to the records the returned dataset holds. The class values
+hold only the columns the returned patients table carries, shadowing the
+caller's selection rather than keeping an attribute the dataset dropped;
+\code{assert_data_protection()} guards all
 three slots against carrying more than these columns. Each is present
 exactly where the summary it feeds is populated; they ride on the raw
 dataset, and the reference- and department-report datasets, which carry

@@ -180,8 +180,12 @@
 #'  No figure reads either free text: the SSI attribution reads
 #'  `procedure_description` beside a procedure's codes and returns it nowhere.
 #'  The validation rules 22 to 24 and 69 to 72 quote `procedure_description`
-#'  in their findings, so the `validationResults` of an import hold it under
-#'  "pseudo" as `surgeryData` does; no rule quotes `infection_signs`.
+#'  in their findings, so that a reader can tell which procedure a finding
+#'  means, and the `validationResults` of an import hold it under "pseudo" as
+#'  under "full". That goes beyond `surgeryData`, which lacks two kinds of the
+#'  procedures quoted: one on a stay outside the reporting period, which
+#'  warnings 70 to 72 can name, and one of a patient the validation pass
+#'  removed. No rule quotes `infection_signs`.
 #'
 #'  The import's validation pass runs under "pseudo" as under "full" and judges
 #'  the same (see [import_dhis2()]), while [validate()] on a returned dataset
@@ -253,9 +257,10 @@
 #'  returned dataset can report them under rule 26. With active enrolments
 #'  requested (`include_incomplete`), the pass also reports a patient whose
 #'  enrolment rules 43 and 44 question for having stayed open more than 120
-#'  days, and keeps it, both rules being warnings; and it refuses such an
-#'  import that leaves out the events that are not completed, since on that
-#'  dataset rule 43 cannot tell a missing end form from one that is open. An
+#'  days, and keeps it, both rules being warnings; and where the dataset would
+#'  hold an active enrolment but no events that are not completed, it refuses
+#'  the import, since rule 43 then cannot tell a missing end form from one
+#'  that is open. An
 #'  exception record carries `RULE_ID` (numeric), `NEOIPC_PATIENT_ID`
 #'  (character), `ENROLMENT_DATE` and `EVENT_DATE` (`Date`), `EVENT_TYPE`
 #'  (one of `adm`, `pro`, `bsi`, `nec`, `ssi`, `hap`, `end`, in any case),
@@ -303,11 +308,13 @@
 #'  that the import's org units hold and no cancellation ended; a form not yet
 #'  completed there neither counts nor is a base, and the pass judges no
 #'  cancelled stay and builds on none. The option then decides whether the
-#'  returned dataset holds them — `"enrollments"` without `"events"` excepted,
-#'  which the pass refuses, as the `include_invalid_patients` entry says,
-#'  since on that dataset rule 43 cannot tell a missing end form from one that
-#'  is open. An import with `include_invalid_patients = TRUE` reads them only
-#'  where named, since it runs no pass.
+#'  returned dataset holds them. The pass refuses one case: `"enrollments"`
+#'  without `"events"` where the dataset would hold an active enrolment, since
+#'  rule 43 then cannot tell a missing end form from one that is open. That
+#'  depends on the records, so the refusal comes after the requests, and the
+#'  same options run where no such enrolment stands. An import with
+#'  `include_invalid_patients = TRUE` reads them only where named, since it
+#'  runs no pass.
 #' @param include_cancelled_enrollments Include the enrolments the team
 #'  cancelled, `CANCELLED`, and their events, into the dataset. A cancelled
 #'  stay is close to a deleted one, so the import leaves it out by default.

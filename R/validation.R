@@ -906,9 +906,10 @@ validation_summary <- function(findings)
 #'
 #' In the `validationResults` of an import at the pseudonymized event tier, the
 #' fields that hold what this tier leaves out are `NA`: `index` of rules 20 and
-#' 52 to 54, `index_other` of rule 54, and `name` of rule 20. The tier keeps
-#' `procedure_description`, in the context of rules 22 to 24 and 69 to 72 as on
-#' `surgeryData`.
+#' 52 to 54, `index_other` of rule 54, and `name` of rule 20. The free text
+#' `procedure_description` of rules 22 to 24 and 69 to 72 stays, also where
+#' the procedure stands on no table of the dataset, its stay lying outside the
+#' reporting period or its patient having been removed.
 #'
 #' Rules 43 and 44 question an enrolment still active more than 120 days
 #' after its enrolment date, measured against `as_of`: 43 one without a
@@ -921,9 +922,9 @@ validation_summary <- function(findings)
 #' enrolment date to `as_of`.
 #' A dataset imported with the enrolments that are not completed but only
 #' the completed events holds no end form that is not completed, so on it a
-#' missing form and an open one look alike; rule 43 is skipped on that shape
-#' (named in `rules_skipped`), and an import of that shape with the
-#' validation pass on refuses. A cancelled stay alone, asked for
+#' missing form and an open one look alike; where an active enrolment stands on
+#' that shape, rule 43 is skipped (named in `rules_skipped`), and an import
+#' with the validation pass on refuses. A cancelled stay alone, asked for
 #'  with `include_cancelled_enrollments` and no incomplete enrolment, is no such
 #'  shape — it holds no ACTIVE stay, so rule 43 runs and finds nothing and the
 #'  import completes. A dataset imported with a surveillance-end

@@ -12,7 +12,9 @@
 #'  attribution warnings 70 to 72, by the patient's every stay the import's
 #'  org units hold, another period's and still-open ones included, and
 #'  reports neither those stays nor the infections on them, though the
-#'  context of warnings 70 to 72 can name a procedure of such a stay.
+#'  context of warnings 70 to 72 can name a procedure of such a stay, with
+#'  its free-text `procedure_description`, and that of rule 49 the date of an
+#'  infection on one (`occurredAt_previous`).
 #'  The slot lacks the attributes that describe its run (`rules_run`,
 #'  `rules_skipped` and `findings_exempted`), and a context value is `NA`
 #'  where it comes from a column that the returned dataset leaves out: rule
@@ -96,9 +98,10 @@
 #'  pass judged them, the text alone standing for a patient whose stored
 #'  total is missing; and `reconciliationLog`, the per-record log the
 #'  reconciliation summary counts from, trimmed to reconciliation, action,
-#'  and keys. The class values hold only the columns the returned patients
-#'  table carries, shadowing the caller's selection rather than keeping an
-#'  attribute the dataset dropped; `assert_data_protection()` guards all
+#'  and keys, and to the records the returned dataset holds. The class values
+#'  hold only the columns the returned patients table carries, shadowing the
+#'  caller's selection rather than keeping an attribute the dataset dropped;
+#'  `assert_data_protection()` guards all
 #'  three slots against carrying more than these columns. Each is present
 #'  exactly where the summary it feeds is populated; they ride on the raw
 #'  dataset, and the reference- and department-report datasets, which carry
@@ -589,9 +592,9 @@ import_dhis2 <- function(
     # form data and notes out of the intermediate tables and unjudged by the
     # reconciliations. No returned figure marks this saving: the post-filter
     # drops those forms, the reconciliation summary intersects its counts with
-    # the records the dataset returns, and the reconciliation log is stripped
-    # before the return — so the map is narrowed here for what it keeps the
-    # readers and reconciliations from reading, not for the caller's output.
+    # the records the dataset returns, and the returned log names those records
+    # alone — so the map is narrowed here for what it keeps the readers and
+    # reconciliations from reading, not for the caller's output.
     if ("event_key" %in% names(events))
       metadata$.events_internal_map <- metadata$.events_internal_map |>
         dplyr::semi_join(events, dplyr::join_by("event_key"))
@@ -1164,8 +1167,11 @@ import_dhis2 <- function(
     # The log the same summary is counted from, kept beside the public
     # tables for an edition's recount: the summary itself discards it, and
     # it carries reconciliation, action, and keys only — no repaired value
-    # and none of the audit fields, which describe the stored value.
-    r$reconciliationLog <- r$metadata$.reconciliation_log
+    # and none of the audit fields, which describe the stored value. It names
+    # the records the dataset holds and no other: the import reconciles every
+    # record it reads, those of another period among them.
+    r$reconciliationLog <- .held_reconciliation_log(
+      r$metadata$.reconciliation_log, r)
   }
 
   # Strip orchestrator-internal lookups — they are not part of the

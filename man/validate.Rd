@@ -124,9 +124,10 @@ completed, which is what the import's request filter made it.
 
 In the \code{validationResults} of an import at the pseudonymized event tier, the
 fields that hold what this tier leaves out are \code{NA}: \code{index} of rules 20 and
-52 to 54, \code{index_other} of rule 54, and \code{name} of rule 20. The tier keeps
-\code{procedure_description}, in the context of rules 22 to 24 and 69 to 72 as on
-\code{surgeryData}.
+52 to 54, \code{index_other} of rule 54, and \code{name} of rule 20. The free text
+\code{procedure_description} of rules 22 to 24 and 69 to 72 stays, also where
+the procedure stands on no table of the dataset, its stay lying outside the
+reporting period or its patient having been removed.
 
 Rules 43 and 44 question an enrolment still active more than 120 days
 after its enrolment date, measured against \code{as_of}: 43 one without a
@@ -139,9 +140,9 @@ findings while the stay lasts. \code{days_open} is the whole days from the
 enrolment date to \code{as_of}.
 A dataset imported with the enrolments that are not completed but only
 the completed events holds no end form that is not completed, so on it a
-missing form and an open one look alike; rule 43 is skipped on that shape
-(named in \code{rules_skipped}), and an import of that shape with the
-validation pass on refuses. A cancelled stay alone, asked for
+missing form and an open one look alike; where an active enrolment stands on
+that shape, rule 43 is skipped (named in \code{rules_skipped}), and an import
+with the validation pass on refuses. A cancelled stay alone, asked for
 with \code{include_cancelled_enrollments} and no incomplete enrolment, is no such
 shape — it holds no ACTIVE stay, so rule 43 runs and finds nothing and the
 import completes. A dataset imported with a surveillance-end

@@ -222,8 +222,12 @@ say only which event carries a note.
 No figure reads either free text: the SSI attribution reads
 \code{procedure_description} beside a procedure's codes and returns it nowhere.
 The validation rules 22 to 24 and 69 to 72 quote \code{procedure_description}
-in their findings, so the \code{validationResults} of an import hold it under
-"pseudo" as \code{surgeryData} does; no rule quotes \code{infection_signs}.
+in their findings, so that a reader can tell which procedure a finding
+means, and the \code{validationResults} of an import hold it under "pseudo" as
+under "full". That goes beyond \code{surgeryData}, which lacks two kinds of the
+procedures quoted: one on a stay outside the reporting period, which
+warnings 70 to 72 can name, and one of a patient the validation pass
+removed. No rule quotes \code{infection_signs}.
 
 The import's validation pass runs under "pseudo" as under "full" and judges
 the same (see \code{\link[=import_dhis2]{import_dhis2()}}), while \code{\link[=validate]{validate()}} on a returned dataset
@@ -302,9 +306,10 @@ records after the import otherwise drops, so a \code{\link[=validate]{validate()
 returned dataset can report them under rule 26. With active enrolments
 requested (\code{include_incomplete}), the pass also reports a patient whose
 enrolment rules 43 and 44 question for having stayed open more than 120
-days, and keeps it, both rules being warnings; and it refuses such an
-import that leaves out the events that are not completed, since on that
-dataset rule 43 cannot tell a missing end form from one that is open. An
+days, and keeps it, both rules being warnings; and where the dataset would
+hold an active enrolment but no events that are not completed, it refuses
+the import, since rule 43 then cannot tell a missing end form from one
+that is open. An
 exception record carries \code{RULE_ID} (numeric), \code{NEOIPC_PATIENT_ID}
 (character), \code{ENROLMENT_DATE} and \code{EVENT_DATE} (\code{Date}), \code{EVENT_TYPE}
 (one of \code{adm}, \code{pro}, \code{bsi}, \code{nec}, \code{ssi}, \code{hap}, \code{end}, in any case),
@@ -353,11 +358,13 @@ and the attribution warnings 70 to 72, judge every stay of the patient's
 that the import's org units hold and no cancellation ended; a form not yet
 completed there neither counts nor is a base, and the pass judges no
 cancelled stay and builds on none. The option then decides whether the
-returned dataset holds them — \code{"enrollments"} without \code{"events"} excepted,
-which the pass refuses, as the \code{include_invalid_patients} entry says,
-since on that dataset rule 43 cannot tell a missing end form from one that
-is open. An import with \code{include_invalid_patients = TRUE} reads them only
-where named, since it runs no pass.}
+returned dataset holds them. The pass refuses one case: \code{"enrollments"}
+without \code{"events"} where the dataset would hold an active enrolment, since
+rule 43 then cannot tell a missing end form from one that is open. That
+depends on the records, so the refusal comes after the requests, and the
+same options run where no such enrolment stands. An import with
+\code{include_invalid_patients = TRUE} reads them only where named, since it
+runs no pass.}
 
 \item{include_cancelled_enrollments}{Include the enrolments the team
 cancelled, \code{CANCELLED}, and their events, into the dataset. A cancelled

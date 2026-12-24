@@ -24,13 +24,19 @@ section above it for the next changes.
   calculations read them. Its `validationResults` hold every finding, with `NA` for a context value
   that comes from a column the tier leaves out: the slot of an infectious agent or a substance
   (`index` of rules 20 and 52 to 54, `index_other` of rule 54) and the free-text name of an
-  infectious agent (`name` of rule 20). They hold the free text `procedure_description`, which the
-  pseudonymized `surgeryData` returns too. `validate()` still needs a dataset at the full enrolment
-  and event tiers. An import that leaves the enrolments or the events out altogether (`"no"`) cannot
-  be validated and is refused before its first request as before.
-* An import that asks for the enrolments that are not completed without the events that are not
-  completed, which the validation pass refuses (`neoipcr_validation_rule_skipped`), now names the
-  option to change, `include_incomplete`.
+  infectious agent (`name` of rule 20). They hold the free text `procedure_description` as in a full
+  import, for the procedures of a stay outside the reporting period and of a removed patient too,
+  which `surgeryData` lacks. `validate()` still needs a dataset at the full enrolment and event
+  tiers. An import that leaves the enrolments or the events out altogether (`"no"`) cannot be
+  validated and is refused before its first request as before.
+* Where `include_incomplete` names the enrolments without the events and the dataset would hold an
+  active enrolment, the validation pass refuses the import after its requests
+  (`neoipcr_validation_rule_skipped`). The refusal now names the option to change,
+  `include_incomplete`.
+* `reconciliationLog` names only records that the returned dataset holds. It also named those that the
+  import repaired and then left out: records outside the reporting period, enrolments that are not
+  completed and were not asked for, and the records of removed patients. No count changes, since both
+  the `reconciliationSummary` and an edition's recount of it counted the held records alone.
 * `enrollment_notes` of an import at the pseudonymized enrolment tier with `include_test_data = TRUE`
   now says in `isTest` which notes belong to a test unit, where it held `NA` for every note.
 * `dhis2_dataset_options()` now refuses `include_deleted = TRUE` wherever a

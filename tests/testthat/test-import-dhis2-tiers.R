@@ -226,6 +226,51 @@ test_that("a validated pseudonymized import holds nothing its unvalidated twin l
   expect_identical(names(which(found(full))), withheld)
 })
 
+test_that("the reconciliation log names only records the returned dataset holds", {
+  # The import repairs whatever it reads: here the forms and the gestational age
+  # of a stay the dataset keeps, of one after the period, of one still open, and
+  # of a patient the pass removes. The log is returned beside the tables, so it
+  # must not name a record that they leave out.
+  repaired <- function(patient, from = "2024-01-02", ...)
+    tier_stay(patient, 2L, from, 20L,
+              tier_form("bsi", 6L, los = 5L, dol = 10L, dev_ass = "0",
+                        no_pos_culture = TRUE, ab_treatment = TRUE,
+                        temperature = TRUE, wbc = TRUE, agents = list(list(1L, 9L))),
+              stored_dol = 5L, ...)
+  fixtures <- tier_fixtures(list(
+    repaired("KEPT"), repaired("LATER", "2024-06-02"),
+    repaired("OPEN", status = "ACTIVE"),
+    repaired("REMOVED", substances = list(list(1L, "J01CA04", 9L)))))
+  patients <- jsonlite::fromJSON(fixtures$trackedEntities, simplifyVector = FALSE)
+  patients$trackedEntities <- lapply(patients$trackedEntities, \(patient) {
+    total <- vapply(patient$attributes, \(a) a$attribute == "Qyu9KOWyazL", logical(1))
+    patient$attributes[[which(total)]]$value <- "300"
+    patient
+  })
+  fixtures$trackedEntities <- as.character(jsonlite::toJSON(
+    patients, auto_unbox = TRUE, null = "null"))
+
+  for (tier in c("full", "pseudo"))
+    for (unvalidated in c(FALSE, TRUE)) {
+      ds <- import_tier(tier_opts(tier, include_invalid_patients = unvalidated), fixtures)
+      label <- paste(tier, if (unvalidated) "unvalidated" else "validated")
+      # Without the pass the patient it removes stays, and so does the open
+      # stay, which a server would have left out of the reply.
+      expect_identical(nrow(ds$patients), if (unvalidated) 3L else 1L, label = label)
+      log <- ds$reconciliationLog
+      # Two reconciliations of forms act on each stay's sepsis, one on its
+      # admission, and one on its patient.
+      expect_setequal(log$reconciliation_id, c(1L, 2L, 3L, 6L))
+      expect_identical(nrow(log), 4L * nrow(ds$patients), label = label)
+      for (table in c("patients", "enrollments", "events")) {
+        key <- c(patients = "patient_key", enrollments = "enrollment_key",
+                 events = "event_key")[[table]]
+        expect_true(all(is.na(log[[key]]) | log[[key]] %in% ds[[table]][[key]]),
+                    label = paste(label, table))
+      }
+    }
+})
+
 test_that("a validated pseudonymized import marks the records of a test unit as the full one does", {
   # Below the full tier the enrolments and events carry no `isTest`, so the
   # tables beneath them do. The pass reads two of these at the full tier, where
@@ -290,8 +335,8 @@ test_that("a finding's context holds no value of a column the returned tier leav
     expect_true(all(c(names(withheld), "49") %in% full$rule_id))
   }
   pseudo <- bare$pseudo
-  # The procedure description, which `surgeryData` returns at this tier too,
-  # stays readable.
+  # The procedure description stays readable, so that a finding says which
+  # procedure it means. These two stand in the period, on `surgeryData` too.
   named <- pseudo$context[pseudo$rule_id == 71L][[1L]]$procedure_description
   expect_setequal(named, c("First of two", "Second of two"))
   expect_true(all(named %in% network_import("pseudo")$surgeryData$procedure_description))
