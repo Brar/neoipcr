@@ -112,13 +112,12 @@
 #'   or `total_gestation_days`, which the reference calculation reads for every
 #'   dataset it builds.
 #'   A run that bounds nothing — no `edition`, or a list whose named bounds all
-#'   stand `NULL` — is the overall report and takes a whole-range import: over an
-#'   import that carries a range bound of its own it aborts with the same class,
-#'   since the bound such an import carries and the marks an unwithheld edition
-#'   leaves off cannot be told apart by a reader. An import carrying its own
-#'   bound builds the same stored range through
-#'   [calculate_unwithheld_reference_data()], whose route the audit of a
-#'   published edition takes.
+#'   stand `NULL` — is the overall report. [calculate_reference_data()] takes a
+#'   whole-range import for it: over an import that carries a range bound of its
+#'   own it aborts with the same class, since the bound such an import carries
+#'   and the marks an unwithheld edition leaves off cannot be told apart by a
+#'   reader. [calculate_unwithheld_reference_data()], the route of a published
+#'   edition's audit, takes such an import and builds the range it holds.
 #' @param use_cache Whether the calculation may read the figures cached on `x`
 #'   and cache its own there. Under `FALSE` it computes on a cache private to
 #'   the call, so `x`'s cache keeps its entries, none read and none written;

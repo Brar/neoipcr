@@ -46,13 +46,12 @@ such part and store none. Every run, \code{edition} or none, aborts with class
 or \code{total_gestation_days}, which the reference calculation reads for every
 dataset it builds.
 A run that bounds nothing — no \code{edition}, or a list whose named bounds all
-stand \code{NULL} — is the overall report and takes a whole-range import: over an
-import that carries a range bound of its own it aborts with the same class,
-since the bound such an import carries and the marks an unwithheld edition
-leaves off cannot be told apart by a reader. An import carrying its own
-bound builds the same stored range through
-\code{\link[=calculate_unwithheld_reference_data]{calculate_unwithheld_reference_data()}}, whose route the audit of a
-published edition takes.}
+stand \code{NULL} — is the overall report. \code{\link[=calculate_reference_data]{calculate_reference_data()}} takes a
+whole-range import for it: over an import that carries a range bound of its
+own it aborts with the same class, since the bound such an import carries
+and the marks an unwithheld edition leaves off cannot be told apart by a
+reader. \code{\link[=calculate_unwithheld_reference_data]{calculate_unwithheld_reference_data()}}, the route of a published
+edition's audit, takes such an import and builds the range it holds.}
 
 \item{use_cache}{Whether the calculation may read the figures cached on \code{x}
 and cache its own there. Under \code{FALSE} it computes on a cache private to
