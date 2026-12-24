@@ -482,7 +482,9 @@ section above it for the next changes.
   never the count behind them — so a consumer is told that a cell was withheld
   rather than that nothing was found for it. The new `withhold_cells()` records a
   coordinate and blanks the cell's measures to `NA`, keeping the columns that place
-  the row and a figure's axis; the dataset check and `write_json()` then refuse a
+  the row; a withheld case-mix figure loses the rows of its curve and its bars, whose
+  number and `x` values would tell between which birth weights or gestational ages the
+  records lie. The dataset check and `write_json()` then refuse a
   dataset whose index marks a cell that still holds a value, so a suppressed count
   cannot leave the package through a stored or serialized dataset. A dataset whose index is of another shape, or holds a row without its cell, table, or part, is refused (class `neoipcr_malformed_withheld_index`) rather than read as marking nothing. `get_benchmark_data()`
   keeps a withheld reference row figureless, so its absent count is never read as the

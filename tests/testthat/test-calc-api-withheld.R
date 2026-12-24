@@ -317,35 +317,55 @@ test_that("withhold_cells blanks one named measure under a part coordinate", {
   expect_false(is.na(row$pooled[i]))
 })
 
-test_that("withhold_cells blanks a figure part's measures and keeps its axis", {
+test_that("a withheld density or frequency loses its rows, and the figure's other pieces stand", {
+  # Its x values would tell between which birth weights the infants lie, and the
+  # number of its rows in how many bins.
   own <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
-  expect_false(all(is.na(own$birth_weight_figure$density$density)))
-  own <- withhold_cells(own, "birth_weight_figure", part = "density")
-  density <- own$birth_weight_figure$density
-  expect_true(all(is.na(density$density)))
-  expect_gt(nrow(density), 0L)
-  expect_false(any(is.na(density$birth_weight)))
-  other <- own$birth_weight_figure$frequency
-  expect_false(any(is.na(other$n)))
+  before <- own$birth_weight_figure
+  for (part in c("density", "frequency")) {
+    expect_gt(nrow(before[[part]]), 0L)
+    figure <- withhold_cells(own, "birth_weight_figure",
+                             part = part)$birth_weight_figure
+    expect_identical(figure[[part]], before[[part]][0, ], label = part)
+    others <- setdiff(names(before), part)
+    expect_identical(figure[others], before[others], label = part)
+  }
 })
 
-test_that("withholding a whole figure blanks every measure of every piece and keeps only the axes", {
+test_that("withholding a whole figure leaves no value of any piece", {
   own <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
-  # The pieces must carry values before, so the NA below shows the withholding.
-  expect_false(any(is.na(unlist(own$birth_weight_figure$location_parameters))))
-  expect_false(any(is.na(unlist(own$birth_weight_figure$scale))))
-  own <- withhold_cells(own, "birth_weight_figure")
-  fig <- own$birth_weight_figure
-  # location_parameters (q1, q2, q3, mean) and scale (min, max) are all measures:
-  # withheld whole, first columns included.
-  expect_true(all(is.na(unlist(fig$location_parameters))))
-  expect_true(all(is.na(unlist(fig$scale))))
-  # Only the density and frequency pieces keep their x axis; their measures blank.
-  expect_false(any(is.na(fig$density$birth_weight)))
-  expect_true(all(is.na(fig$density$density)))
-  expect_false(any(is.na(fig$frequency$birth_weight_cat)))
-  expect_true(all(is.na(fig$frequency$n)))
+  for (slot in c("birth_weight_figure", "gestational_age_figure")) {
+    before <- own[[slot]]
+    # The pieces must carry values before, so the NA below shows the withholding.
+    expect_false(any(is.na(unlist(before$location_parameters))), label = slot)
+    expect_false(any(is.na(unlist(before$scale))), label = slot)
+    own <- withhold_cells(own, slot)
+    fig <- own[[slot]]
+    # location_parameters (q1, q2, q3, mean) and scale (min, max) are all
+    # measures: withheld whole, first columns included.
+    expect_true(all(is.na(unlist(fig$location_parameters))), label = slot)
+    expect_true(all(is.na(unlist(fig$scale))), label = slot)
+    # The density and frequency pieces keep their columns alone.
+    for (part in c("density", "frequency"))
+      expect_identical(fig[[part]], before[[part]][0, ],
+                       label = paste(slot, part))
+  }
   expect_error(neoipcr:::check_neoipcr_rep_ds(own), NA)
+})
+
+test_that("the benchmark holds no x value of a withheld figure", {
+  ds <- make_calc_test_ds()
+  benchmark <- get_benchmark_data(
+    own = withhold_cells(calculate_department_data(ds, use_cache = FALSE),
+                         "birth_weight_figure"),
+    other = calculate_department_data(ds, use_cache = FALSE))
+  figure <- benchmark$birth_weight_figure
+  for (part in c("density", "frequency"))
+    expect_identical(unique(figure[[part]]$dataset), "other", label = part)
+  # The dataset keeps its row of the parameters, without a value.
+  parameters <- figure$location_parameters
+  expect_identical(parameters$dataset, c("own", "other"))
+  expect_true(all(is.na(parameters[1L, names(parameters) != "dataset"])))
 })
 
 test_that("a keyless whole-column mark covers a keyed query for that measure", {
@@ -596,6 +616,23 @@ test_that("the withheld check refuses a whole figure whose measures survive, apa
   expect_false(all(is.na(unlist(ds$birth_weight_figure$scale))))
   ds$withheld <- neoipcr:::withheld_mark(ds$withheld, "birth_weight_figure")
   expect_error(neoipcr:::check_neoipcr_rep_ds(ds), class = "neoipcr_withheld_value")
+})
+
+test_that("the withheld check refuses the x values of a withheld figure, and its bare rows", {
+  own <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
+  withheld <- withhold_cells(own, "birth_weight_figure")
+  for (part in c("density", "frequency")) {
+    piece <- own$birth_weight_figure[[part]]
+    piece[[2L]] <- NA
+    left <- withheld
+    left$birth_weight_figure[[part]] <- piece
+    expect_error(neoipcr:::check_neoipcr_rep_ds(left),
+                 class = "neoipcr_withheld_value", label = paste(part, "x values"))
+    piece[[1L]] <- NA
+    left$birth_weight_figure[[part]] <- piece
+    expect_error(neoipcr:::check_neoipcr_rep_ds(left),
+                 class = "neoipcr_withheld_value", label = paste(part, "rows"))
+  }
 })
 
 test_that("withhold_cells blanks a whole row's measures and a whole keyless slot", {

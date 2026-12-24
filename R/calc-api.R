@@ -2167,8 +2167,9 @@ pretty_names.neoipcr_tbl_sr_ref <- function(x, ...) {
 #' through a stored or serialized dataset. A whole-table coordinate (empty
 #' `part` and empty `keys`) blanks the slot's every measure; a whole-row
 #' coordinate (empty `part`) blanks the named row's every measure; a part
-#' coordinate blanks the one measure it names. A figure keeps its x column: the
-#' report draws the axes under the withheld curve. A mark blanks exactly the
+#' coordinate blanks the one measure it names. A figure's density and frequency
+#' lose their rows, whose x values and number would tell between which values the
+#' records lie. A mark blanks exactly the
 #' coordinate it is given and widens nothing to the wider row that would hide it,
 #' except that a whole-row or whole-table mark of a pooled table reaches that
 #' table's contributors entries in `table_contributors` too (§13.1.6): its
@@ -3876,9 +3877,7 @@ withheld_is_withheld <- function(index, table, part = "",
 }
 
 # The columns a withheld row keeps because they place or name the row: its
-# identity columns and its layout columns, none of which a `part` withholds. A
-# figure tibble's first column is its x values, the axis the report draws under
-# the withheld curve, and `part` never names it.
+# identity columns and its layout columns, none of which a `part` withholds.
 .withheld_row_layout_columns <- c(
   "abr", "level", "rank", "node_id", "parent_id", "group",
   "row_id", "aware", "atc5_group", "row_type", "display_name")
@@ -4058,36 +4057,30 @@ withheld_is_withheld <- function(index, table, part = "",
   if (is.null(keys)) character() else keys
 }
 
-# The figure pieces the report draws as a curve or bars over the x variable. The
-# first column of each is that x axis, which a withheld figure keeps; the other
-# pieces (location_parameters, scale) hold only measures and withhold whole.
-.withheld_figure_axis_pieces <- c("density", "frequency")
+# The figure pieces with a row per grid point of a curve or per bar. Withheld,
+# such a piece loses its rows: its x values would tell between which values the
+# records lie, and the number of its rows in how many bins. The other pieces
+# (location_parameters, scale) have one row of measures, which stands blanked.
+.withheld_figure_point_pieces <- c("density", "frequency")
 
 # The measure columns a whole-row or whole-table coordinate of the tibble `tbl`
-# blanks, for the dataset slot `table`: every column that is not a key, not part
-# of the row's layout, and not the x axis of a density or frequency piece,
-# whatever its type. Only an axis piece keeps a column — `piece` names the figure
-# piece, and only the density and frequency pieces carry the x axis a withheld
-# figure keeps; a table, a summary count, and the parameter pieces of a figure
-# (`location_parameters`, `scale`) have no axis. A key column is excluded by name
+# blanks, for the dataset slot `table`: every column that is not a key and not
+# part of the row's layout, whatever its type. A key column is excluded by name
 # so a logical key is never blanked; the key columns come from the same list the
 # withheld-value check reads. A part coordinate blanks its one named measure,
 # numeric or logical, the logical flags (the sparse, degrees-of-freedom, and
 # no-interval marks) no less than the figures they qualify.
-.withheld_blankable_columns <- function(tbl, part = "", piece = "", table = NULL) {
+.withheld_blankable_columns <- function(tbl, part = "", table = NULL) {
   if (part != "")
     return((vapply(tbl, is.numeric, logical(1)) |
             vapply(tbl, is.logical, logical(1))) & names(tbl) == part)
-  drop <- (names(tbl) %in% .withheld_row_layout_columns) |
-    (names(tbl) %in% .withheld_slot_keys(table))
-  if (piece %in% .withheld_figure_axis_pieces && ncol(tbl) > 0L)
-    drop[[1]] <- TRUE
-  !drop
+  !(names(tbl) %in% .withheld_row_layout_columns |
+      names(tbl) %in% .withheld_slot_keys(table))
 }
 
 # The columns a whole-row or whole-slot withheld mark of the tibble `tbl` requires
 # to be missing: every column that is neither a key (`keys`) nor part of the row's
-# reported layout nor the x axis of a density or frequency piece, whatever its
+# reported layout, whatever its
 # type. The build-time check selects its columns with THIS rule, not with
 # `.withheld_blankable_columns()`, so it stays an independent statement of the
 # invariant: the blanking blanks the same columns now, but a regression in either
@@ -4095,18 +4088,14 @@ withheld_is_withheld <- function(index, table, part = "",
 # It is defined apart from the blanking on purpose — the two agreeing only by
 # sharing a call site is what let a withheld figure keep its first quartile and
 # minimum unnoticed.
-.withheld_must_be_blank_columns <- function(tbl, keys = character(), piece = "") {
-  keep <- (names(tbl) %in% .withheld_row_layout_columns) |
-    (names(tbl) %in% keys)
-  if (piece %in% .withheld_figure_axis_pieces && ncol(tbl) > 0L)
-    keep[[1]] <- TRUE
-  !keep
-}
+.withheld_must_be_blank_columns <- function(tbl, keys = character())
+  !(names(tbl) %in% .withheld_row_layout_columns | names(tbl) %in% keys)
 
 # `ds`, a calculated dataset, with the figures of the cell at `table`, `part`,
-# and the named character `keys` blanked to `NA`: the coordinate must already
-# stand in `ds$withheld`. A figure blanks its parts' measures and keeps the x
-# axis; a table blanks the named rows' measures; a count blanks its value or
+# and the named character `keys` taken out: the coordinate must already
+# stand in `ds$withheld`. A figure loses the rows of its curve and its bars and
+# blanks its other parts' measures to `NA`; a table blanks the named rows'
+# measures; a count blanks its value or
 # its named element.
 .withheld_blank_cell <- function(ds, table, part, keys) {
   slot <- ds[[table]]
@@ -4114,13 +4103,11 @@ withheld_is_withheld <- function(index, table, part = "",
     pieces <- if (part == "") names(slot) else intersect(part, names(slot))
     for (piece_name in pieces) {
       piece <- slot[[piece_name]]
-      # A withheld density or frequency subplot keeps its x column, whatever
-      # names it: the report draws the axes under the withheld curve. The
-      # parameter pieces hold no axis and blank whole.
-      blank <- .withheld_blankable_columns(piece, "", piece_name, table)
       rows <- .withheld_piece_rows(piece, keys)
-      if (any(blank))
-        piece[rows, blank] <- NA
+      if (piece_name %in% .withheld_figure_point_pieces)
+        piece <- piece[!rows, ]
+      else
+        piece[rows, .withheld_blankable_columns(piece, "", table)] <- NA
       slot[[piece_name]] <- piece
     }
     ds[[table]] <- slot
@@ -4129,7 +4116,7 @@ withheld_is_withheld <- function(index, table, part = "",
   if (is.data.frame(slot)) {
     rows <- if (length(keys) == 0L) rep(TRUE, nrow(slot)) else
       .withheld_row_matches(slot, keys)
-    blank <- .withheld_blankable_columns(slot, part, "", table)
+    blank <- .withheld_blankable_columns(slot, part, table)
     if (any(blank))
       slot[rows, blank] <- NA
     ds[[table]] <- slot
@@ -4636,11 +4623,16 @@ withheld_is_withheld <- function(index, table, part = "",
         intersect(cell$part, names(slot))
       for (piece_name in pieces) {
         piece <- slot[[piece_name]]
-        # Every measure of the reached piece must be missing, only its axis kept.
-        blank <- .withheld_must_be_blank_columns(piece, key_cols, piece_name)
         rows <- .withheld_piece_rows(piece, cell$keys)
-        values <- c(values, unlist(
-          piece[rows, blank, drop = FALSE], use.names = FALSE))
+        # Of a curve and of bars every row must be gone, a blanked one still
+        # counting among the points; of another piece every measure be missing.
+        values <- c(
+          values,
+          if (piece_name %in% c("density", "frequency"))
+            rows[rows]
+          else
+            unlist(piece[rows, .withheld_must_be_blank_columns(piece, key_cols),
+                         drop = FALSE], use.names = FALSE))
       }
     } else if (is.data.frame(slot)) {
       rows <- if (length(cell$keys) == 0L)
@@ -4662,7 +4654,7 @@ withheld_is_withheld <- function(index, table, part = "",
         next
       }
       blank <- if (cell$part == "")
-        .withheld_must_be_blank_columns(slot, key_cols, "")
+        .withheld_must_be_blank_columns(slot, key_cols)
       else
         names(slot) == cell$part
       kept <- slot[rows, blank, drop = FALSE]
