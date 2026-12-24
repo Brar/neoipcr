@@ -75,7 +75,7 @@ test_that("get_ref_ssi_rate_table returns the dataset rows plus design_effect an
   # carries the order-statistic intervals with their per-side open flags, the
   # zero note, and the department counts (§13.1.2), not the closed intervals
   # alone. Three departments reach
-  # the five-procedure minimum, but fewer than five enter, so the overall row
+  # the five-procedure minimum, but fewer than 15 enter, so the overall row
   # shows no quartile — and still counts the three that enter.
   expect_identical(
     names(reference),

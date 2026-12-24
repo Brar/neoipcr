@@ -166,7 +166,8 @@ test_that("a reference stores its quartiles and their limits at 1 decimal, each 
 
   # Every quartile of every table, whatever prefix or suffix names it. The
   # tables named here show quartiles; in the others, the fixture's departments
-  # have too few counts of a row to enter it.
+  # have too few counts of a row to enter it, but in the surgical site infection
+  # table, where all enter with too few procedures to pass the display test.
   tables <- calculate_interval_tables(calculate_reference_data, 20L)
   for (slot in c("usage_density_rate_table", "antibiotic_utilization_table",
                  "surgery_rate_table", "incidence_density_rate_table",

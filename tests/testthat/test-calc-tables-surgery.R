@@ -231,6 +231,24 @@ test_that("a department enters the share's quartiles at five infants and the
   expect_identical(overall$q1_ci_upper_operations, NA_real_)
 })
 
+test_that("stays without a department enter no quartile of the surgery table", {
+  # Fifteen departments of six infants each, five of them operated on. The last
+  # one's stays are recorded under no department: they count in the pooled
+  # figures, and the 14 departments that are left show no quartiles.
+  ds <- make_surgery_ds(rep(6L, 15L), rep(5L, 15L), rep(5L, 15L))
+  for (slot in c("patients", "enrollments", "events"))
+    for (key in grep("department_key$", names(ds[[slot]]), value = TRUE))
+      ds[[slot]][[key]][ds[[slot]][[key]] %in% 15L] <- NA_integer_
+  ref <- get_ref_surgery_rate_table(ds, use_cache = FALSE)
+  overall <- ref[ref$pro_cat == "overall", ]
+  expect_equal(overall$n_patients, 90L)
+  expect_equal(overall$n_patients_operated, 75L)
+  expect_equal(overall$quartile_departments_share, 14L)
+  expect_equal(overall$quartile_departments_operations, 14L)
+  expect_identical(overall$q1_share, NA_real_)
+  expect_identical(overall$q1_operations, NA_real_)
+})
+
 test_that("the quartile points and their interval rank one set of
            departments: zeros of a group row enter, and a department left
            without patients in it leaves", {
