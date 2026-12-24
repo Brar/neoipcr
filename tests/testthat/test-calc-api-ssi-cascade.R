@@ -517,13 +517,18 @@ test_that("a staphylococcus found in an SSI beside a HAP or NEC detection keeps 
                    "infectious_agent_detection_rate_per_agent_ontology_table")
   # The cascade also removes the resistance-rate, antibiotic-resistance
   # infection, and completeness tables whole, and those removals carry the same
-  # removed-row mark; only the two detection tables' removals say a node stood
-  # on SSI detections alone.
+  # removed-row mark. The two detection tables' keyless records stand here too:
+  # the take removed no row of this edition, and the record is written just the
+  # same, so its presence says nothing of the take.
   index <- withheld$withheld
-  expect_false(
-    any(index$part[index$table %in% agent_slots] ==
-          neoipcr:::.withheld_removed_row_part),
-    label = "no node of this edition stands on SSI detections alone")
+  for (slot in agent_slots)
+    expect_identical(
+      sum(index$table == slot &
+            index$part == neoipcr:::.withheld_removed_row_part &
+            is.na(index$key_column)),
+      1L,
+      label = paste0("`", slot, "` records one keyless removal although the ",
+                     "take removed no row"))
   for (slot in agent_slots)
     expect_equal(nrow(withheld[[slot]]), nrow(ref[[slot]]),
                  label = paste0("no row leaves `", slot, "` in this edition"))
@@ -662,7 +667,9 @@ test_that("a later mark of a row the take removed is absorbed", {
   # row left its table with the take — yet it asks for nothing the edition
   # does not already withhold. It must not be refused as naming no row, and
   # it must record nothing new: a second cell for a covered coordinate
-  # would read as a fresh mark of a row the edition no longer has.
+  # would read as a fresh mark of a row the edition no longer has. It warns
+  # with the class every coordinate naming no row carries, in that
+  # coordinate's own words, which say nothing of the take.
   ref <- .ssi_cascade_ssi_agent_ds()
   slot <- "infectious_agent_detection_rate_per_agent_table"
   withheld <- withhold_cells(ref, "ssi_rate_table", keys = .ssi_overall_key)
@@ -672,7 +679,9 @@ test_that("a later mark of a row the take removed is absorbed", {
     withheld$withheld, slot,
     part = neoipcr:::.withheld_removed_row_part, keys = keys),
     label = "the take records the row as removed before it is marked again")
-  same <- expect_no_error(withhold_cells(withheld, slot, keys = keys))
+  same <- NULL
+  expect_warning(same <- withhold_cells(withheld, slot, keys = keys),
+                 class = "neoipcr_withheld_no_row")
   expect_identical(same$withheld, withheld$withheld,
                    label = "the absorbed mark records no new cell")
   expect_identical(same[[slot]], withheld[[slot]],
@@ -724,10 +733,13 @@ test_that("when the take runs, the resistance and completeness tables are withhe
                 label = paste0("every coordinate of `", slot,
                                "` reads as withheld under the whole-table removal"))
     # A row or figure of the removed table stands nowhere: a later mark of it
-    # is absorbed by the whole-table cell, not refused as naming no row.
+    # is absorbed by the whole-table cell, not refused as naming no row, and
+    # warns with the class every coordinate naming no row carries.
     key_cols <- neoipcr:::.withheld_slot_keys(slot)
     keys <- stats::setNames(as.character(ref[[slot]][1, key_cols]), key_cols)
-    same <- expect_no_error(withhold_cells(withheld, slot, keys = keys))
+    same <- NULL
+    expect_warning(same <- withhold_cells(withheld, slot, keys = keys),
+                   class = "neoipcr_withheld_no_row")
     expect_identical(same$withheld, withheld$withheld,
                      label = paste0("the absorbed mark of `", slot,
                                     "` records no new cell"))
@@ -735,7 +747,9 @@ test_that("when the take runs, the resistance and completeness tables are withhe
     # so a mark mistyping a key reads as a coordinate already withheld and
     # is absorbed too: the table holds nothing the key could name.
     bogus <- stats::setNames(rep("no-such-value", length(key_cols)), key_cols)
-    typed <- expect_no_error(withhold_cells(withheld, slot, keys = bogus))
+    typed <- NULL
+    expect_warning(typed <- withhold_cells(withheld, slot, keys = bogus),
+                   class = "neoipcr_withheld_no_row")
     expect_identical(typed$withheld, withheld$withheld,
                      label = paste0("a mark of `", slot, "` with any keys is ",
                                     "absorbed over the whole-table removal"))
@@ -937,18 +951,19 @@ test_that("an empty completeness table counts as carried only under its recorded
                    "the join carries none of its reference columns"))
 })
 
-test_that("a benchmark keeps a taken node's reference figures from the join's fills", {
-  # The department's benchmark row of a node the reference took whole shows
-  # the department's own figures with no reference figure beside them — and
-  # no zero. The reference table holds no row for the node, which the join
-  # would otherwise read as a side that reported 0 events: the removed-row
-  # mark is what tells it apart, and it reaches every reference figure of
-  # the row, not the measure-block columns alone — the other infection
-  # types' reference counts beside a figureless rate would still print the
-  # reference's shape of the node the edition took. Against a reference
-  # whose table the cascade removed whole, no reference figure of any row
-  # stands: zero-filling a table the reference took out whole would state
-  # reference figures the reference never had.
+test_that("a benchmark reads a taken node's reference side through the join's fills", {
+  # The department's benchmark row of a node the reference took whole reads
+  # like the row of a node the reference never printed: the take removes a
+  # row only once its counts of the other infection types all stand at 0, so
+  # the zeros the join fills for a row the reference lacks are true of the
+  # taken row, and its bounds rest on those zeros. Only the SSI and the
+  # all-types columns stand missing on the row, blanked by the cascade's
+  # column marks on every row alike. What tells the taken row apart is the
+  # withheld index alone — the keyless record of the cascade, standing on
+  # every edition whether or not a row left. Against a reference whose table
+  # the cascade removed whole, no reference figure of any row stands:
+  # zero-filling a table the reference took out whole would state reference
+  # figures the reference never had.
   ds <- make_ssi_cascade_ssi_agent_calc_ds()
   own <- calculate_department_data(ds, use_cache = FALSE)
   ref <- calculate_reference_data(ds, use_cache = FALSE)
@@ -963,29 +978,34 @@ test_that("a benchmark keeps a taken node's reference figures from the join's fi
     node <- taken[[slot]]$node_id[1]
     expect_false(is.na(node),
                  label = paste0("`", slot, "` of the fixture has a taken node"))
-    # The withheld reference table itself carries no row for the node: the
-    # reference took it whole, which is the state the join must not read as
-    # a side reporting 0.
+    # The withheld reference table itself carries no row for the node; the
+    # join reads that as the reference's zero of the other infection types,
+    # which is true of the row the take removed.
     expect_equal(sum(as.character(withheld[[slot]]$node_id) == node,
                      na.rm = TRUE), 0L,
                  label = paste0("the withheld reference table of `", slot,
                                 "` lost the taken node's row"))
     i <- which(as.character(merged[[slot]]$node_id) == node)
     expect_identical(length(i), 1L)
-    j <- which(as.character(plain[[slot]]$node_id) == node)
-    expect_identical(length(j), 1L)
     expect_false(is.na(merged[[slot]]$n_own[i]),
                  label = "the department's own figure of the node stands")
-    ref_columns <- names(merged[[slot]])[endsWith(names(merged[[slot]]), "_ref")]
-    expect_gt(length(ref_columns), 0L)
-    expect_true(any(!is.na(unlist(plain[[slot]][j, ref_columns]))),
-                label = paste0("the plain merge gives the node `", node, "` of ",
-                               "`", slot, "` a reference figure, so the absence ",
-                               "below shows the removal"))
-    for (column in ref_columns)
+    for (column in c("n_bsi_ref", "n_hap_ref", "n_nec_ref")) {
+      expect_true(column %in% names(merged[[slot]]),
+                  label = paste0("`", column, "` stands in the merge of `",
+                                 slot, "`"))
+      expect_equal(merged[[slot]][[column]][i], 0,
+                   label = paste0("`", column, "` of the taken node's row ",
+                                  "reads the reference's zero, as a row the ",
+                                  "reference never printed reads"))
+    }
+    expect_false(is.na(merged[[slot]]$ci_upper_bsi_ref[i]),
+                 label = "the bound of the taken node's row rests on the fills")
+    for (column in c("n_ssi_ref", "ci_lower_ssi_ref", "ci_upper_ssi_ref",
+                     "n_ref", "ci_lower_ref", "ci_upper_ref"))
       expect_true(is.na(merged[[slot]][[column]][i]),
-                  label = paste0("the join's fills leave `", column,
-                                 "` missing on the taken node's row"))
+                  label = paste0("`", column, "` of the taken node's row stands ",
+                                 "missing with the cascade's SSI and all-types ",
+                                 "marks"))
   }
 
   # Against a reference whose table the cascade removed whole, every reference
@@ -2149,18 +2169,16 @@ test_that("the check reads the take from the standing rows of a touched table", 
 })
 
 test_that("a benchmark reads a node the take removed and one the reference never had alike", {
-  # The join zero-fills a row a side lacks, which a removed row only escaped
-  # through the keyed mark naming it; without keys, a table the take touched
-  # must keep its lacking rows missing on that side — a node the reference
-  # took out and one it never printed read alike, and neither prints the
-  # reference's zeros. Against a reference that recorded no take, a node it
-  # never printed still reads zero: it is the recorded take, not absence,
-  # that keeps the rows missing.
+  # The take removes a row only once its counts of the other infection types
+  # all stand at 0, so the zeros the join fills for a row the reference lacks
+  # are true of the row the take removed: the two read alike, missing only
+  # the SSI and the all-types figures the cascade's column marks take from
+  # every row. What records the difference is the withheld index — the
+  # keyless removal, which stands on every cascade — never the figures.
   own <- calculate_department_data(make_ssi_cascade_ssi_agent_calc_ds(),
                                    use_cache = FALSE)
   raw_b <- .ssi_cascade_ssi_agent_alt_ds()
   ref_b <- withhold_cells(raw_b, "ssi_rate_table", keys = .ssi_overall_key)
-  plain <- get_benchmark_data(own = own, ref = raw_b)
   merged <- get_benchmark_data(own = own, ref = ref_b)
   for (slot in c("infectious_agent_detection_rate_per_agent_table",
                  "infectious_agent_detection_rate_per_agent_ontology_table")) {
@@ -2172,18 +2190,16 @@ test_that("a benchmark reads a node the take removed and one the reference never
               label = paste0("`", slot, "` of the fixture has a taken node"))
     i_taken <- which(as.character(tbl$node_id) %in% taken)
     expect_identical(length(i_taken), length(taken))
-    for (column in ref_columns)
-      expect_true(all(is.na(tbl[[column]][i_taken])),
-                  label = paste0("`", column, "` of `", slot,
-                                 "` holds no reference figure on the rows the ",
-                                 "take removed"))
-    p_taken <- which(as.character(plain[[slot]]$node_id) %in% taken)
-    expect_false(all(is.na(unlist(plain[[slot]][p_taken, ref_columns,
-                                                drop = FALSE]))),
-                 label = paste0("against the unwithheld reference that grew ",
-                                "them, the plain merge prints figures on the ",
-                                "taken rows, so the absence above is the ",
-                                "take's"))
+    for (column in c("n_bsi_ref", "n_hap_ref", "n_nec_ref"))
+      expect_equal(as.numeric(unname(tbl[[column]][i_taken])),
+                   rep(0, length(i_taken)),
+                   label = paste0("`", column, "` of `", slot, "` reads the ",
+                                  "reference's zero on the rows the take ",
+                                  "removed, as on a row the reference never ",
+                                  "printed"))
+    expect_false(is.na(tbl$ci_upper_bsi_ref[i_taken[1]]),
+                 label = paste0("the bound of a taken row of `", slot, "` ",
+                                "rests on the fills"))
     # Rows the department prints and the other edition never grew at all:
     # the ontology table's nodes of the second SSI's agent.
     never <- unique(setdiff(as.character(own[[slot]]$node_id),
@@ -2198,8 +2214,8 @@ test_that("a benchmark reads a node the take removed and one the reference never
                      label = paste0("`", slot, "` of the fixture has the ",
                                     "expected number of never-held rows"))
     # Rows the reference grew, the take left, and the reference never lacked:
-    # their reference figures stand. A merge that hid every reference row
-    # would fail here, where the two checks above assert only absence.
+    # their reference figures stand. A merge that blanked every reference
+    # figure would fail here, where the checks above read zeros and fills.
     i_stood <- which(!(as.character(tbl$node_id) %in% c(taken, never)))
     expect_gt(length(i_stood), 0L,
               label = paste0("`", slot, "` of the merge holds rows neither ",
@@ -2210,18 +2226,15 @@ test_that("a benchmark reads a node the take removed and one the reference never
     if (length(never)) {
       i_never <- which(as.character(tbl$node_id) %in% never)
       expect_identical(length(i_never), length(never))
+      # The taken rows and the rows the reference never printed stand and
+      # miss the same reference columns: the same figures the fills give, the
+      # same SSI and all-types figures missing with the cascade's marks.
       for (column in ref_columns)
-        expect_true(all(is.na(tbl[[column]][i_never])),
-                    label = paste0("`", column, "` of `", slot,
-                                   "` holds no reference figure on the rows ",
-                                   "the reference never had"))
-      p_never <- which(as.character(plain[[slot]]$node_id) %in% never)
-      expect_false(all(is.na(unlist(plain[[slot]][p_never, ref_columns,
-                                                 drop = FALSE]))),
-                   label = paste0("against the unrecorded reference that ",
-                                  "never had them, the plain merge zero-fills ",
-                                  "the rows, so the absence above is the ",
-                                  "take's record and not mere absence"))
+        expect_identical(is.na(tbl[[column]][i_taken[1]]),
+                         is.na(tbl[[column]][i_never[1]]),
+                         label = paste0("`", column, "` of `", slot, "` stands ",
+                                        "or misses alike on a taken row and on ",
+                                        "one the reference never printed"))
       expect_false(is.na(tbl$n_own[i_never[1]]),
                    label = paste0("the department's own figure of a never-held ",
                                   "row of `", slot, "` stands"))
@@ -2229,12 +2242,132 @@ test_that("a benchmark reads a node the take removed and one the reference never
   }
 })
 
+test_that("editions whose withheld SSIs grew own agents, shared agents, or none read alike", {
+  # Three editions of the same eight other infections, the overall SSI cell
+  # withheld in each: the SSIs grew agents of their own, agents the other
+  # infections grew as well, or no agent at all. Their published figures,
+  # their withheld indices, and the benchmark each answers for the same
+  # department must then be the same in every slot but the time of
+  # calculation: the removal record of a touched table is the same record
+  # whether or not a row left, and a row the take removed reads with the
+  # other infection types' zeros the join fills, which are true for it and
+  # for a row the reference never printed alike. An index carrying the
+  # record only where a row left, or a benchmark blanking the taken rows'
+  # reference figures beside the standing zeros of the never-printed ones,
+  # tells the own-agent edition from the others and states through the
+  # index what the withheld cell takes away: that some SSI grew an agent no
+  # other infection grew.
+  own <- calculate_department_data(make_ssi_cascade_ssi_agent_calc_ds(),
+                                   use_cache = FALSE)
+  withheld_of <- function(fixture) {
+    withhold_cells(calculate_reference_data(fixture(), use_cache = FALSE),
+                   "ssi_rate_table", keys = .ssi_overall_key)
+  }
+  editions <- list(
+    own = withheld_of(make_ssi_cascade_ssi_agent_calc_ds),
+    shared = withheld_of(make_ssi_cascade_shared_agent_calc_ds),
+    none = withheld_of(make_ssi_cascade_no_ssi_calc_ds))
+  expect_gt(nrow(editions$own$withheld), 0L,
+            label = "the own-agent edition withheld its overall SSI cell")
+  # Every edition must carry the cascade's own record, the SSI edition's and
+  # the no-SSI edition's alike: were the cascade not to run in one of them,
+  # its slot equality below would compare editions the cascade never touched
+  # and stay green while the rule the test pins goes unexercised.
+  removed_records <- vapply(editions, function(ed) {
+    idx <- ed$withheld
+    sum(idx$table == "infectious_agent_detection_rate_per_agent_table" &
+        idx$part == neoipcr:::.withheld_removed_row_part &
+        is.na(idx$key_column))
+  }, numeric(1))
+  expect_true(all(removed_records >= 1),
+              label = paste0("every edition carries the cascade's record on the ",
+                             "detection table, so the comparison reads cascaded ",
+                             "editions, not ones the cascade never touched"))
+  for (pair in list(c("own", "shared"), c("own", "none"),
+                    c("shared", "none"))) {
+    a <- editions[[pair[1]]]
+    b <- editions[[pair[2]]]
+    slots <- names(a)[names(a) != "metadata"]
+    expect_setequal(names(b)[names(b) != "metadata"], slots)
+    for (slot in slots)
+      expect_equal(a[[slot]], b[[slot]],
+                   label = paste0("`", slot, "` of the editions whose SSIs grew ",
+                                  pair[1], " and ", pair[2], " agents read alike"))
+    # The metadata too, with only the time of calculation taken out: a field
+    # of it beside that time that differs between the editions would say the
+    # three are not the same surveillance read three ways.
+    meta_a <- a$metadata
+    meta_b <- b$metadata
+    meta_a$calculated <- NULL
+    meta_b$calculated <- NULL
+    expect_equal(meta_a, meta_b,
+                 label = paste0("the metadata of the editions whose SSIs grew ",
+                                pair[1], " and ", pair[2],
+                                " agents read alike but for the time"))
+    # The same department benchmarked against each edition: the department's
+    # own figures stand in both merges, and every reference figure — of the
+    # rows the take removed, of those the reference never printed, and of
+    # those neither describes — reads the same in the two.
+    merged_a <- get_benchmark_data(own = own, ref = a)
+    merged_b <- get_benchmark_data(own = own, ref = b)
+    bench_meta_a <- lapply(merged_a$metadata, function(m) {
+      m$calculated <- NULL
+      m
+    })
+    bench_meta_b <- lapply(merged_b$metadata, function(m) {
+      m$calculated <- NULL
+      m
+    })
+    expect_equal(bench_meta_a, bench_meta_b,
+                 label = paste0("the benchmark metadata of the editions whose ",
+                                "SSIs grew ", pair[1], " and ", pair[2],
+                                " agents read alike but for the time"))
+    bench_slots <- names(merged_a)[names(merged_a) != "metadata"]
+    expect_setequal(names(merged_b)[names(merged_b) != "metadata"],
+                    bench_slots)
+    for (slot in bench_slots)
+      expect_equal(merged_a[[slot]], merged_b[[slot]],
+                   label = paste0("the benchmark's `", slot, "` reads alike for ",
+                                  "the editions whose SSIs grew ", pair[1],
+                                  " and ", pair[2], " agents"))
+  }
+  # The benchmark row of an agent the withheld SSIs grew alone: the reference
+  # side reads with the zeros of the other infection types and their
+  # intervals, blank only where the withheld cell and its cascade take the
+  # SSI and all-types figures away — as the row of an agent the reference
+  # never printed reads.
+  merged <- get_benchmark_data(own = own, ref = editions$own)
+  slot <- "infectious_agent_detection_rate_per_agent_ontology_table"
+  taken <- merged[[slot]]
+  i <- which(as.character(taken$node_id) ==
+               "LPSN|species/staphylococcus-aureus")
+  expect_identical(length(i), 1L,
+                   label = "the department's own S. aureus row stands in the merge")
+  for (column in c("n_bsi", "n_hap", "n_nec")) {
+    ref_column <- paste0(column, "_ref")
+    expect_equal(taken[[ref_column]][i], 0,
+                 label = paste0("`", ref_column, "` of the taken node's row ",
+                                "reads the reference's zero"))
+  }
+  for (column in c("n_ssi", "n")) {
+    ref_column <- paste0(column, "_ref")
+    expect_true(is.na(taken[[ref_column]][i]),
+                label = paste0("`", ref_column, "` of the taken node's row ",
+                               "stays blank behind the withheld cell"))
+  }
+  expect_false(is.na(taken$ci_upper_bsi_ref[i]),
+               label = paste0("the taken node's reference side keeps an upper ",
+                              "bound over the reference's zero"))
+})
+
 test_that("the recorded take absorbs a mark of a row absent from a touched table, and the answer tells absent rows no more apart", {
   # The index no longer tells a row the take removed from one that never
   # stood in the table, and neither can the answer: a whole-row mark of
   # either reads as covered by the table's recorded take, records nothing,
   # and is refused nowhere — the absorption a keyed mark of an absent row
-  # already has, carried to the keyless record.
+  # already has, carried to the keyless record. It warns with the class
+  # every coordinate naming no row carries, worded alike for both rows, so
+  # the warning cannot tell a mistyped key from a taken row either.
   raw_b <- .ssi_cascade_ssi_agent_alt_ds()
   ref_b <- withhold_cells(raw_b, "ssi_rate_table", keys = .ssi_overall_key)
   raw_a <- .ssi_cascade_ssi_agent_ds()
@@ -2249,7 +2382,9 @@ test_that("the recorded take absorbs a mark of a row absent from a touched table
   taken_row <- .ssi_taken_nodes(raw_b)[[slot]]
   taken_keys <- c(node_id = taken_row$node_id[1], group = taken_row$group[1])
   before <- ref_b$withheld
-  same <- expect_no_error(withhold_cells(ref_b, slot, keys = never_keys))
+  same <- NULL
+  expect_warning(same <- withhold_cells(ref_b, slot, keys = never_keys),
+                 class = "neoipcr_withheld_no_row")
   expect_identical(same$withheld, before,
                    label = "the absorbed mark records no new cell")
   expect_equal(neoipcr:::withheld_is_withheld(
@@ -2297,4 +2432,33 @@ test_that("a whole-table mark of a touched detection table records beside the ta
   again <- withhold_cells(marked, slot, part = "", keys = character())
   expect_identical(again$withheld, marked$withheld,
                    label = "the second mark rests on the table's own whole-row mark")
+})
+
+test_that("a mistyped key of a touched detection table warns and records nothing", {
+  # A species' node_id with one letter missing names no standing row after
+  # the cascade, and its coordinate meets the table's keyless removal: the
+  # mark is absorbed and records nothing, and the call says so with the
+  # class every coordinate naming no row carries, in those coordinates' own
+  # words — so the warning tells a mistyped key no more apart from a taken
+  # row than the index does, and says nothing of the take. The row the
+  # misspelling aimed at keeps its figures: the mark hit nothing.
+  raw_b <- .ssi_cascade_ssi_agent_alt_ds()
+  ref_b <- withhold_cells(raw_b, "ssi_rate_table", keys = .ssi_overall_key)
+  slot <- "infectious_agent_detection_rate_per_agent_table"
+  standing <- ref_b[[slot]]
+  k <- which(!is.na(standing$node_id) & !is.na(standing$n_bsi))[1]
+  expect_gt(k, 0L, label = "a detection row of the fixture stands with a figure")
+  node <- as.character(standing$node_id[k])
+  keys <- c(node_id = substr(node, 1L, nchar(node) - 1L),
+            group = as.character(standing$group[k]))
+  before <- ref_b$withheld
+  warned <- NULL
+  expect_warning(warned <- withhold_cells(ref_b, slot, keys = keys),
+                 class = "neoipcr_withheld_no_row")
+  expect_identical(warned$withheld, before,
+                   label = "the mistyped key records no coordinate")
+  j <- which(as.character(warned[[slot]]$node_id) == node)
+  expect_identical(length(j), 1L)
+  expect_identical(warned[[slot]]$n_bsi[j], standing$n_bsi[k],
+                   label = "the row the misspelling aimed at keeps its figure")
 })

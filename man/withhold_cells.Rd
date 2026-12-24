@@ -57,9 +57,12 @@ reader could otherwise recover the part from the rest. To state a reference's
 departments without its patients (§13.11.2) a report marks \code{n_patients} with
 the coordinate naming \code{table} alone, which blanks the whole-table entry and
 every row entry of the table at once — a mark on one row's \code{n_patients} leaves
-the number standing in its siblings. \code{get_benchmark_data()}
-keeps a withheld reference row figureless, so its count is never read as the zero
-of a row the reference lacks.
+the number standing in its siblings. \code{get_benchmark_data()} keeps a withheld
+reference row that stands blanked figureless, so its count is never read as
+the zero of a row the reference lacks. A row the SSI cascade took reads
+alike with a row the reference lacks: the take removes a row only once its
+counts of the other infection types all stand at 0, so the zeros the join
+fills are true for it, and only the withheld index records the removal.
 }
 \details{
 A mark of the SSI rate table's overall row, or of the whole table, carries
@@ -74,7 +77,11 @@ infectious-agent tables whose other infection types' counts all stand
 recorded at 0 is, once the withheld part is blank, told from none that stood
 on SSI detections alone, and it is taken out of its detection table and
 recorded as removed under no keys, a coordinate told from the row-wide mark
-of a standing blanked row by its \code{part}. Whenever the overall cell
+of a standing blanked row by its \code{part}. The record of each detection table
+stands on every cascade, whether or not the take removed a row: a keyed
+coordinate would name the taken nodes, and the presence or absence of a
+keyless one may not say instead whether the withheld SSIs grew an
+infectious agent no other infection grew. Whenever the overall cell
 stands withheld, the two resistance-rate tables, the two
 antibiotic-resistance infection tables, and the table of the completeness
 of antimicrobial susceptibility testing go whole: every row leaves each of
@@ -101,9 +108,13 @@ table. A slot or
 column the dataset
 lacks gains no coordinate; a mark of a coordinate the index already covers
 — a row the take removed, a table the cascade removed whole, or the whole
-table under an earlier whole-table mark — is absorbed and records nothing;
-and once the cascade has run a repeated mark of the overall cell by its
-full key records its coordinate and starts no second cascade.
+table under an earlier whole-table mark — is absorbed and records nothing.
+A keyed mark so absorbed names no standing row and warns with the class of
+the refusal, \code{neoipcr_withheld_no_row}, in the same words the refusal
+speaks: a key that mistypes a row cannot be told from one naming a row the
+take removed, and the warning says nothing of the take. Once the cascade
+has run, a repeated mark of the overall cell by its full key records its
+coordinate and starts no second cascade.
 
 The rows of both tables of the infectious agents detected stand in the order
 their figures give: the build ordered them by the rate over every infection
