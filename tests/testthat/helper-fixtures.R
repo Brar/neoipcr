@@ -3582,6 +3582,111 @@ make_clustered_calc_test_ds <- function(stays, forms = NULL, findings = NULL,
     infectiousAgentFindings = iaf)
 }
 
+# Units of 6 patients whose infections fall unequally on them, one unit per
+# element of `department`, which gives its department. Sepses: 4, 2, 1, 1, 1,
+# and 1 patient by patient, of which 3, 1, 0, 1, 1, and 1 name an infectious
+# agent, all Staphylococcus aureus but the last, an Escherichia coli; the MRSA
+# results are 2 resistant of 3, 1 of 1, 0 of 1, and none for the fifth. Three NEC
+# followed up for a secondary BSI in the first patient, one in the second, two
+# in the third, with 2, 0, and 1 found. Amoxicillin (Access) on 20, 6, 4, 0, 2,
+# and 1 days, sparfloxacin (Watch) on 10, 0, 4, 3, 0, and 1. In the units
+# `tripled`, the first patient has each of its infections 3 times. `birth_weight`
+# gives the birth weight of each unit's patients.
+make_unequal_patients_ds <- function(department = 1L, tripled = integer(),
+                                     birth_weight = 2000L) {
+  units <- seq_along(department)
+  birth_weight <- rep_len(birth_weight, length(department))
+  stays <- tibble::tibble(
+    patient_days = c(100L, 60L, 40L, 30L, 20L, 10L),
+    cvc_days = c(50L, 30L, 20L, 15L, 10L, 5L),
+    ab_days = c(20L, 6L, 4L, 3L, 2L, 1L))
+  forms <- tibble::tribble(
+    ~stay, ~event_type_key, ~dev_ass, ~no_pos_culture, ~sec_bsi, ~agent, ~mrsa,
+    1L, "bsi", "1", FALSE, NA,   934L,  "yes",
+    1L, "bsi", "1", FALSE, NA,   934L,  "yes",
+    1L, "bsi", "1", FALSE, NA,   934L,  "no",
+    1L, "bsi", "0", TRUE,  NA,   NA,    NA,
+    2L, "bsi", "1", FALSE, NA,   934L,  "yes",
+    2L, "bsi", "0", TRUE,  NA,   NA,    NA,
+    3L, "bsi", "0", TRUE,  NA,   NA,    NA,
+    4L, "bsi", "0", FALSE, NA,   934L,  "no",
+    5L, "bsi", "0", FALSE, NA,   934L,  NA,
+    6L, "bsi", "0", FALSE, NA,   1807L, NA,
+    1L, "nec", NA,  NA,    "1",  1807L, NA,
+    1L, "nec", NA,  NA,    "1",  1807L, NA,
+    1L, "nec", NA,  NA,    "0",  NA,    NA,
+    2L, "nec", NA,  NA,    "0",  NA,    NA,
+    3L, "nec", NA,  NA,    "1",  1807L, NA,
+    3L, "nec", NA,  NA,    "0",  NA,    NA)
+  of_unit <- function(frame, unit)
+    dplyr::mutate(frame, stay = .data$stay + (unit - 1L) * 6L)
+  forms <- purrr::map(units, \(unit) of_unit(
+    if (unit %in% tripled)
+      forms[c(rep(which(forms$stay == 1L), 3L), which(forms$stay != 1L)), ]
+    else forms, unit)) |>
+    purrr::list_rbind()
+  substances <- purrr::map(units, \(unit) of_unit(tibble::tibble(
+    stay = rep(1:6, 2L),
+    substance_code = rep(c("J01CA04", "J01MA09"), each = 6L),
+    days = c(20L, 6L, 4L, 0L, 2L, 1L, 10L, 0L, 4L, 3L, 0L, 1L)), unit)) |>
+    purrr::list_rbind()
+  ds <- make_clustered_calc_test_ds(
+    dplyr::mutate(
+      stays[rep(1:6, length(units)), ],
+      patient_key = dplyr::row_number(),
+      department_key = rep(as.integer(department), each = 6L)),
+    forms = forms[c("stay", "event_type_key", "dev_ass", "no_pos_culture",
+                    "sec_bsi")],
+    findings = forms |>
+      dplyr::mutate(form = dplyr::row_number()) |>
+      dplyr::filter(!is.na(.data$agent)) |>
+      dplyr::mutate(form = .data$form, pathogen_key = .data$agent,
+                    secondary_bsi = .data$event_type_key == "nec",
+                    mrsa = .data$mrsa, .keep = "none"),
+    substances = substances)
+  ds$patients$birth_weight <- rep(as.integer(birth_weight), each = 6L)[
+    ds$patients$patient_key]
+  ds
+}
+
+# The same units for the tables of operated patients: 3, 1, 1, 2, 1, and 1
+# surgical procedures patient by patient, all abdominal, and 2 SSIs of the first
+# and 1 of the fourth. In the units `tripled`, the first patient has 9 procedures
+# and 6 SSIs.
+make_unequal_operations_ds <- function(department = 1L, tripled = integer(),
+                                       birth_weight = 2000L) {
+  units <- seq_along(department)
+  n <- 6L * length(units)
+  department <- rep(as.integer(department), each = 6L)
+  times <- rep(ifelse(units %in% tripled, 3L, 1L), each = 6L)
+  times[seq_len(n) %% 6L != 1L] <- 1L
+  procedures <- rep(seq_len(n), rep(c(3L, 1L, 1L, 2L, 1L, 1L),
+                                    length(units)) * times)
+  ssi <- rep(seq_len(n), rep(c(2L, 0L, 0L, 1L, 0L, 0L), length(units)) * times)
+  patients <- c(procedures, ssi)
+  n_procedures <- length(procedures)
+  ds <- make_test_ds(
+    patients = make_test_patients(n, department_key = department),
+    enrollments = make_test_enrollments(n, department_key = department),
+    events = make_test_events(
+      n = length(patients), enrollment_keys = patients,
+      patient_keys = patients,
+      event_type_keys = rep(c("pro", "ssi"), c(n_procedures, length(ssi))),
+      occurredAt = as.Date("2024-01-01") + c(
+        sequence(rle(procedures)$lengths), rep(12L, length(ssi))),
+      enrollment_department_key = department[patients]),
+    surgeryData = make_test_surgery_data(
+      seq_len(n_procedures),
+      main_procedure_code = rep("PAK.FC.AA", n_procedures)),
+    ssiData = make_test_ssi_data(
+      n_procedures + seq_along(ssi),
+      infection_type = attrib_ssi_type(rep("1", length(ssi))),
+      infection_present = rep(FALSE, length(ssi))))
+  ds$patients$birth_weight <- rep(
+    rep_len(as.integer(birth_weight), length(units)), each = 6L)
+  ds
+}
+
 # Golden scenario of the interval wiring: five departments, nineteen patients,
 # twenty stays, 1490 patient-days. Department 1: four patients of 100, 120,
 # 80 and 100 days, each with 10 central venous catheter days and 20 antibiotic
@@ -4156,12 +4261,12 @@ make_ssi_min_ds <- function(code, department, ssi_cases = integer()) {
 }
 
 # The two tables on operations, on `n_dep` departments of 8 patients: 6 of them
-# with a procedure of the abdominal group each, one of these with an SSI.
+# with a procedure of the abdominal group each, one of these with three SSIs.
 make_reference_surgery_ds <- function(n_dep) {
   ds <- make_ssi_min_ds(
     code = rep("PAK.FC.AA", 8L * n_dep),
     department = rep(seq_len(n_dep), each = 8L),
-    ssi_cases = 8L * seq_len(n_dep))
+    ssi_cases = rep(8L * seq_len(n_dep), each = 3L))
   not_operated <- ds$events$event_key[ds$events$event_type_key == "pro" &
                                         ds$events$patient_key %% 8L %in% 1:2]
   ds$surgeryData <- ds$surgeryData[

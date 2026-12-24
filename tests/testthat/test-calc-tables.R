@@ -8,6 +8,8 @@ own_engine_cols <- c("effective_value", "ci_df", "no_interval",
                      "few_departments", "sparse_data", "df_low",
                      "few_patients", "n_contributing_patients")
 reference_engine_cols <- setdiff(own_engine_cols, c("effective_value", "ci_df"))
+# The network's design effect beside a reference's figure (§13.1.4 item 4).
+network_effect_cols <- "design_effect"
 
 calc_ds <- make_calc_test_ds()
 
@@ -2986,7 +2988,8 @@ test_that("the reference per-type table gives each share the departments' quarti
       neoipcr:::department_quartile_cols,
       "total", "tested_pooled", "tested_ci_lower", "tested_ci_upper",
       paste0("tested_", reference_engine_cols),
-      paste0("tested_", neoipcr:::department_quartile_cols)))
+      paste0("tested_", neoipcr:::department_quartile_cols),
+      network_effect_cols, paste0("tested_", network_effect_cols)))
   hap <- r[r$inf == "hap", ]
   expect_equal(c(hap$n, hap$tested, hap$total), c(120L, 222L, 312L))
   expect_equal(hap$tested_pooled, 7400 / 104)
@@ -4044,7 +4047,8 @@ test_that("the completeness of antimicrobial susceptibility testing counts each 
   expect_equal(
     names(r),
     c("abr", "cond", "n", "total", "pooled", "ci_lower", "ci_upper",
-      reference_engine_cols, neoipcr:::department_quartile_cols))
+      reference_engine_cols, neoipcr:::department_quartile_cols,
+      network_effect_cols))
   expect_s3_class(r, "neoipcr_tbl_rtr_ref")
 })
 

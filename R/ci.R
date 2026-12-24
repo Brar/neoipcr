@@ -521,8 +521,9 @@ bootstrap_quantile_ci <- function(events, exposure,
 #' being 1.96 rounded at 95%.
 #' Closed form: every step from
 #' sums over the clusters, no matrix built. With clusters as the departments
-#' it gives the network's design effect of a pooled figure; with a
-#' department's patients as the clusters, the department's own.
+#' it gives the design effect of a reference's pooled figure; with a
+#' department's patients as the clusters, the department's own; and with the
+#' patients of all departments, the network's.
 #'
 #' @param y Numeric vector >= 0. Each cluster's events (effective counts
 #'   allowed).
@@ -867,10 +868,7 @@ bootstrap_quantile_ci <- function(events, exposure,
 #' otherwise the fallback for rows without a reference: Kish's effective
 #' number of the patients for a row that counts days, an effective count
 #' equal to the number of patients for the mean days per exposed patient and
-#' the operations per patient operated on, and 1 otherwise. The `network`
-#' rung stands only for a caller holding a stored network effect per row;
-#' the wired tables compute their figures without one, so these take the
-#' fallback. A figure of 2 or
+#' the operations per patient operated on, and 1 otherwise. A figure of 2 or
 #' more patients with a design effect of its own, without a reference, takes
 #' the larger of that fallback and its own, so that no interval falls below
 #' the figure's own estimate.
@@ -878,9 +876,8 @@ bootstrap_quantile_ci <- function(events, exposure,
 #' @param own Named list `list(effect, df)` or `NULL` where the figure has
 #'   no design effect of its own.
 #' @param network Numeric scalar or `NULL`. The reference's design effect
-#'   for the row and the department dataset's birth-weight class, already
-#'   fallen back to the reference's whole range where it stores none for the
-#'   class.
+#'   for the row, as [.table_network()] gives it: `NA` or `NULL` where the
+#'   figure takes what it takes without a reference.
 #' @param has_reference Logical. Whether a reference dataset feeds this
 #'   figure.
 #' @param counts_days Logical. Whether the row counts days over
@@ -1162,9 +1159,15 @@ bootstrap_quantile_ci <- function(events, exposure,
 #'   stand as no department of their own (§13.10.4): its events and its
 #'   denominator count in the figure, and it is none of the clusters the
 #'   design effect rests on, nor one that contributes.
+#' @param network `NULL`, or what [.table_network()] gives for a department's
+#'   row: the reference's design effect for it, `NA` where it stores none, or
+#'   the estimation under which the row also takes the column `design_effect`
+#'   of [.network_design_effect()], its clusters then being the patients.
 #' @param counts_days Logical. Whether the row counts days over
 #'   patient-days, as in [.department_design_effect()], whose fallback for
 #'   such a row is Kish's effective number of the clusters' denominators.
+#' @param over_days Logical. Whether the row's denominator counts days, as it
+#'   does beside a count of events too.
 #' @param effective_count_patients,counts_patients_once Logical. The other two
 #'   kinds of rows [.department_design_effect()] tells apart: a department's
 #'   share that counts its patients once has them as its contributing
@@ -1187,7 +1190,9 @@ bootstrap_quantile_ci <- function(events, exposure,
                                multiplier = 1,
                                role = c("own", "reference"),
                                cluster = NULL,
+                               network = NULL,
                                counts_days = FALSE,
+                               over_days = counts_days,
                                effective_count_patients = FALSE,
                                counts_patients_once = FALSE,
                                family = c("poisson", "binomial"),
@@ -1202,6 +1207,17 @@ bootstrap_quantile_ci <- function(events, exposure,
   if (length(y) != length(w)) {
     rlang::abort(gettextf("%s and %s must have the same length.", "`y`", "`w`"))
   }
+  if (is.list(network))
+    # The network's effect of the row, beside the figure of its patients.
+    return(dplyr::mutate(
+      .wired_rate_figure(
+        y, w, multiplier = multiplier, role = role, cluster = cluster,
+        counts_days = counts_days,
+        effective_count_patients = effective_count_patients,
+        counts_patients_once = counts_patients_once, family = family,
+        basis = basis, threshold = threshold, totals = totals),
+      design_effect = .network_design_effect(
+        y, w, cluster, network, family = family, over_days = over_days)))
   # A cluster of unknown denominator enters nothing. The count and the rate
   # stand on every other cluster's events, those of a cluster at a denominator
   # of 0 among them; the clusters of a positive denominator are the design
@@ -1232,6 +1248,7 @@ bootstrap_quantile_ci <- function(events, exposure,
     dd <- .department_design_effect(
       own = if (ok && !is_full && !exceeds)
         list(effect = de$effect, df = de$df) else NULL,
+      network = network,
       counts_days = counts_days,
       effective_count_patients = effective_count_patients,
       counts_patients_once = counts_patients_once,
@@ -1437,20 +1454,31 @@ reference_interval_minimum_departments <- 5L
 #' @noRd
 .stored_design_effect <- function(x) ceiling(round(x * 10, 6)) / 10
 
+#' The least number of events of a row whose design effect a reference stores
+#'
+#' @noRd
+design_effect_minimum_events <- 12L
+
 #' Whether a reference may store a row's design effect, by the row's events
 #'
-#' An effect tells how the row's events split over the patients who have one,
-#' the more surely the more patients have none. So the events, and not only the
-#' denominator, have to come from enough departments that a department cannot
-#' tell from it how many of them the others' patients have (§13.1.4, item 4).
+#' That an effect stands tells every reader that the conditions of storing one
+#' hold, whatever its value: of 5 events in at least 5 departments, each has
+#' exactly 1. So the events have to be so many, and so spread, that not even the
+#' department with the most of them, which knows its own, can tell how the
+#' others' split (§13.1.4, item 4).
 #'
-#' @param events Numeric vector. The row's events in each department.
+#' @param events Numeric vector. The row's events in each department, without
+#'   those of no department or of several.
 #'
 #' @returns A logical scalar.
 #'
 #' @noRd
-.effect_may_stand <- function(events)
-  sum(events > 0) >= reference_interval_minimum_departments
+.effect_may_stand <- function(events) {
+  events <- events[events > 0]
+  length(events) >= reference_interval_minimum_departments &&
+    sum(events) >= design_effect_minimum_events &&
+    max(events) <= sum(events) / 2
+}
 
 #' The zero-row shape of [.wired_rate_figure()]'s columns
 #'

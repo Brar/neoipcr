@@ -69,7 +69,7 @@ test_that("get_ref_ssi_rate_table returns the dataset rows plus design_effect an
   expect_true(is.na(reference$ci_upper[overall]))
   expect_true(reference$no_interval[overall])
   expect_true(reference$few_departments[overall])
-  # The reference edition adds the design effect, then the overall row's
+  # The reference edition adds the design effects, then the overall row's
   # quartiles, and last the pooled row's member names, after the dataset
   # edition's columns, which stay first and in order. The quartile block
   # carries the order-statistic intervals with their per-side open flags, the
@@ -79,7 +79,8 @@ test_that("get_ref_ssi_rate_table returns the dataset rows plus design_effect an
   # shows no quartile — and still counts the three that enter.
   expect_identical(
     names(reference),
-    c(setdiff(names(dataset), unstored), "design_effect", "q1", "q2", "q3",
+    c(setdiff(names(dataset), unstored),
+      "design_effect", "q1", "q2", "q3",
       "q1_ci_lower", "q1_ci_upper", "q2_ci_lower", "q2_ci_upper",
       "q3_ci_lower", "q3_ci_upper",
       "q1_ci_lower_open", "q1_ci_upper_open",
@@ -964,7 +965,9 @@ test_that("get_ref_ssi_rate_table reads a narrowed pseudonymized import but with
   # import's procedures, but §13.10.4 withholds an overall row whose cell falls
   # under the minimum: `make_pseudo_ssi_ds()`'s two procedures in two departments
   # do, so the overall row's counts and pooled rate read NA and its coordinate is
-  # recorded as withheld. The pooled rate is NA both here and for a row that read
+  # recorded as withheld. The import holds no birth weights, which the network's
+  # design effect does not need. The pooled rate is NA both here and for a row
+  # that read
   # nothing, so this pins the withholding on the counts and the withheld
   # coordinate, never on the pooled rate alone. The dataset edition's test of the
   # same import keeps its narrowed figures pinned (its overall row is not gated).
@@ -974,6 +977,8 @@ test_that("get_ref_ssi_rate_table reads a narrowed pseudonymized import but with
   expect_identical(unname(overall$n_procedures), NA_integer_)
   expect_identical(unname(overall$n_ssi), NA_integer_)
   expect_identical(unname(overall$pooled), NA_real_)
+  expect_identical(grep("design_effect", names(tbl), value = TRUE),
+                   "design_effect")
 
   # The whole-reference calculation additionally needs the birth-weight and
   # gestation columns this import does not carry, so the withheld coordinate is

@@ -319,13 +319,17 @@ test_that("no column of the SSIs or of all infection types survives the withheld
                  "infectious_agent_detection_rate_per_agent_ontology_table")) {
     blocks <- setdiff(grep(other_types, names(ref[[slot]]), value = TRUE,
                            invert = TRUE), layout)
-    # The premise: the limits, the flags, and the quartiles stand in the table.
+    # The premise: the limits, the flags, the quartiles, and the network's
+    # design effect stand in the table, that of all infection types over the
+    # whole range at least: 10 patients of one class are few for the others.
     before <- ref[[slot]]
     expect_true(all(c("ci_lower", "ci_upper_ssi", "no_interval",
-                      "few_departments_ssi", "q2_ci_upper_open") %in% blocks))
+                      "few_departments_ssi", "q2_ci_upper_open",
+                      "design_effect", "design_effect_ssi") %in% blocks))
     empty <- blocks[vapply(before[blocks], \(col) all(is.na(col)), logical(1))]
-    expect_true(all(empty %in% c("n_contributing_patients",
-                                 "n_contributing_patients_ssi")),
+    few <- grepl("^design_effect_", empty)
+    expect_true(all(empty[!few] %in% c("n_contributing_patients",
+                                       "n_contributing_patients_ssi")),
                 label = paste(slot, paste(empty, collapse = " ")))
     standing <- function(tbl, columns)
       columns[vapply(tbl[columns], \(col) any(!is.na(col)), logical(1))]

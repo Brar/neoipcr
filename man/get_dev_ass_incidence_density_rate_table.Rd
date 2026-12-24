@@ -28,8 +28,8 @@ correct for the clustering within them, with the departments' quartiles;
 FALSE builds a department's own, whose figures correct for the clustering
 within its patients, without quartiles, which is what a department-level
 report asks for. A \code{neoipcr_rep_ds} answers with the table it stores,
-whichever it is: FALSE only leaves the quartile columns out of a reference's
-table, whose figures stay pooled over the departments.}
+whichever it is: FALSE only leaves the quartile and design-effect columns out
+of a reference's table, whose figures stay pooled over the departments.}
 }
 \value{
 A table with a row for each device (\code{dev}): \code{n}, the
@@ -89,6 +89,17 @@ The quartiles and their limits stand at 1 decimal, the limits rounded
 outwards. They are shown where at least 15 departments enter and their
 median denominator exceeds the one in which the pooled figure gives 1
 event, and are \code{NA} otherwise; \code{quartile_departments} is given either way.
+\item In a whole-range reference with its quartiles alone, \code{design_effect}, how
+strongly the row's events or days cluster within patients over the whole
+reference, at 1 decimal, rounded up, which \code{\link[=calculate_department_data]{calculate_department_data()}}
+gives a small department's figure (API design §13.1.4, item 4). It is \code{NA}
+where the row has fewer than 12 events, or these lie in fewer than 5
+departments or more than half of them in 1, or, for a share, where the
+units without an event do, a patient with stays in several departments
+counting for none; where the denominator is below 16
+infections, procedures, or detections or, over days, 16 patients; and where
+it cannot be estimated. A share that counts each patient once and the mean
+days per exposed patient have none.
 }
 
 A figure named by a prefix or a suffix, as \code{tested_pooled} or \code{pooled_share}
