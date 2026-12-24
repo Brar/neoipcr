@@ -1815,7 +1815,7 @@ get_surgery_rate_table <- function(x, use_cache = TRUE) {
 #' it (§13.9.3); it enters a group's share quartiles at its 0 where it
 #' operated on none in the group. A department enters the share's quartiles
 #' with at least 5 patients and the operations' with at least 5 patients
-#' operated on in the group, the quartiles standing where at least 5
+#' operated on in the group, the quartiles standing where at least 15
 #' departments enter and the entering departments' median denominator
 #' exceeds the denominator in which the pooled figure gives 1 event; the
 #' quartiles' intervals are the order-statistic ones (§13.1.4 item 1), and

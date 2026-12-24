@@ -7019,6 +7019,22 @@ test_that("the Access share's quartiles take each department's own substance-day
     stats::qbeta(0.975, effective + 1, whole - effective) * 1000) / 10)
 })
 
+test_that("a sparse Access share stores its limits in whole percents", {
+  # Six departments of one infant with 4 substance-days each, of which 0, 1, 1,
+  # 2, 2, and 3 are the Access J01CA04's: 9 of 24. The 7 steps of §13.1.4 give
+  # the design effect 2.0183 on 5 degrees of freedom and so the limits 12.37 and
+  # 68.95, both quantiles of the beta distribution.
+  ds <- make_patient_entry_test_ds(n_dep = 6L, entries = tibble::tibble(
+    patient_key = c(1L, 2L, 2L, 3L, 3L, 4L, 4L, 5L, 5L, 6L, 6L),
+    substance_code = c("J01CF04", rep(c("J01CA04", "J01CF04"), 5L)),
+    days = c(4L, 1L, 3L, 1L, 3L, 2L, 2L, 2L, 2L, 3L, 1L)))
+  t <- get_usage_density_rate_table(ds, use_cache = FALSE)
+  row <- t[t$factor == "access_share", ]
+  expect_equal(row$pooled, 37.5)
+  expect_true(row$sparse_data)
+  expect_equal(c(row$ci_lower, row$ci_upper), c(12, 69))
+})
+
 test_that("a department with patients but no completed surveillance-end form enters the share's design effect", {
   # Five departments of six patients expose 1, 2, 3, 4, and 5 of them to a CVC.
   # The first loses its six surveillance-end forms, its exposed patient with

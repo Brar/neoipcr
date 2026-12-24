@@ -74,7 +74,8 @@ test_that("from 5 departments on a reference stores its limits at 1 decimal, and
 test_that("a share flagged sparse stores its limits in whole percents, every other figure at 1 decimal", {
   # The rates over days and the ratios, whose limits keep 1 decimal whatever
   # their flag says. In the tables of the infectious agents detected, the Total
-  # is one as well: it counts infectious agents per 100 infections.
+  # is one as well: it counts infectious agents per 100 infections. The usage
+  # table's row of the Access share is a share.
   rates <- c("usage_density_rate_table pooled",
              "antibiotic_utilization_table pooled",
              "surgery_rate_table pooled_operations",
@@ -89,11 +90,13 @@ test_that("a share flagged sparse stores its limits in whole percents, every oth
     tbl <- tables[[slot]]
     total <- if (grepl("_detection_rate_per_agent_", slot)) tbl$level == 0L
       else rep(FALSE, nrow(tbl))
+    access <- if (slot == "usage_density_rate_table")
+      tbl$factor == "access_share" else rep(FALSE, nrow(tbl))
     for (lower in grep("^(tested_)?ci_lower(_|$)", names(tbl), value = TRUE)) {
       column <- function(name) tbl[[sub("ci_lower", name, lower, fixed = TRUE)]]
       figure <- paste(slot, sub("ci_lower", "pooled", lower, fixed = TRUE))
       has <- !is.na(tbl[[lower]])
-      share <- !figure %in% rates & !total
+      share <- access | !figure %in% rates & !total
       sparse <- column("sparse_data") %in% TRUE
       whole <- abs(tbl[[lower]] - round(tbl[[lower]])) < 1e-9 &
         abs(column("ci_upper") - round(column("ci_upper"))) < 1e-9
