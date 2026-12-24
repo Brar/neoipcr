@@ -20,7 +20,10 @@
 #'  `include_department`, `include_patient`, and `include_enrollment` each not
 #'  `"no"`: the counts read the infectious-agent findings, which carry a
 #'  finding's `pathogen_key` and its secondary-BSI marking at the pseudonymized
-#'  tier.
+#'  tier. The counts run the calculation gate: a dataset that holds a cancelled
+#'  stay, a deleted record, or a patient without a stay, or whose tables cannot
+#'  tell them apart, is refused with class `neoipcr_unmet_import_options`, and
+#'  `filter_for_calculation()` drops those records first.
 #' @param group_cols Columns to group the counts by, beside the infection type.
 #'  They are columns of `x$events`, which carries the stay's department
 #'  (`enrollment_department_key`, which the table groups by) beside the recording
@@ -50,6 +53,7 @@
 #' @export
 get_secondary_bsi_rates <- function(x, group_cols = NULL, use_cache = TRUE) {
   check_neoipcr_ds(x)
+  .assert_fit_for_calculation(x, fn_name = "get_secondary_bsi_rates")
   assert_options_for(x, required = list(
     include_department = c("pseudo", "full"),
     include_patient    = c("pseudo", "full"),

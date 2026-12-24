@@ -82,7 +82,7 @@
 # - `findings`, an integer: the clinical signs present, each counted once,
 #   plus one when any laboratory finding is present;
 # - `clinical_sepsis`, a logical never missing: whether the form's items meet
-#   the definition, that is no positive culture, intravenous antibiotic
+#   the definition, that is no positive culture, systemic antibiotic
 #   therapy for five days or more initiated, and at least two findings.
 # Whether the form records an infectious agent is not read here; the
 # definition applies only to a form that records none, which the caller

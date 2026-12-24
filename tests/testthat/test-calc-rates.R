@@ -150,6 +150,49 @@ test_that("get_secondary_bsi_rates refuses an empty group_cols and names NULL as
     "NULL", class = "neoipcr_invalid_group_cols")
 })
 
+test_that("get_secondary_bsi_rates refuses a dataset whose only stay is cancelled", {
+  # The counts run on the records of cancelled stays too, while
+  # `get_secondary_bsi_rate_table()`, which builds its table from them,
+  # refuses such a dataset: the exported counts pass through the same gate.
+  ds <- make_infection_calc_test_ds(
+    forms = tibble::tibble(
+      event_type_key = c("nec", "nec"),
+      sec_bsi        = c("1", "0")),
+    findings = tibble::tibble(
+      form          = 1:2,
+      secondary_bsi = c(TRUE, TRUE),
+      pathogen_key  = c(1L, NA)))
+  ds$enrollments$status <- attrib_enrollment_status("CANCELLED")
+
+  cnd <- expect_error(
+    get_secondary_bsi_rates(ds, use_cache = FALSE),
+    class = "neoipcr_unmet_import_options")
+  expect_match(conditionMessage(cnd), "get_secondary_bsi_rates", fixed = TRUE)
+  expect_match(conditionMessage(cnd), "filter_for_calculation", fixed = TRUE)
+})
+
+test_that("get_secondary_bsi_rates refuses a cancelled stay even when counts are cached", {
+  # Counts cached on a dataset before a cancelled stay was introduced must not
+  # answer for it: the gate runs before the cache read, so no stored figure
+  # can bypass the refusal.
+  ds <- make_infection_calc_test_ds(
+    forms = tibble::tibble(
+      event_type_key = c("nec", "nec"),
+      sec_bsi        = c("1", "0")),
+    findings = tibble::tibble(
+      form          = 1:2,
+      secondary_bsi = c(TRUE, TRUE),
+      pathogen_key  = c(1L, NA)))
+  counts <- get_secondary_bsi_rates(ds, use_cache = TRUE)
+  expect_gt(nrow(counts), 0L)
+
+  ds$enrollments$status <- attrib_enrollment_status("CANCELLED")
+
+  expect_error(
+    get_secondary_bsi_rates(ds, use_cache = TRUE),
+    class = "neoipcr_unmet_import_options")
+})
+
 test_that("grouped secondary-BSI counts list only the group-and-type combinations the dataset fills", {
   # Three departments, two with pneumonias: the grouped frame holds no row for
   # the department without an infection of the type and no row for a type the

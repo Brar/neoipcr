@@ -11,7 +11,10 @@ get_secondary_bsi_rates(x, group_cols = NULL, use_cache = TRUE)
 \code{include_department}, \code{include_patient}, and \code{include_enrollment} each not
 \code{"no"}: the counts read the infectious-agent findings, which carry a
 finding's \code{pathogen_key} and its secondary-BSI marking at the pseudonymized
-tier.}
+tier. The counts run the calculation gate: a dataset that holds a cancelled
+stay, a deleted record, or a patient without a stay, or whose tables cannot
+tell them apart, is refused with class \code{neoipcr_unmet_import_options}, and
+\code{filter_for_calculation()} drops those records first.}
 
 \item{group_cols}{Columns to group the counts by, beside the infection type.
 They are columns of \code{x$events}, which carries the stay's department

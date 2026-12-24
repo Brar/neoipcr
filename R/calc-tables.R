@@ -2047,16 +2047,16 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
 # kept incomplete enrolments thus
 # reports each stay's status and drops a cancelled stay on return unless it
 # asked to keep cancelled enrolments. `.assert_fit_for_calculation()` refuses a
-# dataset that still keeps a cancelled stay or a deleted record, naming
-# `filter_for_calculation()` to drop them where its columns mark them; at the
-# pseudonymized tier a kept deleted record carries no `deleted` column, so the
-# check cannot tell it from a live one and names a re-import instead. A dataset
-# an earlier build
-# stored at this tier without the enrolment `status`, under options that kept
-# incomplete enrolments, holds a cancelled stay whose status the check cannot
-# read (a missing status reads completed, `import-dhis2.R`), so it is refused on
-# that option shape alone; refuse an import below any tier here, naming it,
-# rather than fail in the cells on a missing column.
+# dataset that still keeps a cancelled stay, a deleted record, or a patient with
+# no stay, naming `filter_for_calculation()` to drop them where its columns mark
+# them; at the pseudonymized tier a kept deleted record carries no `deleted`
+# column, so the check cannot tell it from a live one and names a re-import
+# instead. A dataset an earlier build stored at this tier without the enrolment
+# `status`, under options that kept incomplete enrolments, holds a cancelled stay
+# whose status the check cannot read (a missing status reads completed,
+# `import-dhis2.R`), so it is refused on that option shape alone; refuse an
+# import below any tier here, naming it, rather than fail in the cells on a
+# missing column.
 .ssi_rate_option_check <- function(x, fn_name) {
   assert_options_for(x, required = list(
     include_patient    = c("pseudo", "full"),
@@ -2115,13 +2115,13 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
 #'  pseudonymized tier. An import set to keep incomplete enrolments reports
 #'  each stay's status at the pseudonymized tier and drops a cancelled stay on
 #'  return unless it asked to keep cancelled enrolments. A dataset that still
-#'  keeps a cancelled stay, or a deleted record, is refused, and the refusal
-#'  names `filter_for_calculation()` to drop them where its columns mark them; an
-#'  import that asked to keep deleted records below the full tier cannot tell a
-#'  deleted record from a live one and is refused with a re-import named instead;
-#'  so is one an earlier build stored at this tier without the enrolment status
-#'  under options that kept incomplete enrolments, whose cancellation the check
-#'  cannot read.
+#'  keeps a cancelled stay, a deleted record, or a patient without a stay is
+#'  refused, and the refusal names `filter_for_calculation()` to drop them where
+#'  its columns mark them; an import that asked to keep deleted records below the
+#'  full tier cannot tell a deleted record from a live one and is refused with a
+#'  re-import named instead; so is one an earlier build stored at this tier
+#'  without the enrolment status under options that kept incomplete enrolments,
+#'  whose cancellation the check cannot read.
 #' @param use_cache Whether the builder may read the figures cached on `x`.
 #'   Either way it caches the figures it computes on `x`, unlike
 #'   [calculate_department_data()] and [calculate_reference_data()], which
@@ -2258,13 +2258,13 @@ get_ssi_rate_table <- function(x, use_cache = TRUE) {
 #'  each arrives at the pseudonymized tier. An import set to keep incomplete
 #'  enrolments reports each stay's status at the pseudonymized tier and drops a
 #'  cancelled stay on return unless it asked to keep cancelled enrolments. As
-#'  for the dataset edition, a `neoipcr_ds` that still keeps a cancelled stay, or
-#'  a deleted record, is refused, the refusal naming `filter_for_calculation()`
-#'  to drop them where its columns mark them; an import that asked to keep
-#'  deleted records below the full tier cannot tell one from a live record and is
-#'  refused with a re-import named instead; so is one an earlier build stored at
-#'  this tier without the enrolment status under options that kept incomplete
-#'  enrolments.
+#'  for the dataset edition, a `neoipcr_ds` that still keeps a cancelled stay, a
+#'  deleted record, or a patient without a stay is refused, the refusal naming
+#'  `filter_for_calculation()` to drop them where its columns mark them; an
+#'  import that asked to keep deleted records below the full tier cannot tell one
+#'  from a live record and is refused with a re-import named instead; so is one
+#'  an earlier build stored at this tier without the enrolment status under
+#'  options that kept incomplete enrolments.
 #'  A classed `neoipcr_ref_ds` needs no tiers: it is answered from its stored
 #'  slot, and one that stores no such table — a class or range edition, or a
 #'  whole-range dataset built before this table — is refused
