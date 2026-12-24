@@ -1050,12 +1050,14 @@ section above it for the next changes.
   (§13.6.1, §13.7); a validated import holds none, the validation pass reporting it as an error
   and the import removing the flagged patient. A stay whose form leaves the days of a device or of
   another factor blank leaves that row in the same way, in the usage table with its patient-days and
-  in the device-associated table with its infections with that device, and counts in every other row,
+  in the device-associated table with its infections with that device, leaves with INV-days or
+  NIV-days the row of any ventilatory support too, and counts in every other row,
   where one such stay formerly left the usage row without a figure. Where the stays so left out come
   from fewer than five departments, `calculate_reference_data()` keeps the row from telling their
   patient-days and patients: it withholds the row's contributors and stores the usage figure at one
-  decimal, or, where that would still tell, a department's stays left out have 100 patient-days or
-  more, or the table has fewer than 8,000, withholds it with its interval, while the row's days and
+  decimal, taken over all of the table's patient-days, by which it can be a few tenths too low, or,
+  where that would still tell, a department's stays left out have 100 patient-days or more, or the
+  table has fewer than 8,000, withholds it with its interval, while the row's days and
   quartiles stand (API design §13.1.6). The row of any ventilatory support can lose its days as well,
   in both tables, since the two kinds' days together less these are those of the stays that state only
   one kind. A row that every stay leaves

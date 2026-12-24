@@ -18,7 +18,8 @@
 #' reference SSI rate table suppressed (§13.10.4), and, of a row of the usage
 #' table that lacks stays of fewer than 5 departments because their forms leave
 #' its days blank, the contributors, and the figure too where it would tell
-#' these stays' patient-days; a figure that hides them stands at 1 decimal, and
+#' these stays' patient-days; a figure that hides them stands at 1 decimal, over
+#' all of the table's patient-days, by which it can be a few tenths too low, and
 #' a 0 as it is (§13.1.6). The days of any
 #' ventilatory support, in the device-associated table as well, can be among
 #' these cells.

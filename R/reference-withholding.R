@@ -1209,7 +1209,7 @@ day_denominator_columns <- c("patient_days", "vs_days",
 # conditions rest on numbers that every reader has. The third one tells whether a
 # department's patient-days left out reach that number, and no more, since every
 # row and report draws the same line for each. Stays without a department count
-# as those of 1.
+# together as those of 1 more.
 #
 # The rows are taken in the order of the patient-days they leave out, each
 # compared with the table and with the rows before it whose patient-days stand

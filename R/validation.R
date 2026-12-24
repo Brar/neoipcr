@@ -645,8 +645,8 @@ validation_rule_context_fields <- function()
 #' gestational age, which leaves that patient out of the reports of a
 #' birth-weight class while the overall and gestational-age reports keep it
 #' (rule 73), and a surveillance-end form with a blank day count, for which the
-#' usage figures of that count cannot count the stay while the stay's other
-#' counts stand (rule 74). The slots of one substance adding up to more days
+#' usage and device-associated figures of that count cannot count the stay
+#' while the stay's other counts stand (rule 74). The slots of one substance adding up to more days
 #' than the form's antibiotic or patient days prove a mistake, and are an error
 #' (rules 62 and 63).
 #'
@@ -1121,8 +1121,9 @@ validation_summary <- function(findings)
 #' completed before it asked for the count. A stated 0 is no blank, and
 #' missing patient days are rule 18's, an error. The rule is a warning, whose
 #' query lets the team complete the form: the pass keeps the patient, whose
-#' other counts stand, while the usage figures of the blank count cannot count
-#' the stay.
+#' other counts stand, while the usage and device-associated figures of the
+#' blank count cannot count the stay, nor can those of any ventilatory support
+#' without the days of either ventilation.
 #'
 #' Rules 59 to 61 hold a completed infection form to the case definition the
 #' client checks when the form is completed and without which it refuses to

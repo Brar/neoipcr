@@ -96,7 +96,7 @@ test_that("stays that 5 departments left blank leave the row as calculated", {
   expect_equal(nrow(ref$withheld), 0L)
 })
 
-test_that("a figure stands at 1 decimal with its interval and its flag, beside 1 stay left out and not beside 2", {
+test_that("a figure stands at 1 decimal with its interval and its flag, beside 1 stay left out of a department and not beside 2 of the same", {
   # Ten departments of 20 stays of 50 patient-days, 18 with 1 and 2 with 2 days
   # of probiotics. One stay of 1 day is blank: 219 days over 9,950 patient-days
   # are 2.201 per 100 and over all 10,000 2.19, both 2.2, which 219 days give
@@ -140,6 +140,18 @@ test_that("a figure stands at 1 decimal with its interval and its flag, beside 1
   expect_identical(usage_row(four, "probiotic")$pooled, 2.2)
   expect_identical(contributors_of(four, "probiotic"),
                    c(NA_integer_, NA_integer_))
+  # With 3 days for 1, 4 for 2, and 90 patient-days for each blank stay, the
+  # figure and both limits lie below those over the row's own patient-days: 598
+  # days over all 10,160 are 5.89 with the limits 5.37 and 6.44, and over the
+  # row's own 9,800 they would be 6.10 with 5.57 and 6.67.
+  stays <- tibble::tibble(
+    patient_key = 1:200, department_key = rep(1:10, each = 20L),
+    patient_days = 50L, probiotic_days = rep(rep(3:4, c(19L, 1L)), 10))
+  stays[c(1L, 21L, 41L, 61L), c("patient_days", "probiotic_days")] <-
+    list(90L, NA_integer_)
+  row <- usage_row(calculate_reference_data(make_clustered_calc_test_ds(stays),
+                                            use_cache = FALSE), "probiotic")
+  expect_equal(c(row$pooled, row$ci_lower, row$ci_upper), c(5.9, 5.3, 6.5))
 
   # The limits rest on the table's patient-days. Of 3,005 days, 10 of the 10,013
   # patient-days are left out: 30.0 per 100 over both numbers, but the lower
@@ -286,6 +298,22 @@ test_that("a figure stands at 1 decimal only in a table of 8,000 patient-days or
     "probiotic")
 })
 
+test_that("a figure stands at 1 decimal from 100 hidden patient-days on, and none above 100 per 100", {
+  # The first department's only stay is blank. 15,004 days in 60,000
+  # patient-days, 25.0 per 100, hide 103.8 of them, and 15,005 hide 99.8.
+  stored <- function(cvc, patient_days)
+    neoipcr:::.usage_row_storage(list(
+      stay = 1:3, department = 1:3, patient_days = patient_days,
+      days = cbind(cvc = cvc, vs = 0, inv = 0, niv = 0)))$figure[[1L]]
+  expect_identical(stored(c(NA, 7502, 7502), c(50, 29950, 30000)), "rounded")
+  expect_identical(stored(c(NA, 7502, 7503), c(50, 29950, 30000)), "withheld")
+  # With the factor on every patient-day that is stated, 100.0 per 100, only
+  # the 99 left out are hidden, since a figure over fewer patient-days would
+  # pass 100, though 100.0 would read the same over 249 fewer.
+  expect_identical(stored(c(NA, 149901, 150000), c(99, 149901, 150000)),
+                   "withheld")
+})
+
 test_that("a row at 0 stands, since it tells nothing of its patient-days", {
   # Four of the 7 departments leave the factor blank on every form.
   ref <- calculate_reference_data(
@@ -390,7 +418,12 @@ test_that("the row of any ventilatory support leaves where it and its 2 kinds te
     expect_identical(unname(figures[c("inv", "niv", "cvc", "pvc")]),
                      rep("calculated", 4L))
   }
-  # Beside such a row alone, they stand.
+  # So does it where 1 stay lacks both and the row of NIV-days, which only this
+  # stay leaves, does not stand as calculated.
+  figures <- figures_beside(list(inv = 1:6, niv = 1L))
+  expect_identical(unname(figures[c("vs", "inv", "niv")]),
+                   c("withheld", "calculated", "rounded"))
+  # Beside a row alone that shares no stay with them, they stand.
   figures <- figures_beside(
     list(inv = c(1:5, 11:15), niv = c(1:5, 21:25), cvc = 31:35))
   expect_identical(unique(unname(figures)), "calculated")
@@ -567,6 +600,22 @@ test_that("a class's report tells nothing of the stays outside it, beside the ov
   expect_equal(usage_row(zero, "kangaroo_care")$pooled, 0)
   expect_identical(contributors_of(zero, "kangaroo_care"),
                    c(NA_integer_, NA_integer_))
+})
+
+test_that("a class's figure at 1 decimal and its limits are those of its own stays", {
+  # Ten departments of 40 stays of 50 patient-days, every other one at 700 g with
+  # 1 day of probiotics and the others at 2000 g with 2. The first is blank: 199
+  # days in the class's 10,000 patient-days, 1.99 per 100 with the limits 1.69
+  # and 2.33 at the design effect 1.3322, where the whole network has 599 in
+  # 20,000, 3.0.
+  stays <- tibble::tibble(
+    patient_key = 1:400, department_key = rep(1:10, each = 40L),
+    patient_days = 50L, probiotic_days = c(NA, rep(2:1, 199L), 2L))
+  ds <- make_clustered_calc_test_ds(stays)
+  ds$patients$birth_weight <- rep(c(700L, 2000L), 200L)
+  row <- usage_row(calculate_reference_data(ds, edition = "500–999 g",
+                                            use_cache = FALSE), "probiotic")
+  expect_equal(c(row$pooled, row$ci_lower, row$ci_upper), c(2, 1.6, 2.4))
 })
 
 test_that("a class's row leaves for a stay outside it that 1 decimal would hide, and for its days of 1 kind of ventilation", {

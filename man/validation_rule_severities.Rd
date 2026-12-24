@@ -34,8 +34,8 @@ untouched — a patient with no recorded birth weight beside a recorded
 gestational age, which leaves that patient out of the reports of a
 birth-weight class while the overall and gestational-age reports keep it
 (rule 73), and a surveillance-end form with a blank day count, for which the
-usage figures of that count cannot count the stay while the stay's other
-counts stand (rule 74). The slots of one substance adding up to more days
+usage and device-associated figures of that count cannot count the stay
+while the stay's other counts stand (rule 74). The slots of one substance adding up to more days
 than the form's antibiotic or patient days prove a mistake, and are an error
 (rules 62 and 63).
 }

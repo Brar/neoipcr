@@ -1525,8 +1525,9 @@ department's figure, and a zero's upper limit (§13.1.3), while its quartiles ta
 5. **Stays whose days are unknown:** a stay whose patient-days are unknown, one without a surveillance-end form included,
    leaves every figure that divides by days, with its days: the table drops the stay, and with it that stay's events and
    its known other days, before it builds the denominator and the counts alike. A stay whose form leaves the days of a
-   device or of another factor blank leaves that row alone in the same way, its days and its infections with the device
-   together, in the usage table with its patient-days (§13.1.6). A figure that divides no days keeps the stay: the Access
+   device or of another factor blank leaves that row in the same way, its days and its infections with the device
+   together, in the usage table with its patient-days, and with INV-days or NIV-days the row of any ventilatory support
+   (§13.1.6); it counts in every other row. A figure that divides no days keeps the stay: the Access
    share of §13.6.1, whose denominator is substance-days, counts the substance-days the stay entered, and the tables of
    §13.6.1 and §13.7 hold a row for every substance and group with an entry and count the patients of every entry,
    whether or not it records days. A validated import holds no stay of unknown patient-days, the validation pass
@@ -1616,9 +1617,10 @@ without a reference of their own included.
   ranges it falls outside, a department's own dataset included; the birth-weight division counts these patients in its
   unpublished rest (§13.11.2), the overall report states their number, and the Validation Reports query a missing birth
   weight.
-- A stay whose completed surveillance-end form leaves a day count blank is kept, with its other counts, but the usage
-  figures of the blank count cannot count it, and the Validation Reports query each blank count (rule 74); a stated 0 is
-  a count, no blank.
+- A stay whose completed surveillance-end form leaves a day count blank is kept, with its other counts, but the rows of
+  the blank count, of usage and for a device of its infections, cannot count it, nor can those of any ventilatory
+  support without the INV-days or NIV-days (§13.1.4 item 5), and the Validation Reports query each blank count (rule
+  74); a stated 0 is a count, no blank.
 - A patient is a patient record of 1 department, so an infant whom 2 departments register counts twice in a reference
   dataset.
 
@@ -1678,22 +1680,24 @@ entry in `table_contributors` of a row whose left-out stays come from fewer than
 
 1. stands at 1 decimal where the table has 8,000 patient-days or more, each department's stays left out have fewer than
    100, and the figure, taken over all of the table's patient-days, reads the same with 100 of them fewer. Its interval
-   then rests on all of the table's patient-days. So 1 stay of 46 days is hidden among 60,000 patient-days at 25 CVC-days
-   per 100: the figure is 25.0 with the stay and without it, as it would be without up to 168 patient-days. Where 2 to 4
-   departments left stays out, the figure can lie below that over the row's own patient-days, before rounding by the
+   then rests on all of the table's patient-days. So 1 stay of 46 days is hidden beside 14,988 CVC-days in 60,000
+   patient-days: the figure is 25.0 with the stay and without it, as it would be without up to 167 patient-days. Where 2
+   to 4 departments left stays out, the figure can lie below that over the row's own patient-days, before rounding by the
    share of the table's patient-days that these stays have. Those of 4 departments have at most 396, which is 5 in 100 of
-   8,000, and at 1 decimal the figure is at most 0.2 too low with 2 departments and 0.4 with 4;
+   8,000, and at 1 decimal the figure is at most 0.2 too low with 2 departments and 0.4 with 4. Stays without a
+   department count together as those of 1 more;
 2. is withheld otherwise, with its interval and flags: in a smaller table, as a class's can be; where 1 decimal hides
    fewer than 100 patient-days, as at 25 per 100 beside 15,000; or where a department's stays left out have 100 or more.
    A row at 0 tells nothing of its patient-days and stands.
 
-A reader can work out for each row whether the table is large enough and 1 decimal hides 100 patient-days, from the row's
-days and the table's patient-days. For a row where both hold, a figure that stands thus says that no department left out
-100 or more, and a withheld one that a department did, unless it is withheld beside another row or, in a class's report,
-for the stays outside it (both below). The 100 are the same for every row, every report, and every department, so that
-several rows, or the overall report and that of a class, which leave out the same stays, tell no more together than 1 of
-them alone. Two other lines would let the figures that stand and those that are withheld bracket the patient-days of a
-stay whose form states no count, as a search in invented networks of 40 departments shows:
+A reader can work out for each row above 0 whether the table is large enough and 1 decimal hides 100 patient-days, from
+the row's days and the table's patient-days. Where both hold, a figure that stands at 1 decimal thus says that no
+department left out 100 or more, and a withheld one that a department, or the stays without one, did, unless it is
+withheld beside another row or, in a class's report, for the stays outside it (both below). The 100 are the same for
+every row, every report, and every department, so that several rows, or the overall report and that of a class, which
+leave out the same stays, tell no more together than 1 of them alone. Two other lines would let the figures that stand
+and those that are withheld bracket the patient-days of a stay whose form states no count, as a search in invented
+networks of 1,200 stays shows:
 
 1. Were a figure to stand wherever its own decimal hides the patient-days left out, every reader would know a stay of
    100 to 160 days to within 20 days in 9% of the networks.
@@ -1703,20 +1707,30 @@ stay whose form states no count, as a search in invented networks of 40 departme
 
 The same holds between 2 rows. Where a row stands as calculated, stays of 5 or more departments having left it, and the
 stays that only 1 of it and another row counts come from fewer than 5, the one that leaves out more patient-days is
-withheld with its entry, whether or not 1 decimal would hide its own stays. Two combinations stay open, since each needs
-blank counts in 5 or more departments, in several patterns that a reader can only suppose:
+withheld with its entry, whether or not 1 decimal would hide its own stays. Three combinations stay open, since each
+needs blank counts in 5 or more departments, in several patterns that a reader can only suppose:
 
 1. Where the stays that leave a second row are those that leave a first and some of those that leave a third, the 3 rows,
    each standing as calculated, give the patient-days of the other stays that leave the third.
 2. The figures of a birth-weight class and of a gestational-age range give the patient-days of the stays that only the
    one leaves out less those of the stays that only the other does. Each division is decided on its own (§13.11.2), and
    the 2 tables' whole patient-days give such a difference as well.
+3. Where 2 rows each leave out stays of 5 departments and share those of 4, a department whose stay is the fifth of the
+   one row learns whether the fifth of the other is longer, since the row that leaves out more is the one withheld.
 
-What this protects is the patient-days of the stays without an answer. That fewer than 5 departments have such stays, the
-withheld entry says itself, and `quartile_departments` and `entering_departments` give the number of departments that
-state the factor. The number of patients without an answer stays open but for 1 case: the patients exposed (§13.6.2)
-count them as not exposed, so that where every other infant has the factor, the table's patients less the exposed are
-theirs.
+What this protects is the patient-days of the stays without an answer. Of their number and their departments, the
+reference tells the following:
+
+1. That fewer than 5 departments have such stays, the withheld entry says itself, and `quartile_departments` gives the
+   number of departments with at least 50 patient-days on stays that state the factor. Where a figure stands and
+   `few_departments` says that only 4 departments state the factor, the same number for the overview's patient-days
+   (§13.2) tells how many of the others, 4 at most, have at least 50 patient-days: in a report of 5 departments, whether
+   the one without an answer has.
+2. The validation summary gives the number of stays whose form leaves any of the 8 counts blank (rule 74), as it does the
+   records of every other rule, and names neither the count nor the department. The withheld entry would give, for each
+   count by itself, the patients without an answer and the number of departments without any.
+3. The patients exposed (§13.6.2) count the patients without an answer as not exposed, so that where every other infant
+   has the factor, the table's patients less the exposed are theirs.
 
 The row's days and its quartiles stand either way: the days stand in §13.6.2 and, for a device, behind the rates of §13.4
 as well, so that withholding them here would hide nothing. The row of any ventilatory support is the exception. It counts
