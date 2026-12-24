@@ -212,6 +212,21 @@ read_enrollment_notes <- function(enrollments_raw, processed_enrollments,
     notes <- notes |>
       dplyr::mutate(storedAt = readr::parse_datetime(.data$storedAt))
 
+  # The notes carry `isTest` themselves where the enrolments table lacks it,
+  # which is below its full tier. It is the flag of the stay's unit, as on the
+  # enrolments.
+  if ("isTest" %in% names(compile_schema(enrollment_notes_cols, opts)))
+    notes <- notes |>
+      dplyr::left_join(
+        processed_enrollments |>
+          dplyr::select("enrollment_key", "orgUnit"),
+        dplyr::join_by("enrollment_key")) |>
+      dplyr::left_join(
+        metadata$.departments_internal_map |>
+          dplyr::select("orgUnit", "isTest"),
+        dplyr::join_by("orgUnit")) |>
+      dplyr::select(!"orgUnit")
+
   public <- notes |>
     finalize_to_schema(enrollment_notes_cols, opts)
   assert_schema(public, enrollment_notes_cols, opts)

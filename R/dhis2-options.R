@@ -33,9 +33,9 @@
 #'  [import_dhis2()]); an overlap
 #'  between a stay in the period and one that ended outside it (rule 17) is
 #'  not visible to the pass either. The bounds select by the enrolments'
-#'  link to their events, so a tier without it — `include_enrollment` at
-#'  `"no"`, or `include_event` below `"full"`, whose events carry no link —
-#'  leaves them without effect and the dataset as it is.
+#'  link to their events, so an import without it — `include_enrollment` or
+#'  `include_event` at `"no"` — leaves them without effect and the dataset as
+#'  it is.
 #' @param surveillance_end_to The latest surveillance-end date of the
 #'  enrolments to include: an enrolment is included when its surveillance-end
 #'  form is dated on or before it.
@@ -158,22 +158,40 @@
 #'  unit's and its stay's). The infectious-agent findings keep the infectious
 #'  agent (`pathogen_key`) and whether a finding is a secondary BSI's; the
 #'  output protects those through the minimum-cell and withholding rules.
-#'  What the tier withholds falls table by table. On the events table it drops
-#'  the DHIS2 event id, its user and timestamp fields, `followup`, and
-#'  `deleted`, and the free-text infectious-agent names, all of which stay
-#'  gated on "full". On the per-event-type data tables the audit columns of
-#'  each data value (`<field>_storedBy`, `<field>_createdBy`,
-#'  `<field>_updatedBy`, `<field>_createdAt`, and `<field>_updatedAt`) are not
-#'  withheld by the tier but follow `include_user` and `include_timestamps`, as
-#'  at full; `substanceDays` is the exception, gating its audit companions on
-#'  `"full"`. `surgeryData` keeps its free-text `procedure_description` and
-#'  `infection_signs` under "pseudo", though no calculation reads them and the
-#'  validation rules and the SSI attribution that quote them take "full". `isTest` is the one exception:
-#'  where `include_test_data`
-#'  opts in, the pseudo event tier carries it, since the import needs that flag
-#'  to mark a test unit. [calculate_department_data()] and
+#'  What the tier withholds falls table by table:
+#'  1. the events table drops the DHIS2 event id, the user and timestamp
+#'     fields, `followup`, `deleted`, and `isTest`, which stands on the tables
+#'     of the event's forms, findings, substance days, and notes instead where
+#'     `include_test_data` opts in;
+#'  2. `infectiousAgentFindings` drops an infectious agent's slot (`index`),
+#'     its `source`, and `multiple`, and `unknownPathogenNames` the free-text
+#'     name;
+#'  3. `substanceDays` drops a substance's slot (`index`) and the audit columns
+#'     of its values;
+#'  4. the tables of the forms drop nothing. The audit columns of each data
+#'     value (`<field>_storedBy`, `<field>_createdBy`, `<field>_updatedBy`,
+#'     `<field>_createdAt`, and `<field>_updatedAt`) follow `include_user` and
+#'     `include_timestamps` there, as at "full", and `surgeryData` keeps its
+#'     free texts `procedure_description` and `infection_signs`;
+#'  5. `eventNotes`, where `include_notes` asks for it, drops the note itself:
+#'     its text, its DHIS2 id, and its user and timestamp fields. Its rows then
+#'     say only which event carries a note.
+#'
+#'  No figure reads either free text: the SSI attribution reads
+#'  `procedure_description` beside a procedure's codes and returns it nowhere.
+#'  The validation rules 22 to 24 and 69 to 72 quote `procedure_description`
+#'  in their findings, so that a reader can tell which procedure a finding
+#'  means, and the `validationResults` of an import hold it under "pseudo" as
+#'  under "full". That goes beyond `surgeryData`, which lacks two kinds of the
+#'  procedures quoted: one on a stay outside the reporting period, which
+#'  warnings 70 to 72 can name, and one of a patient the validation pass
+#'  removed. No rule quotes `infection_signs`.
+#'
+#'  The import's validation pass runs under "pseudo" as under "full" and judges
+#'  the same (see [import_dhis2()]), while [validate()] on a returned dataset
+#'  needs "full". [calculate_department_data()] and
 #'  [calculate_reference_data()], whose infectious-agent figures read the
-#'  findings, run on "pseudo".
+#'  findings, run on "pseudo" and give the figures of a full import.
 #' @param include_dhis2_ids Include the DHIS2 ids into the dataset.
 #' @param include_custom_attributes Include the values of the DHIS2 custom
 #'  attributes set on organisation units into the dataset, as
@@ -242,9 +260,10 @@
 #'  returned dataset can report them under rule 26. With active enrolments
 #'  requested (`include_incomplete`), the pass also reports a patient whose
 #'  enrolment rules 43 and 44 question for having stayed open more than 120
-#'  days, and keeps it, both rules being warnings; and it refuses such an
-#'  import that leaves out the events that are not completed, since on that
-#'  dataset rule 43 cannot tell a missing end form from one that is open. An
+#'  days, and keeps it, both rules being warnings; and where the dataset would
+#'  hold an active enrolment but no events that are not completed, it refuses
+#'  the import, since rule 43 then cannot tell a missing end form from one
+#'  that is open. An
 #'  exception record carries `RULE_ID` (numeric), `NEOIPC_PATIENT_ID`
 #'  (character), `ENROLMENT_DATE` and `EVENT_DATE` (`Date`), `EVENT_TYPE`
 #'  (one of `adm`, `pro`, `bsi`, `nec`, `ssi`, `hap`, `end`, in any case),
@@ -262,15 +281,11 @@
 #'  department codes only at the full department tier, so resolving the same
 #'  list on it with [resolve_validation_exceptions()] needs
 #'  `include_patient = "full"`, and `include_department = "full"` when more
-#'  than one department was imported. Resolving the list during an import,
-#'  however, is a patient-tier choice alone: the patient id is read at either
-#'  patient tier, and the patient tier is the only one the list matches on.
-#'  The import does run the validation pass against the full enrollments and
-#'  events whatever the patient tier, so an exception list resolved during an
-#'  import needs `include_enrollment` and `include_event` at `"full"` as well;
-#'  an import that keeps every patient unvalidated
-#'  (`include_invalid_patients = TRUE`) runs no pass and resolves no list, so
-#'  it needs neither. An exception keeps a record
+#'  than one department was imported. The import itself resolves a list at
+#'  every tier its validation pass runs at, since it reads for the pass what
+#'  the list matches on; an import that keeps every patient unvalidated
+#'  (`include_invalid_patients = TRUE`) runs no pass and resolves no list. An
+#'  exception keeps a record
 #'  from the validation pass, not from the shape of the dataset: a patient
 #'  without any enrolment (rule 1) stays in the returned dataset only when
 #'  `include_unenrolled_patients` asks for such patients; otherwise the
@@ -279,11 +294,12 @@
 #'  reporting it. Validation is patient-anchored: with
 #'  `include_patient = "no"` there is nothing to validate, the pass is
 #'  skipped and a list is not read. When it does run — patients present and
-#'  this option not `TRUE` — it needs `include_enrollment` and
-#'  `include_event` set to `"full"` and `include_department` set to
-#'  `"pseudo"` or `"full"`, and an import asking for less, or handing over
-#'  a malformed exception list, aborts before its first request; `TRUE`
-#'  imposes no such requirement.
+#'  this option not `TRUE` — it needs `include_enrollment`, `include_event`,
+#'  and `include_department` each set to `"pseudo"` or `"full"`, and an import
+#'  asking for less, or handing over a malformed exception list, aborts before
+#'  its first request; `TRUE` imposes no such requirement. The pass judges the
+#'  full enrolments and events whichever of the two tiers is asked for, so it
+#'  removes the same records at both (see [import_dhis2()]).
 #' @param include_incomplete Include incomplete records into the dataset.
 #'  Possible values are "enrollments" and "events": `"enrollments"` are the
 #'  enrolments not completed and still under surveillance, `ACTIVE`; `"events"`
@@ -295,11 +311,13 @@
 #'  that the import's org units hold and no cancellation ended; a form not yet
 #'  completed there neither counts nor is a base, and the pass judges no
 #'  cancelled stay and builds on none. The option then decides whether the
-#'  returned dataset holds them — `"enrollments"` without `"events"` excepted,
-#'  which the pass refuses, as the `include_invalid_patients` entry says,
-#'  since on that dataset rule 43 cannot tell a missing end form from one that
-#'  is open. An import with `include_invalid_patients = TRUE` reads them only
-#'  where named, since it runs no pass.
+#'  returned dataset holds them. The pass refuses one case: `"enrollments"`
+#'  without `"events"` where the dataset would hold an active enrolment, since
+#'  rule 43 then cannot tell a missing end form from one that is open. That
+#'  depends on the records, so the refusal comes after the requests, and the
+#'  same options run where no such enrolment stands. An import with
+#'  `include_invalid_patients = TRUE` reads them only where named, since it
+#'  runs no pass.
 #' @param include_cancelled_enrollments Include the enrolments the team
 #'  cancelled, `CANCELLED`, and their events, into the dataset. A cancelled
 #'  stay is close to a deleted one, so the import leaves it out by default.

@@ -1532,15 +1532,11 @@ make_unit_rule_mix_ds <- function() {
 # `enrollment_department_key` places the three stays' departments, defaulting to
 # the imported departments 1, 1, 2; a caller moves one stay elsewhere.
 #
-# No `import_dhis2()` call produces this dataset: its options leave
-# `include_invalid_patients` at its default `FALSE`, which asks for validation,
-# while its enrolment and event tiers stand at "pseudo", and a validated import
-# needs those tiers at "full" and refuses the pseudonymized ones before any
-# request with class `neoipcr_validation_needs_facts`. So these options name a validated
-# pseudonymized dataset no import can emit; `make_test_ds` fills the
-# validation slots with the empty results a validated pass that found nothing
-# leaves. It is a calculation fixture hand-built at the pseudonymized fact tiers,
-# not an import output.
+# It is built by hand, in the shape a validated import under its options returns
+# after a pass that found nothing: `test-import-dhis2-tiers.R` holds its slots
+# and their columns to those of such an import. Whether the calculations give a
+# pseudonymized import the figures of a full one is tested there as well, on
+# imports, never on this fixture.
 make_pseudo_calc_test_ds <- function(enrollment_department_key = c(1L, 1L, 2L)) {
   dsopt <- dhis2_dataset_options(
     include_department       = "pseudo",
@@ -1581,6 +1577,7 @@ make_pseudo_calc_test_ds <- function(enrollment_department_key = c(1L, 1L, 2L)) 
   enrollments <- make_test_enrollments(3,
     patient_keys   = 1:3,
     include_enrollment = "pseudo", include_patient = "pseudo",
+    include_incomplete = "events",
     department_key = enrollment_department_key,
     enrolledAt     = as.Date(c("2024-01-01", "2024-01-05", "2024-01-10")),
     include_hospital = "pseudo", include_country = "pseudo",
@@ -1588,20 +1585,20 @@ make_pseudo_calc_test_ds <- function(enrollment_department_key = c(1L, 1L, 2L)) 
 
   events <- make_test_events(
     n               = 9,
-    enrollment_keys = c(1,1,1, 2,2,2, 3,3,3),
-    patient_keys    = c(1,1,1, 2,2,2, 3,3,3),
+    enrollment_keys = rep(1:3, each = 3L),
+    patient_keys    = rep(1:3, each = 3L),
     event_type_keys = c("adm","end","bsi", "adm","end","pro", "adm","end","bsi"),
     occurredAt      = as.Date(c(
       "2024-01-01","2024-01-15","2024-01-08",
       "2024-01-05","2024-01-20","2024-01-12",
       "2024-01-10","2024-01-25","2024-01-18")),
-    department_key  = c(1,1,1, 1,1,1, 2,2,2),
+    department_key  = rep(c(1L, 1L, 2L), each = 3L),
     include_event   = "pseudo", include_enrollment = "pseudo",
     include_patient = "pseudo", include_incomplete = "events",
     include_hospital = "pseudo", include_country = "pseudo",
     include_world_bank_class = "pseudo")
 
-  make_test_ds(
+  ds <- make_test_ds(
     metadata            = md,
     patients            = patients,
     enrollments         = enrollments,
@@ -1617,6 +1614,18 @@ make_pseudo_calc_test_ds <- function(enrollment_department_key = c(1L, 1L, 2L)) 
       pathogen_key = c(1L, 503L), include_event = "pseudo"),
     substanceDays       = make_test_substance_days(c(2L, 5L, 8L),
       include_event = "pseudo"))
+  # The slots without a record take their shape from the same options.
+  empty <- list(
+    eventNotes           = neoipcr:::event_notes_cols,
+    enrollment_notes     = neoipcr:::enrollment_notes_cols,
+    necData              = neoipcr:::necData_cols,
+    pneumoniaData        = neoipcr:::pneumoniaData_cols,
+    ssiData              = neoipcr:::ssiData_cols,
+    unknownPathogenNames = neoipcr:::unknownPathogenNames_cols,
+    ssiAttribution       = neoipcr:::ssiAttribution_cols)
+  for (slot in names(empty))
+    ds[[slot]] <- neoipcr:::compile_schema(empty[[slot]], dsopt)
+  ds
 }
 
 # `make_pseudo_calc_test_ds()` with stay 3 standing in an organisation unit
