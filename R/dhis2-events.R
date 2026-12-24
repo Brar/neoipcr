@@ -137,16 +137,26 @@ read_events <- function(events, enrollments, metadata, dataset_options)
   map_keys <- intersect(
     .hierarchy_key_names, names(metadata$.departments_internal_map))
   want_isTest <- isTRUE(opts$include_test_data) &&
-                   "isTest" %in% names(metadata$.departments_internal_map)
+                   "isTest" %in% names(metadata$.test_unit_membership)
   if (length(map_keys) > 0L || want_isTest) {
     event_map <- metadata$.departments_internal_map |>
       dplyr::select(tidyselect::all_of(c(
-        "orgUnit", map_keys, if (want_isTest) "isTest"))) |>
+        "orgUnit", map_keys))) |>
       dplyr::rename_with(\(x) paste0("event_", x),
                          tidyselect::all_of(map_keys))
     events <- events |>
       dplyr::left_join(event_map, dplyr::join_by("orgUnit"))
   }
+  # The event's `isTest` comes from the pre-filter test-unit membership, not the
+  # internal map: the event's unit may sit outside a `department_filter`, in
+  # which case the map lacks it and would leave the marker missing.
+  if (want_isTest)
+    events <- events |>
+      dplyr::left_join(
+        metadata$.test_unit_membership |>
+          dplyr::rename(event_isTest = "isTest"),
+        dplyr::join_by("orgUnit")) |>
+      dplyr::rename(isTest = "event_isTest")
   if (length(map_keys) > 0L && "enrollment_orgUnit" %in% names(events)) {
     enrollment_map <- metadata$.departments_internal_map |>
       dplyr::select(tidyselect::all_of(c("orgUnit", map_keys))) |>

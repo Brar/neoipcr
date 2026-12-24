@@ -139,7 +139,14 @@ test_that("get_benchmark_data joins a table only where the versions of its rate 
     matching$value$not_comparable,
     tibble::tibble(table = character(), dataset = character()))
   # The tables whose rows are not infectious agents join the two datasets'
-  # rows on their keys, one row each.
+  # rows on their keys, one row each. A reference table the SSI cascade removed
+  # whole still counts as carried: the join keeps the department's rows and the
+  # emptied reference side contributes none, so its joined reference columns —
+  # the suffixed measures, the shared keys standing unsuffixed — all stand
+  # missing. Which expectation a table takes follows the reference edition's own
+  # withheld index through the helper the benchmark reads, so a fixture that
+  # stops tripping the cascade falls back to the symmetric row-by-row case
+  # without an edit here.
   for (table in c("usage_density_rate_table", "antibiotic_utilization_table",
                   "surgery_rate_table", "incidence_density_rate_table",
                   "dev_ass_incidence_density_rate_table", "n_infections",
@@ -147,11 +154,25 @@ test_that("get_benchmark_data joins a table only where the versions of its rate 
                   "infectious_agent_detection_rate_per_inf_type_table",
                   "resistance_test_rate_table",
                   "patients_exposed_table")) {
-    expect_equal(nrow(matching$value[[table]]), nrow(ref[[table]]),
-                 label = table)
-    if ("n" %in% names(ref[[table]]))
-      expect_equal(sort(matching$value[[table]]$n_ref), sort(ref[[table]]$n),
+    if (neoipcr:::.withheld_removal_recorded(ref$withheld, table, character())) {
+      expect_gt(nrow(own[[table]]), 0L,
+                label = paste(table, "the department holds rows to keep"))
+      expect_equal(nrow(matching$value[[table]]), nrow(own[[table]]),
                    label = table)
+      ref_columns <- names(matching$value[[table]])[
+        endsWith(names(matching$value[[table]]), "_ref")]
+      expect_gt(length(ref_columns), 0L,
+                label = paste(table, "the carried table joins reference columns"))
+      for (column in ref_columns)
+        expect_true(all(is.na(matching$value[[table]][[column]])),
+                    label = paste(table, column))
+    } else {
+      expect_equal(nrow(matching$value[[table]]), nrow(ref[[table]]),
+                   label = table)
+      if ("n" %in% names(ref[[table]]))
+        expect_equal(sort(matching$value[[table]]$n_ref), sort(ref[[table]]$n),
+                     label = table)
+    }
   }
 
   for (table in calculated_tables(own)) {
@@ -199,6 +220,29 @@ test_that("get_benchmark_data joins a table only where the versions of its rate 
                        matching$value[[table]], label = table)
     }
   }
+})
+
+test_that("the benchmark reads a reference table removed whole as carried, not as a dataset that carries none", {
+  # The SSI cascade empties the reference's completeness table whole. The
+  # benchmark must still join it, its reference columns standing missing,
+  # because the reference edition records that whole removal in its withheld
+  # index; reading the empty table as absent would drop it from the join and
+  # print the department's figures beside no reference at all.
+  ds <- make_calc_test_ds()
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  expect_equal(nrow(ref$resistance_test_rate_table), 0L,
+               label = "the cascade emptied the reference's completeness table")
+  joined <- get_benchmark_data(own = own, ref = ref)
+  expect_gt(nrow(joined$resistance_test_rate_table), 0L,
+            label = "the department's rows of the completeness table join")
+  ref_columns <- names(joined$resistance_test_rate_table)[
+    endsWith(names(joined$resistance_test_rate_table), "_ref")]
+  expect_gt(length(ref_columns), 0L,
+            label = "the carried whole-removed table joins its reference columns")
+  for (column in ref_columns)
+    expect_true(all(is.na(joined$resistance_test_rate_table[[column]])),
+                label = paste0("the missing reference leaves `", column, "` NA"))
 })
 
 test_that("a release of the infectious-agent list makes a calculated dataset incomparable only for the tables that read what it changed", {

@@ -604,6 +604,49 @@ test_that("2.40 tracker requests use ouMode/orgUnit with %3B-joined ids", {
   expect_false(grepl("%3B", r$ev_url, fixed = TRUE))
 })
 
+test_that("an event recorded outside a department filter keeps its test-unit marker", {
+  # The department filter narrows the departments a stay may sit in; the events
+  # an enrolment holds are read whole, so an event recorded in another unit on a
+  # kept stay survives. Its test-unit marker belongs to the unit that recorded
+  # it and must survive the filter. ENR_1 stays in OU_DEPT_1 (DEPT_01); one of
+  # its events is recorded in OU_DEPT_2 (DEPT_02), a test unit the filter drops.
+  # `read_events()` takes that event's `isTest` from the pre-filter membership,
+  # not the filtered internal map, which lacks the dropped unit.
+  fx <- dept_filter_fixtures("2.40.12.0")
+  # OU_DEPT_2 is a test unit, through membership in the TEST_UNITS org-unit group.
+  meta <- jsonlite::fromJSON(fx$metadata, simplifyVector = FALSE)
+  meta$organisationUnitGroups <- c(meta$organisationUnitGroups, list(list(
+    code = "TEST_UNITS", organisationUnits = list(list(id = "OU_DEPT_2")))))
+  fx$metadata <- as.character(jsonlite::toJSON(
+    meta, auto_unbox = TRUE, null = "null"))
+  # ENR_1's stay is in OU_DEPT_1; its second event is recorded in OU_DEPT_2.
+  fx$events <- serve_events_by_enrolment(as.character(jsonlite::toJSON(
+    list(events = list(
+      list(event = "EVT_1A", programStage = "YGowWPumDia", enrollment = "ENR_1",
+           trackedEntity = "TE_1", occurredAt = "2024-01-02T12:00:00",
+           orgUnit = "OU_DEPT_1",
+           dataValues = list(list(dataElement = "rvq4L9wWbwW", value = "3"))),
+      list(event = "EVT_1B", programStage = "YGowWPumDia", enrollment = "ENR_1",
+           trackedEntity = "TE_1", occurredAt = "2024-01-03T12:00:00",
+           orgUnit = "OU_DEPT_2",
+           dataValues = list(list(dataElement = "rvq4L9wWbwW", value = "4"))))),
+    auto_unbox = TRUE, null = "null")))
+  m <- new_dhis2_mock(fx)
+  httr2::local_mocked_responses(m$mock)
+
+  ds <- import_dhis2(
+    test_conn(),
+    import_test_opts(department_filter = "DEPT_01", include_test_data = TRUE,
+                     include_dhis2_ids = "events"))
+
+  expect_setequal(ds$events$event, c("EVT_1A", "EVT_1B"))
+  marked <- stats::setNames(ds$events$isTest, ds$events$event)
+  # The out-of-filter event survives with `isTest` of the unit that recorded it;
+  # the buggy read, joining the filtered map, left it missing.
+  expect_true(marked[["EVT_1B"]])
+  expect_false(marked[["EVT_1A"]])
+})
+
 test_that("event enrolment requests are chunked to the request-line budget", {
   chunks <- neoipcr:::.enrolment_chunks(paste0("E", 1:401))
   expect_length(chunks, 3L)
@@ -1292,34 +1335,32 @@ test_that("import_dhis2 completes a metadata-only import under the public defaul
   expect_gt(nrow(ds$metadata$departments), 0L)
 })
 
-test_that("import_dhis2 refuses to validate patients without the full enrollments and events to check them against", {
+test_that("import_dhis2 refuses to validate patients without their enrolments and events", {
   m <- new_dhis2_mock(import_test_fixtures())
   httr2::local_mocked_responses(m$mock)
 
-  expect_error(
-    import_dhis2(test_conn(), import_test_opts(
-      include_enrollment       = "no",
-      include_event            = "no",
-      include_invalid_patients = FALSE)),
-    class = "neoipcr_validation_needs_facts")
-  # The pseudonymized tiers do not carry what the rules read either.
-  expect_error(
-    import_dhis2(test_conn(), import_test_opts(
-      include_enrollment       = "pseudo",
-      include_invalid_patients = FALSE)),
-    class = "neoipcr_validation_needs_facts")
-  expect_error(
-    import_dhis2(test_conn(), import_test_opts(
-      include_event            = "pseudo",
-      include_invalid_patients = FALSE)),
-    class = "neoipcr_validation_needs_facts")
+  # Either one left out leaves nothing to check the patients against.
+  for (tiers in list(c("no", "no"), c("no", "full"), c("pseudo", "no"))) {
+    error <- expect_error(
+      import_dhis2(test_conn(), import_test_opts(
+        include_enrollment       = tiers[[1L]],
+        include_event            = tiers[[2L]],
+        include_invalid_patients = FALSE)),
+      class = "neoipcr_validation_needs_facts")
+    expect_match(conditionMessage(error), "\"pseudo\" or \"full\"", fixed = TRUE)
+  }
   # The precondition reads the options alone, so it fails before any request.
   expect_length(m$urls(), 0L)
 
-  # With the full tiers the pass runs.
-  ds <- import_dhis2(test_conn(), import_test_opts(
-    include_invalid_patients = FALSE))
-  expect_true(is.data.frame(ds$validationResults))
+  # At every tier that holds them the pass runs, and its summary stands.
+  for (tiers in list(c("pseudo", "full"), c("full", "pseudo"),
+                     c("full", "full"))) {
+    ds <- import_dhis2(test_conn(), import_test_opts(
+      include_enrollment       = tiers[[1L]],
+      include_event            = tiers[[2L]],
+      include_invalid_patients = FALSE))
+    expect_gt(nrow(ds$validationSummary), 0L)
+  }
 
   # An exception list must be a data frame of exception records; anything
   # else is refused before the first request, since the list is mapped onto

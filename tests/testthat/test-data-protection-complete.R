@@ -36,11 +36,25 @@
     neoipcr:::departmentTrials_cols, opts)
   md$dataset_options <- opts
 
-  make_test_ds(
+  ds <- make_test_ds(
     metadata    = md,
     patients    = neoipcr:::compile_schema(neoipcr:::patients_cols, opts),
     enrollments = neoipcr:::compile_schema(neoipcr:::enrollments_cols, opts),
     events      = neoipcr:::compile_schema(neoipcr:::events_cols, opts))
+
+  # The pass reads the tables beneath the events at the full tier and narrows
+  # them to the caller's once it has judged; `make_test_ds` leaves them full, and
+  # `.assert_pass_read_narrowed` refuses that before the marker is asked. Give
+  # them the shape the options ask for, as the import's pass-narrowing does.
+  pass_children <- setdiff(
+    names(neoipcr:::.pass_wide_tables()), c("enrollments", "events"))
+  for (slot in pass_children) {
+    cols <- neoipcr:::.pass_wide_tables()[[slot]]
+    slot_class <- class(ds[[slot]])
+    ds[[slot]] <- structure(
+      neoipcr:::compile_schema(cols, opts), class = slot_class)
+  }
+  ds
 }
 
 

@@ -14,15 +14,37 @@ section above it for the next changes.
 
 # neoipcr (development version)
 
-* The test-unit marker `isTest` now rides the `patients`, `enrollments`,
-  and `events` tables at every tier, the pseudonymized one included,
-  whenever `include_test_data` is set — a unit's test status names no
-  patient — so a pseudonymized dataset can still tell test records apart
-  and drop them. Tables that reach those parents through their key (the
-  per-event-type data, the findings, substance days, and the notes)
-  inherit the marker there instead of carrying it directly, and
-  `assert_data_protection()` now refuses an import whose kept fact table
-  lost it.
+* `import_dhis2()` validates an import at the pseudonymized enrolment and event tiers, where it
+  used to refuse one (`neoipcr_validation_needs_facts`). The validation pass reads the enrolments and
+  events at the full tier for its own judgment, whatever tiers are asked for, and the dataset
+  returns only what those tiers carry. So a pseudonymized import removes the records that the full
+  import of the same records removes, and `calculate_department_data()` and
+  `calculate_reference_data()` give the same figures over both, given `birth_weight` and
+  `gestational_age` in `patient_columns` where the patients are pseudonymized too, since both
+  calculations read them. Its `validationResults` hold every finding, with `NA` for a context value
+  that comes from a column the tier leaves out: the slot of an infectious agent or a substance
+  (`index` of rules 20 and 52 to 54, `index_other` of rule 54) and the free-text name of an
+  infectious agent (`name` of rule 20). They hold the free text `procedure_description` as in a full
+  import, for the procedures of a stay outside the reporting period and of a removed patient too,
+  which `surgeryData` lacks. `validate()` still needs a dataset at the full enrolment and event
+  tiers. An import that leaves the enrolments or the events out altogether (`"no"`) cannot be
+  validated and is refused before its first request as before.
+* Where `include_incomplete` names the enrolments without the events and the dataset would hold an
+  active enrolment, the validation pass refuses the import after its requests
+  (`neoipcr_validation_rule_skipped`). The refusal now names the option to change,
+  `include_incomplete`.
+* `reconciliationLog` names only records that the returned dataset holds. It also named those that the
+  import repaired and then left out: records outside the reporting period, enrolments that are not
+  completed and were not asked for, and the records of removed patients. No count changes, since both
+  the `reconciliationSummary` and an edition's recount of it counted the held records alone.
+* The test-unit marker `isTest` now rides the `patients`, `enrollments`, and `events` tables at
+  every tier, the pseudonymized one included, whenever `include_test_data` is set — a unit's test
+  status names no patient — so a pseudonymized dataset can still tell test records apart and drop
+  them. Tables that reach those parents through their key (the per-event-type data, the findings,
+  substance days, and the notes) inherit the marker there instead of carrying it directly;
+  `enrollment_notes` of an import at the pseudonymized enrolment tier with `include_test_data =
+  TRUE` now says in `isTest` which notes belong to a test unit, where it held `NA` for every note.
+  `assert_data_protection()` now refuses an import whose kept fact table lost the marker.
 * `dhis2_dataset_options()` now refuses `include_deleted = TRUE` wherever a
   kept entity sits at the pseudonymized tier, and the two surgery-table
   builders now check the tiers they read at their entry. A pseudonymized
@@ -454,8 +476,75 @@ section above it for the next changes.
   keeps a withheld reference row figureless, so its absent count is never read as the
   zero of a row the reference lacks. A dataset serialized before the slot existed
   carries no index and is accepted without one.
-* The import's validation pass gains 2 department warnings: an event recorded under a department other than its
-  stay's (rule 64), and a patient whose record sits in a department none of the patient's stays stands under (65).
+* A withheld SSI cell of the SSI rate table now carries the edition's other SSI
+  figures with it (§13.10.4): a table-level or an overall-row mark of
+  `ssi_rate_table` through `withhold_cells()` marks and blanks the SSI rows of
+  `infectious_agent_detection_rate_per_inf_type_table`, `secondary_bsi_rate_table`,
+  and `n_infections` beside it, the `n_infections` row over all infection types,
+  and the SSI columns `n_ssi`, `total_ssi`, `pooled_ssi`, `ci_lower_ssi`, and
+  `ci_upper_ssi` of both versions of the table of the infectious agents
+  detected — beside them the columns over all infection types of those tables,
+  the measures `n`, `total`, `pooled`, `ci_lower`, and `ci_upper`, the quartiles
+  `q1` to `q3` with their intervals, `quartile_departments`, and `n_total_only`.
+  Every
+  row of either version of the table of the infectious agents detected whose
+  `n_bsi`, `n_hap`, and `n_nec` all stand recorded at 0 is taken whole: such a
+  node states an SSI with that infectious agent by standing at all, so its row
+  leaves the detection table and the index records it as removed under the part
+  `row_removed`, told apart from the caller's row-wide mark, which keeps the
+  rows the cascade left standing blanked. Whenever the overall cell stands
+  withheld, the two resistance-rate tables — `infectious_agent_resistance_rate_table`
+  and its ontology version — the two antibiotic-resistance infection tables —
+  `abr_infection_rate_table` and its ontology version — and
+  `resistance_test_rate_table`, the completeness of antimicrobial susceptibility
+  testing, go whole: every row leaves each of the five tables and the index
+  records each as the removal of the whole table under no keys, taken node or
+  not — a category's resistant counts beside the agent's printed detections of
+  the other infection types state the SSI the withheld cell hides, and every
+  figure of the completeness table counts detections of every infection type —
+  which also leaves the taken nodes unnamed in them. The Tested share `tested_n`,
+  `tested_total`, `tested_pooled`, `tested_ci_lower`, and `tested_ci_upper` of
+  both versions of the resistance-rate table with the block's denominator
+  `total`, rate `pooled`, and interval `ci_lower` and `ci_upper`, and every
+  figure of the completeness table, are gone with the rows, their coordinates
+  covered by the whole-table cells. A benchmark keeps such a taken reference row figureless in
+  every reference column of its row, and a whole-removed reference table
+  figureless in every row:
+  the department's own figures show with no reference figure
+  beside them, never the zero a join would read into an absent row. A table the
+  edition removes whole counts, for the benchmark, as carried rather than absent,
+  so its reference columns join and stand missing instead of the table leaving
+  the join. A mark
+  of another row, or of one measure of the overall cell, starts no cascade; a
+  slot or column the dataset lacks gains no coordinate, and a mark of a
+  coordinate the index already covers is absorbed, recording nothing — a row
+  the take removed, a table removed whole, and a whole-table mark beside an
+  earlier whole-table mark of the same table alike — while a repeated full-key
+  mark of the overall cell records its coordinate again and starts no second
+  cascade. Marking the overall
+  cell, or the whole table, over any mark of the infectious-agent tables the
+  caller placed before it, whether row-wide, of one measure, or whole-table,
+  is refused with class `neoipcr_withheld_order`: the take reads the detection
+  tables' counts and the cascade removes the five tables whole, so the overall
+  cell is withheld first and the marks on those
+  tables go after it. Where the marks leave no figure standing that could
+  order the rows of the two infectious-agent detection tables, those rows
+  re-read their places from the figures that do stand: a row whose rate no
+  longer prints stands after every row that prints one, and the tree re-enters
+  itself so that a moved parent carries its children with it and a residual
+  row stays last among its siblings. The contributors' frame withholds with
+  the overall cell every entry of the two detection tables — the whole-table
+  and `Total` entries and the entries of the rows the cascade leaves standing,
+  each of which states a part of the edition's microbiologically confirmed
+  infections, so an entry of a standing detection row leaves with the table's
+  withheld denominator, not because its row is withheld — beside the
+  whole-table entries of the per-infection-type and secondary-BSI tables; a
+  row the take removes leaves no contributors entry standing for it, so the
+  frame counts no contribution that no printed figure rests on.
+* The import's validation pass gains 2 department warnings: an event
+  recorded under a department other than its stay's (rule 64), and a patient
+  whose record sits in a department none of the patient's stays stands under
+  (65).
   The counts already answer to the stay's department wherever a record was recorded, so both query the record and
   remove nothing; a rule leaves a record alone where the comparison proves nothing, a recording department left
   empty or a patient whose record sits in one of its stays' departments. An import that validates now needs a
@@ -779,10 +868,7 @@ section above it for the next changes.
   `include_event` each not `"no"`, and under `include_event = "pseudo"` the findings carry the
   infectious-agent `pathogen_key` and `secondary_bsi` the infectious-agent figures need, so a
   pseudonymized dataset now computes them. A dataset below any of these tiers is refused with an error
-  of class `neoipcr_unmet_import_options`. A reference calculation on a pseudonymized import reads it
-  unvalidated: `import_dhis2()` refuses validation at the pseudonymized enrolment or event tier
-  (`neoipcr_validation_needs_facts`), which needs both tiers full, so such an import comes with
-  `include_invalid_patients = TRUE` and no validation pass.
+  of class `neoipcr_unmet_import_options`.
 * `calculate_department_data()` and `calculate_reference_data()` stamp each table of the dataset
   they return with the version of the definitions of its rates, in `metadata$rate_definitions`
   (`table`, `version`), beside the digests of what the table reads from the bundled infectious-agent
@@ -884,6 +970,55 @@ section above it for the next changes.
 * `calculate_department_data()` and `calculate_reference_data()` take about a third less time: the
   resistance tables find the node of the bundled tree each infectious agent is recorded at, and every
   reader and assertion builds a tibble's shape from its schema, at a fraction of the earlier cost.
+* `calculate_reference_data()` now marks the cells a birth-weight class or
+  gestational-age range's report withholds under API design §13.11.2 and blanks
+  their measures, where it published the suppressed figures before: the part's
+  overview counts and its birth-weight and gestational-age figures, every §13.3
+  incidence-density row and the count of patients with a severe infection that
+  leaves with the severe-infection row it counts, each §13.4 device-associated
+  figure, and every §13.6 exposure-rate and exposed-patients row with the Access
+  share.
+  `calculate_unwithheld_reference_data()` is new: the same calculation with none of
+  these cells withheld, for the audit that weighs a published dataset against what
+  the same data would have printed; nothing published reads it, since a report
+  benchmarked against it would print the very figures the edition withholds.
+* A birth-weight class or gestational-age range reference dataset now stores only
+  the rate tables its report prints: §13.3 incidence density with its
+  severe-infection count, §13.4 device-associated incidence density, §13.6.1
+  antibiotic usage density with its AWaRe groups and Access share, and §13.6.2
+  exposed patients. A whole-range reference still builds every table; a class or
+  range one stores none of the rest, because its report prints no row of them.
+* A published run that bounds nothing takes a whole-range import:
+  `calculate_reference_data()` without an `edition`, or with a list whose named
+  bounds all stand `NULL`, now refuses an import that carries a range bound of its
+  own (`neoipcr_invalid_edition`), since the bound such an import carries and the
+  marks an unwithheld edition leaves off cannot be told apart by a reader. The
+  import's own bound builds the same stored range through
+  `calculate_unwithheld_reference_data()`, whose route the audit of a published
+  edition takes. A refusal reached from a published run names the entry it was
+  called from, not the build function beneath it.
+* The unwithheld twin's dataset bears a mark its file carries:
+  `metadata$edition_withholding` stands `"unwithheld"`, and `write_json()` keeps
+  writing it, since the audit works from the file. The routes that read a reference
+  for published output refuse a dataset so marked with class
+  `neoipcr_unwithheld_reference`: the `get_*_table` accessors that take a
+  reference, `calculate_department_data()` when it reads the twin as its `ref`,
+  and `get_benchmark_data()` joining it, since a report or benchmark fed the twin
+  would print the very cells the edition withholds. The three `get_*_table`
+  accessors that take a dataset alone — `get_surgery_rate_table()`,
+  `get_ssi_rate_table()`, and `get_cumulative_incidence_table()` — refuse every
+  reference dataset with a plain type error, so the twin reaches none of their
+  published output.
+* Where the joint rules of API design §13.11.2 withhold a class or range report's
+  overview counts, its surgical totals stand withheld beside them:
+  `n_surgical_patients`, `n_surgical_procedures`, and `n_surgical_departments`
+  are stored as withheld with the counts whose overview they head, so a marked
+  dataset publishes nothing the report omits.
+* A reference table accessor asked for a table a reference dataset stores none of
+  — one bound to a birth-weight class or gestational-age range — now says so,
+  naming the class or range edition, in place of the older refusal naming a
+  recalculation that would answer `NULL` again. A whole-range dataset that
+  predates the table keeps that refusal.
 * `calculate_reference_data()` reports one birth-weight class or gestational-age range on its
   `edition` argument, and such an edition's report now counts its own part in the validation and
   reconciliation summaries. The whole-range import keeps, beside the public tables, what that

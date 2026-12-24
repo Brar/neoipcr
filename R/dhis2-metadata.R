@@ -292,6 +292,17 @@ assemble_metadata <- function(metadata, user_info, dataset_options)
     metadata$departments <- metadata$departments |>
       dplyr::filter(!(.data$orgUnit %in% metadata$testUnitIds))
 
+  # A stay may hold an event recorded in a unit the department, trial, or
+  # country filter is about to drop, and that event stays: a marker missing
+  # tells nobody whether a record is a test unit. Keep the test-unit membership
+  # of every department here, before those filters, for `read_events()` to take
+  # the event's `isTest` from the unit that recorded it. Below the test-data
+  # tier the departments carry no such marker, so nothing is kept. Internal;
+  # stripped with the other internal maps at the end of the import.
+  if ("isTest" %in% names(metadata$departments))
+    metadata$.test_unit_membership <-
+      metadata$departments |> dplyr::select("orgUnit", "isTest")
+
   # Filter departments by department_filter
   if (length(dataset_options$department_filter) > 0)
     metadata$departments <- metadata$departments |>
