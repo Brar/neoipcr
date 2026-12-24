@@ -41,13 +41,14 @@ columns stand in the overall row alone, \code{NA} in every other row
 (§13.10.3), and a suppressed overall row holds none of them (§13.10.4).
 \code{design_effect} is the CR2 design
 effect of the row's SSIs clustering in the network's patients — the effect a
-department's own figure takes as its fallback, not the
+department's own figure takes, not the
 department-clustered effect the row's own pooled interval rests on
-(item 2) — at 1 decimal, rounded up, and \code{NA} where it cannot be estimated
-or fewer than 5 departments have an SSI of the row. Where this table's
-§13.10.4 blanking reaches a row, \code{design_effect} stands \code{NA} with its other
-measures; the substitute item 4 gives in its place, as in that of a row whose
-SSIs come from few departments — the effect of a pooled row naming the row's own name or the
+(item 2) — at 1 decimal, rounded up, and \code{NA} where it cannot be estimated,
+where the row has fewer than 12 SSIs, and where these lie in fewer than 5
+departments or more than half of them in 1. Where this table's
+§13.10.4 blanking reaches a row, it stands \code{NA} with its other
+measures; the substitute item 4 gives in its place, as in that of a row of
+few departments or SSIs — the effect of a pooled row naming the row's own name or the
 group above it, else of the nearest standing ancestor — the department
 edition resolves from the standing rows of this table. \code{pooled_groups} names
 the pooled row's member groups, comma-separated in the order of §13.9.2, and
@@ -65,11 +66,11 @@ interval where fewer than five departments contribute to the row or none can
 be estimated (§13.1.4 item 2); such a row without an interval is flagged
 (§13.1.2). It adds, after the dataset edition's columns, the CR2 design
 effect of the row's SSIs clustering in the network's patients (§13.1.4
-item 4), the effect a department's own figure takes as its fallback — a row
-whose SSIs come from fewer than five departments and one the disclosure
-control below blanks hold none, the substitute item 4 gives in its place
-resolving in the department edition — and
-after it the overall row's quartiles of the departments' own overall rates
+item 4), which a department's own figure takes — a row
+of few SSIs or of SSIs in few departments and one the disclosure control
+below blanks hold none, the substitute item 4 gives in its place resolving in the
+department edition — and
+after them the overall row's quartiles of the departments' own overall rates
 (§13.10.3): the departments that reach the five-procedure minimum enter,
 the overall row shows its quartiles where at least 15 of them enter and
 §13.1.1's display test over its pooled figure stands, and every other row
@@ -126,6 +127,17 @@ The quartiles and their limits stand at 1 decimal, the limits rounded
 outwards. They are shown where at least 15 departments enter and their
 median denominator exceeds the one in which the pooled figure gives 1
 event, and are \code{NA} otherwise; \code{quartile_departments} is given either way.
+\item In a whole-range reference with its quartiles alone, \code{design_effect}, how
+strongly the row's events or days cluster within patients over the whole
+reference, at 1 decimal, rounded up, which \code{\link[=calculate_department_data]{calculate_department_data()}}
+gives a small department's figure (API design §13.1.4, item 4). It is \code{NA}
+where the row has fewer than 12 events, or these lie in fewer than 5
+departments or more than half of them in 1, or, for a share, where the
+units without an event do, a patient with stays in several departments
+counting for none; where the denominator is below 16
+infections, procedures, or detections or, over days, 16 patients; and where
+it cannot be estimated. A share that counts each patient once and the mean
+days per exposed patient have none.
 }
 
 A figure named by a prefix or a suffix, as \code{tested_pooled} or \code{pooled_share}

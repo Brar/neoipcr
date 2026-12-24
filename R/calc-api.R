@@ -523,32 +523,48 @@ calculate_unwithheld_reference_data <- function(x, edition = NULL,
 #' them.
 #'
 #' The result carries `ssi_rate_table`: the department's own surgical site
-#' infection rate of API design §13.10. Where `ref` is given, each row's interval
-#' follows §13.1.4 item 4's ladder: a row keeps its own design effect where it
-#' rests on 8 or more degrees of freedom; below that it widens its interval to at
-#' least the design effect the reference's `ssi_rate_table` stored for the row,
-#' or takes that effect outright where its own cannot be estimated; where the
-#' reference holds that effect back, by its §13.10.4 control, by a
-#' `withhold_cells()` mark on the effect, because fewer than 5 departments
-#' contribute to the row, or because its infections, where it has any, come from
-#' fewer than 5, the effect item 4 puts in
-#' its place (that of a pooled row naming the row's own name or the group above
-#' it, else of the nearest standing ancestor); and 1 where none of these stands.
-#' Without `ref` the table keeps each row's own design effect or 1, as
-#' [get_ssi_rate_table()] does.
+#' infection rate of API design §13.10.
+#'
+#' @section The design effects of a reference:
+#' A figure's interval divides its counts by a design effect, which corrects for
+#' the clustering of events and days within patients. A small department cannot
+#' estimate it well, so where `ref` is given, every table takes that reference's
+#' (API design §13.1.4, item 4). A figure keeps its own design effect where it
+#' rests on 8 or more degrees of freedom. Any other, a 0 and a share of 100%
+#' included, takes the first of these that stands:
+#'
+#' 1. the reference's design effect for the row, over all its patients, whatever
+#'    birth weights or gestational ages the import `x` is bounded to;
+#' 2. where the reference holds it back, because the row's events are too few or
+#'    lie in too few departments, its denominator is too small, or the
+#'    row is withheld, and where it lacks the row, as that of an infectious agent
+#'    which no other department found, that of the nearest row above it that has
+#'    one, for the surgical site infection rate that of a pooled row naming the
+#'    row's group first;
+#' 3. what the figure takes without `ref`: the larger of its own design effect
+#'    and a fallback, which is 1 but for a figure that counts days or operations.
+#'
+#' A share that counts each patient once takes a design effect of 1 whatever its
+#' figure. The result names in `metadata$network_effects`, by a digest, the
+#' reference whose design effects its figures took, `NA` where they took none.
+#' [get_benchmark_data()] gives a 0 that it fills in for the department the same,
+#' from that reference or from the only one over the whole range that it is
+#' given, and where it has neither, what a 0 takes without a reference.
 #'
 #' @param x The neoipcr_ds object containing the data
 #' @param use_cache Whether the calculation may read the figures cached on `x`
 #'   and cache its own there. Under `FALSE` it computes on a cache private to
 #'   the call, so `x`'s cache keeps its entries, none read and none written;
 #'   either way each figure its tables share is computed once.
-#' @param ref A whole-range `neoipcr_ref_ds` whose `ssi_rate_table` supplies the
-#'  network design effect each row falls back to (§13.1.4 item 4). `NULL`, the
-#'  default, leaves each row on its own design effect or 1. A reference dataset
+#' @param ref A whole-range `neoipcr_ref_ds` whose tables supply the network's
+#'  design effects (see "The design effects of a reference"). `NULL`, the
+#'  default, leaves each figure on its own design effect or its fallback. A
+#'  table of a reference stored before it held the effects supplies none. A
+#'  reference dataset
 #'  that predates the surgical site infection table is refused, naming it and its
 #'  recalculation. A reference whose stored withheld index is malformed is
 #'  refused (`neoipcr_malformed_withheld_index`), since an index that lost a
-#'  coordinate could hide a withheld effect from the ladder. A reference whose
+#'  coordinate could hide a withheld effect. A reference whose
 #'  import bounds birth weight or gestational
 #'  age is refused too, naming the bound, as §13.1.4 item 4 needs the design
 #'  effect the reference stores over its whole range.
@@ -595,6 +611,10 @@ calculate_department_data <- function(x, use_cache = TRUE, ref = NULL,
   # write compose this threshold in (`cache.R`), so entries an earlier
   # calculation warmed under another cut answer nothing here.
   x$metadata$sparse_threshold <- sparse_threshold
+  # The reference's design effects, which every table's rows take by §13.1.4
+  # item 4, reach the builders the same way (`R/network-effect.R`).
+  if (!is.null(ref))
+    x$metadata$network <- .network_reference(ref)
 
   rt <- x |>
     get_risk_time(use_cache = use_cache)
@@ -719,7 +739,17 @@ calculate_department_data <- function(x, use_cache = TRUE, ref = NULL,
           departments = x$metadata$departments,
           countries = get_countries_with_wb_class(x),
           kish_effective_patients = kish_effective_patients,
-          sparse_threshold = sparse_threshold)),
+          sparse_threshold = sparse_threshold,
+          # Whose design effects the figures took, so that a 0 the benchmark
+          # fills in takes them as well (§13.1.4 item 4). The surgical site
+          # infection rate, which the benchmark fills with none, says nothing of
+          # the other tables: a reference stored before these held effects has
+          # its alone.
+          network_effects = if (length(setdiff(
+            names(x$metadata$network$tables), "ssi_rate_table")) > 0L)
+            x$metadata$network$id
+          else
+            NA_character_)),
       tables),
     class = c("neoipcr_rep_ds", "list"))
 }
@@ -842,7 +872,12 @@ calculate_department_data <- function(x, use_cache = TRUE, ref = NULL,
 #' `node_id`, whose dataset is joined with no other, keeps its rows as they
 #' are; such a dataset holds its resistance rates per infectious agent as
 #' `organism_resistance_rate_table`, which counts as its
-#' `infectious_agent_resistance_rate_table`.
+#' `infectious_agent_resistance_rate_table`. Such a 0 of a department takes the
+#' design effect that [calculate_department_data()] gave its own figures, from
+#' the reference among the datasets whose effects these took or from the only
+#' one over the whole range; without either, as where departments are compared
+#' without a reference, its interval can be narrower than that of the same 0 in
+#' a row that a department has.
 #'
 #' The benchmark flags every figure against one sparse-data threshold, so each
 #' dataset whose rows reach a comparable table must be calculated at the same
@@ -959,6 +994,11 @@ get_benchmark_data <- function(...) {
       k <- d[["metadata"]][["kish_effective_patients"]]
       if (is.null(k)) NA_real_ else as.numeric(k)
     }, numeric(1))
+  # What a 0 filled in for a dataset takes from the benchmark's references over
+  # the whole range, as the dataset's own figures did where it was calculated
+  # with one (§13.1.4 item 4).
+  whole_range <- is_reference & !vapply(x, .import_has_range_bound, logical(1))
+  networks <- lapply(x, .network_of_benchmark, references = x[whole_range])
 
   # The columns that each table holds of the datasets not joined into it,
   # which stay empty whatever a later dataset's join fills in.
@@ -978,7 +1018,7 @@ get_benchmark_data <- function(...) {
   day_contributors <- list()
 
   for (i in seq_along(x)) {
-    ds <- x[[i]]
+    ds <- .without_network_effects(x[[i]])
     suffix <- suffixes[i]
     ds_name <- ds_names[i]
     elements <- names(ds)
@@ -1394,6 +1434,11 @@ get_benchmark_data <- function(...) {
           cap = ifelse(substances, 1000, NA_real_),
           reference = is_reference, contributors = day_contributors,
           kish = kish_patients, row_type = "row_type",
+          effects = lapply(networks, \(network) if (!is.null(network)) {
+            take <- .network_row_effect(network, "antibiotic_utilization_table")
+            vapply(output$antibiotic_utilization_table$row_id,
+                   \(id) take(list(row_id = id)), numeric(1))
+          }),
           withheld_columns = paste0(neoipcr_withheld_measure_column, suffixes))
 
         # Re-sort after merge: ATC5 group, then header before substances
@@ -1832,7 +1877,8 @@ get_benchmark_data <- function(...) {
         output[[tbl_name]], tbl_name, agent_suffixes[[tbl_name]],
         agent_order[[tbl_name]]$rows, denominators$n_patient_days,
         ref_suffixes = ref_suffixes, threshold = sparse_threshold,
-        contributors = rlang::set_names(day_contributors, suffixes))
+        contributors = rlang::set_names(day_contributors, suffixes),
+        networks = rlang::set_names(networks, suffixes))
   # A later join may have filled in a column left empty, such as a count
   # set to 0 where a row lacked it.
   for (tbl_name in names(left_empty))
@@ -2506,11 +2552,11 @@ mark_repaired_row_flags <- function(tbl, sfx, rows, n_patients = NULL,
 # to the table's rows: the exact Clopper-Pearson bounds for a share of the
 # denominator, the exact gamma bounds for a rate over it, and the exact
 # Poisson ones for the count tables that use it. A department's 0 takes its
-# family's exact bounds over the denominator its column names: the side's Kish
-# effective number of its patients for an antibiotic row, so a backfilled 0
-# reads the bound the department's own 0-event row does, and the raw
-# denominator for every other table, with the exact Poisson over it standing
-# where no Kish number was stored (§13.1.3); a reference's
+# family's exact bounds over the denominator that its own 0-event row stands on:
+# the raw one divided by the design effect of a reference where `effects` gives
+# one, else the side's Kish effective number of its patients for an antibiotic
+# row and the raw denominator for every other table, with the exact Poisson over
+# it standing where no Kish number was stored (§13.1.3); a reference's
 # pooled 0 has no interval, since it leaves no design effect to estimate
 # (§13.1.4 item 2), and keeps its limits `NA` while it flags itself
 # `no_interval` and `sparse_data`. `cap` is the measure's whole, which a
@@ -2529,7 +2575,10 @@ mark_repaired_row_flags <- function(tbl, sfx, rows, n_patients = NULL,
 # denominator stores its effective value too: a 0 over any design effect, with
 # no degrees of freedom. Every repaired row states its quartiles, and who
 # contributes to it, with mark_repaired_row_flags(), `contributors` holding
-# the `.patient_day_contributors()` of each suffix's dataset.
+# the `.patient_day_contributors()` of each suffix's dataset. `effects` holds,
+# per suffix, the design effect each row of `tbl` takes from a reference
+# (`.network_row_effect()`), `NA` where it takes none, or `NULL` for a dataset
+# calculated without one.
 #
 # `withheld_columns` are the withheld markers, one per suffix, marking the rows
 # whose count, bounds, receiving count, share, or share bounds that dataset's
@@ -2548,7 +2597,7 @@ fix_zero_event_ci <- function(tbl, suffixes, denominator_tbl,
                               cap = NULL,
                               reference = NULL,
                               contributors = NULL,
-                              row_type = NULL, kish = NULL,
+                              row_type = NULL, kish = NULL, effects = NULL,
                               withheld_columns = NULL) {
   # A table of no rows holds no zero-event row to repair; the per-row
   # arguments a caller derives from its columns are empty with it.
@@ -2646,7 +2695,14 @@ fix_zero_event_ci <- function(tbl, suffixes, denominator_tbl,
         poisson_only <- FALSE
       }
       rows <- which(zero)
+      effect <- if (i <= length(effects)) effects[[i]]
       bounds <- vapply(rows, \(row) {
+        # The network's effect of the row stands before every fallback, as in
+        # the side's own rows (§13.1.4 item 4).
+        if (!is.null(effect) && !is.na(effect[[row]])) {
+          den <- denom / effect[[row]]
+          poisson_only <- FALSE
+        }
         fam <- if (poisson_only) "poisson" else family[[row]]
         ci <- switch(
           fam,
@@ -3271,10 +3327,15 @@ neoipcr_withheld_measure_column <- "neoipcr_withheld_measure_row"
                                              patient_days,
                                              ref_suffixes = character(),
                                              threshold = 16,
-                                             contributors = list()) {
+                                             contributors = list(),
+                                             networks = list()) {
   tbl <- tbl[.benchmark_row_order(tbl, reference), ]
   for (suffix in suffixes) {
     col <- function(name) paste0(name, suffix)
+    # By position: an unnamed dataset's suffix is empty, which no name lookup
+    # finds.
+    of_suffix <- function(values)
+      if (!is.na(at <- match(suffix, names(values)))) values[[at]]
     reference_side <- suffix %in% ref_suffixes
     # A row the dataset reports, whether or not its measures survive a withhold;
     # `shared()` draws a lacking row's denominator from these. A withheld row is
@@ -3304,27 +3365,38 @@ neoipcr_withheld_measure_column <- "neoipcr_withheld_measure_row"
                             default = NA_integer_),
         few_departments = any(few[held & !is.na(tbl$node_id)] %in% TRUE))
     }
+    # The design effects the dataset's filled rows take from the reference, over
+    # all infection types or of the type `type` names.
+    network <- of_suffix(networks)
+    row_effects <- function(type = "") {
+      if (is.null(network))
+        return(rep(NA_real_, sum(lacking)))
+      take <- .network_row_effect(network, slot)
+      keys <- tbl[lacking, intersect(c("abr", "node_id"), names(tbl))]
+      vapply(seq_len(nrow(keys)), \(row) take(as.list(keys[row, ]),
+                                              suffix = type), numeric(1))
+    }
     quartile_departments <- col("quartile_departments")
     if (slot %in% infectious_agent_detection_table_names) {
       tbl <- .zero_event_measures(tbl, lacking, col, shared("total"),
                                   100, "share", reference_side,
                                   threshold = threshold,
-                                  contributors = row_contributors())
+                                  contributors = row_contributors(),
+                                  effects = row_effects())
       for (type in infectious_agent_infection_types)
         tbl <- .zero_event_measures(
           tbl, lacking, \(name) col(paste0(name, "_", type)),
           shared(paste0("total_", type)), 100, "share", reference_side,
           threshold = threshold,
-          contributors = row_contributors(paste0("_", type)))
+          contributors = row_contributors(paste0("_", type)),
+          effects = row_effects(paste0("_", type)))
       if (quartile_departments %in% names(tbl))
         tbl[[quartile_departments]][lacking] <- shared("quartile_departments")
     } else if (slot %in% abr_infection_rate_table_names) {
       tbl <- .zero_event_measures(
         tbl, lacking, col, as.integer(patient_days[[col("total")]]), 1000,
-        "rate", reference_side,
-        # By position: an unnamed dataset's suffix is empty, which no name
-        # lookup finds.
-        contributors = contributors[[match(suffix, names(contributors))]])
+        "rate", reference_side, contributors = of_suffix(contributors),
+        effects = row_effects())
       if (quartile_departments %in% names(tbl)) {
         # NEOIPC-PERMANENT(dataset-format): never remove the `NULL` branch. A
         # reference dataset serialized before its patient-days counted the
@@ -3381,14 +3453,16 @@ neoipcr_withheld_measure_column <- "neoipcr_withheld_measure_row"
 # events over `denominator` on the scale `scale`, with the interval of 0
 # events in the row's own `family`, and no rate without a denominator: the
 # exact Clopper-Pearson bounds for a share and the exact gamma ones for a
-# rate, which are the bounds the wired table prints with its own 0 in the row
-# over the raw denominator (§13.1.3). Where `reference` marks the side of a
+# rate over the effective denominator, `denominator` divided by the design
+# effect the row takes, as the wired table gives its own 0 in the row (§13.1.3).
+# `effects` gives that of a department's side per row of `rows`, a reference's
+# or `NA` for the 1 a 0 takes without one. Where `reference` marks the side of a
 # reference, the zero row
 # instead stores no limits at all and flags itself with `no_interval` and
 # `sparse_data`, as §13.1.4 item 2 gives a reference's pooled 0;
-# `effective_value` of a 0 is the denominator of a share, so a 0 stands where
-# its rows' denominator does and the department's own side flags sparse only
-# below the threshold; a rate's 0 has the effective value 0 over any design
+# `effective_value` of a share's 0 is the effective denominator, so the
+# department's own side flags sparse only where that is below the threshold; a
+# rate's 0 has the effective value 0 over any design
 # effect. A 0 holds no degrees of freedom, so `df_low` is FALSE.
 # `contributors` says who contributes to the denominator, as
 # `.patient_day_contributors()` returns it, `NULL` for a denominator nobody
@@ -3398,22 +3472,23 @@ neoipcr_withheld_measure_column <- "neoipcr_withheld_measure_row"
 .zero_event_measures <- function(tbl, rows, name, denominator, scale,
                                  family = c("share", "rate"),
                                  reference = FALSE, threshold = 16,
-                                 contributors = NULL) {
+                                 contributors = NULL,
+                                 effects = rep(NA_real_, sum(rows))) {
   family <- rlang::arg_match(family)
   if (!name("n") %in% names(tbl))
     return(tbl)
   keeps_interval <- !reference && isTRUE(denominator > 0)
-  ci <- if (keeps_interval && family == "share")
-    .clopper_pearson_ci(0, denominator, scale = scale)
-  else if (keeps_interval)
-    .gamma_rate_ci(0, denominator, multiplier = scale)
+  effective_denominator <- denominator / dplyr::coalesce(effects, 1)
+  limit <- function(side)
+    vapply(effective_denominator, \(d)
+      if (!keeps_interval) NA_real_
+      else if (family == "share") .clopper_pearson_ci(0, d, scale = scale)[[side]]
+      else .gamma_rate_ci(0, d, multiplier = scale)[[side]], numeric(1))
   tbl[[name("n")]][rows] <- 0L
   tbl[[name("total")]][rows] <- denominator
   tbl[[name("pooled")]][rows] <- if (isTRUE(denominator > 0)) 0 else NA_real_
-  tbl[[name("ci_lower")]][rows] <-
-    if (is.null(ci)) NA_real_ else ci$lower
-  tbl[[name("ci_upper")]][rows] <-
-    if (is.null(ci)) NA_real_ else ci$upper
+  tbl[[name("ci_lower")]][rows] <- limit("lower")
+  tbl[[name("ci_upper")]][rows] <- limit("upper")
   if (name("no_interval") %in% names(tbl))
     tbl[[name("no_interval")]][rows] <- !keeps_interval
   share <- family == "share"
@@ -3426,12 +3501,13 @@ neoipcr_withheld_measure_column <- "neoipcr_withheld_measure_row"
   # that denominator; a reference's pooled 0 is sparse on its own (§13.1.4
   # item 2), so its flag stays set whatever the denominator.
   effective_value <- if (!isTRUE(denominator > 0)) NA_real_ else
-    if (share) denominator else 0
+    if (share) effective_denominator else 0
   if (name("sparse_data") %in% names(tbl))
     tbl[[name("sparse_data")]][rows] <-
       if (share && !reference)
-        .figure_flags(effective_value = effective_value,
-                      threshold = threshold)$sparse_data
+        vapply(effective_value, \(value)
+          .figure_flags(effective_value = value,
+                        threshold = threshold)$sparse_data, logical(1))
       else TRUE
   if (name("df_low") %in% names(tbl))
     tbl[[name("df_low")]][rows] <- FALSE
