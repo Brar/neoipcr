@@ -1181,9 +1181,11 @@ day_denominator_columns <- c("patient_days", "vs_days",
        patient_days = stays$patient_days[of],
        days = stays$days[of, , drop = FALSE])
 
-# The least number of patient-days that a usage figure at 1 decimal leaves open
-# for the stays its row leaves out, about 2 infants' stays (API-DESIGN.md
-# §13.1.6).
+# The number of patient-days that a usage figure at 1 decimal has to hide, and
+# that the stays its row leaves out must not reach, about 2 infants' stays
+# (API-DESIGN.md §13.1.6). It is one number for every row and report: a line of
+# each row's or table's own would let the figures that stand and those that are
+# withheld bracket the patient-days of the same stays between them.
 .usage_row_open_days <- 100L
 
 # How a reference may store the usage figure of each factor, so that nobody can
@@ -1192,19 +1194,20 @@ day_denominator_columns <- c("patient_days", "vs_days",
 # the stays that answered it, so the table's patient-days, or those of another
 # row, less these are the patient-days of the stays that only one of the two
 # counts. Where the stays that a row leaves out come from fewer than 5
-# departments, its figure stands at 1 decimal if it reads the same as over all of
-# the table's patient-days and leaves enough of them open, and else not at all.
-# Whether it stands thus follows from its days, the table's patient-days, and the
-# figure itself, all of which the reader has: a condition on the patient-days
-# left out would tell of them. Rows that leave out the same stays leave them open
-# from 0 on together as well as alone.
+# departments, its figure stands at 1 decimal, over all of the table's
+# patient-days, if this hides `.usage_row_open_days` of them and fewer are left
+# out, and else not at all. It then reads the same over the row's own
+# patient-days. The first condition rests on numbers that every reader has. The
+# second one tells on which side of that number the patient-days left out lie,
+# and no more, since every row and report draws the same line.
 #
 # The rows are taken in the order of the patient-days they leave out, each
 # compared with the table and with the rows before it whose patient-days stand
 # exactly. Three rows tell more than their pairs: the row of any ventilatory
-# support leaves out the stays that lack either kind of days, so that the
-# patient-days the rows of the 2 kinds leave out, less its own, are those of the
-# stays that lack both.
+# support leaves out the stays that lack either kind of days, so that it and the
+# rows of the 2 kinds together give the patient-days of the stays that lack 1
+# kind alone and of those that lack both, which are compared with the other rows
+# as well.
 #
 # Returns a row per factor: `figure`, "calculated", "rounded", or "withheld";
 # `contributors`, whether the row's number of contributing departments and
@@ -1221,10 +1224,9 @@ day_denominator_columns <- c("patient_days", "vs_days",
   days <- colSums(stays$days, na.rm = TRUE)
   hidden_at_1_decimal <- function(row) {
     stored <- .stored_reference_value(days[[row]] / table_days * 100)
-    own <- days[[row]] / sum(stays$patient_days[!out[, row]]) * 100
     fewest <- max(days[[row]], days[[row]] / (stored + 0.05) * 100)
-    stored == .stored_reference_value(own) &&
-      table_days - fewest >= .usage_row_open_days
+    table_days - fewest >= .usage_row_open_days &&
+      sum(stays$patient_days[out[, row]]) < .usage_row_open_days
   }
   figure <- rlang::rep_named(factors, "calculated")
   contributors <- rlang::rep_named(factors, TRUE)
@@ -1247,8 +1249,17 @@ day_denominator_columns <- c("patient_days", "vs_days",
     rowSums(stays$days[, kinds, drop = FALSE], na.rm = TRUE) > 0
   counts <- rlang::rep_named(factors, TRUE)
   counts[["vs"]] <- !of_few(one_kind)
-  if (!counts[["vs"]] ||
-      (of_few(out[, "inv"] & out[, "niv"]) && any(contributors[c("vs", kinds)]))) {
+  lacking <- list(both = out[, "inv"] & out[, "niv"],
+                  inv = out[, "inv"] & !out[, "niv"],
+                  niv = !out[, "inv"] & out[, "niv"])
+  told_beside_others <- all(contributors[c("vs", kinds)]) &&
+    any(vapply(
+      setdiff(exact, c("vs", kinds)),
+      \(other) any(vapply(
+        lacking, \(group) any(group) && of_few(xor(group, out[, other])), NA)),
+      NA))
+  if (!counts[["vs"]] || told_beside_others ||
+      (of_few(lacking$both) && any(contributors[c("vs", kinds)]))) {
     contributors[["vs"]] <- FALSE
     if (!counts[["vs"]] || days[["vs"]] > 0)
       figure[["vs"]] <- "withheld"
