@@ -1019,7 +1019,7 @@ validation_summary <- function(findings)
 #' and a form of which only infectious agents are stored reads every item as
 #' empty. A form that is not completed is not judged. Rule 59 flags a sepsis
 #' form that records no infectious agent in its three agent slots and does
-#' not meet the clinical-sepsis definition: no positive culture, intravenous
+#' not meet the clinical-sepsis definition: no positive culture, systemic
 #' antibiotic therapy for five days or more initiated, and at least two
 #' features of generalized infection, `findings` being their number, each
 #' clinical sign present counting one and the laboratory findings one

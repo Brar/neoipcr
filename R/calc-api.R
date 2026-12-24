@@ -99,7 +99,7 @@
 #'   summary recounts from, or keeping it in a shape this version's import does
 #'   not write, aborts with class `neoipcr_edition_needs_kept_slots` — import
 #'   it again at the whole range. An edition that bounds nothing runs the plain
-#'   calculation over `x` whatever bounds `x` carries. Of these, only the
+#'   calculation over `x`. Of these, only the
 #'   bounds of the four published reports — a name's, or a list matching one
 #'   of them, whichever order it names its options in — are a part of their
 #'   division as API-DESIGN.md §13.11.2 names it, the part the joint
