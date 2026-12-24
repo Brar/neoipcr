@@ -1460,9 +1460,10 @@ department's figure, and a zero's upper limit (§13.1.3), while its quartiles ta
    row over its whole range, and where it stores none for the row either, as where the network's figure is 0 or 100% or
    the reference lacks the row (§13.8.2; the surgical site infection table is the exception below), what they take
    without a reference, so that such a 0 of a row that does not count days counts the department's events as
-   independent, which the methods texts say. Without a reference, such a figure takes the following: one that counts days, a share of days or a ratio of days over patient-days (the Access,
-   Watch, Reserve, and Not classified rows of §13.6.1 and an ATC group's use rate, §13.7), the design effect that makes
-   its effective denominator Kish's effective number of the department's patients (item 3); the mean days per exposed
+   independent, which the methods texts say. Without a reference, such a figure takes the following: one that counts
+   days, a share of days or a ratio of days over patient-days (the Access, Watch, Reserve, and Not classified rows of
+   §13.6.1 and an ATC group's use rate, §13.7), the design effect that makes its effective denominator Kish's effective
+   number of the department's patients (item 3); the mean days per exposed
    patient and the operations per patient operated on, an effective count equal to their number of patients, 1 for a
    single patient, since a design effect of 1 would count the days or operations as independent events; and any other, a
    design effect of 1. A figure of 2 or more patients that has a design effect of its own, being neither 0 nor a share
@@ -1492,9 +1493,11 @@ department's figure, and a zero's upper limit (§13.1.3), while its quartiles ta
    row lists in `pooled_groups` takes that pooled row's effect — its counts went into the pool with the group's — and
    any other such row the effect of the nearest row above it that has one — a stratum or remainder that of its group row
    and, where that has none, the overall row's, and a group or depth row the overall row's. A member
-   whose own pooled row publishes no effect walks above it the same way. Where none of these stands, as where the overall
-   row is suppressed and the cascade withholds every effect beneath it, or in a reference of fewer than 5 departments,
-   the row takes 1, as where the reference stores none.
+   whose own pooled row publishes no effect walks above it the same way. A row that the reference's table lacks follows
+   this rule because no department contributes to it, as none does to a group's printed row at 0 procedures, so that a
+   group and its only stratum do not differ on the same procedures. Where none of these stands, as where the overall row
+   is suppressed and the cascade withholds every effect beneath it, or in a reference of fewer than 5 departments, the
+   row takes what it takes without a reference, a row that the table lacks included.
 5. **Stays whose days are unknown:** a stay whose patient-days are unknown, one without a surveillance-end form included,
    leaves every figure that divides by days, with its days: the table drops the stay, and with it that stay's events and
    its known other days, before it builds the denominator and the counts alike. A stay whose form leaves the days of a
