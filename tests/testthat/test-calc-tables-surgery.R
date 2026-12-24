@@ -470,8 +470,7 @@ test_that("the operations fallback row flags the count its interval takes and
   # the interval takes, not the raw twelve, so the row stands sparse on eight
   # effective operations; and it tests the figure's own degrees of freedom
   # whatever effect the figure takes, so the seven own degrees of freedom
-  # stand low even though the interval the fallback leaves stores no
-  # design-effect degrees of freedom.
+  # stand low, and the row stores them beside the flag they raise.
   ds <- make_surgery_ds(rep(2L, 4L), rep(2L, 4L), rep(3L, 4L))
   tab <- get_surgery_rate_table(ds, use_cache = FALSE)
   overall <- tab[tab$pro_cat == "overall", ]
@@ -479,7 +478,7 @@ test_that("the operations fallback row flags the count its interval takes and
   expect_equal(overall$effective_value_operations, 8)
   expect_true(overall$sparse_data_operations)
   expect_true(overall$df_low_operations)
-  expect_true(is.na(overall$ci_df_operations))
+  expect_equal(overall$ci_df_operations, 7)
 })
 
 test_that("the share quartiles stand on the table's own percent scale", {
@@ -545,7 +544,7 @@ test_that("the operations per infant operated on never prints below one
   # Each measure's lower limit stands at its minimum where the interval
   # would fall below it: an infant operated on holds at least one
   # operation, so 1 is the minimum of this measure (§13.1.4).
-  ds <- make_surgery_ds(c(5L, 5L), c(1L, 1L), c(1L, 1L))
+  ds <- make_surgery_ds(rep(5L, 5), rep(1L, 5), rep(1L, 5))
   ref <- get_ref_surgery_rate_table(ds, use_cache = FALSE)
   overall <- ref[ref$pro_cat == "overall", ]
   expect_equal(overall$pooled_operations, 1)
@@ -656,70 +655,78 @@ test_that("the dataset surgery table carries the §13.1.2 columns of both measur
 })
 
 test_that("a reference's surgery figures rest on the design effect of its departments", {
-  # The two departments make the share's clustering estimable, so its pooled
-  # figure keeps an interval and its effective number is the patients divided
-  # by the effect, below its three raw patients; a pooled row stores no
-  # contributing patients and is never few_patients. The ratio rests on the
-  # single patient operated on, an effect no cluster count estimates, so it
-  # prints no interval and its effective number is its raw operation.
-  ref <- get_ref_surgery_rate_table(make_calc_test_ds(), use_cache = FALSE)
+  # Five departments of 20 patients each, 2, 4, 6, 8, and 10 of them operated
+  # on: the share's clustering is estimable, so its pooled figure of 30 in 100
+  # keeps an interval on the patients divided by the departments' effect; a
+  # pooled row stores no contributing patients and is never few_patients. Every
+  # patient operated on has one operation but one patient of department 1 with
+  # two.
+  ds <- make_surgery_ds(rep(20L, 5), c(2L, 4L, 6L, 8L, 10L),
+                        c(3L, 4L, 6L, 8L, 10L))
+  ref <- get_ref_surgery_rate_table(ds, use_cache = FALSE)
   overall <- ref[ref$pro_cat == "overall", ]
+  de <- neoipcr:::.design_effect(c(2, 4, 6, 8, 10), rep(20, 5), "binomial")
+  # Equal denominators leave the departments less one, below the eight the
+  # flag tests; a change in the effect's degrees of freedom turns the row red.
+  expect_equal(de$df, 4)
+  ci <- neoipcr:::.clopper_pearson_ci(30 / de$effect, 100 / de$effect,
+                                      scale = 100)
   expect_false(overall$no_interval_share)
-  expect_false(is.na(overall$ci_lower_share))
-  expect_lt(overall$effective_value_share, overall$n_patients)
-  # The estimable design effect leaves its degrees of freedom behind for the
-  # flag: the share's ci_df is the department effect's, not `NA`, and the
-  # df_low flag tests that very number (.figure_flags() tests the own df, and
-  # a reference share's own df is the stored department effect's).
-  expect_false(is.na(overall$ci_df_share))
-  expect_identical(overall$df_low_share, neoipcr:::.df_below8(overall$ci_df_share))
-  # Golden of this fixture's estimable row: its two departments cluster the
-  # share into a design effect on one degree of freedom, well below the eight
-  # the flag tests, so ci_df is 1 and df_low is TRUE. A change in the effect's
-  # degrees of freedom moves the golden and turns the row red.
-  expect_equal(overall$ci_df_share, 1)
+  expect_equal(overall$ci_lower_share, round(ci$lower, 1))
+  expect_equal(overall$ci_upper_share, round(ci$upper, 1))
   expect_true(overall$df_low_share)
-  expect_true(overall$sparse_data_share)
+  expect_equal(overall$sparse_data_share, 100 / de$effect < 16)
   expect_false(overall$few_patients_share)
   expect_identical(overall$n_contributing_patients_share, NA_integer_)
-  expect_true(overall$no_interval_operations)
-  expect_equal(overall$effective_value_operations, 1)
+  expect_false(overall$no_interval_operations)
   expect_identical(overall$n_contributing_patients_operations, NA_integer_)
   expect_false(overall$few_patients_operations)    # never for a reference
+
+  # Two departments are fewer than an interval needs, whatever they leave to
+  # estimate; the ratio there rests on a single patient operated on.
+  few <- get_ref_surgery_rate_table(make_calc_test_ds(), use_cache = FALSE)
+  few <- few[few$pro_cat == "overall", ]
+  for (measure in c("_share", "_operations")) {
+    expect_false(is.na(few[[paste0("pooled", measure)]]), info = measure)
+    expect_true(few[[paste0("no_interval", measure)]], info = measure)
+    expect_true(few[[paste0("few_departments", measure)]], info = measure)
+    expect_true(is.na(few[[paste0("ci_upper", measure)]]), info = measure)
+    expect_true(few[[paste0("sparse_data", measure)]], info = measure)
+  }
 })
 
 test_that("a reference's operations ratio takes its departments' estimable effect", {
-  # Four departments, every one of them operated on by five patients or more,
-  # whose operations-per-operated-patient ratios differ (1, 2, 2, 2): the
+  # Five departments, every one of them operated on by five patients or more,
+  # whose operations-per-operated-patient ratios differ (1, 4, 1, 3, 1): the
   # clustering of the operations across the departments is estimable, so the
   # pooled ratio takes that design effect as its divisor, keeps an interval,
-  # stores the effect's degrees of freedom, and is flagged on the operations
-  # over the effect rather than its raw count. A reference that kept the
+  # and is flagged on the operations over the effect rather than its raw count.
+  # A reference that kept the
   # fallback of one effective operation per patient operated on in place of the
-  # estimable effect would divide by 130/70 here, not by the effect, and these
+  # estimable effect would divide by 50/25 here, not by the effect, and these
   # pins would fail (§13.1.4 items 2 and 4).
   ds <- make_surgery_ds(
-    dept_pats = rep(100L, 4L),
-    dept_operated = c(10L, 20L, 15L, 25L),
-    dept_ops = c(10L, 40L, 30L, 50L))
-  de <- neoipcr:::.design_effect(c(10, 40, 30, 50), c(10, 20, 15, 25),
+    dept_pats = rep(20L, 5L),
+    dept_operated = rep(5L, 5L),
+    dept_ops = c(5L, 20L, 5L, 15L, 5L))
+  de <- neoipcr:::.design_effect(c(5, 20, 5, 15, 5), rep(5, 5),
                                  family = "poisson")
   expect_identical(de$status, "ok")
   tab <- get_ref_surgery_rate_table(ds, use_cache = FALSE)
   overall <- tab[tab$pro_cat == "overall", ]
-  expect_equal(overall$n_patients_operated, 70L)
-  expect_equal(overall$n_operations, 130L)
-  g <- neoipcr:::.gamma_rate_ci(130 / de$effect, 70 / de$effect, multiplier = 1)
-  expect_equal(overall$ci_upper_operations, g$upper)
-  expect_equal(overall$ci_lower_operations, max(1, g$lower))
-  # The estimable effect's degrees of freedom ride beside the share's: the
-  # operations' clustering across the four departments leaves a design effect on
-  # its own fractional degrees of freedom (the Satterthwaite df the estimator
-  # returns), below the eight the flag tests, and the effective number the flag
-  # reads is the operations over the effect, not the raw hundred and thirty.
-  expect_equal(overall$ci_df_operations, de$df)
-  expect_equal(overall$effective_value_operations, 130 / de$effect)
+  expect_equal(overall$n_patients_operated, 25L)
+  expect_equal(overall$n_operations, 50L)
+  g <- neoipcr:::.gamma_rate_ci(50 / de$effect, 25 / de$effect, multiplier = 1)
+  expect_equal(overall$ci_upper_operations, round(g$upper, 1))
+  expect_equal(overall$ci_lower_operations, max(1, round(g$lower, 1)))
+  # The flags test what the reference does not store: 50 operations over the
+  # effect, below 16 where the raw count and the fallback's 25 are not, and the
+  # effect's 4 degrees of freedom.
+  expect_lt(50 / de$effect, 16)
+  expect_true(overall$sparse_data_operations)
   expect_true(overall$df_low_operations)
+  expect_false(any(c("effective_value_operations", "ci_df_operations") %in%
+                     names(tab)))
 })
 
 test_that("the surgery editions carry the open-side quartile storage by edition", {
@@ -896,35 +903,27 @@ test_that("pretty_names renames the reference surgery table's twelve measured co
 })
 
 test_that("a reference's category figure divides by every department holding patients, entering at 0", {
-  # The fixture's hernia stands in one department and an abdominal procedure
-  # in another. A department that never operated a category still enters that
-  # category's reference figure at 0 over its patients, as its zero rows do
-  # everywhere else: each category pools over both departments, so the two
-  # departments leave a design effect to estimate and the figure keeps an
-  # interval resting on an effective number below its raw patients. Dropping a
-  # never-operated department from a category's denominator would leave that
-  # category a single cluster, no variance, and no interval.
-  ds <- make_calc_test_ds()
-  pro_row <- ds$events[match(ds$surgeryData$event_key, ds$events$event_key), ]
-  other <- ds$events[ds$events$patient_key == 3L, ][1, ]
-  pro_row$event_key <- 98L
-  pro_row$patient_key <- 3L
-  for (col in intersect(c("department_key", "enrollment_department_key"),
-                        names(pro_row)))
-    pro_row[[col]] <- other[[col]]
-  ds$events <- dplyr::bind_rows(ds$events, pro_row)
-  pro <- ds$surgeryData[1, ]
-  pro$event_key <- 98L
-  pro$main_procedure_code <- "KBF.LI.AA"
-  ds$surgeryData <- dplyr::bind_rows(ds$surgeryData, pro)
-
+  # Five departments of 10 patients each; department 1 operates on 4 patients
+  # for a hernia, the others on none. A department that never operated a
+  # category still enters that category's reference figure at 0 over its
+  # patients, as its zero rows do everywhere else: the category pools over all
+  # five, whose clustering its interval rests on. Dropping the never-operated
+  # departments from the category's denominator would leave it a single
+  # cluster, no variance, and no interval.
+  ds <- make_surgery_ds(rep(10L, 5), c(4L, 0L, 0L, 0L, 0L),
+                        c(4L, 0L, 0L, 0L, 0L))
   ref <- get_ref_surgery_rate_table(ds, use_cache = FALSE)
   hernia <- ref[ref$pro_cat == "inguinal_umbilical_hernia_repair", ]
-  abdominal <- ref[ref$pro_cat == "abdominal_surgery", ]
+  de <- neoipcr:::.design_effect(c(4, 0, 0, 0, 0), rep(10, 5), "binomial")
+  ci <- neoipcr:::.clopper_pearson_ci(4 / de$effect, 50 / de$effect,
+                                      scale = 100)
+  expect_equal(hernia$pooled_share, 8)
   expect_false(hernia$no_interval_share)
-  expect_false(abdominal$no_interval_share)
-  expect_lt(hernia$effective_value_share, hernia$n_patients)
-  expect_lt(abdominal$effective_value_share, abdominal$n_patients)
+  expect_equal(hernia$ci_upper_share, round(ci$upper, 1))
+  # The operations per patient operated on have the one department's patients
+  # as their denominator, too few departments for an interval.
+  expect_true(hernia$no_interval_operations)
+  expect_true(hernia$few_departments_operations)
 })
 
 test_that("the dataset surgery table hands back its classed table through the cache", {

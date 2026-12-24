@@ -394,15 +394,16 @@ day_denominator_columns <- c("patient_days", "vs_days",
 # withholding protects: a department whose every stay stands open at the
 # cut-off has no risk-time row, and its stay days read as 0 as
 # `get_incidence_density_rates()` joins them, while the device, support, and
-# factor days stand as they are — `get_dev_ass_incidence_density_rates()`
-# and `get_usage_density_rate_table()` keep a missing or blank day as none,
-# which prints no figure while the device-associated counts, read apart
-# from the days, stay in the table beside the absent rate; only the
-# exposed-patients table reads known days over blanks, and it reads them
-# from `get_patient_exposure_days()`, not here.
+# factor days are the totals of the stays that answered them: a stay whose
+# form left a unit's count blank leaves that unit's total with its days
+# (§13.1.6), and only a department whose stays all left stands missing. A stay
+# of unknown patient-days leaves every total, as it leaves every row over days
+# (§13.1.4 item 5). Only the exposed-patients table reads known days over
+# blanks, and it reads them from `get_patient_exposure_days()`, not here.
 .denominators_by_department <- function(x) {
   pop <- get_risk_population(x, group_cols = "enrollment_department_key")
-  rt <- get_risk_time(x, group_cols = "enrollment_department_key")
+  rt <- get_risk_time(.without_unmeasurable_stays(x),
+                      group_cols = "enrollment_department_key")
   dplyr::left_join(
     pop,
     rt[, c("enrollment_department_key", day_denominator_columns)],
@@ -666,7 +667,7 @@ day_denominator_columns <- c("patient_days", "vs_days",
 # withholds every figure of the unit where its departments with days of it,
 # or its departments with patients exposed to it, fall short of the pooled
 # rule — the days as the usage-density and device-associated tables read
-# them, a blank leaving the department out, and the exposed patients as the
+# them, over the stays whose form states them, and the exposed patients as the
 # exposed-patients table reads them, over known days. Two answers come of it.
 # `whole` covers the unit's figures beside its §13.6 rows, its own test among
 # the seeds. `exposure` covers the §13.6 block of the unit as one — the

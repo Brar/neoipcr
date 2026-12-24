@@ -162,10 +162,11 @@ section above it for the next changes.
   §13.10 for one dataset, unsuppressed: the SSIs attributed to a row's procedures
   per 100 of the row's surgical procedures, with its gamma interval and the
   wired figure columns of §13.1.2: `effective_value`, the effective count of
-  SSIs the flags test; `ci_df` and `no_interval` for the design effect the
-  interval rests on; `sparse_data` for an effective count below the dataset's
-  sparse-data threshold, 16 by default; `df_low` and `few_patients`; and
-  `n_contributing_patients`, the row's patients with a positive denominator.
+  SSIs the flags test; `ci_df`, the degrees of freedom of the row's own design
+  effect; `no_interval` and `few_departments`; `sparse_data` for an effective
+  count below the dataset's sparse-data threshold, 16 by default; `df_low` and
+  `few_patients`; and `n_contributing_patients`, the row's patients with a
+  positive denominator.
   It builds the whole row set for the
   dataset — the overall row, its three infection-type depths, and every procedure
   group in fixed order, an empty group at 0 procedures and no rate; a group that
@@ -189,14 +190,15 @@ section above it for the next changes.
 * `get_ref_ssi_rate_table()` adds the reference edition of that table: the same
   rows and measures of the whole network, every row intervalled as a pooled
   figure on the CR2 design effect of its counts' clustering in the departments
-  — no interval where fewer than two departments contribute to the row or none
-  can be estimated (§13.1.4 item 2), its effective count and degrees of
-  freedom following that departments' effect while the few-patients flag and
-  the contributing-patient count stand at FALSE and NA as in every other
-  reference table — with the patient-clustering design effect
+  — no interval where fewer than five departments contribute to the row or none
+  can be estimated (§13.1.4 item 2), its flags following that departments'
+  effect while the few-patients flag and the contributing-patient count stand
+  at FALSE and NA as in every other reference table — with the
+  patient-clustering design effect
   a department's own figure takes as its fallback added in `design_effect`
   (§13.1.4 item 4): `NA` wherever that estimate does not stand — a row
-  holds no procedures, or nothing can be estimated — the estimated effect
+  holds no procedures, or nothing can be estimated — or fewer than five
+  departments contribute, the estimated effect at one decimal, rounded up,
   elsewhere. The overall row takes the quartiles of the overall rate over the
   departments (API design §13.10.3): `q1` to `q3` of the departments' own
   overall rates per 100 procedures, with their order-statistic intervals
@@ -217,9 +219,9 @@ section above it for the next changes.
   new `ref` argument, a row keeps that own effect at 8 degrees of freedom or more
   and, below that, widens its interval to at least the effect the reference
   stored for the row, or takes that effect outright where its own cannot be
-  estimated, falling back to the effect that stands in place of one the
-  reference's §13.10.4 control blanked, or to 1 where neither stands (§13.1.4
-  item 4); without a `ref` it keeps each row's own effect or 1. A reference
+  estimated, falling back to the effect that stands in place of one that the
+  reference's §13.10.4 control blanked or that fewer than five departments left
+  out, or to 1 where neither stands (§13.1.4 item 4); without a `ref` it keeps each row's own effect or 1. A reference
   dataset whose import bounds birth weight or gestational age is refused, naming
   the bound, as §13.1.4 item 4 needs the design effect the reference stores for a
    row over its whole range. A department dataset that keeps a cancelled stay or a
@@ -247,17 +249,18 @@ section above it for the next changes.
    department.
    `get_ssi_rate_table()` prints what it holds: the dataset edition is
    unaffected.
-* Where the reference's §13.10.4 control blanks a row's stored effect, the
-  department rows of `calculate_department_data()` no longer fall back to 1: a
+* Where the reference's §13.10.4 control blanks a row's stored effect, or fewer
+  than five departments contribute to the row, the department rows of
+  `calculate_department_data()` no longer fall back to 1: a
   row whose own name, or the name of the group above it, a pooled row lists in
   `pooled_groups` takes that pooled row's effect — its counts went into the
-  pool with the group's — and any other withheld row the effect of the nearest
+  pool with the group's — and any other such row the effect of the nearest
   row above it whose own stands — a stratum or remainder that of its group row,
   failing which the overall row's — and 1 stands only where none of these does
   (§13.1.4 item 4). Because that fallback changes what a build answers for a
-  reference that withholds a row, the department build's cache key now carries
-  the reference table's `pooled_groups` and the coordinates of its withheld
-  rows beside its published effects. The fallback answers any coverage of the
+  reference that holds a row's effect back, the department build's cache key now
+  carries the reference table's `pooled_groups`, its rows of few departments,
+  and the coordinates of its withheld rows beside its published effects. The fallback answers any coverage of the
   row's effect in the reference's withheld index — the control's whole-row
   marks and a `withhold_cells()` mark on `design_effect` alike — and the build
   refuses a reference whose stored index is malformed
@@ -287,11 +290,11 @@ section above it for the next changes.
   the row's `row_kind`, `level`, and `parent_group`, so the overall row and its
   depths ride on every procedure while each group, stratum, and remainder row
   counts its own. A usage patient-day row, the
-  table's mixed-denominator case with no single whole denominator, counts no
-  contributors (`0` departments and `0` patients) where the day column that is
-  its numerator holds a blank day count or the pooled patient-days it divides is
-  blank; a device no stay entered sums to `0`, not a blank, so its row prints
-  `0` and keeps its contributors. The slot names no
+  table's mixed-denominator case with no single whole denominator, counts the
+  departments and patients of the stays whose form states the row's days, and
+  no contributors (`0` departments and `0` patients) only where every stay
+  leaves them blank; a device whose every stay states 0 days sums to `0`, not a
+  blank, so its row prints `0` and keeps its contributors. The slot names no
   department and neither number lists departments or patients; a
   `withhold_cells()` coordinate blanks an entry's whole pair or, with part
   `n_patients`, the number of patients alone, so a report can state its
@@ -589,20 +592,19 @@ section above it for the next changes.
   the incidence-density rates of a department whose stays hold no risk time, the device-associated rates
   over 0 device-days, grouped and ungrouped alike, and the secondary-BSI shares of a type with no infections
   or a department that followed none of its infections up. A department's row of 0 known days over
-  patient-days that are known still carries its rate of 0 and its interval, and the reference table gives
-  its figures no interval at a pooled 0, a share of 100 per cent, a figure to which fewer than two
-  departments contribute patient-days, or a figure whose design effect is not estimable, while a
-  department's own figure keeps its interval there. In a benchmark, a substance one dataset recorded and the
+  patient-days that are known still carries its rate of 0 and its interval. A reference's figure has none at
+  a pooled 0, at a share of 100 per cent, where fewer than five departments contribute to it, or where its
+  design effect is not estimable; a department's own 0 or full share keeps its interval. In a benchmark, a substance one dataset recorded and the
   other did not is now a rate of 0 over the second dataset's own patient-days, not an empty cell: a
   department's backfilled 0 takes its row's own method on the department's Kish effective number of its
   patients, Clopper-Pearson for a substance and the gamma interval for a group, and a reference's stands
   without one; where that Kish number is absent, the exact Poisson interval over the raw patient-days stands;
   where that dataset has no patient-days of its own, the rate and its bounds stay empty. A side fills whether
   its dataset was passed with a name or not. A backfilled 0 of the antibiotic table's share row reads as a
-  genuine zero share on its side: its effective value is that side's patients given any antibiotic, its
-  degrees of freedom are none (a share counts each patient once), its sparse flag compares that
-  count with the threshold, and `few_patients` is FALSE; on a reference's side it stands
-  without an interval and is flagged sparse, storing no contributing count. The backfill is
+  genuine zero share: on a department's side its effective value is the department's patients given any
+  antibiotic, its degrees of freedom are none (a share counts each patient once), its sparse flag compares
+  that count with the threshold, and `few_patients` is FALSE; on a reference's side, which stores neither
+  number and no contributing count, it stands without an interval and is flagged sparse. The backfill is
   shared, so the rate of 0 also reaches the usage-density and incidence-density tables. The
   surgery table's zero of the infants
   operated on fills on every side, the unnamed one included, since a zero with a denominator takes
@@ -657,12 +659,10 @@ section above it for the next changes.
   catheter, peripheral venous catheter, invasive and non-invasive ventilation, any antibiotic,
   human milk, probiotics, and kangaroo care — and measure, giving the share of exposed patients
   and the factor's days over those patients. The share carries the exact Clopper-Pearson interval on
-  the effective denominator, printing none where the dataset has no patients, no patient is exposed,
-  the share reaches its whole, fewer than two departments contribute, or its design effect is not
-  estimable. The mean days carry no pooled interval — a Poisson interval on the exposed patients as
-  exposures treats every day of one patient's stay as an independent event — so their `ci_lower` and
-  `ci_upper` are `NA`, while their departments' quartiles carry the order-statistic intervals §13.1.4
-  gives, as every other row's do.
+  the effective denominator; a reference's has none where the dataset has no patients, no patient is
+  exposed, the share reaches its whole, fewer than five departments contribute, or its design effect is
+  not estimable. The mean days carry no interval — their `ci_lower` and `ci_upper` are `NA` — while their
+  departments' quartiles carry the order-statistic intervals §13.1.4 gives, as every other row's do.
 * Both calculated datasets carry the new `patients_exposed_table` slot with the stamp of its
   rate definitions; datasets calculated before it lack the slot, and `get_benchmark_data()`
   joins the table on `factor` and `measure`, taking the rows of the datasets that hold it.
@@ -811,10 +811,10 @@ section above it for the next changes.
   design effect of the patients clustering in the departments and standing empty where that effect is
   not estimable), and the departments' quartiles of that share (`q1_share` to `q3_share`), which a
   department enters with at least 5 of its patients given any antibiotic. The share's figure carries the
-  interval engine's measures beside its bounds, under the same suffix — `effective_value_share`, the patients
-  given any antibiotic divided by the effect the interval takes (the effective denominator its sparse flag
-  tests), `ci_df_share`, and the flags `no_interval_share`,
-   `sparse_data_share`, `df_low_share`, `few_patients_share`, and `n_contributing_patients_share` — and its
+  interval engine's measures beside its bounds, under the same suffix — the flags `no_interval_share`,
+  `few_departments_share`, `sparse_data_share`, `df_low_share`, and `few_patients_share`, with
+  `n_contributing_patients_share`, and in a department's own table `effective_value_share`, the patients given
+  any antibiotic (the effective denominator its sparse flag tests), and `ci_df_share` — and its
   quartiles carry order-statistic intervals (`q1_ci_lower_share` to `q3_ci_upper_share`) with their open sides
   (`q1_ci_lower_open_share` to `q3_ci_upper_open_share`), their zero note and department counts
   (`q1_zero_note_share`, `zero_departments_share`, and `entering_departments_share`), and their entering
@@ -962,19 +962,27 @@ section above it for the next changes.
   `get_infectious_agent_detection_rate_per_inf_type_table()`,
   `get_infectious_agent_detection_rate_per_agent_table()`,
   `get_infectious_agent_resistance_rate_table()`, `get_abr_infection_rate_table()`, and
-  `get_resistance_test_rate_table()` — store, beside each figure, the interval's
-  limits, its degrees of freedom, the effective count the
-  sparse-data flag tests, the sparse-data, low-degrees-of-freedom, and few-patients flags, and, for
-  a department's own figure, the number of its patients that contribute a positive denominator of
-  the row. The infectious-agent tables carry these columns for their per-type figures too, under
+  `get_resistance_test_rate_table()` — store, beside each figure, the interval's limits and the
+  flags: `no_interval`, `few_departments`, `sparse_data`, `df_low`, and `few_patients`. A department's
+  own figure stores besides the effective count or denominator that the sparse-data flag tests
+  (`effective_value`), the degrees of freedom of its own design effect (`ci_df`), and the number of
+  its patients that contribute a positive denominator of the row (`n_contributing_patients`). A
+  reference stores its limits at one decimal and neither `effective_value` nor `ci_df`, since finer
+  numbers can single out how the row's counts split over its departments; for the same reason, a
+  pooled figure to which fewer than five departments contribute has no interval, and
+  `few_departments` names this reason. This protects the interval alone: quartiles are given from five
+  entering departments on, and from exactly five they are the figures of three of them. The
+  infectious-agent tables carry these columns for their per-type figures too, under
   the type's suffix, and for the tested shares, under their `tested_` prefix. A rate of counts
   per patients, patient-days, or device-days takes the exact Poisson (gamma) interval on the
   effective count over the effective exposure; a share takes the exact binomial
   (Clopper-Pearson) interval on effective counts, so no limit passes its whole.
-  `include_quartiles` now selects the clustering the figures take: `TRUE` builds the
-  reference table, pooling its figures over the departments and resting the department quartiles on
-  them, and `FALSE` builds a department's own table, whose intervals correct for the clustering of
-  the department's episodes within its patients. A share of patient-days — a device, a ventilatory
+  `include_quartiles` now selects the clustering the figures take where a builder computes its table
+  from an import: `TRUE` builds the reference table, pooling its figures over the departments and
+  resting the department quartiles on them, and `FALSE` builds a department's own table, whose
+  intervals correct for the clustering of the department's episodes within its patients. Given a
+  calculated reference dataset, `FALSE` returns the stored reference table without its quartile
+  columns, whose figures stay pooled over the departments. A share of patient-days — a device, a ventilatory
   support, any antibiotic, a protective factor, a single substance — takes the exact binomial
   (Clopper-Pearson) interval on an effective number of days, with the binomial design effect, so no
   limit passes the measure's whole; a row that counts days per measure, an AWaRe category or an
@@ -982,25 +990,42 @@ section above it for the next changes.
   A rate whose numerator counts events takes a design effect of 1 where it has none of its own to
   rest on, so its 0 keeps the exact Poisson interval over its raw exposure.
   A pooled 0, a full pooled share, a share whose days exceed their denominator, and a pool of fewer
-  than two departments store no limits, say so with `no_interval`, and are always flagged. A stay
+  than five departments store no limits, say so with `no_interval`, and are always flagged. A stay
   whose patient-days are unknown now leaves every figure that divides by days, and with it its known
   other days and its events: neither the figure nor the counts printed beside it carry such a stay,
   where such a stay formerly left those tables' sums unknown. A figure that divides no days keeps
   it: the Access share counts the substance-days of such a stay, and the antibiotic table holds a
   row for every substance and group entered on any stay and counts the patients of every entry
   (§13.6.1, §13.7); a validated import holds none, the validation pass reporting it as an error
-  and the import removing the flagged patient. A row
-  whose day count is missing stores no figure and a flag instead of stopping the calculation. A
-  cluster whose denominator of the row is zero enters neither the figure nor the count printed
-  beside it. A benchmark table's backfilled rows stand by
+  and the import removing the flagged patient. A stay whose form leaves the days of a device or of
+  another factor blank leaves that row in the same way, in the usage table with its patient-days and
+  in the device-associated table with its infections with that device, and counts in every other row,
+  where one such stay formerly left the usage row without a figure. A row that every stay leaves
+  stores no figure and a flag instead of stopping the calculation. The count and the rate stand on
+  every event and day the row counts, those of a patient or department without the row's
+  denominator included, which only the design effect leaves out: 3 device-associated sepses over
+  110 device-days are 27.3 per 1000, though one of the patients has no day of the device. A benchmark
+  table's backfilled rows stand by
   their side's role: a reference's backfilled 0 stores no limits, flags itself, and states its
-  quartiles open, while a department's keeps its interval. The row a dataset lacks prints a `pooled`
+  quartiles open, while a department's keeps its interval and carries the number of its patients
+  that contribute to the row's denominator, `few_patients` being set below 9 of them alone. The row a
+  dataset lacks prints a `pooled`
   0 wherever its side holds the figure's denominator and `NA` where it holds none: the day-dividing
   usage, antibiotic, and incidence-density tables over the side's patient-days, the infectious-agent
   detection tables and the ABR densities over the denominator their rows share, and surgery's share
   of patients operated over the side's patients each print a `pooled` 0; the surgery operations
   figure, a resistance table's row, and a row on a side that reports none of its infection type rest
   on no denominator and stay `NA`.
+* `calculate_department_data()` and `calculate_reference_data()` take the new argument
+  `sparse_threshold`, the effective count or denominator below which the sparse-data flag marks a
+  figure (API design §13.1.2): a whole number of at least 1, 16 by default, and refused otherwise. The
+  calculated dataset records it as `metadata$sparse_threshold`. `get_benchmark_data()` refuses
+  datasets whose tables were calculated at different thresholds with an error of class
+  `neoipcr_benchmark_thresholds_differ`, reads a dataset calculated before the argument existed at
+  16, joins datasets that share only counts, which carry no flag, whatever their thresholds, and
+  gives the threshold of its tables as its element `sparse_threshold`.
+* A dataset saved with its cache no longer answers a table builder from that cache where another
+  version of the package, whose cached values differ, filled it: the figures are computed again.
 * The department quartiles of these tables take the order-statistic interval: between the rates of
   two of the departments that enter the row, at the innermost ranks whose binomial tails hold at
   most two and a half per cent each. A side whose rank does not exist, or would rest on the lowest

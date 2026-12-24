@@ -956,9 +956,10 @@ test_that("a benchmark's backfilled zero substance row takes the repair's Cloppe
   expect_equal(spar$ci_upper_own,
                neoipcr:::.clopper_pearson_ci(
                  0, own$metadata$kish_effective_patients, scale = 1000)$upper)
-  # The row is backfilled, so its count of contributing patients stays
-  # unknown: the join zero-fills the counts it can, never this one.
-  expect_true(is.na(spar$n_contributing_patients_own))
+  # The department's one patient with patient-days contributes to every row over
+  # them, the ones the reference alone holds included.
+  expect_equal(spar$n_contributing_patients_own, 1L)
+  expect_true(spar$few_patients_own)
 })
 
 test_that("a benchmark's backfilled zero ATC5 header takes the free gamma rate interval its substances do not, their zero substances staying inside the whole", {
@@ -1002,11 +1003,9 @@ test_that("a benchmark's backfilled zero ATC5 header takes the free gamma rate i
   expect_equal(carb$ci_upper_own,
                neoipcr:::.clopper_pearson_ci(
                  0, own$metadata$kish_effective_patients, scale = 1000)$upper)
-  # Both rows are backfilled from the reference side, so neither knows a
-  # count of contributing patients: the join zero-fills its counts around
-  # this column, never it.
-  expect_true(is.na(header$n_contributing_patients_own))
-  expect_true(is.na(carb$n_contributing_patients_own))
+  # The department's one patient with patient-days contributes to both rows.
+  expect_equal(header$n_contributing_patients_own, 1L)
+  expect_equal(carb$n_contributing_patients_own, 1L)
 })
 
 test_that("a backfilled row the reference lacks prints no interval, its flags saying so", {
@@ -1083,11 +1082,12 @@ test_that("a department's backfilled zero keeps its interval, its flag saying so
   expect_false(amox$no_interval_own)
   # An interval prints with its flags: an effective count of 0, no degrees
   # of freedom, flagged sparse and on few patients, as the builder leaves a
-  # zero row - only the contributing-patient count stays unknown.
+  # zero row.
   expect_equal(amox$effective_value_own, 0)
   expect_true(is.na(amox$ci_df_own))
   expect_true(amox$sparse_data_own)
   expect_true(amox$few_patients_own)
+  expect_equal(amox$n_contributing_patients_own, 1L)
 })
 
 test_that("the zero-event backfill refuses a cap vector that stands to no row", {
@@ -1132,15 +1132,19 @@ test_that("a backfilled zero without a positive denominator flags itself instead
 })
 
 test_that("every ci_lower slot of both calculated datasets carries the engine's columns", {
-  # No interval in a calculated dataset may stand without the effective
-  # number its flag tests, its degrees of freedom, and its flags beside it
-  # (§13.1.2, §13.1.4): the contract holds at column granularity, so the
-  # reference table's type-suffixed figures and the benchmark's second share
-  # answer to it under their own suffix and prefix.
-  engine_cols <- c("ci_upper", "effective_value", "ci_df", "no_interval",
+  # No interval in a calculated dataset may stand without its flags beside it,
+  # nor a department's without the effective number its flag tests and its
+  # degrees of freedom (§13.1.2, §13.1.4): the contract holds at column
+  # granularity, so the reference table's type-suffixed figures and the
+  # benchmark's second share answer to it under their own suffix and prefix.
+  # A reference's figure carries neither of those two numbers, in its own
+  # dataset or in the benchmark.
+  engine_cols <- c("ci_upper", "no_interval", "few_departments",
                    "sparse_data", "df_low", "few_patients",
                    "n_contributing_patients")
+  own_cols <- c("effective_value", "ci_df")
   missing <- character()
+  kept_back <- character()
   seen <- 0L
   check_table <- function(tbl, where) {
     limits <- names(tbl)[grepl("(^|_)ci_lower(_|$)", names(tbl)) &
@@ -1151,11 +1155,15 @@ test_that("every ci_lower slot of both calculated datasets carries the engine's 
       suffix <- sub("^ci_lower", "", col)
       suffix <- sub("^tested_ci_lower", "", suffix)
       prefix <- if (tested) "tested_" else ""
-      need <- paste0(prefix, engine_cols, suffix)
+      reference <- startsWith(where, "ref ") || endsWith(col, "_ref")
+      need <- paste0(prefix, c(engine_cols, if (!reference) own_cols), suffix)
       lack <- setdiff(need, names(tbl))
       if (length(lack) > 0L)
         missing <<- c(missing,
                       paste(where, col, paste(lack, collapse = ", ")))
+      if (reference)
+        kept_back <<- c(kept_back, intersect(paste0(prefix, own_cols, suffix),
+                                             names(tbl)))
     }
   }
   check_slot <- function(obj, where) {
@@ -1179,6 +1187,7 @@ test_that("every ci_lower slot of both calculated datasets carries the engine's 
   # pass the assertion above vacuously.
   expect_gte(seen, 50L)
   expect_equal(missing, character())
+  expect_equal(kept_back, character())
 })
 
 test_that("the benchmark's reference side carries the reference builder's own engine columns", {
@@ -1187,11 +1196,18 @@ test_that("the benchmark's reference side carries the reference builder's own en
   # reference builder itself produced, column by column, not merely alongside
   # it (§13.1.3). One table of each figure family: a density over days, a
   # share over detections, a density over device-days, and the mean days per
-  # exposed patient.
-  engine_cols <- c("ci_upper", "effective_value", "ci_df", "no_interval",
+  # exposed patient. Five departments, so that figures have limits to agree on.
+  engine_cols <- c("ci_lower", "ci_upper", "no_interval", "few_departments",
                    "sparse_data", "df_low", "few_patients",
                    "n_contributing_patients")
-  ds <- make_calc_test_ds()
+  ds <- make_clustered_calc_test_ds(
+    tibble::tibble(patient_key = 1:10, department_key = rep(1:5, each = 2L),
+                   patient_days = 50L, cvc_days = as.integer(rbind(20:24, 0L)),
+                   ab_days = rep(c(5L, 9L), 5L)),
+    forms = tibble::tibble(event_type_key = "bsi",
+                           department_key = rep(1:5, 1:5), dev_ass = "1"),
+    findings = tibble::tibble(
+      form = 1:15, pathogen_key = rep(c(934L, 1807L, 934L), 5L)))
   own <- calculate_department_data(ds, use_cache = FALSE)
   ref <- calculate_reference_data(ds, use_cache = FALSE)
   bm <- get_benchmark_data(own = own, ref = ref)
@@ -1207,8 +1223,10 @@ test_that("the benchmark's reference side carries the reference builder's own en
       bmt[, c(key, paste0(engine_cols, "_ref")), drop = FALSE],
       reft[, c(key, engine_cols), drop = FALSE], by = key)
     expect_equal(nrow(m), nrow(bmt))
-    # Non-vacuous: the builder stored a real effective number on a row.
-    expect_true(any(!is.na(m$effective_value)))
+    # Non-vacuous: the builder stored a real flag on every row, and limits on
+    # one, but for the mean days, which have none.
+    expect_false(anyNA(m$no_interval))
+    expect_true(any(!is.na(m$ci_lower)))
     for (col in engine_cols) {
       expect_equal(m[[paste0(col, "_ref")]], m[[col]],
                    info = paste(tbl, col))

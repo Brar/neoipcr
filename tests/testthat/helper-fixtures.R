@@ -3176,116 +3176,25 @@ make_exposure_pseudo_patient_test_ds <- function() {
 # exposes every patient to CVC and holds the other factors at none, so a CVC
 # mean-days row's effective number of exposed patients is all that stands
 # between the departments' clustering and the threshold of sixteen.
-#   * equal: twenty patients on one stay each, ten in each of two departments,
-#     every one on CVC for four days. The exposed patients share a value, so the
+#   * equal: four patients on one stay each in each of `n_dep` departments, every
+#     one on CVC for four days. The exposed patients share a value, so the
 #     design effect is 1 on no degrees of freedom, and the effective number is
-#     the twenty exposed patients, above the threshold.
-make_exposure_mean_equal_test_ds <- function() {
-  md <- read_test_metadata(
-    dataset_options = dhis2_dataset_options(
-      include_department = "full",
-      include_country    = "full"))
-  md$departments      <- make_test_metadata_departments(2)
-  md$hospitals        <- make_test_metadata_hospitals(2)
-  md$countries        <- make_test_metadata_countries(2)
-  md$worldBankClasses <- make_test_metadata_wb_classes(2)
-  md$eventTypes       <- make_test_metadata_event_types()
-  md$dataset_options  <- dhis2_dataset_options(
-    include_department = "full",
-    include_country    = "full",
-    include_patient    = "full",
-    include_enrollment = "full",
-    include_event      = "full")
+#     the exposed patients, twenty and above the threshold from five
+#     departments.
+make_exposure_mean_equal_test_ds <- function(n_dep = 5L)
+  make_clustered_calc_test_ds(tibble::tibble(
+    patient_key = seq_len(4L * n_dep),
+    department_key = rep(seq_len(n_dep), each = 4L),
+    patient_days = 20L, cvc_days = 4L))
 
-  patients <- make_test_patients(20,
-    department_key = rep(c(1L, 2L), each = 10))
-
-  enrollments <- make_test_enrollments(
-    n              = 20,
-    patient_keys   = seq_len(20),
-    department_key = rep(c(1L, 2L), each = 10))
-
-  events <- make_test_events(
-    n               = 40,
-    enrollment_keys = rep(seq_len(20), each = 2),
-    patient_keys    = rep(seq_len(20), each = 2),
-    event_type_keys = rep(c("adm", "end"), 20),
-    department_key  = rep(rep(c(1L, 2L), each = 10), each = 2))
-
-  make_test_ds(
-    metadata            = md,
-    patients            = patients,
-    enrollments         = enrollments,
-    events              = events,
-    surveillanceEndData = make_test_surveillance_end_data(
-      event_keys = seq.int(2, 40, by = 2),
-      patient_days = rep(10L, 20),
-      cvc_days = rep(4L, 20),
-      pvc_days = rep(0L, 20),
-      vs_days = rep(0L, 20),
-      inv_days = rep(0L, 20),
-      niv_days = rep(0L, 20),
-      ab_days = rep(0L, 20),
-      human_milk_days = rep(0L, 20),
-      kangaroo_care_days = rep(0L, 20),
-      probiotic_days = rep(0L, 20)))
-}
-
-#   * differ: sixteen patients on one stay each, eight in each of two
-#     departments, every one on CVC — the first department for one day, the
-#     second for fifteen. Sixteen exposed patients reach the threshold, but the
-#     departments' means are far apart, so the design effect divides the count
-#     below it.
-make_exposure_mean_differ_test_ds <- function() {
-  md <- read_test_metadata(
-    dataset_options = dhis2_dataset_options(
-      include_department = "full",
-      include_country    = "full"))
-  md$departments      <- make_test_metadata_departments(2)
-  md$hospitals        <- make_test_metadata_hospitals(2)
-  md$countries        <- make_test_metadata_countries(2)
-  md$worldBankClasses <- make_test_metadata_wb_classes(2)
-  md$eventTypes       <- make_test_metadata_event_types()
-  md$dataset_options  <- dhis2_dataset_options(
-    include_department = "full",
-    include_country    = "full",
-    include_patient    = "full",
-    include_enrollment = "full",
-    include_event      = "full")
-
-  patients <- make_test_patients(16,
-    department_key = rep(c(1L, 2L), each = 8))
-
-  enrollments <- make_test_enrollments(
-    n              = 16,
-    patient_keys   = seq_len(16),
-    department_key = rep(c(1L, 2L), each = 8))
-
-  events <- make_test_events(
-    n               = 32,
-    enrollment_keys = rep(seq_len(16), each = 2),
-    patient_keys    = rep(seq_len(16), each = 2),
-    event_type_keys = rep(c("adm", "end"), 16),
-    department_key  = rep(rep(c(1L, 2L), each = 8), each = 2))
-
-  make_test_ds(
-    metadata            = md,
-    patients            = patients,
-    enrollments         = enrollments,
-    events              = events,
-    surveillanceEndData = make_test_surveillance_end_data(
-      event_keys = seq.int(2, 32, by = 2),
-      patient_days = rep(20L, 16),
-      cvc_days = c(rep(1L, 8), rep(15L, 8)),
-      pvc_days = rep(0L, 16),
-      vs_days = rep(0L, 16),
-      inv_days = rep(0L, 16),
-      niv_days = rep(0L, 16),
-      ab_days = rep(0L, 16),
-      human_milk_days = rep(0L, 16),
-      kangaroo_care_days = rep(0L, 16),
-      probiotic_days = rep(0L, 16)))
-}
+#   * differ: twenty patients on one stay each, four in each of five departments,
+#     every one on CVC — three departments for one day, two for fifteen. Twenty
+#     exposed patients reach the threshold, but the departments' means are far
+#     apart, so the design effect divides the count below it.
+make_exposure_mean_differ_test_ds <- function()
+  make_clustered_calc_test_ds(tibble::tibble(
+    patient_key = 1:20, department_key = rep(1:5, each = 4L),
+    patient_days = 20L, cvc_days = rep(c(1L, 1L, 1L, 15L, 15L), each = 4L)))
 
 #   * single: seven patients on one stay each in a single department, every one
 #     on CVC for two to eight days. One department leaves the pooled figure no
@@ -3582,6 +3491,55 @@ make_cluster_interval_abx_test_ds <- function(departments = 1:5) {
   make_clustered_calc_test_ds(stays, substances = substances)
 }
 
+# Every pooled table but the two on operations, on `n_dep` departments of one
+# pattern: two patients, the first with days of every factor, one infection of
+# each type with every device, half the follow-ups finding a secondary BSI, and
+# infectious agents of which half the MRSA results are missing. The days grow
+# with the department, so that the departments differ.
+make_reference_interval_ds <- function(n_dep) {
+  dep <- seq_len(n_dep)
+  first <- as.integer(rbind(20L + dep, 0L))
+  stays <- tibble::tibble(
+    patient_key = seq_len(2L * n_dep), department_key = rep(dep, each = 2L),
+    patient_days = 60L, cvc_days = first, pvc_days = first, inv_days = first,
+    niv_days = first, vs_days = 2L * first, ab_days = 10L,
+    human_milk_days = first, kangaroo_care_days = first,
+    probiotic_days = first)
+  form <- tibble::tribble(
+    ~event_type_key, ~dev_ass, ~sec_bsi, ~no_pos_culture,
+    "bsi", "1", NA,  FALSE,
+    "bsi", "2", NA,  TRUE,
+    "hap", "1", "1", NA,
+    "hap", "2", "0", NA,
+    "nec", NA,  "1", NA,
+    "nec", NA,  "0", NA,
+    "ssi", NA,  "1", NA,
+    "ssi", NA,  "0", NA)
+  n_form <- nrow(form)
+  forms <- form[rep(seq_len(n_form), n_dep), ]
+  # The first department has its infections in one patient, the others in both.
+  forms$stay <- rep(2L * dep - 1L, each = n_form) +
+    ifelse(rep(dep, each = n_form) > 1L, rep_len(0:1, n_form), 0L)
+  findings <- tibble::tribble(
+    ~form, ~pathogen_key, ~secondary_bsi, ~`3gcr`, ~car, ~cor, ~mrsa, ~vre,
+    1L, 1807L, FALSE, "yes", "yes", "no",  NA,    NA,
+    3L, 934L,  FALSE, NA,    NA,    NA,    "yes", NA,
+    3L, 1807L, TRUE,  "yes", "yes", "no",  NA,    NA,
+    4L, 2345L, FALSE, NA,    NA,    NA,    NA,    "no",
+    5L, 1807L, TRUE,  "yes", "yes", "no",  NA,    NA,
+    7L, 1807L, FALSE, "no",  "no",  "yes", NA,    NA,
+    7L, 1807L, TRUE,  "no",  "no",  "yes", NA,    NA,
+    8L, 934L,  FALSE, NA,    NA,    NA,    NA,    NA)
+  findings <- purrr::map(dep, \(d)
+    dplyr::mutate(findings, form = .data$form + (d - 1L) * n_form)) |>
+    purrr::list_rbind()
+  make_clustered_calc_test_ds(
+    stays, forms = forms, findings = findings,
+    substances = tibble::tibble(
+      stay = seq_len(2L * n_dep),
+      substance_code = rep(c("J01CA04", "J01DH02"), n_dep),
+      days = 10L))
+}
 
 # The empty form-data, findings, and notes slots every make_test_ds() starts
 # from, in its slot order. They depend on nothing a call passes, so each worker
@@ -3926,10 +3884,12 @@ make_ssi_department_ds <- function() {
 # procedures, which passes the minimum cell of §13.10.4 for the overall row:
 # at least 16 procedures, from at least 3 departments, none holding more than
 # half (16 of 40), and the department beyond the two largest reaching at least
-# 10% of the largest one's count (12 against 1.6). The stored design effect
-# rests on the patients' clustering, which the department count leaves as it is.
-make_ssi_network_ds <- function() {
-  dept <- rep(c(1L, 2L, 3L), times = c(8L, 6L, 6L))
+# 10% of the largest one's count (12 against 1.6). Three departments are too few
+# for an interval and a stored design effect (§13.1.4); `dept` gives each
+# patient's department, and `make_ssi_five_department_network_ds()` puts four
+# patients in each of five, whose rows store the patients' effect.
+make_ssi_network_ds <- function(dept = rep(c(1L, 2L, 3L),
+                                           times = c(8L, 6L, 6L))) {
   make_test_ds(
     patients = make_test_patients(20, department_key = dept),
     enrollments = make_test_enrollments(20, department_key = dept),
@@ -3946,6 +3906,8 @@ make_ssi_network_ds <- function() {
       41:60, infection_type = attrib_ssi_type(rep("1", 20L)),
       infection_present = rep(FALSE, 20L)))
 }
+make_ssi_five_department_network_ds <- function()
+  make_ssi_network_ds(rep(1:5, each = 4L))
 
 # One completed stay per case: its procedure code and department, its admission
 # and surveillance-end forms; `ssi_cases` names the cases whose stay carries a
@@ -4007,6 +3969,36 @@ make_ssi_min_ds <- function(code, department, ssi_cases = integer()) {
       infection_present = rep(FALSE, ssi_n)))
 }
 
+# The two tables on operations, on `n_dep` departments of 8 patients: 6 of them
+# with a procedure of the abdominal group each, one of these with an SSI.
+make_reference_surgery_ds <- function(n_dep) {
+  ds <- make_ssi_min_ds(
+    code = rep("PAK.FC.AA", 8L * n_dep),
+    department = rep(seq_len(n_dep), each = 8L),
+    ssi_cases = 8L * seq_len(n_dep))
+  not_operated <- ds$events$event_key[ds$events$event_type_key == "pro" &
+                                        ds$events$patient_key %% 8L %in% 1:2]
+  ds$surgeryData <- ds$surgeryData[
+    !ds$surgeryData$event_key %in% not_operated, ]
+  ds$events <- ds$events[!ds$events$event_key %in% not_operated, ]
+  ds
+}
+
+# The 16 tables with a pooled interval that `calculate`, one of the two
+# calculations, makes on `n_dep` departments: those on operations from
+# `make_reference_surgery_ds()`, the others from `make_reference_interval_ds()`.
+calculate_interval_tables <- function(calculate, n_dep, ...) {
+  tables <- calculate(make_reference_interval_ds(n_dep), use_cache = FALSE, ...)
+  surgical <- calculate(make_reference_surgery_ds(n_dep), use_cache = FALSE, ...)
+  for (slot in c("surgery_rate_table", "ssi_rate_table"))
+    tables[[slot]] <- surgical[[slot]]
+  tables <- tables[vapply(
+    tables, \(slot) is.data.frame(slot) &&
+      any(grepl("ci_lower", names(slot))), logical(1))]
+  testthat::expect_length(tables, 16L)
+  tables
+}
+
 # Neurosurgery (16 procedures), abdominal (10) and inguinal (6) over three
 # departments: the overall row and the neurosurgery row meet the minimum, the
 # abdominal and inguinal rows do not, and their union does without holding
@@ -4020,4 +4012,18 @@ make_pool_ds <- function() {
                    rep(1L, 5L), rep(2L, 3L), rep(3L, 2L),
                    rep(1L, 3L), rep(2L, 2L), rep(3L, 1L)),
     ssi_cases = c(17L, 18L, 22L, 27L, 30L))
+}
+
+# The pool of make_pool_ds() over five departments, enough for the pooled row
+# to have an interval and store its design effect: the same procedures per
+# group, of which the pooled abdominal and inguinal ones fall 5, 3, 3, 3, and 2
+# to the departments, with three of the pool's five SSIs in department 1 and
+# two in department 2.
+make_five_department_pool_ds <- function() {
+  make_ssi_min_ds(
+    code = c(rep("MAA.FA.AA", 16L), rep("PAK.FC.AA", 10L), rep("PAM.MK.AA", 6L)),
+    department = c(rep(1:5, c(4L, 3L, 3L, 3L, 3L)),
+                   rep(1:5, c(3L, 2L, 2L, 2L, 1L)),
+                   rep(1:5, c(2L, 1L, 1L, 1L, 1L))),
+    ssi_cases = c(17L, 18L, 20L, 27L, 29L))
 }

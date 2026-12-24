@@ -21,26 +21,9 @@ under \code{FALSE} compute on a cache private to the call. Ignored if \code{ref}
 a \code{neoipcr_ref_ds} object.}
 }
 \value{
-A table containing the reference's surgery measures with the §13.1.2
-flag and effective-number columns of both - the pooled figure's degrees of
-freedom (\code{ci_df_share}, \code{ci_df_operations}, \code{NA} where no design effect lies
-behind it), its effective number (\code{effective_value_share},
-\code{effective_value_operations}), whether it prints no interval, and the flags
-\code{sparse_data}, \code{df_low}, \code{few_patients} (never for a reference), and
-\code{n_contributing_patients} (which a pooled figure does not store) - and, per
-measure, the departments' quartiles \code{q1_share} to \code{q3_share} and
-\code{q1_operations} to \code{q3_operations} with their intervals
-\code{q1_ci_lower_share} to \code{q3_ci_upper_share} and
-\code{q1_ci_lower_operations} to \code{q3_ci_upper_operations}, each open side \code{NA}
-with its flag among \code{q1_ci_lower_open_share} to
-\code{q3_ci_upper_open_operations} standing \code{TRUE}; the zero notes
-\code{q1_zero_note_share} and \code{q1_zero_note_operations}, which stand \code{FALSE}
-where a row shows no quartiles; and the department counts the note names,
-\code{quartile_departments_share} and its \code{..._operations} counterpart, which a
-row states whether its quartiles show or not, and
-\code{entering_departments_share}, \code{zero_departments_share}, and their
-\code{..._operations} counterparts, which it states only where its quartiles
-show.
+A table with the rows, counts, and figures of
+\code{\link[=get_surgery_rate_table]{get_surgery_rate_table()}}, \code{pooled_share} and \code{pooled_operations}, each with
+its interval, its flags, and the departments' quartiles under its suffix.
 }
 \description{
 The dataset table of \code{\link[=get_surgery_rate_table]{get_surgery_rate_table()}} with the reference's
@@ -60,3 +43,45 @@ exceeds the denominator in which the pooled figure gives 1 event; the
 quartiles' intervals are the order-statistic ones (§13.1.4 item 1), and
 no lower limit of the operations quartiles prints below one operation.
 }
+\section{The interval, its flags, and the quartiles}{
+
+Beside a figure \code{pooled} the table holds:
+\itemize{
+\item \code{ci_lower} and \code{ci_upper}, its 95\% interval, which corrects for the
+clustering within the patients of a department's own table and within the
+departments of a reference (API design §13.1.4). A reference stores the
+limits at 1 decimal.
+\item \code{no_interval}, \code{TRUE} where the figure has none: a row without a
+denominator, a share whose days exceed their denominator, and in a
+reference also a pooled 0, a share of 100\%, a figure to which fewer than 5
+departments contribute, and one whose clustering cannot be estimated.
+\item \code{few_departments}, \code{TRUE} where fewer than 5 contributing departments leave
+a reference's figure without an interval, which would give the departments'
+counts back; \code{FALSE} in a department's own table.
+\item \code{sparse_data}, \code{TRUE} below the dataset's sparse-data threshold and for a
+figure without an interval; \code{df_low}, \code{TRUE} below 8 degrees of freedom of
+the design effect; and \code{few_patients}, \code{TRUE} where fewer than 9 patients
+contribute to a department's figure, and \code{FALSE} in a reference and for a
+share whose denominator counts each patient once, which \code{sparse_data} alone
+marks (API design §13.1.2).
+\item \code{n_contributing_patients}, the patients that contribute a denominator to a
+department's figure, \code{NA} in a reference.
+\item In a department's own table alone, \code{effective_value}, the effective count or
+denominator that \code{sparse_data} tests, and \code{ci_df}, the degrees of freedom of
+the figure's own design effect, \code{NA} where it has none.
+\item In a reference with its quartiles alone, \code{q1}, \code{q2}, and \code{q3} of the
+departments' figures; their order-statistic intervals, \code{q1_ci_lower} to
+\code{q3_ci_upper}, an open side \code{NA} and flagged among \code{q1_ci_lower_open} to
+\code{q3_ci_upper_open}; \code{entering_departments} and \code{zero_departments}, the
+departments behind these intervals and those of them at 0, with
+\code{q1_zero_note} where they leave the first quartile's interval at 0; and
+\code{quartile_departments}, the departments that enter the row's quartiles.
+The quartiles are shown where at least 5 departments enter and their median
+denominator exceeds the one in which the pooled figure gives 1 event, and
+are \code{NA} otherwise; \code{quartile_departments} is given either way.
+}
+
+A figure named by a prefix or a suffix, as \code{tested_pooled} or \code{pooled_share}
+is, gives it to each of these columns.
+}
+

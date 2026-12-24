@@ -73,7 +73,7 @@ Where a row's return-class slug is scheduled for rename by task 1.2 (the class-s
 | 2 | `dhis2_connection_options` | [R/dhis2-connect.R](R/dhis2-connect.R) | `(token, username, session_id, scheme, hostname, port, path)` | `neoipcr_dhis2_conopt` (→ `neoipcr_dhis2_connection_options`) | external-stable | stable | — | Auth entry; documents auth fallback chain. |
 | 3 | `dhis2_dataset_options` | [R/dhis2-options.R](R/dhis2-options.R) | `(..., reconcile = TRUE, translate = TRUE, locale = NULL)` | `neoipcr_dhis2_dsopt` (→ `neoipcr_dhis2_dataset_options`) | external-stable | stable | — | Data-protection gates + locale entry point. `reconcile` switches the coordinating centre's reconciliation, on by default; `FALSE` keeps every value as stored, which a copy of the stored record under Article 15 of the GDPR and `reconciliation_details()` need. |
 | 4 | `calculate_reference_data` | [R/calc-api.R](R/calc-api.R) | `(x, edition = NULL, use_cache = TRUE, sparse_threshold = 16L)` | `neoipcr_ref_ds` (→ `neoipcr_reference_ds`) | internal-stable | stable | — | Reference-Report entry, with the `edition` argument of §4.3 reporting one birth-weight class or gestational-age range; a non-NULL `edition` runs the calculation over a whole-range import narrowed to that part on a fresh cache, and the `validationSummary` and `reconciliationSummary` are then recounted for that part from the content the import kept (§4.1), so the part states its own counts and reads as an import at the edition's bounds; an import missing the kept content its populated summary recounts from or keeping it in a shape this version's import does not write is refused (`neoipcr_edition_needs_kept_slots`). Takes `sparse_threshold`, a whole number at least 1 (a lesser one refused), the effective count or denominator below which a row's figure is flagged sparse (§13.1.2); it is recorded in `metadata$sparse_threshold` so every table this dataset builds flags against it. Carries `validationSummary` and a serializable copy of the options: an exception list replaced by `"exception_list_applied"`, a department filter by `"applied"` (an empty one leaves as `NULL`), and the emitted copy asserted to hold no data frame and to name no department. Refuses a dataset without the summary. Refuses a dataset counting procedures on stays with no department, as its reference SSI rate table judges every cell by department (`neoipcr_unmapped_departments`). Carries `reconciliationSummary` as well, `NULL` for a raw dataset written before that slot existed; a slot of another shape is refused (`neoipcr_malformed_reconciliation_summary`). Stamps every table with the version of its rate definitions, the digests of what it reads from the bundled infectious-agent list, and, for the exposure rates and the antibiotic use, the digests of the AWaRe category and the ATC group the dataset's substance metadata gives its substances (`metadata$rate_definitions`), and names the list's release (`metadata$infectious_agent_tables`) and the package version (`metadata$neoipcr_version`), as §13.1.7 defines them; warns once (`neoipcr_unknown_infectious_agent_code`) where the findings hold codes the list lacks. |
-| 5 | `calculate_department_data` | [R/calc-api.R](R/calc-api.R) | `(x, use_cache = TRUE, ref = NULL, sparse_threshold = 16L)` | `neoipcr_rep_ds` (→ `neoipcr_report_ds`) | internal-stable | stable | — | Partner-Report entry. Takes and records `sparse_threshold` as row 4 does. Carries `validationSummary`; an exception list is replaced by `"exception_list_applied"`, the department's own filter kept, and the emitted copy asserted to hold no data frame. Refuses a dataset without the summary. Carries `reconciliationSummary`, stamps its tables, and warns of codes the list lacks as row 4 does. Carries the department's own `ssi_rate_table` (§13.10); given a whole-range reference in `ref`, each row's interval follows §13.1.4 item 4's ladder against that reference's stored design effect (own effect at 8 or more degrees of freedom, widened below that to at least the reference's, or the reference's outright where its own cannot be estimated, the pooled or ancestor effect that stands in place of one the reference's §13.10.4 control withheld, and 1 where none of these stands), and without `ref` each row keeps its own effect or 1. A reference whose import bounds birth weight or gestational age is refused, naming the bound. A reference dataset whose stored withheld index is malformed is refused (`neoipcr_malformed_withheld_index`), since an index that lost a coordinate could hide a withheld effect from the ladder. |
+| 5 | `calculate_department_data` | [R/calc-api.R](R/calc-api.R) | `(x, use_cache = TRUE, ref = NULL, sparse_threshold = 16L)` | `neoipcr_rep_ds` (→ `neoipcr_report_ds`) | internal-stable | stable | — | Partner-Report entry. Takes and records `sparse_threshold` as row 4 does. Carries `validationSummary`; an exception list is replaced by `"exception_list_applied"`, the department's own filter kept, and the emitted copy asserted to hold no data frame. Refuses a dataset without the summary. Carries `reconciliationSummary`, stamps its tables, and warns of codes the list lacks as row 4 does. Carries the department's own `ssi_rate_table` (§13.10); given a whole-range reference in `ref`, each row's interval follows §13.1.4 item 4's ladder against that reference's stored design effect (own effect at 8 or more degrees of freedom, widened below that to at least the reference's, or the reference's outright where its own cannot be estimated, the pooled or ancestor effect that stands in place of one that the reference's §13.10.4 control withheld or that fewer than 5 contributing departments leave out, and 1 where none of these stands), and without `ref` each row keeps its own effect or 1. A reference whose import bounds birth weight or gestational age is refused, naming the bound. A reference dataset whose stored withheld index is malformed is refused (`neoipcr_malformed_withheld_index`), since an index that lost a coordinate could hide a withheld effect from the ladder. |
 | 6 | `get_benchmark_data` | [R/calc-api.R](R/calc-api.R) | `(...)` | `neoipcr_bnch_ds` *(not in task 1.2 rename scope — see §3.2)* | internal-stable | stable | — (D-C: rename withdrawn — function combines pre-computed datasets, doesn't calculate) | Side-by-side stitcher with fix-ups for zero events; not a calculator (§10.3). Its roxygen says "Creates ... from ...". Each dataset's `metadata`, `validationSummary`, and `reconciliationSummary` ride under the dataset's name; a dataset serialized before a summary existed, or calculated from a raw dataset written before it existed, contributes no entry to it. Joins a table only across datasets whose stamps of it match (§13.1.7): a dataset whose stamps of a table differ from those of the first dataset that holds it is not joined into it; the table keeps the rows of the datasets joined; the table and dataset are listed in `not_comparable`, and one warning of class `neoipcr_tables_not_comparable` is raised; a figure takes none of that dataset's rows, and any other table leaves that dataset's columns empty; a dataset without stamps is joined with no other dataset, and a stamp column a dataset lacks reads as missing (`NEOIPC-PERMANENT(dataset-format)`). Its figures flag against each dataset's own `sparse_threshold` (§13.1.2): the datasets that contribute a row to a comparable table must share one threshold, so a benchmark of datasets calculated at different thresholds is refused with an error of class `neoipcr_benchmark_thresholds_differ` (read from `metadata$sparse_threshold`, 16 for a dataset serialized before it existed); a dataset contributing no comparable row keeps its own threshold. The department's `ssi_rate_table` is carried for a single non-reference dataset, joined to the reference's on the row's public triple (`row_kind`, `level`, `parent_group`) and compared for stamps like the rest; across more than one non-reference dataset the slot is left out entirely, with no `not_comparable` entry and no warning. The tables whose rows are infectious agents join on `node_id`, in the order of the reference (the first reference dataset joined into the table, else the first dataset that holds it) with the summary block above the tree, laid out attribute by attribute (a summary row is recognized by the attribute its `node_id` names, whatever its value, and a summary row of an attribute the bundle lacks is placed as a top-level row of the tree, ordered in each block as the tree's rows are; the reference's order of the attributes and their values is taken from its summary rows of every block of the table, the bundled order deciding place by place what its blocks leave open, a value the bundle lacks after those it holds and several in the order in which the reference's table first shows them; an attribute or a value it holds in no block is placed within that order by the bundled order of the attribute values, a value the bundle lacks last in its attribute's run; so the attributes, and the values that the reference or the bundle holds, follow one order in every block, and the values that neither holds, in each block, their order in the joined table), and a residual row last among its node's children, every dataset joined into the table, the reference included, given each row it lacks at 0 over its own denominator of the row (§13.8.2); such a table of a dataset without stamps, which predates `node_id`, keeps its rows as they are where that dataset holds it first or alone, its resistance rates per infectious agent read from `organism_resistance_rate_table`. A dataset's withheld-cell index and its contributors (§13.1.6) ride under its name as the three summaries do, so the call refuses a dataset that carries either and has no name, which would be filed under the empty name no reader can retrieve (`neoipcr_unnamed_benchmark_dataset`); an unnamed dataset carrying neither stays allowed. |
 | 7 | `pretty_names` | [R/calc-api.R](R/calc-api.R) | `(x, ...)` (S3 generic) | varies | internal-stable | experimental | — | S3 generic. |
 | 8 | `pretty_names.default` | [R/calc-api.R](R/calc-api.R) | `(x, ...)` | identity on `x` | internal-stable | experimental | — | Default method. |
@@ -112,9 +112,9 @@ Where a row's return-class slug is scheduled for rename by task 1.2 (the class-s
 | 41 | `validation_rule_severities` | [R/validation.R](R/validation.R) | `()` | named character vector (`"error"` or `"warning"`, per rule id) | external-stable | experimental | — | Each rule's severity as the registry declares it, for consumers that present a warning differently from an error. The import's pass removes what an error flags — rules 19, 29, 30, 33, 34, 37, 38, and 49 the infection, with its infectious agents and secondary BSI, keeping the patient record, and every other error the patient record — and keeps what only a warning flags; `validationSummary$n_warned` counts every record a warning flags, whether or not an error removed the record or its patient. |
 | 42 | `get_procedure_group` | [R/calc-procedure-categories.R](R/calc-procedure-categories.R) | `(main, side1 = NA_character_, side2 = NA_character_)` | factor (the 8 groups in their fixed order, `not_surgery`, `no_group`) | internal-stable | experimental | — | The classifier of §13.9.2: the group of a surgical procedure from its main code and its two side codes, every code counting, approach codes giving way, and the two held pending codes holding their whole procedure out. The surgical counts, the surgery table and warning 66 group through it, so a report groups its procedures as the package does. A factor level, never prose; `NA` for a procedure with no code. |
 | 43 | `withhold_cells` | [R/calc-api.R](R/calc-api.R) | `(ds, table, part = "", keys = character())` | the dataset, with the cell's figures blanked and the rows and whole tables the cascade takes removed | internal-stable | experimental | — | Withholds one figure, row, or count of a calculated dataset: blanking the cell's measures to `NA` and recording its coordinate in `withheld` (never its value), so a suppressed figure cannot leave a stored or serialized dataset. `keys` may name a row by a subset of the slot's key columns, which blanks every row carrying those values. Refuses a coordinate that names no row, a key that is not character, a part or slot that cannot be blanked, and a stale mark over a value that survived the blanking (§4.2 invariant), while a mark of a coordinate the index already covers — a row the take removed, a table removed whole, or a whole-table mark beside an earlier one of the same table — is absorbed and records nothing; a mark of the SSI rate table's overall row, or of the whole table, carries with it the figures that would leave it readable (§13.10.4), taking the rows it takes whole out of their tables, taking the two resistance-rate tables, the two antibiotic-resistance infection tables, and the completeness table whole whenever it runs, and recording each removal as such — the whole tables under no keys; the overall cell, or the whole table, is refused (class `neoipcr_withheld_order`, §13.10.4) over any earlier mark of the infectious-agent detection, resistance-rate, or antibiotic-resistance infection tables, row-wide, on a part, or whole-table, placed before it, and after the overall cell is withheld a repeated full-key mark of it records its coordinate and takes nothing further; a whole-row or whole-table mark of a pooled table reaches that table's `table_contributors` entries too (§13.1.6), and a mark that leaves one holding a number is refused (`neoipcr_withheld_value`); `get_benchmark_data()` keeps a withheld reference row figureless. |
-| 44 | `get_patients_exposed_table` | [R/calc-tables.R](R/calc-tables.R) | `(x, use_cache, include_quartiles)` | `neoipcr_tbl_pe` / `_pe_ref` | internal-stable | stable | — | The patients exposed to each of the eight exposure factors and their days: the share of exposed patients and the mean days per exposed patient, one row per factor and measure; this table gives the mean days no interval, so their `ci_lower` and `ci_upper` and the intervals of their quartiles are `NA`. The pooled figures count each patient once also under a pseudonymized patients table, where a patient with stays in two departments gives two rows of the per-department figures. |
+| 44 | `get_patients_exposed_table` | [R/calc-tables.R](R/calc-tables.R) | `(x, use_cache, include_quartiles)` | `neoipcr_tbl_pe` / `_pe_ref` | internal-stable | stable | — | The patients exposed to each of the eight exposure factors and their days: the share of exposed patients and the mean days per exposed patient, one row per factor and measure; this table gives the mean days no interval, so their `ci_lower` and `ci_upper` are `NA`, while their quartiles carry the order-statistic intervals of §13.1.4 item 1. The pooled figures count each patient once also under a pseudonymized patients table, where a patient with stays in two departments gives two rows of the per-department figures. |
 | 45 | `get_ssi_rate_table` | [R/calc-tables.R](R/calc-tables.R) | `(x, use_cache)` | `neoipcr_tbl_ssi` | internal-stable | experimental | — | The surgical site infection rate of §13.10 for one dataset, unsuppressed: the SSIs attributed to a row's procedures over the row's surgical procedures per 100, with its gamma interval and the flag for an effective count of SSIs below 16. Rows in §13.10.2's order: the overall row, its three infection-type depths, and every procedure group in fixed order, the empty ones at 0 procedures and no rate; a group that held a procedure before the exclusions carries the strata it held, and the procedures in no stratum (its remainder), beneath it. The key columns are `row_kind`, `level`, and `parent_group` (the remainder keyed by its `parent_group`); the internal `key` joins the measures and is dropped on return. A procedure on the date a surveillance end records death, and one to which an SSI present at surgery is attributed, leave the rate with their SSI; the calculation refuses a dataset that still carries a stay a cancellation ended (§13.10.1), so within a dataset it accepts no such procedure stands, and a surgery form not yet completed stands in no cell, as the attribution reads only the completed forms (§13.10.1); the SSIs present at surgery that leave the rate with their procedure stand in `n_present_at_surgery`, the pair a death-date procedure takes included whatever its codes (§13.10.3). The interval rests on the design effect of the row's SSIs clustering in the patients with a positive denominator of the row, falling back to a design effect of 1 (§13.1.4 item 4). |
-| 46 | `get_ref_ssi_rate_table` | [R/calc-tables.R](R/calc-tables.R) | `(ref, use_cache)` | `neoipcr_tbl_ssi_ref` / `neoipcr_tbl_ssi` | internal-stable | experimental | — | The reference edition of `get_ssi_rate_table()` (§13.10) for the whole network: the same rows and measures, every row intervalled as a pooled figure on the CR2 design effect of its counts' clustering in the departments, with no interval below 2 contributing departments or where none can be estimated (§13.1.4 item 2); its §13.1.2 columns follow the pooled figure, `effective_value` and `ci_df` resting on the departments' effect and `few_patients` and `n_contributing_patients` standing at FALSE and `NA` as in every other reference table; after the dataset edition's columns come `design_effect`, the overall row's quartiles `q1`, `q2`, `q3`, their order-statistic intervals (§13.1.4 item 1) `q1_ci_lower` to `q3_ci_upper`, and `quartile_departments`, and last `pooled_groups`, the quartile columns `NA` in every row but the overall one (§13.10.3) and none in a suppressed overall row (§13.10.4); `design_effect` is the CR2 design effect of the row's SSIs clustering in the network's patients (§13.1.4 item 4) — the effect a department's own figure takes as its fallback, which the department edition resolves from the standing pooled or ancestor row where the disclosure control below blanks it (item 4), `NA` wherever the patients' estimate does not stand — the row holds no procedures, or nothing can be estimated (item 4) — and wherever the blanking reaches the row, with its other measures, and the estimated effect (at least 1) where it stands; `pooled_groups` naming the pooled row's member groups, comma-separated in §13.9.2 order, `NA` on every other row. The disclosure control of §13.10.4 is carried in this table: a cell below the minimum is suppressed, its row standing blanked with every measure `NA` and its coordinates in the reference dataset's withheld index; the groups below the minimum gain one row of their own, `row_kind` `pooled`, ahead of the earliest of them, holding the union of their counts, naming them in §13.9.2 order in `pooled_groups` and intervalled as the pooled figure over the departments contributing to those counts; a suppressed overall row withholds every row beneath it; a pool holding every group with procedures forms no row; a dataset counting procedures on stays with no department is refused (`neoipcr_unmapped_departments`), since the rule judges every cell by department. `get_ssi_rate_table()` prints unsuppressed. For a dataset, the table is built and cached, a cached one returned when `use_cache`; for a reference dataset, its stored `ssi_rate_table`, and a reference dataset that predates this table is refused by class (`neoipcr_table_not_in_dataset`), naming its recalculation. |
+| 46 | `get_ref_ssi_rate_table` | [R/calc-tables.R](R/calc-tables.R) | `(ref, use_cache)` | `neoipcr_tbl_ssi_ref` / `neoipcr_tbl_ssi` | internal-stable | experimental | — | The reference edition of `get_ssi_rate_table()` (§13.10) for the whole network: the same rows and measures, every row intervalled as a pooled figure on the CR2 design effect of its counts' clustering in the departments, with no interval below 5 contributing departments or where none can be estimated (§13.1.4 item 2); its §13.1.2 columns follow the pooled figure, the flags resting on the departments' effect, no `effective_value` and no `ci_df` stored, and `few_patients` and `n_contributing_patients` standing at FALSE and `NA` as in every other reference table; after the dataset edition's columns come `design_effect`, the overall row's quartiles `q1`, `q2`, `q3`, their order-statistic intervals (§13.1.4 item 1) `q1_ci_lower` to `q3_ci_upper`, and `quartile_departments`, and last `pooled_groups`, the quartile columns `NA` in every row but the overall one (§13.10.3) and none in a suppressed overall row (§13.10.4); `design_effect` is the CR2 design effect of the row's SSIs clustering in the network's patients (§13.1.4 item 4) — the effect a department's own figure takes as its fallback, which the department edition resolves from the standing pooled or ancestor row where the disclosure control below blanks it or the row's fewer than 5 departments leave it out (item 4), `NA` wherever the patients' estimate does not stand — the row holds no procedures, or nothing can be estimated (item 4) —, for a row to which fewer than 5 departments contribute, and wherever the blanking reaches the row, with its other measures, and the estimated effect (at least 1) at 1 decimal, rounded up, where it stands; `pooled_groups` naming the pooled row's member groups, comma-separated in §13.9.2 order, `NA` on every other row. The disclosure control of §13.10.4 is carried in this table: a cell below the minimum is suppressed, its row standing blanked with every measure `NA` and its coordinates in the reference dataset's withheld index; the groups below the minimum gain one row of their own, `row_kind` `pooled`, ahead of the earliest of them, holding the union of their counts, naming them in §13.9.2 order in `pooled_groups` and intervalled as the pooled figure over the departments contributing to those counts; a suppressed overall row withholds every row beneath it; a pool holding every group with procedures forms no row; a dataset counting procedures on stays with no department is refused (`neoipcr_unmapped_departments`), since the rule judges every cell by department. `get_ssi_rate_table()` prints unsuppressed. For a dataset, the table is built and cached, a cached one returned when `use_cache`; for a reference dataset, its stored `ssi_rate_table`, and a reference dataset that predates this table is refused by class (`neoipcr_table_not_in_dataset`), naming its recalculation. |
 | 47 | `get_secondary_bsi_rates` | [R/calc-rates.R](R/calc-rates.R) | `(x, group_cols = NULL, use_cache = TRUE)` | tibble (`event_type_key`, `total_n`, `followup_n`, `n`, `rate`, `followup_rate`, plus the grouping columns when `group_cols` is given) | internal-stable | experimental | — | The counts the secondary-BSI table (§13, the computer behind `get_secondary_bsi_rate_table()`) is built from. Grouped, one row per filled combination of `group_cols` and infection type; pooled (`group_cols = NULL`), all three secondary-BSI types (NEC, pneumonia, and SSI) even one without infections, with no `group_cols` column. Needs a raw import at `include_event = "full"` and the department, patient, and enrolment tiers at `"pseudo"` or `"full"`; it runs the same classed refusals as the exported calculations (`neoipcr_unmet_import_options`, the hierarchy pair), refuses an empty `group_cols` (`character(0)`) with its own class `neoipcr_invalid_group_cols` (`NULL` is the pooled call), and takes no calculated dataset, whose tables lack the `events` and `infectiousAgentFindings` it reads. `use_cache` reads the dataset's internal `.cache`, shared by every copy of the dataset made by assignment or subsetting, so a hand-narrowed copy can read counts computed before the narrowing; pass `use_cache = FALSE` to skip the read. The counts a call computes are cached either way, `use_cache = FALSE` included, and a call on a narrowed copy can leave counts in the cache below what a wider copy computes. |
 | 48 | `filter_for_calculation` | [R/filter.R](R/filter.R) | `(x)` | `neoipcr_ds` | external-stable | experimental | — | Drops every stay a cancellation ended, every deleted patient, enrolment, and event, and the records keyed to them (the stays of a deleted patient, the forms and notes of a removed event) through `apply_postfilter()` onto a fresh cache, giving a dataset the calculations accept as if those records had never been imported. It drops what a `status` or `deleted` column marks; an entity below the full tier carries no `deleted` column, so its deleted records stay and the gate still refuses a pseudonymized import asked for with `include_deleted`. Needed by a caller who imported with `include_cancelled_enrollments` or `include_deleted`, since every calculation refuses such a dataset with class `neoipcr_unmet_import_options` until it runs. A dataset with neither is returned as it came. |
 
@@ -229,7 +229,7 @@ counts in no period. Every SSI figure — the per-infectious-agent figures inclu
 
 - Computed via `calculate_department_data()`. Requires `include_department`, `include_patient`, `include_enrollment`, and `include_event` each at `"pseudo"` or `"full"` (none at `"no"`), and the patient table to carry `birth_weight` and `total_gestation_days`, which it reads on every run and which a pseudonymized import carries through `patient_columns`. The infectious-agent figures read the findings' `pathogen_key` and `secondary_bsi`, which every event tier but `"no"` carries. Another dataset is refused with an error of class `neoipcr_unmet_import_options`.
 - `secondary_bsi_rate_table` also carries, beside each rate, the infections followed up for a secondary BSI (`followup_n`), all infections of the type (`total_n`), and the share followed up (`followup_pooled`).
-- `patients_exposed_table` gives one row per exposure factor (`factor`) and measure (`measure`): the `patients_exposed` share of the patients with at least one day of the factor over all patients, in percent, and the `mean_days` days of the factor over those exposed patients. The mean days carry no pooled interval — `ci_lower` and `ci_upper` are `NA`: an interval over the exposed patients as exposures would treat every day of one stay as an independent event, and their §13.1.2 design effect stands reserved to the sparse flag on their effective number of exposed patients. Their quartiles carry the order-statistic intervals §13.1.4 gives, as every other row's do, since the order statistic counts each department's mean once.
+- `patients_exposed_table` gives one row per exposure factor (`factor`) and measure (`measure`): the `patients_exposed` share of the patients with at least one day of the factor over all patients, in percent, and the `mean_days` days of the factor over those exposed patients. The mean days carry no interval — `ci_lower` and `ci_upper` are `NA`, and `no_interval` is `TRUE` (§13.6.2) — and their §13.1.2 design effect serves the sparse flag on their effective number of exposed patients alone. Their quartiles carry the order-statistic intervals §13.1.4 gives, as every other row's do, since the order statistic counts each department's mean once.
 - `incidence_density_rate_table` carries the sepsis kinds `bsi_recognized`, `bsi_commensal`, and `bsi_clinical` and the NEC kinds `nec_surgical` and `nec_medical`, the kinds of each type adding up to that type's row (§13.3). Its `n_agent_unclassified` column, filled on the `bsi` row alone and `NA` on the others, counts the positive cultures whose infectious agent the list cannot classify (§13.3).
 - `infectious_agent_detection_rate_per_inf_type_table` has the rows `bsi`, `hap`, and `ssi` (`inf`), none for NEC and none for all types together (§13.8.4). Each gives two shares: the share positive among the tested (`n` over `tested`, `pooled`, `ci_lower`, `ci_upper`) and the share tested (the tested over `total`, every infection of the type; `tested_pooled`, `tested_ci_lower`, `tested_ci_upper`). The share tested is `NA` for `bsi`, whose form does not record whether a blood culture was taken and whose `tested` and `total` both count every episode.
 - Summary counts inherit the user's `dataset_options` (display-purpose metadata).
@@ -248,9 +248,9 @@ counts in no period. Every SSI figure — the per-infectious-agent figures inclu
 
 **Delta from §4.2**:
 
-- The engine columns of §4.2 stand here too; what changes is the clustering: every figure pools over the departments, takes the reference's role of §13.1.4, and the department quartiles below rest on the pooled figures.
+- The engine columns of §4.2 stand here too but `effective_value` and `ci_df`, which a reference does not store, and its limits stand at 1 decimal (§13.1.4 item 2); what changes besides is the clustering: every figure pools over the departments and takes the reference's role of §13.1.4, whose `few_departments` tells a figure without an interval for its fewer than 5 departments from one whose uncertainty cannot be estimated.
 - Every result table gains `q1`, `q2`, `q3` (25th / 50th / 75th percentiles of department-level rates); `ssi_rate_table` gains them on its overall row alone (below).
-- `ssi_rate_table` stands in either edition (§13.10). In a reference dataset it is the surgical site infection rate of the whole network: its quartiles stand on the overall rate alone (§13.10.3), the departments' own overall rates with at least 5 procedures entering, with `design_effect` added besides — the CR2 design effect of the row's SSIs clustering in the network's patients, which a department's own figure takes as its fallback and which stores none where that estimate does not stand (§13.1.4 items 2 and 4). In a department dataset (§13.10) it is that department's own rate over the same rows and measures but without the `design_effect` column and without the quartiles: a row's interval rests on its own patient-clustering effect, or, where `calculate_department_data()` is given a whole-range reference dataset, on §13.1.4 item 4's ladder — the row keeps its own effect at 8 or more degrees of freedom, widens its interval to at least the reference's effect for the row below that (or takes it outright where its own cannot be estimated), and falls back to 1 where the reference stores none or takes the standing pooled or ancestor effect in place of one the reference's §13.10.4 control withheld (§13.1.4 item 4). A reference whose own import bounds birth weight or gestational age is refused too, as the ladder needs the effect the reference stores over its whole range, not a single bounded class's.
+- `ssi_rate_table` stands in either edition (§13.10). In a reference dataset it is the surgical site infection rate of the whole network: its quartiles stand on the overall rate alone (§13.10.3), the departments' own overall rates with at least 5 procedures entering, with `design_effect` added besides — the CR2 design effect of the row's SSIs clustering in the network's patients, which a department's own figure takes as its fallback, at 1 decimal, rounded up, and which stores none where that estimate does not stand or fewer than 5 departments contribute to the row (§13.1.4 items 2 and 4). In a department dataset (§13.10) it is that department's own rate over the same rows and measures but without the `design_effect` column and without the quartiles: a row's interval rests on its own patient-clustering effect, or, where `calculate_department_data()` is given a whole-range reference dataset, on §13.1.4 item 4's ladder — the row keeps its own effect at 8 or more degrees of freedom, widens its interval to at least the reference's effect for the row below that (or takes it outright where its own cannot be estimated), and falls back to 1 where the reference stores none or takes the standing pooled or ancestor effect in place of one that the reference's §13.10.4 control withheld or that the row's fewer than 5 departments left out (§13.1.4 item 4). A reference whose own import bounds birth weight or gestational age is refused too, as the ladder needs the effect the reference stores over its whole range, not a single bounded class's.
 - Their order-statistic intervals §13.1.4 gives are stored with `q1_ci_lower` / `q1_ci_upper` / `q2_ci_lower` / `q2_ci_upper` / `q3_ci_lower` / `q3_ci_upper`, an open side `NA` with its flag among `q1_ci_lower_open` to `q3_ci_upper_open`, the note `q1_zero_note`, the counts `zero_departments` and `entering_departments`, and, in the tables that give them, `quartile_departments`.
 - `secondary_bsi_rate_table` gains `followup_q1` / `followup_q2` / `followup_q3`, the quartiles of the departments' shares of infections followed up, over the departments with at least 5 infections of the type, `NA` with fewer than 5 such departments.
 - `infectious_agent_detection_rate_per_inf_type_table` also gains the departments' quartiles of the share tested, `tested_q1` / `tested_q2` / `tested_q3`, with their order-statistic intervals (`tested_q1_ci_lower` and so on) and `tested_quartile_departments`, all `NA` for `bsi`. Each share's quartiles follow the rule of §13.1.1 over the share's own denominator, a department entering with at least 5 infections in it, at 0 without the share's events.
@@ -288,9 +288,10 @@ counts in no period. Every SSI figure — the per-infectious-agent figures inclu
 | `ci_lower_share`, `ci_upper_share` | double | 95% Clopper-Pearson interval of the share, on the effective counts of §13.1.4. |
 | `pooled_operations` | double | Operations per patient operated on. |
 | `ci_lower_operations`, `ci_upper_operations` | double | 95% gamma interval of the ratio, on the effective counts of §13.1.4; the lower limit never prints below one operation, an open side staying `NA`. |
-| `no_interval_share`, `no_interval_operations` | logical | Whether the measure prints no interval (a reference's pooled 0, 100%, or single-department figure, an impossible share, or a design effect none can estimate). |
-| `effective_value_share`, `effective_value_operations` | double | The §13.1.2 effective number the sparse flag tests — the share its patients over the effect the interval divides by (its raw patients in the dataset edition, each counted once), the ratio its operations over that effect. |
-| `ci_df_share`, `ci_df_operations` | double | Degrees of freedom behind the interval; `NA` where no design effect lies behind it (a dataset share, a fallback, or a non-estimable reference effect). |
+| `no_interval_share`, `no_interval_operations` | logical | Whether the measure prints no interval (a reference's pooled 0, 100%, or figure from fewer than 5 departments, an impossible share, or a design effect none can estimate). |
+| `few_departments_share`, `few_departments_operations` | logical | Whether a reference's figure has no interval because fewer than 5 departments contribute to it (§13.1.4 item 2); `FALSE` for a row without a figure and in the dataset edition. |
+| `effective_value_share`, `effective_value_operations` | double | Dataset edition alone. The §13.1.2 effective number the sparse flag tests — the share its patients, each counted once, the ratio its operations over the effect the interval divides by. |
+| `ci_df_share`, `ci_df_operations` | double | Dataset edition alone. Degrees of freedom of the figure's own design effect, whichever effect its interval takes; `NA` where it has none (the share, a 0, or a figure from a single patient). |
 | `sparse_data_`, `df_low_`, `few_patients_`, `n_contributing_patients_` + `share`/`operations` | logical / integer | The §13.1.2 flags per measure: sparse (no interval, or an effective number below the dataset's threshold, 16 by default), the design effect's degrees of freedom below 8, fewer than 9 patients operated on (never for the share, whose patients are counted once, nor for a reference), and the patients a dataset's own figure contributes (`NA` for a pooled figure). |
 | `q1_share`, `q2_share`, `q3_share` | double | The operating departments' quartiles of the share, in per cent (NA where the display test of §13.1.1 is not met). |
 | `q1_ci_lower_share`, `q1_ci_upper_share`, …, `q3_ci_upper_share` | double | Order-statistic 95% interval of each quartile (§13.1.4 item 1). |
@@ -1340,27 +1341,41 @@ the denominator itself not printed, as the US National Center for Health Statist
 sample size (Parker JD, Talih M, Malec DJ, et al. National Center for Health Statistics data presentation standards for
 proportions. *Vital Health Stat 2*. 2017;(175)), but at 16 rather than its 30 and without its limits on the interval's
 width: where that standard withholds a proportion, these reports flag it, and its interval shows its width. A figure
-without a design effect of its own tests the counts its interval takes (§13.1.4); a pooled figure to which fewer than 2
-departments contribute, a pooled 0 or share of 100%, and a share whose days exceed its denominator, which have no
-interval (§13.1.4), are always flagged; and the share followed up for a secondary BSI (§13.5), which has no interval,
-tests its denominator. The mean days per exposed patient is the one ratio flagged on its effective number of exposed
-patients instead: a department's count of exposed patients, who are its clusters and so independent, and for a pooled
-figure that count divided by a design effect for the clustering of the patients within departments: the bias-reduced
-cluster-robust (CR2) variance of the pooled mean, with the departments as clusters (§13.1.4, item 2), over its variance
-with the patients as clusters, at least 1 and widened for the Bell-McCaffrey degrees of freedom of the CR2 variance, as
-item 2's design effect is, and 1 where every exposed patient has the same days. The threshold is configurable, 16
-being its default. A pooled figure, or a department's, whose own design effect rests on
-fewer than 8 degrees of freedom carries a flag of its own (§13.1.4), and so does a department's figure to which fewer
-than 9 of its patients contribute a positive denominator of the row, whatever design effect it takes (§13.1.4, item 4),
-since 8 or fewer leave fewer than 8 degrees of freedom: a 0, a share of 100%, and a figure to which a single patient
-contributes, which have no design effect of their own, are thus flagged where few patients contribute, as a pooled 0 or
-100% and a pooled figure from 1 department always are, while such a figure from 9 or more patients carries the
-sparse-data flag alone. A share whose denominator counts the department's patients, each once, takes a design effect of
-1 (§13.1.4, item 4) and keeps the flag on its effective denominator alone, which already falls below 16 with fewer than
-16 patients. Every share carries its denominator, and every figure the effective number its flag tests, the degrees of
-freedom of a design effect that the steps of §13.1.4 estimate from its own clusters, and, for a department's figure, the
-number of its patients that contribute a positive denominator of the row, in the table neoipcr returns, so that a report
-can flag it.
+without a design effect of its own tests the counts its interval takes (§13.1.4); a pooled figure to which fewer than 5
+departments contribute, a pooled 0 or share of 100%, a share whose days exceed its denominator, and a row without any
+denominator, which have no interval (§13.1.4), are always flagged; and the share followed up for a secondary BSI
+(§13.5), which has no interval, tests its denominator. The mean days per exposed patient is the one ratio flagged on its
+effective number of exposed patients instead: a department's count of exposed patients, who are its clusters and so
+independent, and for a pooled figure from at least 5 departments that count divided by a design effect for the
+clustering of the patients within departments: the bias-reduced cluster-robust (CR2) variance of the pooled mean, with
+the departments as clusters (§13.1.4, item 2), over its variance with the patients as clusters, at least 1 and widened
+for the Bell-McCaffrey degrees of freedom of the CR2 variance, as item 2's design effect is, and 1 where every exposed
+patient has the same days. From fewer than 5 departments the pooled mean days are always flagged, as every other pooled
+figure is, since a flag that followed their design effect would tell a reader where every exposed patient had the same
+days. The threshold is configurable, 16 being its default.
+
+Two further flags speak of the design effect:
+
+1. **Few degrees of freedom**, fewer than 8: on a department's figure whose own design effect rests on them, whether or
+   not its interval takes that effect (§13.1.4, item 4), on a pooled figure whose interval rests on them, and on the
+   pooled mean days from at least 5 departments whose effective number does. Any other pooled figure without an interval
+   does not carry it.
+2. **Few patients:** on a department's figure to which fewer than 9 of its patients contribute a positive denominator of
+   the row, whatever design effect it takes, since 8 or fewer leave fewer than 8 degrees of freedom. A 0, a share of
+   100%, and a figure to which a single patient contributes, which have no design effect of their own, are thus flagged
+   where few patients contribute, while such a figure from 9 or more patients carries the sparse-data flag alone. A share
+   whose denominator counts the department's patients, each once, takes a design effect of 1 (§13.1.4, item 4) and keeps
+   the flag on its effective denominator alone, which already falls below 16 with fewer than 16 patients.
+
+The tables neoipcr returns carry the flags beside every figure but the share followed up for a secondary BSI, beside
+which its denominator stands: `no_interval`, `sparse_data`, `df_low`, and `few_patients`, and `few_departments`, which
+tells a pooled figure that has no interval because fewer than 5 departments contribute from one whose uncertainty cannot
+be estimated from the data. It is set only where the row has a figure, and never in a department's own table. A
+department's table stores besides the effective number the sparse-data flag tests (`effective_value`), the degrees of
+freedom of a design effect that the steps of §13.1.4 estimate from the figure's own clusters (`ci_df`), and the number
+of its patients that contribute a positive denominator of the row (`n_contributing_patients`). A reference has neither
+`effective_value` nor `ci_df`, which would give single departments' counts back (§13.1.4, item 2), and leaves
+`n_contributing_patients` `NA`, since §13.1.6 counts who contributes to it.
 
 #### §13.1.3. Zeros
 
@@ -1396,11 +1411,31 @@ department's figure, and a zero's upper limit (§13.1.3), while its quartiles ta
    figure, with the departments as clusters, over its Poisson or binomial variance, at least 1 and widened for the
    Bell-McCaffrey degrees of freedom of the CR2 variance. The exact interval is the gamma interval for a rate over days
    and for a ratio, which at a design effect of 1 is the exact Poisson interval on the counts, and Clopper-Pearson's for
-   every share, a share of days included (item 3). A pooled interval is given from 2 contributing departments, those
-   with a positive denominator of the row but those that §13.8.5 leaves out of a row of its density, and one that rests
-   on fewer than 8 degrees of freedom is flagged. A pooled figure from fewer than 2 contributing departments, a pooled
-   0, and a pooled share of 100% leave no variance to estimate a design effect from, and so have no interval: such a
-   figure is flagged (§13.1.2), and a note says that its uncertainty cannot be estimated from the data.
+   every share, a share of days included (item 3).
+
+   The figure counts every event and all of the denominator that the row counts; only its design effect rests on the
+   clusters with a positive denominator of the row, a cluster without one having nothing to divide its events by. The
+   same holds for a department's own figure (item 4), whose clusters are its patients: 3 CVC-associated sepses over 110
+   CVC-days are 27.3 per 1000, though the patient of 1 of them has no CVC-day.
+
+   A pooled interval is given from 5 contributing departments, those with a positive denominator of the row but those
+   that §13.8.5 leaves out of a row of its density, and one that rests on fewer than 8 degrees of freedom is flagged. From
+   fewer, an interval gives the departments' counts back to a reader who is one of them and knows the row's totals: tried
+   on 1 set of invented counts, the limits at 1 decimal fitted the true split of the counts alone with 3 departments, 44
+   splits with 4, and 1,342 of 637,224 with 5. A pooled 0 and a pooled share of 100% leave no variance to estimate a
+   design effect from, and have no interval either. A figure without an interval is flagged (§13.1.2), and a note gives
+   the reason: that fewer than 5 departments contribute (`few_departments`), whatever else would leave the interval out,
+   or else that the figure's uncertainty cannot be estimated from the data.
+
+   For the same reason, a reference stores the limits at 1 decimal, the precision at which the reports print them, and
+   stores neither the effective number nor the degrees of freedom behind them, which at 4 decimals fitted the true split
+   alone with 3, 4, and 5 departments. Rounded to the nearest, both limits of a very small rate can stand at 0: 3 events
+   in 200,000 days, 0.015 per 1000, have the limits 0.0027 and 0.0463. The figures themselves stand unrounded, since the
+   dataset holds the counts they divide. A department's own dataset stores all of these in full, being the department's
+   own records.
+
+   The 5 departments and the 1 decimal protect the interval alone, not the quartiles beside it: where exactly 5
+   departments enter, Q₁, Q₂, and Q₃ (§13.1.1) are the rates of 3 single departments.
 3. **Shares of days:** a share of patient-days (§13.6.1, §13.7) and the Access share of substance-days (§13.6.1) take
    Clopper-Pearson's interval on an effective number of days, the days divided by the design effect, so that their
    interval never passes 100%. Kish's effective number of patients, (Σmᵢ)²/Σmᵢ², mᵢ being patient i's patient-days, or
@@ -1421,9 +1456,9 @@ department's figure, and a zero's upper limit (§13.1.3), while its quartiles ta
    reference stores; where it stores none for that class, as where the class's own figure is 0 or 100% or the dataset
    lies over a gestational-age range, which has no birth-weight class, they take the reference's design effect for the
    row over its whole range, and where it stores none for the row either, as where the network's figure is 0 or 100% or
-   the reference lacks the row (§13.8.2), what they take without a reference, so that such a 0 of a row that does not
-   count days counts the department's events as independent, which the methods texts say. Without a reference, such a
-   figure takes the following: one that counts days, a share of days or a ratio of days over patient-days (the Access,
+   the reference lacks the row (§13.8.2; the surgical site infection table is the exception below), what they take
+   without a reference, so that such a 0 of a row that does not count days counts the department's events as
+   independent, which the methods texts say. Without a reference, such a figure takes the following: one that counts days, a share of days or a ratio of days over patient-days (the Access,
    Watch, Reserve, and Not classified rows of §13.6.1 and an ATC group's use rate, §13.7), the design effect that makes
    its effective denominator Kish's effective number of the department's patients (item 3); the mean days per exposed
    patient and the operations per patient operated on, an effective count equal to their number of patients, 1 for a
@@ -1435,25 +1470,39 @@ department's figure, and a zero's upper limit (§13.1.3), while its quartiles ta
    the department's patients, each once (the patients exposed of §13.6.2, the patients receiving a substance or group of
    §13.7, and the patients operated on of §13.9.3), takes a design effect of 1 whatever its figure, with a reference or
    without, since its patients are its clusters, each a 0 or a 1, and leave no clustering to correct for, so that it
-   carries no degrees of freedom. In the surgical site infection table, where the reference's §13.10.4 control
-   withholds the effect for a row, its counts suppressed and its effect blanked, the row takes in place of that effect
-   the effect that stands among the rows the reference still publishes: a row whose own name, or the name of the group
-   above it, a pooled row lists in `pooled_groups` takes that pooled row's effect — its counts went into the pool with
-   the group's — and any other withheld row the effect of the nearest row above it that has one — a stratum or
-   remainder that of its group row and, where that stands blanked, the overall row's, and a group or depth row the
-   overall row's. A member whose own pooled row publishes no effect walks above it the same way. Where none of these
-   stands, as where the overall row is suppressed and the cascade withholds every effect beneath it, the row takes 1,
-   as where the reference stores none.
-  5. **Stays whose days are unknown:** a stay whose patient-days are unknown leaves every
-     figure that divides by days, with its days: the table drops the stay, and with it that
-     stay's events and its known other days, before it builds the denominator and the counts
-     alike. A figure that divides no days keeps the stay: the Access share of §13.6.1, whose
-     denominator is substance-days, counts the substance-days the stay entered, and the
-     tables of §13.6.1 and §13.7 hold a row for every substance and group with an entry and
-     count the patients of every entry, whether or not it records days. A validated import
-     holds no such stay, the validation pass reporting it as an error (§13.1.5) and the
-     import removing the flagged patient; a table still stands without stopping on an
-     import that ran no removal pass or holds an exception.
+   carries no degrees of freedom.
+
+   **The network's design effect is not built** but for the SSI rate, whose reference stores it over the whole range
+   (§13.10): every other figure of a department takes what this item gives it without a reference.
+
+   A design effect that a reference stores stands at 1 decimal, rounded up, so that no interval a department takes it for
+   is too narrow, and it is stored only for a row to which at least 5 departments contribute: in full precision, it gives
+   the patients' counts of a small row back in most cases, and from fewer departments a reader who is one of them can
+   tell whose they are. At 1 decimal, it singles out 2 of the 158 ways in which 2 SSIs in 16 procedures can fall on
+   patients with 1 to 3 procedures each, and none of the 1,119 ways of 4 in 24; beside the row's number of patients
+   (§13.1.6), 48 and 77.
+
+   In the surgical site infection table, where the reference's §13.10.4 control withholds the effect for a row, its
+   counts suppressed and its effect blanked, or where fewer than 5 departments contribute to the row, a row without a
+   procedure in the reference and one that its table lacks included, the row takes in place of that effect the effect
+   that stands among the rows the reference still publishes, since at 1 its interval would be the narrower because the
+   reference protects its departments or has too few: a row whose own name, or the name of the group above it, a pooled
+   row lists in `pooled_groups` takes that pooled row's effect — its counts went into the pool with the group's — and
+   any other such row the effect of the nearest row above it that has one — a stratum or remainder that of its group row
+   and, where that has none, the overall row's, and a group or depth row the overall row's. A member
+   whose own pooled row publishes no effect walks above it the same way. Where none of these stands, as where the overall
+   row is suppressed and the cascade withholds every effect beneath it, or in a reference of fewer than 5 departments,
+   the row takes 1, as where the reference stores none.
+5. **Stays whose days are unknown:** a stay whose patient-days are unknown, one without a surveillance-end form included,
+   leaves every figure that divides by days, with its days: the table drops the stay, and with it that stay's events and
+   its known other days, before it builds the denominator and the counts alike. A stay whose form leaves the days of a
+   device or of another factor blank leaves that row alone in the same way, its days and its infections with the device
+   together, in the usage table with its patient-days (§13.1.6). A figure that divides no days keeps the stay: the Access
+   share of §13.6.1, whose denominator is substance-days, counts the substance-days the stay entered, and the tables of
+   §13.6.1 and §13.7 hold a row for every substance and group with an entry and count the patients of every entry,
+   whether or not it records days. A validated import holds no stay of unknown patient-days, the validation pass
+   reporting it as an error (§13.1.5) and the import removing the flagged patient; a table still stands without stopping
+   on an import that ran no removal pass or holds an exception.
 6. **Scope:** the intervals describe neonatal departments like the participating ones.
 
 No lower limit is printed below its measure's minimum, an open one of a quartile included: 0, but 1 for the operations
@@ -1487,10 +1536,10 @@ same steps with patients as the clusters, those with a positive denominator of t
    p quantile of the gamma distribution with shape a and scale 1 (`stats::qgamma()`); for a share, the
    Clopper-Pearson interval on Y/d of S/d (`stats::qbeta()`), as Korn and Graubard propose for survey proportions.
 
-The degrees of freedom are ν: the reference stores those of each pooled interval, and a department's dataset those of
-each figure's own design effect, which decide whether the figure takes the network's (item 4); the flag below 8 tests
-both (§13.1.2), comparing ν with 8 after rounding it to 6 decimal places, since equal denominators give exactly G − 1
-only in exact arithmetic. The steps follow these sources:
+The degrees of freedom are ν: those of a pooled interval, which the reference does not store (item 2), and those of a
+department's figure's own design effect, which its dataset stores and which decide whether the figure takes the
+network's (item 4); the flag below 8 tests both (§13.1.2), comparing ν with 8 after rounding it to 6 decimal places,
+since equal denominators give exactly G − 1 only in exact arithmetic. The steps follow these sources:
 
 - DerSimonian R, Laird N. Meta-analysis in clinical trials. *Control Clin Trials*. 1986;7(3):177-188.
   doi:10.1016/0197-2456(86)90046-2
@@ -1505,11 +1554,12 @@ only in exact arithmetic. The steps follow these sources:
 
 The Interval columns below name each row's method, the gamma interval or Clopper-Pearson's, as items 2 to 4 apply it,
 the row's quartiles taking the interval of item 1. Beside a table's figures, a reference dataset stores what these
-intervals need: for each quartile's interval, which of its sides are open; for each row, the network's design effect
-over the reference's whole range and, in a reference over the whole range, for each of the protocol's 4 birth-weight
-classes (item 4), the 2 without a reference of their own included, and the degrees of freedom of the pooled interval;
-and, for each row with quartiles, the number of departments that enter them (§13.1.6) and how many of them recorded none
-of the row's events.
+intervals need: for each quartile's interval, which of its sides are open; for each row, whether its pooled figure lacks
+an interval for its few departments (item 2); for each row of the SSI rate, the network's design effect over the
+reference's whole range (item 4); and, for each row with quartiles, the number of departments that enter them (§13.1.6)
+and how many of them recorded none of the row's events. Not built is the network's design effect of the other tables'
+rows, and in a reference over the whole range that of every row for each of the protocol's 4 birth-weight classes, the 2
+without a reference of their own included.
 
 #### §13.1.5. Which Records Count, and Where
 
@@ -1570,17 +1620,23 @@ patient-day contributors, which the table's own entry joins with the patients ho
 its device, a per-agent node row over the in-tree detections beside the every-confirmed Total, a secondary-BSI or
 per-infection-type row over its own infection type, an SSI rate row over the procedures of its own scope — its overall
 row and its three depths over every procedure, a group row over that group's procedures, a stratum or remainder row over
-its subset of them — a resistance-rate or completeness row over the detections it divides,
-a density row of §13.8.5 over its leave-out — carries those fewer.
+its subset of them — a resistance-rate or completeness row over its detections, tested or not, a density row of §13.8.5
+over its leave-out — carries those fewer. A row that prints 2 figures has 1 entry, over the wider of their denominators:
+a secondary-BSI row over all infections of its type, not only those followed up, a per-infection-type row over all of
+them, not only those tested, and a resistance-rate row over all of its detections. `few_departments` (§13.1.2) speaks of
+its own figure's denominator, so it can stand beside an entry of 5 departments or more.
 
 The usage table is the one mixed-denominator case, the pooled table with no single whole denominator all its rows
 divide: a patient-day row — every row but the Access-share row, a device no less than an antibiotic, an AWaRe category,
-human milk, probiotics, or kangaroo care — prints no figure and counts no contributors, `0` departments and `0` patients,
-wherever the day column that is its numerator holds a blank day count, or the pooled patient-days that is its
-denominator is blank. A device no stay entered sums its day column to `0`, not a blank, so its usage row prints `0` and
-keeps the patient-day contributors; only the device table, which divides that device's own days, gives it `0` and `0`. A
-table whose rows each divide one whole denominator keeps every row's entry on the table's counts, even where that row's
-own printed figure is blank.
+human milk, probiotics, or kangaroo care — divides the days of the stays that answered its day column by exactly those
+stays' patient-days. A stay whose form left that count blank leaves the row with its patient-days and its days of the
+factor and contributes neither its department nor its patient to it (§13.1.4 item 5); only a row that every stay so
+leaves prints no figure and counts no contributors, `0` departments and `0` patients. In the device table such a stay
+leaves the device's row with its infections, and it leaves the row of any ventilatory support where the count of either
+ventilation is blank, their total then being unknown. A device whose every stay states 0 days of it sums to `0`, not to
+a blank, so its usage row prints `0` and keeps the patient-day contributors; only the device table, which divides that
+device's own days, gives it `0` and `0`. A table whose rows each divide one whole denominator keeps every row's entry on
+the table's counts, even where that row's own printed figure is blank.
 
 `row` holds the row's own id in the vocabulary the table prints: the infection kind of the incidence-density and per-infection-type tables, the
 factor of the exposure and usage tables, the device of the device-associated table, the procedure category of the surgery
@@ -1597,7 +1653,7 @@ exposed-patients table prints one row per factor and measure but keys its contri
 one entry serves both the share's row and the mean-days row; withholding either measure's row blanks that shared entry,
 which errs towards withholding. The number of departments entering a row's quartiles stands nowhere here: the tables carry it in their own quartile-count
 columns — `quartile_departments_share` and `quartile_departments_operations` in the surgery table,
-`share_quartile_departments` in the antibiotic-utilization table, and `tested_quartile_departments` in the
+`quartile_departments_share` in the antibiotic-utilization table too, and `tested_quartile_departments` in the
 per-infection-type table. The slot names no department, and a report that states the departments but not the patients
 (§13.11.2) marks `n_patients` with the coordinate naming `table` alone (its `part` `n_patients`), which blanks every
 entry of that table — whole-table and per-row alike — at once, since a mark on a single entry leaves the number standing
@@ -1888,9 +1944,9 @@ skin-to-skin contact.
 `get_usage_density_rate_table()` builds a reference dataset's table and `calculate_department_data()` a department's,
 1 row per factor in `factor` (`cvc`, `pvc`, `vs`, `inv`, `niv`, `ab`, `a`, `w`, `r`, `human_milk`, `probiotic`, and
 `kangaroo_care`), with `n`, `pooled`, `ci_lower`, `ci_upper`, and the quartile columns (a department's table: `days`,
-`rate`, `ci_lower`, and `ci_upper`), each row's denominator (patient-days, or all substance-days for the Access share),
-and the number of departments that enter the row's quartiles (§13.1.6), and a row each for the substance-days not
-classified and the Access share, in the reference and the department tables alike.
+`rate`, `ci_lower`, and `ci_upper`), the flags of §13.1.2, and the number of departments that enter the row's quartiles
+(§13.1.6), and a row each for the substance-days not classified and the Access share, in the reference and the
+department tables alike.
 
 | Measure | Counted | Over | Scale | Interval | Flag | Quartiles |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -1929,7 +1985,10 @@ patient's days, which the methods texts say.
 | Patients exposed | patients with at least 1 day of the factor | all patients | % | Clopper-Pearson | effective denominator < 16 | ≥ 5 patients |
 | Mean days per exposed patient | the days of the factor over all the exposed patients' stays in the period | patients with at least 1 day of it | days per patient, at least 1 | none | effective number of exposed patients < 16 (§13.1.2) | ≥ 5 exposed patients |
 
-The mean days per exposed patient prints without an interval: an interval over the exposed patients as exposures would treat every day of one stay as an independent event, and §13.1.2 reserves the mean days' design effect to the sparse flag on their effective number of exposed patients. Its quartiles take the order-statistic intervals §13.1.4 gives.
+The mean days per exposed patient prints without an interval. Whether it prints one that rests on the number of exposed
+patients (§13.1.4 item 4) is undecided: the coverage simulations are to be run again first. Until then its design effect
+serves the flag on its effective number of exposed patients alone (§13.1.2). Its quartiles take the order-statistic
+intervals §13.1.4 gives.
 
 ### §13.7. Antibiotic Use by Anatomical Therapeutic Chemical Group and Substance
 
@@ -2424,8 +2483,8 @@ as `ssi_rate_table`, the coordinates of its suppressed cells in the withheld ind
 with the reference's: given a whole-range reference dataset, a row keeps its own design effect at 8 or more degrees of
 freedom and, below that, widens its interval to at least the effect the reference stored for the row (or takes that
 effect outright where the row's own cannot be estimated); where the reference stored none, the effect standing in
-place of one its §13.10.4 control withheld, or 1 where none stands; without a reference it keeps each row's own
-effect or 1 (§13.1.4 item 4).
+place of one that its §13.10.4 control withheld or that the row's fewer than 5 departments left out, or 1 where none
+stands; without a reference it keeps each row's own effect or 1 (§13.1.4 item 4).
 `get_benchmark_data()` carries a single non-reference dataset's `ssi_rate_table` — one caller's own import, whose
 departments that caller holds already — joined to the reference's on the row's public triple when a reference is present
 and carried on its own when none is, and leaves it out of a comparison across more than one non-reference dataset, where
@@ -2446,10 +2505,10 @@ and the code does not yet hold.
 | The carriage through `calculate_reference_data()` and `calculate_department_data()` | Built for both; the reference's table suppressed as calculated with the suppressed cells' coordinates in the withheld index; `calculate_department_data()` applies §13.1.4 item 4's ladder from the whole-range reference it is given and carries the table in `get_benchmark_data()` for a single non-reference dataset, joined to the reference when one is present |
 | The slot registered in `.withheld_key_columns` for the data protection | Registered; the reference SSI rate table's suppressed cells blanked and recorded by their coordinates |
 | The cascade by which a withheld overall cell withholds the edition's other SSI figures (§13.10.4) | Built into `withhold_cells()`: a table-level or overall-row mark of `ssi_rate_table` marks and blanks the figures §13.10.4 names on the stored dataset, takes whole the rows §13.10.4 names in the detection tables where all the other infection types' counts stand at 0, and removes the two resistance-rate tables, the two antibiotic-resistance infection tables, and the completeness table whole on every such mark, marking every contributors entry of the two detection tables and the whole-table entries of the per-infection-type and secondary-BSI tables with the overall cell (§13.1.6); the reference table's own suppression sets the cascade off, as `calculate_reference_data()` runs the suppressed cells through `withhold_cells()` |
-| The per-department edition, on the network's design effect and a design effect of 1 without a reference (§13.1.4 item 4) | Built: `calculate_department_data()` carries it, a row keeping its own effect at 8 degrees of freedom or more and widening to at least the reference's whole-range effect below that, to the standing fallback of a row the reference's §13.10.4 control withheld, or to 1 where none of these stands |
+| The per-department edition, on the network's design effect and a design effect of 1 without a reference (§13.1.4 item 4) | Built: `calculate_department_data()` carries it, a row keeping its own effect at 8 degrees of freedom or more and widening to at least the reference's whole-range effect below that, to the standing fallback of a row whose effect the reference's §13.10.4 control withheld or its fewer than 5 departments left out, or to 1 where none of these stands |
 | The per-department fallback on the network's design effect for the row and the department's birth-weight class, 1 of the protocol's 4 (§13.1.4 item 4, §13.11.2) | Not built: the department edition joins the reference's whole-range effect for the row alone, not the effect for the row within the department's birth-weight class, so a widening row takes the whole-range effect where the prose gives it the class's |
 | The reports' print parameter for the groups and strata (§13.10.2) | The reports' to add, not this table's code |
-| The §13.1.2 per-figure columns beside the measure — the effective count, its design effect's degrees of freedom, the contributing patients, and the flags for few degrees of freedom and few patients | Built for both editions: a dataset row divides its SSIs by the patient effect its interval rests on and carries the contributing-patient count and the few-patients flag; the reference row divides by the departments' effect its interval rests on, with `few_patients` and `n_contributing_patients` at FALSE and `NA` as in every other reference table; the sparse flag tests the effective count against the dataset's sparse-data threshold (§13.1.2) |
+| The §13.1.2 per-figure columns beside the measure — the effective count, its design effect's degrees of freedom, the contributing patients, and the flags for few degrees of freedom and few patients | Built for both editions: a dataset row divides its SSIs by the patient effect its interval rests on and carries that effective count, the degrees of freedom of its own effect, the contributing-patient count, and the few-patients flag; the reference row divides by the departments' effect its interval rests on and stores the flags alone, `few_departments` among them, with `few_patients` and `n_contributing_patients` at FALSE and `NA` as in every other reference table; the sparse flag tests the effective count against the dataset's sparse-data threshold (§13.1.2) |
 
 #### §13.10.1. Numerator, Denominator, and Attribution
 
@@ -2600,7 +2659,7 @@ is a ratio of SSIs to procedures, so its flag tests the effective count of SSIs.
 procedures, the rate with its interval, and the SSIs present at surgery; it prints the procedures, although the tables
 otherwise leave denominators unprinted, since every openly published cell that holds procedures holds at least 16 of
 them. The reference edition intervals each row as a pooled figure: its counts are divided by the CR2 design effect of
-their clustering in the departments, and a row with fewer than 2 contributing departments or a pooled 0 leaves no
+their clustering in the departments, and a row with fewer than 5 contributing departments or a pooled 0 leaves no
 interval, not even the zero's upper limit the dataset edition prints (§13.1.3 and §13.1.4 item 2).
 
 #### §13.10.4. Minimum Cell
@@ -2681,10 +2740,11 @@ kept apart the same way, every reference column of the department's row of it bl
 whole likewise leaves every benchmark row of it without a reference figure, so a
 removed figure never joins back as the zero of a row the reference lacks. In the department edition, a row
 whose reference effect the withheld index covers — by this control's whole-row marks or by a `withhold_cells()` mark on
-the effect itself — takes in its place the effect that stands (§13.1.4 item 4): a row whose
-own name, or the name of the group above it, a pooled row lists in `pooled_groups` takes that pooled row's effect, any
-other withheld row the effect of the nearest row above it whose effect stands, and 1 stands only where none of these
-does. A cell is empty only where it has
+the effect itself —, or to which fewer than 5 departments contribute in the reference, none of them where its row has no
+procedure or its table no such row, takes in its place the effect that stands (§13.1.4 item 4): a row whose own name, or
+the name of the group above it, a pooled row lists in `pooled_groups` takes that pooled row's effect, any other such row
+the effect of the nearest row above it whose effect stands, and 1 stands only where none of these does. A cell is empty
+only where it has
 no surgical procedure before those on the date of death and those with an SSI present at surgery leave: an empty cell
 needs no protection, counts as no suppressed cell, makes no other cell suppressed, and joins no pool, an empty group
 showing 0 procedures and no rate, while a cell whose procedures all left the denominator counts as a cell below the
@@ -2943,11 +3003,11 @@ which the rule withholds nothing. What a rule reads of a department is its share
 prints its rows reads it: stay days, the support's days, the days of the 8 exposure factors, and the days of the 4
 AWaRe categories, the same per-department risk population and risk time (§13.2) every department's tables stand on. A
 department whose every stay stands open at the cut-off has no risk-time row and reads as 0 stay days where the rate
-tables join them, its figures reading as none wherever the report counts days; a missing or blank day of a device, the
-support, or a factor leaves the department out of its unit's days, and the unit prints no figure there while the
-device-associated counts of its infections, read apart from the days, stand beside the absent rate in the table; and
-the exposed-patients rows are read apart from these, as each patient's known days over blanks, so a blank adds none of
-its stay's days and a patient whose day fields all stand blank counts as unexposed. Each
+tables join them, its figures reading as none wherever the report counts days; a stay with a missing or blank day count
+of a device, the support, or a factor leaves that unit's row with its days and its infections of that unit, and the
+department's share of the unit's days is the total of the stays that answered it (§13.1.6); and the exposed-patients
+rows are read apart from these, as each patient's known days over blanks, so a blank adds none of its stay's days and a
+patient whose day fields all stand blank counts as unexposed. Each
 per-class run stores the rows its report
 withholds as withheld, and only the tables its report prints, with its own counts of §13.2, its case-mix figures
 (§13.11.1), and the numbers of patients of its contributors' statements (§13.1.6), stored as withheld where its report

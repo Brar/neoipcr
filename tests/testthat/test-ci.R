@@ -1305,10 +1305,26 @@ test_that("a share row takes the binomial design effect and its Clopper-Pearson 
     family = "binomial", basis = "count")
   ci <- neoipcr:::.clopper_pearson_ci(sum(y) / de_b$effect,
                                       sum(w) / de_b$effect, scale = 100)
-  expect_equal(row$ci_lower, ci$lower)
-  expect_equal(row$ci_upper, ci$upper)
+  # The reference stores the limits at 1 decimal.
+  expect_equal(row$ci_lower, round(ci$lower, 1))
+  expect_equal(row$ci_upper, round(ci$upper, 1))
   expect_lte(row$ci_upper, 100)
-  expect_equal(row$effective_value, sum(y) / de_b$effect)
+  # The same clusters as a department's patients store them in full, with the
+  # effective count beside them.
+  own <- neoipcr:::.wired_rate_figure(
+    y, w, multiplier = 100, role = "own", counts_days = TRUE,
+    family = "binomial", basis = "count")
+  expect_equal(own$ci_lower, ci$lower)
+  expect_equal(own$ci_upper, ci$upper)
+  expect_equal(own$effective_value, sum(y) / de_b$effect)
+})
+
+test_that("a stored design effect is rounded up to 1 decimal, and one that has 1 decimal stands", {
+  # 1.13 rounds up, not to the nearest. 1 + 0.1 + 0.1 is a hair above 1.2 in
+  # binary fractions and still 1.2.
+  expect_equal(neoipcr:::.stored_design_effect(
+    c(1, 1.13, 1 + 0.1 + 0.1, 3.0001, NA)), c(1, 1.2, 1.2, 3.1, NA),
+    tolerance = 1e-12)
 })
 
 test_that("a day-count row keeps the Poisson design effect and the gamma interval", {
@@ -1320,9 +1336,13 @@ test_that("a day-count row keeps the Poisson design effect and the gamma interva
   de <- neoipcr:::.design_effect(y, w, "poisson")
   ci <- neoipcr:::.gamma_rate_ci(sum(y) / de$effect, sum(w) / de$effect,
                                  multiplier = 1000)
-  expect_equal(row$ci_lower, ci$lower)
-  expect_equal(row$ci_upper, ci$upper)
-  expect_equal(row$effective_value, sum(y) / de$effect)
+  expect_equal(row$ci_lower, round(ci$lower, 1))
+  expect_equal(row$ci_upper, round(ci$upper, 1))
+  # 7.1 effective counts: the flag tests them though the reference stores
+  # neither them nor the degrees of freedom.
+  expect_lt(sum(y) / de$effect, 16)
+  expect_true(row$sparse_data)
+  expect_false(any(c("effective_value", "ci_df") %in% names(row)))
 })
 
 test_that("a share above its whole stores no limits, own and pooled alike", {
@@ -1332,7 +1352,7 @@ test_that("a share above its whole stores no limits, own and pooled alike", {
   y <- c(14, 14, 14, 14, 14, 13, 13, 13, 13, 13)
   w <- rep(12, 10)
   own <- neoipcr:::.wired_rate_figure(y, w, multiplier = 100, role = "own",
-                                      counts_days = TRUE, kish = 10,
+                                      counts_days = TRUE,
                                       family = "binomial", basis = "count")
   ref <- neoipcr:::.wired_rate_figure(y, w, multiplier = 100,
                                       role = "reference", counts_days = TRUE,
@@ -1353,19 +1373,19 @@ test_that("a row that counts days is flagged on its effective count of days, the
   y <- rep(0, 20)
   w <- rep(25, 20)
   own <- neoipcr:::.wired_rate_figure(
-    y, w, multiplier = 100, role = "own", counts_days = TRUE,
-    kish = neoipcr:::.kish_effective_number(w), basis = "count")
+    y, w, multiplier = 100, role = "own", counts_days = TRUE, basis = "count")
   expect_equal(own$effective_value, 0)
   expect_true(own$sparse_data)
   expect_false(own$few_patients)
+  # The upper limit stands on the 20 patients, not the 500 days.
+  expect_equal(own$ci_upper, stats::qgamma(0.975, 1) / 20 * 100)
 
   # The same on a nonzero row: the flag stands on the numerator's days,
   # which the row's own design effect divides down.
   y2 <- rep(20, 20)
   own2 <- neoipcr:::.wired_rate_figure(
     y2, w, multiplier = 100, role = "own", counts_days = TRUE,
-    kish = neoipcr:::.kish_effective_number(w), family = "binomial",
-    basis = "count")
+    family = "binomial", basis = "count")
   de2 <- neoipcr:::.design_effect(y2, w, "binomial")
   expect_equal(own2$effective_value, sum(y2) / de2$effect)
   expect_lt(own2$effective_value, sum(y2))
@@ -1377,29 +1397,73 @@ test_that("a missing day count leaves the row no figure and a flag, and an absen
   # does not say.
   row <- neoipcr:::.wired_rate_figure(c(10, NA, 12, 8), c(100, 90, 80, 70),
                                       multiplier = 100, role = "own",
-                                      counts_days = TRUE, kish = 4,
-                                      basis = "count")
+                                      counts_days = TRUE, basis = "count")
   expect_true(is.na(row$pooled))
   expect_true(row$no_interval)
   expect_true(row$sparse_data)
   expect_true(all(is.na(c(row$ci_lower, row$ci_upper))))
   expect_equal(row$n_contributing_patients, 4L)
 
-  # A cluster whose denominator is missing enters no figure at all, the way
-  # a zero denominator already does; the row stands on the clusters that
-  # count, so its own role row is the figure the known clusters give.
+  # A cluster whose denominator is missing enters no figure at all; the row
+  # stands on the clusters that count, so its own role row is the figure the
+  # known clusters give.
   known <- neoipcr:::.wired_rate_figure(c(10, 12, 8), c(100, 80, 70),
                                         multiplier = 100, role = "own",
-                                        counts_days = TRUE, kish = 3,
-                                        basis = "count")
+                                        counts_days = TRUE, basis = "count")
   na_denom <- neoipcr:::.wired_rate_figure(c(10, 99, 12, 8),
                                            c(100, NA, 80, 70),
                                            multiplier = 100, role = "own",
-                                           counts_days = TRUE, kish = 3,
-                                           basis = "count")
+                                           counts_days = TRUE, basis = "count")
   expect_equal(na_denom$pooled, known$pooled)
   expect_equal(na_denom$ci_upper, known$ci_upper)
   expect_equal(na_denom$n_contributing_patients, 3L)
+})
+
+test_that("the events of a cluster at a denominator of 0 count in the figure and in no design effect", {
+  # Ten patients of 11 device-days, two of them with one infection each, and
+  # an eleventh with one infection and no device-day: 3 infections over 110
+  # days are 27.3 per 1000 (§13.1.4). The eleventh patient is no cluster: the
+  # design effect, its degrees of freedom, and the contributing patients are
+  # those of the ten.
+  y <- c(1, 1, rep(0, 8), 1)
+  w <- c(rep(11, 10), 0)
+  de <- neoipcr:::.design_effect(y[1:10], w[1:10], "poisson")
+  expect_gt(de$df, 8)
+  own <- neoipcr:::.wired_rate_figure(y, w, multiplier = 1000, role = "own",
+                                      basis = "count")
+  expect_equal(own$pooled, 3 / 110 * 1000)
+  expect_equal(own$effective_value, 3 / de$effect)
+  expect_equal(own$ci_df, de$df)
+  expect_equal(own$n_contributing_patients, 10L)
+  ref <- neoipcr:::.wired_rate_figure(y, w, multiplier = 1000,
+                                      role = "reference", basis = "count")
+  expect_equal(ref$pooled, 3 / 110 * 1000)
+  expect_equal(ref$ci_upper, round(own$ci_upper, 1))
+
+  # An infection only a patient without a device-day has is no 0: the figure
+  # stands at 1 over the ten's days, on the fallback of an effect of 1.
+  lone <- neoipcr:::.wired_rate_figure(c(rep(0, 10), 1), w, multiplier = 1000,
+                                       role = "own", basis = "count")
+  expect_equal(lone$pooled, 1 / 110 * 1000)
+  expect_equal(lone$ci_lower, stats::qgamma(0.025, 1) / 110 * 1000)
+  expect_true(is.na(lone$ci_df))
+})
+
+test_that("a department's row stores the degrees of freedom its flag tests, whatever effect its interval takes", {
+  # Four patients of 40 patient-days with 10, 11, 9, and 10 device-days: their
+  # own effect rests on 3 degrees of freedom and falls below the
+  # fallback's 40, Kish's 4 patients over 160 days, which the interval takes.
+  # The degrees of freedom beside the flag stay the own effect's (§13.1.2).
+  y <- c(10, 11, 9, 10)
+  w <- rep(40, 4)
+  de <- neoipcr:::.design_effect(y, w, "binomial")
+  row <- neoipcr:::.wired_rate_figure(y, w, multiplier = 100, role = "own",
+                                      counts_days = TRUE, family = "binomial",
+                                      basis = "count")
+  expect_lt(de$effect, 40)
+  expect_equal(row$effective_value, 40 / 40)
+  expect_true(row$df_low)
+  expect_equal(row$ci_df, de$df)
 })
 
 test_that("a figure whose sums overflow or whose variance leaves no effect stores no limits", {
@@ -1407,17 +1471,19 @@ test_that("a figure whose sums overflow or whose variance leaves no effect store
   # working-variance ratio overflows, leaving `.design_effect` nothing to
   # widen, and denominators whose sum overflows to `Inf`, leaving no pooled
   # figure at all. Both store no limits and are flagged; the own role keeps
-  # its fallback instead of dividing by an infinite sum or aborting on it.
-  tiny <- neoipcr:::.wired_rate_figure(c(1, 2), c(1e-308, 2e-308),
+  # its fallback instead of dividing by an infinite sum or aborting on it. Five
+  # departments contribute, so it is not their number that leaves none.
+  tiny <- neoipcr:::.wired_rate_figure(1:5, 1:5 * 1e-308,
                                         multiplier = 100, role = "reference",
                                         counts_days = TRUE, basis = "count")
   expect_true(tiny$no_interval)
+  expect_false(tiny$few_departments)
   expect_true(all(is.na(c(tiny$ci_lower, tiny$ci_upper))))
   expect_true(tiny$sparse_data)
 
   huge_own <- neoipcr:::.wired_rate_figure(c(1, 2), c(1.5e308, 1.5e308),
                                             multiplier = 100, role = "own",
-                                            counts_days = TRUE, kish = 2,
+                                            counts_days = TRUE,
                                             basis = "count")
   expect_true(is.na(huge_own$pooled))
   expect_true(huge_own$no_interval)

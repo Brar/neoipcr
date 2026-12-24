@@ -1082,11 +1082,9 @@ test_that("a row the reference lacks takes no bounds and a row the department la
   expect_true(is.na(plain[[idr]]$ci_upper_ref[k]))
   expect_true(plain[[idr]]$no_interval_ref[k])
   expect_true(plain[[idr]]$sparse_data_ref[k])
-  # The reference's backfilled 0 rests on its own known patient total, so it
-  # keeps the engine's measures for a 0: an effective value of 0 (0 over any
-  # design effect) and no degrees of freedom (API design §13.1.4 item 2).
-  expect_equal(plain[[idr]]$effective_value_ref[k], 0)
-  expect_true(is.na(plain[[idr]]$ci_df_ref[k]))
+  # Its two departments are too few for an interval as well, as the
+  # reference's own rows say (API design §13.1.4 item 2).
+  expect_true(plain[[idr]]$few_departments_ref[k])
 
   # Case 2: the fill gives a department's backfilled 0 its zero-event
   # bounds, and the withheld marker must not spare a row the dataset lacks.
@@ -1415,7 +1413,8 @@ test_that("a damaged withheld index is refused wherever a dataset is checked", {
   # coordinate rather than treating it as one that withholds nothing and letting
   # the withheld figure through. The row must hold a value before the mark, or
   # the refusal proves nothing.
-  ds <- calculate_reference_data(make_calc_test_ds(), use_cache = FALSE)
+  ds <- calculate_reference_data(make_reference_interval_ds(5L),
+                                 use_cache = FALSE)
   before <- ds$incidence_density_rate_table
   bi <- which(as.character(before$inf) == "bsi")
   expect_false(any(is.na(unlist(

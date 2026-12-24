@@ -114,7 +114,7 @@ test_that("a suppressed cell's row holds none of the engine's measure columns ei
   # it through `withhold_cells()`, which takes the row's measures by rule; the
   # accessor's own blanking must therefore cover the engine's columns as it
   # covers the counts, or the accessor hands out the design effect and the
-  # degrees of freedom of a cell the report may not show.
+  # flags of a cell the report may not show.
   tbl <- get_ref_ssi_rate_table(make_pool_ds())
   members <- (tbl$row_kind == "group" &
                 as.character(tbl$level) %in%
@@ -123,36 +123,51 @@ test_that("a suppressed cell's row holds none of the engine's measure columns ei
        as.character(tbl$parent_group) %in%
          c("abdominal_surgery", "inguinal_umbilical_hernia_repair"))
   expect_identical(sum(members), 4L)
-  # `n_contributing_patients` is not in this blanking: the reference edition
-  # answers it at `NA` on every row, as the reference tests pin, so it stands
-  # NA on a suppressed row without the blanking and would pin nothing here.
-  for (measure in c("effective_value", "ci_df", "no_interval", "sparse_data",
-                    "df_low", "few_patients"))
+  measures <- setdiff(names(tbl),
+                      c("row_kind", "level", "parent_group", "row_id"))
+  # The flags stand on a printed row, so their absence below is the blanking's.
+  expect_true(all(c("no_interval", "few_departments", "sparse_data", "df_low",
+                    "few_patients") %in% measures))
+  expect_false(anyNA(tbl[tbl$row_kind == "overall",
+                         c("no_interval", "few_departments", "sparse_data",
+                           "df_low", "few_patients")]))
+  for (measure in measures)
     expect_true(all(is.na(tbl[[measure]][members])), info = measure)
 })
 
 test_that("the pooled row's interval rests on the departments contributing to its counts", {
   # §13.1.4 item 2 over the pool's own grid entries: the pooled row's interval
-  # rests on the departments contributing to the pooled counts — 8, 5, and 3
-  # procedures, with the five pooled SSIs falling in two of the three
-  # departments, three in one and two in the next (cases 17, 18, and 27 in
-  # department 1, cases 22 and 30 in department 2) — the design effect the row
-  # stores is the patients' estimate over the pooled stays, and the flag tests
-  # the effective count the interval divides by.
-  tbl <- get_ref_ssi_rate_table(make_pool_ds())
+  # rests on the departments contributing to the pooled counts — 5, 3, 3, 3,
+  # and 2 procedures, with the five pooled SSIs falling in two of the five
+  # departments, three in one and two in the next — the design effect the row
+  # stores is the patients' estimate over the pooled stays, up to the next
+  # 1 decimal, and the flag tests the effective count the interval divides by.
+  tbl <- get_ref_ssi_rate_table(make_five_department_pool_ds())
   pooled <- tbl[tbl$row_kind == "pooled", ]
-  dept_effect <- neoipcr:::.design_effect(c(3, 2, 0), c(8, 5, 3),
+  dept_effect <- neoipcr:::.design_effect(c(3, 2, 0, 0, 0), c(5, 3, 3, 3, 2),
                                           family = "poisson")
   expect_identical(dept_effect$status, "ok")
   g <- neoipcr:::.gamma_rate_ci(5 / dept_effect$effect,
                                16 / dept_effect$effect, multiplier = 100)
-  expect_equal(unname(pooled$ci_lower), g$lower)
-  expect_equal(unname(pooled$ci_upper), g$upper)
+  expect_equal(unname(pooled$ci_lower), round(g$lower, 1))
+  expect_equal(unname(pooled$ci_upper), round(g$upper, 1))
+  # The 16 pooled procedures are one per patient, five of them with one SSI
+  # each: their variance lies below Poisson's, which leaves the widening for 15
+  # degrees of freedom alone, 1.183, stored as 1.2.
   patient_effect <- neoipcr:::.design_effect(
     c(1, 1, 1, 1, 1, rep(0, 11)), rep(1, 16), family = "poisson")
-  expect_identical(patient_effect$status, "ok")
-  expect_equal(unname(pooled$design_effect), patient_effect$effect)
+  expect_equal(patient_effect$effect,
+               (stats::qt(0.975, 15) / stats::qnorm(0.975))^2)
+  expect_equal(unname(pooled$design_effect), 1.2)
   expect_true(unname(pooled$sparse_data))
+
+  # The same pool over three departments has a rate and neither an interval nor
+  # a stored effect.
+  few <- get_ref_ssi_rate_table(make_pool_ds())
+  few <- few[few$row_kind == "pooled", ]
+  expect_equal(unname(few$pooled), 5 / 16 * 100)
+  expect_true(few$few_departments)
+  expect_true(all(is.na(c(few$ci_lower, few$ci_upper, few$design_effect))))
 })
 
 test_that("the pooled row's flag tests the effective count, not its raw SSIs", {

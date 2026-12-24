@@ -17,33 +17,24 @@ Either way it caches the figures it computes on \code{x}, unlike
 under \code{FALSE} compute on a cache private to the call. Ignored if \code{x} is a
 \code{neoipcr_rep_ds} object.}
 
-\item{include_quartiles}{Choose the table's clustering: TRUE builds the
-reference table, whose figures are pooled over the departments and whose
-quartile columns (q1, q2, and q3) rest on them; FALSE builds a department's
-own table, clustered by patient, without those columns. FALSE is what
-a department-level report asks for.}
+\item{include_quartiles}{Whose table to build from a \code{neoipcr_ds}: TRUE
+builds the reference's, whose figures are pooled over the departments and
+correct for the clustering within them, with the departments' quartiles;
+FALSE builds a department's own, whose figures correct for the clustering
+within its patients, without quartiles, which is what a department-level
+report asks for. A \code{neoipcr_rep_ds} answers with the table it stores,
+whichever it is: FALSE only leaves the quartile columns out of a reference's
+table, whose figures stay pooled over the departments.}
 }
 \value{
-A table containing secondary BSI rates, a row per infection type
-(\code{event_type_key}): \code{n}, the infections with a secondary BSI; \code{pooled},
-their wired share of the infections followed up, in percent - its exact
-Clopper-Pearson interval \code{ci_lower} and \code{ci_upper} (a pooled share that
-reaches its whole stores no limits and says so with \code{no_interval}, while
-a department's own full share keeps its limits),
-\code{effective_value}, \code{ci_df}, and the flags \code{no_interval}, \code{sparse_data}
-and \code{df_low},
-with \code{few_patients} and \code{n_contributing_patients} only meaningful in a
-department's own table; with \code{include_quartiles} the quartiles of the
-rate (\code{q1}, \code{q2}, and \code{q3}) over the departments with at least 5 of the
-type's infections followed up - one whose follow-up of the type is
-below that minimum leaves, and one that followed enough up but saw no
-secondary BSI enters at share 0 - and their order-statistic intervals
-\code{q1_ci_lower} to \code{q3_ci_upper} (an open side \code{NA} with its flag among
-\code{q1_ci_lower_open} to \code{q3_ci_upper_open} TRUE), the \code{q1_zero_note},
-and \code{quartile_departments}, which counts the departments that enter
-them whether or not they are shown; \code{followup_n}, the infections
+A table with a row per infection type (\code{event_type_key}): \code{n}, the
+infections with a secondary BSI; \code{pooled}, their share of the infections
+followed up, in percent, with Clopper-Pearson's interval, a department
+entering the quartiles with at least 5 of the type's infections followed up,
+at 0 where none had a secondary BSI; \code{followup_n}, the infections
 followed up; \code{total_n}, all infections of the type; \code{followup_pooled},
-the share followed up, in percent; and with \code{include_quartiles} the
+the share followed up, in percent, which has neither an interval nor flags;
+and with \code{include_quartiles} the
 quartiles of the departments' follow-up shares (\code{followup_q1},
 \code{followup_q2}, \code{followup_q3}) over the departments with at least 5
 infections of the type - one that followed none up enters at share 0 -,
@@ -60,3 +51,45 @@ validation pass lets through, does not count, so the rate is a share of its
 denominator. Beside the rate, each row shows the share of the type's
 infections that were followed up.
 }
+\section{The interval, its flags, and the quartiles}{
+
+Beside a figure \code{pooled} the table holds:
+\itemize{
+\item \code{ci_lower} and \code{ci_upper}, its 95\% interval, which corrects for the
+clustering within the patients of a department's own table and within the
+departments of a reference (API design §13.1.4). A reference stores the
+limits at 1 decimal.
+\item \code{no_interval}, \code{TRUE} where the figure has none: a row without a
+denominator, a share whose days exceed their denominator, and in a
+reference also a pooled 0, a share of 100\%, a figure to which fewer than 5
+departments contribute, and one whose clustering cannot be estimated.
+\item \code{few_departments}, \code{TRUE} where fewer than 5 contributing departments leave
+a reference's figure without an interval, which would give the departments'
+counts back; \code{FALSE} in a department's own table.
+\item \code{sparse_data}, \code{TRUE} below the dataset's sparse-data threshold and for a
+figure without an interval; \code{df_low}, \code{TRUE} below 8 degrees of freedom of
+the design effect; and \code{few_patients}, \code{TRUE} where fewer than 9 patients
+contribute to a department's figure, and \code{FALSE} in a reference and for a
+share whose denominator counts each patient once, which \code{sparse_data} alone
+marks (API design §13.1.2).
+\item \code{n_contributing_patients}, the patients that contribute a denominator to a
+department's figure, \code{NA} in a reference.
+\item In a department's own table alone, \code{effective_value}, the effective count or
+denominator that \code{sparse_data} tests, and \code{ci_df}, the degrees of freedom of
+the figure's own design effect, \code{NA} where it has none.
+\item In a reference with its quartiles alone, \code{q1}, \code{q2}, and \code{q3} of the
+departments' figures; their order-statistic intervals, \code{q1_ci_lower} to
+\code{q3_ci_upper}, an open side \code{NA} and flagged among \code{q1_ci_lower_open} to
+\code{q3_ci_upper_open}; \code{entering_departments} and \code{zero_departments}, the
+departments behind these intervals and those of them at 0, with
+\code{q1_zero_note} where they leave the first quartile's interval at 0; and
+\code{quartile_departments}, the departments that enter the row's quartiles.
+The quartiles are shown where at least 5 departments enter and their median
+denominator exceeds the one in which the pooled figure gives 1 event, and
+are \code{NA} otherwise; \code{quartile_departments} is given either way.
+}
+
+A figure named by a prefix or a suffix, as \code{tested_pooled} or \code{pooled_share}
+is, gives it to each of these columns.
+}
+

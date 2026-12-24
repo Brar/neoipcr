@@ -63,10 +63,10 @@ test_that("a non-default sparse-data threshold moves the exposed mean-days figur
 })
 
 test_that("a reused import recalculated at another sparse-data threshold answers to the new threshold", {
-  # A dataset's calculated tables are memoised on the dataset itself, and the
-  # cache carries no record of the threshold they were drawn against, so a
-  # calculation must not read a table an earlier calculation of the same object
-  # cached at another threshold. Each calculation answers to its own argument:
+  # A dataset's calculated tables are memoised on the dataset itself, each under
+  # a key that names the threshold it was drawn against, so that a calculation
+  # reads no table an earlier calculation of the same object cached at another
+  # threshold. Each calculation answers to its own argument:
   # raised after default the figure is sparse, lowered after raised it is not,
   # so the served flag follows the threshold just asked for, never the cached
   # one, in both directions across the threshold.
@@ -201,6 +201,25 @@ test_that("the benchmark refuses datasets calculated at different sparse-data th
   expect_error(benchmark_pair(40L, 16L), class = "neoipcr_benchmark_thresholds_differ")
   expect_no_error(benchmark_pair(16L, 16L))
   expect_no_error(benchmark_pair(40L, 40L))
+})
+
+test_that("the benchmark joins two thresholds where the datasets share only counts", {
+  # A count carries no sparse-data flag, so a dataset that joins no table of
+  # rates has no figure its threshold could contradict (§13.1.2): one that holds
+  # none, and one whose rate tables stand under other definitions.
+  ds <- benchmark_datasets(16L, 40L)
+  tables <- grep("_table$", names(ds$ref), value = TRUE)
+  expect_gt(length(tables), 10L)
+  counts_only <- ds$ref
+  counts_only[tables] <- NULL
+  joined <- get_benchmark_data(own = ds$own, ref = counts_only)
+  expect_equal(joined$sparse_threshold, 16)
+  expect_equal(joined$n_patients$total_ref, ds$ref$n_patients$total)
+  # One shared table is enough to refuse the pair.
+  one_table <- counts_only
+  one_table$usage_density_rate_table <- ds$ref$usage_density_rate_table
+  expect_error(get_benchmark_data(own = ds$own, ref = one_table),
+               class = "neoipcr_benchmark_thresholds_differ")
 })
 
 test_that("a calculation refuses a sparse-data threshold that is not a whole number at least 1", {

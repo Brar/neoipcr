@@ -17,11 +17,14 @@ Either way it caches the figures it computes on \code{x}, unlike
 under \code{FALSE} compute on a cache private to the call. Ignored if \code{x} is a
 \code{neoipcr_rep_ds} object.}
 
-\item{include_quartiles}{Choose the table's clustering: TRUE builds the
-reference table, whose figures are pooled over the departments and whose
-quartile columns (q1, q2, and q3) rest on them; FALSE builds a department's
-own table, pooled over its stays and clustered by patient, without those
-columns. FALSE is what a department-level report asks for.}
+\item{include_quartiles}{Whose table to build from a \code{neoipcr_ds}: TRUE
+builds the reference's, whose figures are pooled over the departments and
+correct for the clustering within them, with the departments' quartiles;
+FALSE builds a department's own, whose figures correct for the clustering
+within its patients, without quartiles, which is what a department-level
+report asks for. A \code{neoipcr_rep_ds} answers with the table it stores,
+whichever it is: FALSE only leaves the quartile columns out of a reference's
+table, whose figures stay pooled over the departments.}
 }
 \value{
 A table with a row for each time dependent risk factor
@@ -31,28 +34,15 @@ Access share (\code{access_share}) of those days over all substance-days, Not
 classified included, always carried; no target stands beside it, since
 the World Health Organization's and the United Nations General Assembly's
 targets for the Access share cover antibiotic use in human health as a
-whole, not the care of high-risk neonates. With \code{n} the days the row
-counts stands the wired figure for the chosen clustering - \code{pooled}, the
-rate per 100 patient-days, of the Access share's row per 100
-substance-days; its interval \code{ci_lower} and \code{ci_upper}, the exact
-Clopper-Pearson bounds on effective days for the share rows of days and
-the exact gamma bounds for the AWaRe rows, \code{NA} with \code{no_interval} TRUE
-where the figure carries none - there a reference's pooled 0 and pooled
-share of 100 per cent stand without bounds, which leave no variance to
-estimate a design effect from, while a department's own row keeps its
-interval; \code{effective_value}, the days divided by the row's design effect,
-the quantity the flags test; \code{ci_df}; and the flags \code{sparse_data} and
-\code{df_low}, and \code{few_patients} and \code{n_contributing_patients}, which are
-only meaningful in a department's own table - \code{FALSE} and \code{NA} in a
-reference's. With \code{include_quartiles}, the departments' quartiles \code{q1},
-\code{q2}, and \code{q3}, their order-statistic intervals \code{q1_ci_lower} to
-\code{q3_ci_upper} (an open side \code{NA} with its flag among \code{q1_ci_lower_open}
-to \code{q3_ci_upper_open} TRUE), the \code{q1_zero_note}, and
-\code{quartile_departments}, which counts the departments that enter the row's
-quartiles whether or not they are shown: a department enters a factor's
-with at least 50 of its patient-days, at 0 where it had none of the
-factor's days, and the Access share's with at least 50 of its
-substance-days.
+whole, not the care of high-risk neonates. \code{n} gives the days the row
+counts and \code{pooled} their rate per 100 patient-days, of the Access share's
+row per 100 substance-days, both over the stays whose form states the row's
+days. A department's calculated dataset stores \code{n} as \code{days} and \code{pooled} as
+\code{rate}. The interval is Clopper-Pearson's on effective days for the shares of
+days and the gamma interval for the AWaRe rows, which count a day once for
+each substance. A department enters a factor's quartiles with at least 50 of
+its patient-days, at 0 where it had none of the factor's days, and the
+Access share's with at least 50 of its substance-days.
 }
 \description{
 Get the table with usage density rates of the time dependent risk factors
@@ -63,3 +53,45 @@ table; a dataset whose patient table lacks either is refused with an error of
 class \code{neoipcr_unmet_import_options}, naming this function and the
 \code{patient_columns} attribute to re-import.
 }
+\section{The interval, its flags, and the quartiles}{
+
+Beside a figure \code{pooled} the table holds:
+\itemize{
+\item \code{ci_lower} and \code{ci_upper}, its 95\% interval, which corrects for the
+clustering within the patients of a department's own table and within the
+departments of a reference (API design §13.1.4). A reference stores the
+limits at 1 decimal.
+\item \code{no_interval}, \code{TRUE} where the figure has none: a row without a
+denominator, a share whose days exceed their denominator, and in a
+reference also a pooled 0, a share of 100\%, a figure to which fewer than 5
+departments contribute, and one whose clustering cannot be estimated.
+\item \code{few_departments}, \code{TRUE} where fewer than 5 contributing departments leave
+a reference's figure without an interval, which would give the departments'
+counts back; \code{FALSE} in a department's own table.
+\item \code{sparse_data}, \code{TRUE} below the dataset's sparse-data threshold and for a
+figure without an interval; \code{df_low}, \code{TRUE} below 8 degrees of freedom of
+the design effect; and \code{few_patients}, \code{TRUE} where fewer than 9 patients
+contribute to a department's figure, and \code{FALSE} in a reference and for a
+share whose denominator counts each patient once, which \code{sparse_data} alone
+marks (API design §13.1.2).
+\item \code{n_contributing_patients}, the patients that contribute a denominator to a
+department's figure, \code{NA} in a reference.
+\item In a department's own table alone, \code{effective_value}, the effective count or
+denominator that \code{sparse_data} tests, and \code{ci_df}, the degrees of freedom of
+the figure's own design effect, \code{NA} where it has none.
+\item In a reference with its quartiles alone, \code{q1}, \code{q2}, and \code{q3} of the
+departments' figures; their order-statistic intervals, \code{q1_ci_lower} to
+\code{q3_ci_upper}, an open side \code{NA} and flagged among \code{q1_ci_lower_open} to
+\code{q3_ci_upper_open}; \code{entering_departments} and \code{zero_departments}, the
+departments behind these intervals and those of them at 0, with
+\code{q1_zero_note} where they leave the first quartile's interval at 0; and
+\code{quartile_departments}, the departments that enter the row's quartiles.
+The quartiles are shown where at least 5 departments enter and their median
+denominator exceeds the one in which the pooled figure gives 1 event, and
+are \code{NA} otherwise; \code{quartile_departments} is given either way.
+}
+
+A figure named by a prefix or a suffix, as \code{tested_pooled} or \code{pooled_share}
+is, gives it to each of these columns.
+}
+

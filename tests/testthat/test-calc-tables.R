@@ -1,10 +1,13 @@
 # Tests for R/calc-tables.R — per-table unit tests.
 # Uses make_calc_test_ds() from helper-fixtures.R.
 
-# The columns the wired engine adds to each of a table's figures.
-wired_engine_cols <- c("effective_value", "ci_df", "no_interval",
-                       "sparse_data", "df_low", "few_patients",
-                       "n_contributing_patients")
+# The columns the wired engine adds to each figure of a department's own table,
+# and those it adds to a reference's, which stores no effective value and no
+# degrees of freedom (§13.1.4 item 2).
+own_engine_cols <- c("effective_value", "ci_df", "no_interval",
+                     "few_departments", "sparse_data", "df_low",
+                     "few_patients", "n_contributing_patients")
+reference_engine_cols <- setdiff(own_engine_cols, c("effective_value", "ci_df"))
 
 calc_ds <- make_calc_test_ds()
 
@@ -1508,8 +1511,9 @@ test_that("surgical cache entries carry the definitions version", {
   invisible(get_procedures(ds, use_cache = TRUE))
   invisible(get_surgery_counts(ds, use_cache = TRUE))
   invisible(get_surgery_rate_table(ds, use_cache = TRUE))
-  v <- paste0("[.]v",
-              as.character(neoipcr:::.surgical_definitions_version()), "$")
+  # Every key ends in the layout of the cached values (R/cache.R).
+  v <- paste0("[.]v", as.character(neoipcr:::.surgical_definitions_version()),
+              neoipcr:::.cache_key(ds, ""), "$")
   # The tag carries each of the four surgical definitions, so one of them
   # rising alone retires the entries too.
   expect_equal(
@@ -1657,23 +1661,15 @@ test_that("patients_exposed_table gives the exposed patients and their mean days
   # were they counted apart, the row would hold eight.
   expect_equal(cvc$n, 7L)
   expect_equal(cvc$pooled, 7 / 16 * 100, tolerance = 0.01)
-  # The patients exposed to a CVC stand in the three departments 4, 2 and 1
-  # times over the denominators 6, 6 and 4 (patient 1's two exposed stays in the
-  # first department hold one row); their clustering across the departments
-  # (§13.1.4 item 2) gives the design effect the effective denominator rests on,
-  # and the interval is the Clopper-Pearson share of the de-duplicated 7 of 16
-  # divided by it.
-  de_cvc <- neoipcr:::.design_effect(c(4L, 2L, 1L), c(6L, 6L, 4L),
-                                     family = "binomial")
-  cvc_ci <- neoipcr:::.clopper_pearson_ci(7 / de_cvc$effect, 16 / de_cvc$effect,
-                                          scale = 100)
-  expect_equal(cvc$ci_lower, cvc_ci$lower, tolerance = 1e-9)
-  expect_equal(cvc$ci_upper, cvc_ci$upper, tolerance = 1e-9)
-  expect_equal(cvc$effective_value, 16 / de_cvc$effect, tolerance = 1e-9)
-  expect_equal(cvc$ci_df, de_cvc$df, tolerance = 1e-9)
-  # Few degrees of freedom in the design effect flag this reference row's interval.
-  expect_true(cvc$df_low)
-  expect_false(cvc$no_interval)
+  # The 16 patients stand in 3 departments, too few for a pooled interval
+  # (§13.1.4 item 2): the row says so, and names the departments as the reason.
+  expect_true(is.na(cvc$ci_lower))
+  expect_true(is.na(cvc$ci_upper))
+  expect_true(cvc$no_interval)
+  expect_true(cvc$few_departments)
+  expect_true(cvc$sparse_data)
+  # Without an interval, no flag speaks of its degrees of freedom.
+  expect_false(cvc$df_low)
   expect_false(cvc$few_patients)
   expect_true(is.na(cvc$n_contributing_patients))
 
@@ -1689,19 +1685,34 @@ test_that("patients_exposed_table gives the exposed patients and their mean days
   hm <- result[result$factor == "human_milk" & result$measure == "patients_exposed", ]
   hm_days <- result[result$factor == "human_milk" & result$measure == "mean_days", ]
   expect_equal(hm$n, 8L)
-  # Human milk exposes the patients 5, 2 and 1 in the same three departments
-  # (no patient here holds two exposed stays), giving its own design effect and
-  # the share of 8 of 16 divided by it.
-  de_hm <- neoipcr:::.design_effect(c(5L, 2L, 1L), c(6L, 6L, 4L),
-                                    family = "binomial")
-  hm_ci <- neoipcr:::.clopper_pearson_ci(8 / de_hm$effect, 16 / de_hm$effect,
-                                         scale = 100)
-  expect_equal(hm$ci_lower, hm_ci$lower, tolerance = 1e-9)
-  expect_equal(hm$ci_upper, hm_ci$upper, tolerance = 1e-9)
-  expect_equal(hm$effective_value, 16 / de_hm$effect, tolerance = 1e-9)
-  expect_false(hm$no_interval)
+  expect_equal(hm$pooled, 8 / 16 * 100)
+  expect_true(hm$few_departments)
   expect_equal(hm_days$n, 55L)
   expect_equal(hm_days$pooled, 55 / 8, tolerance = 0.01)
+})
+
+test_that("the exposed patients' share rests on the departments' clustering, and counts a patient of two departments once", {
+  # Five departments of six patients expose 1, 2, 3, 4, and 5 of them to a CVC.
+  # Patient 7's stay in department 2 is made patient 1's, who stays in
+  # department 1 as well and is exposed in both: 14 of 29 patients in the row,
+  # while each department still counts its own six.
+  ds <- make_exposure_quartiles_test_ds()
+  ds$enrollments$patient_key[ds$enrollments$patient_key == 7L] <- 1L
+  ds$events$patient_key[ds$events$patient_key == 7L] <- 1L
+  ds$patients <- ds$patients[ds$patients$patient_key != 7L, ]
+  result <- get_patients_exposed_table(ds, use_cache = FALSE)
+  cvc <- result[result$factor == "cvc" &
+                  result$measure == "patients_exposed", ]
+  expect_equal(cvc$n, 14L)
+  expect_equal(cvc$pooled, 14 / 29 * 100)
+  de <- neoipcr:::.design_effect(1:5, rep(6, 5), family = "binomial")
+  ci <- neoipcr:::.clopper_pearson_ci(14 / de$effect, 29 / de$effect,
+                                      scale = 100)
+  expect_equal(c(cvc$ci_lower, cvc$ci_upper), round(c(ci$lower, ci$upper), 1))
+  expect_false(cvc$no_interval)
+  expect_false(cvc$few_departments)
+  # Five departments leave 4 degrees of freedom.
+  expect_true(cvc$df_low)
 })
 
 test_that("patients_exposed_table keeps a factor without exposed patients, at zero and without a mean", {
@@ -1881,9 +1892,32 @@ test_that("exposed mean days over equal exposure stand at the design effect's co
   expect_equal(mean_days$ci_lower, NA_real_)
   expect_equal(mean_days$ci_upper, NA_real_)
   expect_true(mean_days$no_interval)
-  expect_equal(mean_days$effective_value, 20)
-  expect_equal(mean_days$ci_df, NA_real_)
   expect_false(mean_days$sparse_data)
+  # A threshold above the twenty flags it: the flag tests that number.
+  ds <- make_exposure_mean_equal_test_ds()
+  ds$metadata$sparse_threshold <- 20.5
+  raised <- get_patients_exposed_table(ds, use_cache = FALSE)
+  expect_true(raised$sparse_data[raised$factor == "cvc" &
+                                   raised$measure == "mean_days"])
+})
+
+test_that("the flags of a reference's mean days say nothing but the number of its departments below five", {
+  # Below five departments, a flag that turned on whether every exposed patient
+  # has the same days would give each patient's days away (§13.1.2).
+  mean_days <- function(ds) {
+    r <- get_patients_exposed_table(ds, use_cache = FALSE)
+    r[r$factor == "cvc" & r$measure == "mean_days",
+      c("no_interval", "few_departments", "sparse_data", "df_low",
+        "few_patients")]
+  }
+  equal <- make_exposure_mean_equal_test_ds(4L)
+  equal$metadata$sparse_threshold <- 1
+  moved <- equal
+  moved$surveillanceEndData$cvc_days[1:2] <- c(3L, 5L)
+  expect_equal(unlist(mean_days(equal)),
+               c(no_interval = TRUE, few_departments = TRUE,
+                 sparse_data = TRUE, df_low = FALSE, few_patients = FALSE))
+  expect_equal(mean_days(moved), mean_days(equal))
 })
 
 test_that("exposed mean days across differing department means flag on the effective number", {
@@ -1893,30 +1927,39 @@ test_that("exposed mean days across differing department means flag on the effec
                     result$measure == "patients_exposed", ]
   mean_days <- result[result$factor == "cvc" &
                         result$measure == "mean_days", ]
-  design <- neoipcr:::.design_effect_mean(list(rep(1, 8), rep(15, 8)))
-  # The sixteen exposed patients reach the threshold of sixteen, but the
+  design <- neoipcr:::.design_effect_mean(
+    list(rep(1, 4), rep(1, 4), rep(1, 4), rep(15, 4), rep(15, 4)))
+  # The twenty exposed patients reach the threshold of sixteen, but the
   # departments' far-apart means divide them below it: the flag rides the
   # effective number, not the raw count.
-  expect_equal(share$n, 16L)
+  expect_equal(share$n, 20L)
   expect_true(mean_days$no_interval)
   expect_equal(mean_days$ci_lower, NA_real_)
-  expect_equal(mean_days$effective_value, 16 / design$effect)
-  expect_true(mean_days$effective_value < 16)
+  expect_gt(design$effect, 2)
   expect_true(mean_days$sparse_data)
+  expect_true(mean_days$df_low)
+  # The flag turns at the effective number itself.
+  sparse_at <- function(threshold) {
+    ds <- make_exposure_mean_differ_test_ds()
+    ds$metadata$sparse_threshold <- threshold
+    r <- get_patients_exposed_table(ds, use_cache = FALSE)
+    r$sparse_data[r$factor == "cvc" & r$measure == "mean_days"]
+  }
+  expect_true(sparse_at(20 / design$effect * 1.01))
+  expect_false(sparse_at(20 / design$effect * 0.99))
 })
 
-test_that("exposed mean days pooled from a single department hold no effective number", {
-  result <- get_patients_exposed_table(
-    make_exposure_mean_single_test_ds(), use_cache = FALSE)
+test_that("exposed mean days pooled from a single department stand flagged whatever their number", {
+  # Fewer than 5 departments contribute, so the flag stands at a threshold that
+  # the seven exposed patients pass.
+  ds <- make_exposure_mean_single_test_ds()
+  ds$metadata$sparse_threshold <- 1
+  result <- get_patients_exposed_table(ds, use_cache = FALSE)
   mean_days <- result[result$factor == "cvc" &
                         result$measure == "mean_days", ]
-  # One department leaves the design effect nothing to estimate: the effective
-  # number is unknown, and the helper flags the pooled figure sparse as
-  # §13.1.2 flags a figure from a single department.
   expect_true(mean_days$no_interval)
   expect_equal(mean_days$ci_lower, NA_real_)
-  expect_equal(mean_days$effective_value, NA_real_)
-  expect_equal(mean_days$ci_df, NA_real_)
+  expect_true(mean_days$few_departments)
   expect_true(mean_days$sparse_data)
 })
 
@@ -2071,7 +2114,7 @@ test_that("resistance_test_rate_table has 7 rows, each over the detections the l
   expect_equal(
     names(result),
     c("abr", "cond", "n", "total", "pooled", "ci_lower", "ci_upper",
-      wired_engine_cols))
+      own_engine_cols))
   expect_equal(
     paste(result$abr, result$cond),
     c("3gcr routine", "car routine", "car if_3gcr", "cor routine",
@@ -2918,10 +2961,10 @@ test_that("the reference per-type table gives each share the departments' quarti
   expect_equal(
     names(r),
     c("inf", "n", "tested", "pooled", "ci_lower", "ci_upper",
-      wired_engine_cols,
+      reference_engine_cols,
       neoipcr:::department_quartile_cols,
       "total", "tested_pooled", "tested_ci_lower", "tested_ci_upper",
-      paste0("tested_", wired_engine_cols),
+      paste0("tested_", reference_engine_cols),
       paste0("tested_", neoipcr:::department_quartile_cols)))
   hap <- r[r$inf == "hap", ]
   expect_equal(c(hap$n, hap$tested, hap$total), c(40L, 74L, 104L))
@@ -2946,20 +2989,18 @@ test_that("the reference per-type table gives each share the departments' quarti
                    unname(is.na(unlist(hap[limit_sides("")]))))
   expect_identical(unname(unlist(hap[open_sides("tested_")])),
                    unname(is.na(unlist(hap[limit_sides("tested_")]))))
-  # Both shares' pooled figures are the engine's over the departments: the
-  # positive share runs over six departments, department 6's four pneumonias
+  # Both shares' pooled intervals correct for the clustering in the departments:
+  # the positive share runs over six departments, department 6's four pneumonias
   # counting in the pool though they leave the quartiles.
-  pos <- neoipcr:::.wired_rate_figure(positive, tested, multiplier = 100,
-                            role = "reference", family = "binomial",
-                            basis = "denominator")
-  expect_equal(c(hap$ci_lower, hap$ci_upper),
-               c(pos$ci_lower, pos$ci_upper))
-  expect_equal(hap$effective_value, pos$effective_value)
-  tst <- neoipcr:::.wired_rate_figure(tested, rep(c(20L, 20L, 20L, 20L, 20L, 4L)),
-                            multiplier = 100, role = "reference",
-                            family = "binomial", basis = "denominator")
+  limits <- function(y, w) {
+    de <- neoipcr:::.design_effect(y, w, family = "binomial")
+    ci <- neoipcr:::.clopper_pearson_ci(sum(y) / de$effect, sum(w) / de$effect,
+                                        scale = 100)
+    round(c(ci$lower, ci$upper), 1)
+  }
+  expect_equal(c(hap$ci_lower, hap$ci_upper), limits(positive, tested))
   expect_equal(c(hap$tested_ci_lower, hap$tested_ci_upper),
-               c(tst$ci_lower, tst$ci_upper))
+               limits(tested, c(rep(20L, 5), 4L)))
   # Sepsis/BSI has no tested share, and no row gives all types together.
   expect_equal(as.character(r$inf), c("bsi", "hap", "ssi"))
   expect_true(all(is.na(unlist(r[r$inf == "bsi", tested_quartile_cols]))))
@@ -3511,9 +3552,9 @@ test_that("the per-type table counts the golden infections positive within each 
   expect_equal(
     names(r),
     c("inf", "n", "tested", "pooled", "ci_lower", "ci_upper",
-      wired_engine_cols,
+      own_engine_cols,
       "total", "tested_pooled", "tested_ci_lower", "tested_ci_upper",
-      paste0("tested_", wired_engine_cols)))
+      paste0("tested_", own_engine_cols)))
   expect_equal(as.character(r$inf), c("bsi", "hap", "ssi"))
   # Sepsis 16 and 17 are in the sepsis denominators but not positive; NECs 7
   # and 8 have no row.
@@ -3637,7 +3678,7 @@ test_that("the density of infections with resistant infectious agents counts eac
   expect_equal(
     names(r),
     c("abr", "level", "rank", "node_id", "parent_id", "group", "n", "total",
-      "pooled", "ci_lower", "ci_upper", wired_engine_cols, "n_total_only"))
+      "pooled", "ci_lower", "ci_upper", own_engine_cols, "n_total_only"))
   expected <- tibble::tribble(
     ~abr,   ~group,                                         ~level, ~n,
     "3gcr", "Total",                                            0L, 7L,
@@ -3836,9 +3877,9 @@ test_that("the resistance rates per infectious agent count each infection once p
   expect_equal(
     names(r),
     c("abr", "level", "rank", "node_id", "parent_id", "group", "n", "total",
-      "pooled", "ci_lower", "ci_upper", wired_engine_cols,
+      "pooled", "ci_lower", "ci_upper", own_engine_cols,
       "tested_n", "tested_total", "tested_pooled", "tested_ci_lower",
-      "tested_ci_upper", paste0("tested_", wired_engine_cols)))
+      "tested_ci_upper", paste0("tested_", own_engine_cols)))
   expected <- tibble::tribble(
     ~abr,   ~group,                                    ~n, ~total, ~tested_n, ~tested_total,
     "3gcr", "Gram-negative",                           4L, 4L,     3L,        4L,
@@ -3964,7 +4005,7 @@ test_that("the completeness of antimicrobial susceptibility testing counts each 
   expect_equal(
     names(r),
     c("abr", "cond", "n", "total", "pooled", "ci_lower", "ci_upper",
-      wired_engine_cols, neoipcr:::department_quartile_cols))
+      reference_engine_cols, neoipcr:::department_quartile_cols))
   expect_s3_class(r, "neoipcr_tbl_rtr_ref")
 })
 
@@ -4342,7 +4383,9 @@ test_that("a pooled 0 and a pooled full share print no interval, always flagged"
 
 test_that("a department's full share prints an upper limit that does not pass its whole", {
   # Department 5 of the golden scenario: one patient of 200 days, all on
-  # antibiotics - a department figure of 100%, which keeps its interval.
+  # antibiotics - a department figure of 100%, which keeps its interval. The
+  # patient counts as one effective day of one, whose Clopper-Pearson interval
+  # runs from 2.5% to the whole.
   ds <- make_cluster_interval_test_ds(departments = 5)
   r <- get_usage_density_rate_table(ds, use_cache = FALSE,
                                     include_quartiles = FALSE)
@@ -4350,20 +4393,35 @@ test_that("a department's full share prints an upper limit that does not pass it
 
   expect_equal(ab$pooled, 100)
   expect_false(ab$no_interval)
-  expect_lte(ab$ci_upper, 100)
-  expect_gte(ab$ci_lower, 0)
+  expect_equal(ab$ci_lower, 2.5)
+  expect_equal(ab$ci_upper, 100)
 })
 
-test_that("every figure stores its effective value, interval degrees of freedom and flags", {
+test_that("a department's figure stores its effective value and degrees of freedom, a reference's only the flags they raise", {
   ds <- make_cluster_interval_test_ds()
-  r <- get_usage_density_rate_table(ds, use_cache = FALSE,
-                                    include_quartiles = TRUE)
+  own <- get_usage_density_rate_table(ds, use_cache = FALSE,
+                                      include_quartiles = FALSE)
+  ref <- get_usage_density_rate_table(ds, use_cache = FALSE,
+                                      include_quartiles = TRUE)
 
-  expect_true(all(c("effective_value", "ci_df", "no_interval", "sparse_data",
-                    "df_low") %in% names(r)))
-  ab <- r[r$factor == "ab", ]
-  expect_false(is.na(ab$effective_value))
-  expect_false(ab$no_interval)
+  expect_true(all(own_engine_cols %in% names(own)))
+  expect_true(all(reference_engine_cols %in% names(ref)))
+  expect_false(any(c("effective_value", "ci_df") %in% names(ref)))
+
+  # The 465 antibiotic days of 1490 stand on 18 patients in the one table and
+  # on five departments in the other, whose clustering leaves fewer than 8
+  # degrees of freedom in both.
+  own_ab <- own[own$factor == "ab", ]
+  ab_days <- c(rep(20, 4), rep(10, 9), 40, 15, 25, 5, 10, 200)
+  patient_days <- c(100, 120, 80, 100, rep(40, 9), 100, 50, 70, 300, 10, 200)
+  de <- neoipcr:::.design_effect(ab_days, patient_days, family = "binomial")
+  expect_equal(own_ab$effective_value, 465 / de$effect)
+  expect_equal(own_ab$ci_df, de$df)
+  expect_true(own_ab$df_low)
+  ref_ab <- ref[ref$factor == "ab", ]
+  expect_false(ref_ab$no_interval)
+  expect_true(ref_ab$sparse_data)
+  expect_true(ref_ab$df_low)
 })
 
 test_that("a department's figure counts the patients contributing to its row", {
@@ -4453,22 +4511,18 @@ test_that("a department's Reserve row at 0 keeps its upper limit on the Kish fal
 })
 
 test_that("an AWaRe row counting each substance on a shared day keeps its interval past 100 per 100 patient-days", {
-  # Two departments, each one patient of two days on two Watch substances
+  # Five departments, each one patient of two days on two Watch substances
   # over both days: the Watch row holds four substance-days over two
   # patient-days per department, 200 per 100 over the reference - past the
   # patient-days' whole, which for this row is no ceiling. The reference
   # figure therefore keeps its interval, bounded above at or over its own
   # figure rather than dropped or clipped.
-  ds <- make_clustered_calc_test_ds(tibble::tribble(
-    ~patient_key, ~department_key, ~patient_days, ~ab_days,
-    1L, 1L, 2L, 2L,
-    2L, 2L, 2L, 2L),
-    substances = tibble::tribble(
-      ~stay, ~substance_code, ~days,
-      1L, "J01MA09", 2L,
-      1L, "J01XA02", 2L,
-      2L, "J01MA09", 2L,
-      2L, "J01XA02", 2L))
+  ds <- make_clustered_calc_test_ds(
+    tibble::tibble(patient_key = 1:5, department_key = 1:5,
+                   patient_days = 2L, ab_days = 2L),
+    substances = tibble::tibble(
+      stay = rep(1:5, each = 2L),
+      substance_code = rep(c("J01MA09", "J01XA02"), 5L), days = 2L))
   r <- get_usage_density_rate_table(ds, use_cache = FALSE)
   watch <- r[r$factor == "w", ]
 
@@ -4503,16 +4557,12 @@ test_that("an ATC5 header of co-administered substances keeps its interval past 
   # patient: the header's group days double-count the shared days and pass
   # the whole, while each substance stands at 1000 per 1000 patient-days -
   # a full share whose reference figure prints no interval.
-  ds <- make_clustered_calc_test_ds(tibble::tribble(
-    ~patient_key, ~department_key, ~patient_days, ~ab_days,
-    1L, 1L, 2L, 2L,
-    2L, 2L, 2L, 2L),
-    substances = tibble::tribble(
-      ~stay, ~substance_code, ~days,
-      1L, "J01DH56", 2L,
-      1L, "J01DH02", 2L,
-      2L, "J01DH56", 2L,
-      2L, "J01DH02", 2L))
+  ds <- make_clustered_calc_test_ds(
+    tibble::tibble(patient_key = 1:5, department_key = 1:5,
+                   patient_days = 2L, ab_days = 2L),
+    substances = tibble::tibble(
+      stay = rep(1:5, each = 2L),
+      substance_code = rep(c("J01DH56", "J01DH02"), 5L), days = 2L))
   r <- get_antibiotic_utilization_table(ds, use_cache = FALSE)
   header <- r[r$row_type == "atc5" & r$row_id == "J01DH", ]
   substance <- r[r$row_type == "substance" & r$row_id == "J01DH56", ]
@@ -4605,8 +4655,7 @@ test_that("the substance table's reference figures come from the wired engine, d
   r <- get_antibiotic_utilization_table(ds, use_cache = FALSE,
                                         include_quartiles = TRUE)
   amx <- r[r$row_id == "J01CA04" & r$row_type == "substance", ]
-  expect_true(all(c("effective_value", "ci_df", "no_interval", "sparse_data",
-                    "df_low", "few_patients") %in% names(r)))
+  expect_true(all(reference_engine_cols %in% names(r)))
 
   # The row's reference figure is a pooled share: the CR2 design effect of
   # the departments as clusters corrects its counts and days, and the exact
@@ -4620,12 +4669,10 @@ test_that("the substance table's reference figures come from the wired engine, d
   cp <- neoipcr:::.clopper_pearson_ci(465 / de$effect, 1490 / de$effect,
                                       scale = 1000)
   expect_equal(amx$pooled, 465 / 1490 * 1000)
-  expect_equal(amx$ci_lower, cp$lower)
-  expect_equal(amx$ci_upper, cp$upper)
-  expect_equal(amx$effective_value, 465 / de$effect)
-  # A share of days takes Clopper-Pearson on the effective days, whose upper
-  # stands inside the whole without a cap (§13.1.4 item 3).
-  expect_lte(amx$ci_upper, 1000)
+  # The 465 days are worth fewer than two effective ones: a gamma interval on
+  # them would pass 1000 per 1000 patient-days, this one stays inside.
+  expect_equal(c(amx$ci_lower, amx$ci_upper), c(34.3, 767.5))
+  expect_equal(c(amx$ci_lower, amx$ci_upper), round(c(cp$lower, cp$upper), 1))
 })
 
 test_that("a substance standing in one department keeps its zero-department count and open bounds", {
@@ -4693,9 +4740,10 @@ test_that("a department without a single patient-day enters no quartile and brea
   # quartiles at 0. Department 6's detection divides nothing and enters
   # neither the quartiles nor this count.
   expect_equal(bsi$zero_departments, 2L)
-  # The infection on the stay of no risk time enters no figure, and the row
-  # counts no more than its figure divides.
-  expect_equal(bsi$n, 5L)
+  # The infection on the stay of no risk time counts in the row and in its
+  # rate, over the other stays' 1490 days (§13.1.4 item 2).
+  expect_equal(bsi$n, 6L)
+  expect_equal(bsi$pooled, 6 / 1490 * 1000)
   spar <- abx[abx$row_id == "J01MA09" & abx$row_type == "substance", ]
   expect_equal(spar$entering_departments, 5L)
   expect_equal(spar$zero_departments, 4L)
@@ -4705,10 +4753,10 @@ test_that("an unmeasured stay leaves the day-dividing ABR row whole and counts i
   # §13.1.4 item 5 drops a stay whose patient-days are unknown only from the
   # tables that divide by days. The ABR infection rate over patient-days loses
   # its days and its detection; the per-agent detection rate, which divides by
-  # the tested episodes, keeps the stay's episode. A stay of no risk time at
-  # all holds nothing of a rate: its detection enters neither the count nor the
-  # figure. Department 3 stands on such a stay alone; department 1 holds a
-  # third stay whose patient-days are missing.
+  # the tested episodes, keeps the stay's episode. A stay of 0 patient-days,
+  # whose count is known, keeps its detection in the row's count and rate alike
+  # (§13.1.4 item 2). Department 3 stands on such a stay alone; department 1
+  # holds a third stay whose patient-days are missing.
   stays <- tibble::tribble(
     ~patient_key, ~department_key, ~patient_days,
     1L, 1L, 100,
@@ -4729,11 +4777,11 @@ test_that("an unmeasured stay leaves the day-dividing ABR row whole and counts i
   abr <- get_abr_infection_rate_table(ds, use_cache = FALSE,
                                       include_quartiles = TRUE)
   m <- abr[abr$abr == "mrsa" & is.na(abr$node_id), ]
-  # Two detections over the three measured patient-day sums of departments 1
-  # and 2: 100 + 100 + 100.
-  expect_equal(m$n, 2L)
+  # Three detections, of departments 1, 2, and 3, over the three measured
+  # patient-day sums of departments 1 and 2: 100 + 100 + 100.
+  expect_equal(m$n, 3L)
   expect_equal(m$total, 300L)
-  expect_equal(m$pooled, 2 / 300 * 1000)
+  expect_equal(m$pooled, 3 / 300 * 1000)
 
   agent <- get_infectious_agent_detection_rate_per_agent_table(
     ds, use_cache = FALSE, include_quartiles = TRUE)
@@ -4923,8 +4971,9 @@ test_that("the infectious-agent rate computers key their cached sums by the clus
     rates_ds, use_cache = TRUE, cluster_col = "patient_key")
   expect_equal(
     sort(ls(rates_ds$.cache)),
-    c("infectious_agent_detection_rates_groups",
-      "infectious_agent_detection_rates_groups.patient_key"))
+    sort(neoipcr:::.cache_key(rates_ds, c(
+      "infectious_agent_detection_rates_groups",
+      "infectious_agent_detection_rates_groups.patient_key"))))
   # And the patient call was served the patient sums: had the cluster been
   # left out of the key, the department sums cached first would have
   # answered it.
@@ -4940,7 +4989,8 @@ test_that("the infectious-agent rate computers key their cached sums by the clus
     invisible(fun(ds, use_cache = TRUE,
                   cluster_col = "enrollment_department_key"))
     patient <- fun(ds, use_cache = TRUE, cluster_col = "patient_key")
-    expect_equal(sort(ls(ds$.cache)), keys, label = computer)
+    expect_equal(sort(ls(ds$.cache)), sort(neoipcr:::.cache_key(ds, keys)),
+                 label = computer)
     expect_equal(
       patient,
       fun(ds, use_cache = FALSE, cluster_col = "patient_key"),
@@ -5032,13 +5082,13 @@ test_that("the table's exclusion of unmeasurable stays never reaches the caller'
   expect_equal(sec_cached$cvc_days[[1]], 30L)
 })
 
-test_that("a missing day count leaves the usage table standing and flags its row", {
+test_that("a blank day count leaves the usage row on the stays that answered", {
   # A stay whose patient-days are missing leaves the table's sums: the table
   # must neither stop on it nor divide by an unknown (rule 18 reports such a
   # stay as an error and the import removes the flagged patient; an exempted
   # stay or an import that ran no removal pass brings one here); a stay whose
-  # central line count is missing stays and flags its row. One stay is of
-  # each kind here.
+  # central line count is blank leaves the central line's row with its
+  # patient-days (§13.1.6). One stay is of each kind here.
   stays <- tibble::tribble(
     ~patient_key, ~department_key, ~patient_days, ~cvc_days, ~ab_days,
     1L, 1L, 100L, 10L,  20L,
@@ -5049,14 +5099,22 @@ test_that("a missing day count leaves the usage table standing and flags its row
     make_clustered_calc_test_ds(stays), use_cache = FALSE,
     include_quartiles = FALSE)
 
+  # The blank stay's 120 patient-days and its unknown days leave the row: it
+  # reads the two answering stays' 20 central-line days over their 200
+  # patient-days, and it stands with the same figures and flags as the table
+  # of the same data with that stay never recorded — leaving means leaving.
   cvc <- r[r$factor == "cvc", ]
-  expect_true(is.na(cvc$pooled))
-  # Its count is unknown as its figure is: the sum over the stays' central
-  # line days holds that stay 2's missing count.
-  expect_true(is.na(cvc$n))
-  expect_true(cvc$no_interval)
-  expect_true(cvc$sparse_data)
-  expect_true(all(is.na(c(cvc$ci_lower, cvc$ci_upper))))
+  without <- get_usage_density_rate_table(
+    make_clustered_calc_test_ds(stays[stays$patient_key != 2L, ]),
+    use_cache = FALSE, include_quartiles = FALSE)
+  cvc_without <- without[without$factor == "cvc", ]
+  expect_equal(cvc$n, 20L)
+  expect_equal(cvc$pooled, 20 / 200 * 100)
+  expect_equal(
+    cvc[, c("n", "pooled", "no_interval", "sparse_data",
+            "ci_lower", "ci_upper")],
+    cvc_without[, c("n", "pooled", "no_interval", "sparse_data",
+                    "ci_lower", "ci_upper")])
 
   # The stay of no knowable risk time enters no denominator: the antibiotic
   # row divides its 60 days by the three known stays' 320 patient-days.
@@ -5153,8 +5211,8 @@ test_that("the device-associated table's own figures come from the wired engine"
   # catheter row at 0 keeps an interval (§13.1.3).
   own <- get_dev_ass_incidence_density_rate_table(
     calc_ds, use_cache = FALSE, include_quartiles = FALSE)
-  expect_true(all(wired_engine_cols %in% names(own)))
-  cvc <- neoipcr:::.wired_rate_figure(c(1, 0, 0), c(3, 3, 3), multiplier = 1000,
+  expect_true(all(own_engine_cols %in% names(own)))
+  cvc <-neoipcr:::.wired_rate_figure(c(1, 0, 0), c(3, 3, 3), multiplier = 1000,
                             role = "own", family = "poisson", basis = "count")
   row <- own[own$dev == "cvc", ]
   expect_equal(row$pooled, cvc$pooled)
@@ -5169,75 +5227,125 @@ test_that("the device-associated table's own figures come from the wired engine"
   expect_equal(pvc$ci_lower, 0)
 })
 
-test_that("an infection of a cluster with no device-days enters neither the printed count nor the figure", {
-  # The fixture's one CVC-associated sepsis stands on the first patient;
-  # with its CVC-days zeroed, the patient's cluster holds the event but no
-  # day to divide by, so the engine drops the cluster - and the printed
-  # count drops with it, as the row's own numbers read back into its
-  # figure. Clustered by departments the event's department still divides
-  # over the second patient's three days, so there it counts.
-  ds <- make_calc_test_ds()
-  cvc_assoc <- ds$sepsisData$event_key[
-    as.integer(as.character(ds$sepsisData$dev_ass)) == 1L]
-  end_rows <- which(ds$events$event_type_key == "end")
-  affected <- ds$events$patient_key[end_rows] %in%
-    ds$events$patient_key[match(cvc_assoc, ds$events$event_key)]
-  ds$surveillanceEndData$cvc_days[affected] <- 0L
-
+test_that("an infection of a patient without a device-day counts in the row, in either edition", {
+  # Three CVC-associated sepses over 110 CVC-days, one of them of a patient
+  # without a CVC-day, recorded on another patient's days or wrongly. The count
+  # and the rate stand on all three (§13.1.4 item 2); only the design effect
+  # leaves the patient out, who has no denominator to cluster over.
+  stays <- tibble::tribble(
+    ~patient_key, ~department_key, ~patient_days, ~cvc_days,
+    1L, 1L, 60L, 30L,
+    2L, 1L, 60L, 50L,
+    3L, 1L, 60L, 30L,
+    4L, 1L, 60L,  0L)
+  ds <- make_clustered_calc_test_ds(
+    stays,
+    forms = tibble::tibble(event_type_key = "bsi", stay = c(1L, 2L, 4L),
+                           dev_ass = "1"))
   own <- get_dev_ass_incidence_density_rate_table(
     ds, use_cache = FALSE, include_quartiles = FALSE)
   own_row <- own[own$dev == "cvc", ]
-  expect_equal(own_row$n, 0L)
-  expect_equal(own_row$pooled, 0)
-  expect_equal(own_row$n_contributing_patients, 2L)
+  expect_equal(own_row$n, 3L)
+  expect_equal(own_row$pooled, 3 / 110 * 1000)
+  expect_equal(own_row$n_contributing_patients, 3L)
+  # The design effect of the other two infections over the three patients' 30,
+  # 50, and 30 days divides the 3 and the 110.
+  de <- neoipcr:::.design_effect(c(1, 1, 0), c(30, 50, 30), family = "poisson")
+  ci <- neoipcr:::.gamma_rate_ci(3 / de$effect, 110 / de$effect,
+                                 multiplier = 1000)
+  expect_equal(own_row$effective_value, 3 / de$effect)
+  expect_equal(c(own_row$ci_lower, own_row$ci_upper), c(ci$lower, ci$upper))
 
   ref <- get_dev_ass_incidence_density_rate_table(ds, use_cache = FALSE)
   ref_row <- ref[ref$dev == "cvc", ]
-  expect_equal(ref_row$n, 1L)
-  expected <- neoipcr:::.wired_rate_figure(c(1, 0), c(3, 3), multiplier = 1000,
-                                          role = "reference",
-                                          family = "poisson", basis = "count")
-  expect_equal(ref_row$pooled, expected$pooled)
+  expect_equal(ref_row$n, 3L)
+  expect_equal(ref_row$pooled, own_row$pooled)
+})
+
+test_that("no count a department's table prints beside a figure exceeds what the figure counts", {
+  # The second patient stays 0 patient-days, though the form records 5 CVC-days
+  # and 5 antibiotic days of it, and has two sepses: one of an agent the list
+  # lacks, one of an Escherichia coli resistant to 3GCR without a result for a
+  # third agent. Its infections and days count in the rows and in their rates
+  # alike (§13.1.4 item 2).
+  ds <- make_clustered_calc_test_ds(
+    tibble::tibble(patient_key = 1:2, department_key = 1L,
+                   patient_days = c(100L, 0L), cvc_days = c(10L, 5L),
+                   ab_days = c(10L, 5L)),
+    forms = tibble::tibble(event_type_key = "bsi", stay = c(2L, 2L)),
+    findings = tibble::tibble(form = 1:2, pathogen_key = c(99999999L, 1807L),
+                              `3gcr` = c("yes", "yes")),
+    substances = tibble::tibble(stay = 1:2, substance_code = "J01CA04",
+                                days = c(10L, 5L)))
+  build <- function(table)
+    suppressWarnings(table(ds, use_cache = FALSE, include_quartiles = FALSE),
+                     classes = "neoipcr_unknown_infectious_agent_code")
+  density <- build(get_incidence_density_rate_table)
+  bsi <- density[density$inf == "bsi", ]
+  expect_equal(bsi$n, 2L)
+  expect_equal(bsi$n_agent_unclassified, 1L)
+  expect_equal(bsi$pooled, 20)
+
+  abr <- build(get_abr_infection_rate_table)
+  total <- abr[abr$abr == "3gcr" & abr$group == "Total", ]
+  expect_equal(total$n, 2L)
+  expect_equal(total$n_total_only, 1L)
+  expect_equal(total$pooled, 20)
+
+  usage <- build(get_usage_density_rate_table)
+  expect_equal(usage$n[usage$factor %in% c("cvc", "ab", "a")], rep(15L, 3L))
+  expect_equal(usage$pooled[usage$factor %in% c("cvc", "ab", "a")], rep(15, 3L))
+
+  use <- build(get_antibiotic_utilization_table)
+  substance <- use[use$row_id %in% "J01CA04", ]
+  expect_equal(substance$n, 15L)
+  expect_equal(substance$pooled, 150)
+})
+
+test_that("a row over no day of its denominator stands flagged, without a figure", {
+  # No stay of the dataset has a patient-day, so neither the usage rows nor the
+  # device-associated ones have a denominator (§13.1.2).
+  ds <- make_clustered_calc_test_ds(tibble::tibble(
+    patient_key = 1:2, department_key = 1L, patient_days = 0L))
+  for (table in list(get_usage_density_rate_table,
+                     get_dev_ass_incidence_density_rate_table)) {
+    for (reference in c(TRUE, FALSE)) {
+      r <- table(ds, use_cache = FALSE, include_quartiles = reference)
+      expect_true(all(is.na(r$pooled)))
+      expect_true(all(r$no_interval))
+      expect_true(all(r$sparse_data))
+      expect_false(any(r$few_departments))
+      expect_false(any(r$df_low))
+      # No patient contributes: fewer than 9 (a reference counts none).
+      expect_identical(r$few_patients, rep(!reference, nrow(r)))
+    }
+  }
 })
 
 test_that("a device-associated zero row of a department's own table rests its interval on the raw device-days", {
-  # The event's own patient keeps no CVC-days and the two others unequal
-  # numbers, five and seven: Kish's effective number of the patients, 144
-  # over 74, is their sum's - twelve - no part, so the fallback the row
-  # could take from the days is not 1; a numerator of events takes that 1
-  # (§13.1.4 item 4), and the 0 prints the exact Poisson interval over the
-  # twelve raw days.
-  ds <- make_calc_test_ds()
-  cvc_assoc <- ds$sepsisData$event_key[
-    as.integer(as.character(ds$sepsisData$dev_ass)) == 1L]
-  end_rows <- which(ds$events$event_type_key == "end")
-  holder <- ds$events$patient_key[match(cvc_assoc, ds$events$event_key)]
-  end_patients <- unique(ds$events$patient_key[end_rows])
-  ds$surveillanceEndData$cvc_days[
-    which(ds$events$patient_key[end_rows] == holder)] <- 0L
-  others <- setdiff(end_patients, holder)[1:2]
-  ds$surveillanceEndData$cvc_days[
-    which(ds$events$patient_key[end_rows] == others[1])] <- 5L
-  ds$surveillanceEndData$cvc_days[
-    which(ds$events$patient_key[end_rows] == others[2])] <- 7L
-  raw_days <- sum(ds$surveillanceEndData$cvc_days)
-
+  # Two patients of 5 and 7 CVC-days and no associated infection: Kish's
+  # effective number of the two is 144 / 74, but a numerator of events falls
+  # back to a design effect of 1 (§13.1.4 item 4), so the 0 prints the exact
+  # Poisson interval over the 12 raw days.
+  ds <- make_clustered_calc_test_ds(tibble::tribble(
+    ~patient_key, ~department_key, ~patient_days, ~cvc_days,
+    1L, 1L, 10L, 5L,
+    2L, 1L, 10L, 7L))
   own <- get_dev_ass_incidence_density_rate_table(
     ds, use_cache = FALSE, include_quartiles = FALSE)
   row <- own[own$dev == "cvc", ]
   expect_equal(row$n, 0L)
   expect_equal(row$n_contributing_patients, 2L)
-  expect_equal(row$ci_upper,
-               neoipcr:::.gamma_rate_ci(0, raw_days, multiplier = 1000)$upper)
+  expect_equal(row$ci_lower, 0)
+  expect_equal(row$ci_upper, -log(0.025) / 12 * 1000)
 })
 
 test_that("a dataset of no risk time leaves every incidence-density row in the engine's figure-less state", {
-  # No department survives the positive-patient-days filter, so no cluster
-  # enters any figure: the types with events print no more count than the
-  # absent types do - the events stand on zero denominators, which enter
-  # nothing - and every row takes the engine's figure-less state, with the
-  # quartiles storing the unknown the way the quartile functions state it:
-  # every side open, no zero-department note, no department counts.
+  # No department has a patient-day, so no row has a figure: a type with an
+  # infection prints its count, and every row takes the engine's figure-less
+  # state, with the quartiles storing the unknown the way the quartile
+  # functions state it: every side open, no zero-department note, no department
+  # counts. No department contributes, so none is too few.
   stays_zero <- tibble::tribble(
     ~patient_key, ~department_key, ~patient_days,
     1L, 1L, 0L,
@@ -5251,8 +5359,9 @@ test_that("a dataset of no risk time leaves every incidence-density row in the e
                        rep(c("lower", "upper"), 3L), "_open")
   for (inf in c("si", "bsi", "hap", "nec")) {
     row <- ref[ref$inf == inf, ]
-    expect_equal(row$n, 0L, label = inf)
+    expect_equal(row$n, if (inf %in% c("si", "bsi")) 1L else 0L, label = inf)
     expect_true(isTRUE(row[["no_interval"]]), label = inf)
+    expect_identical(row[["few_departments"]], FALSE, label = inf)
     expect_true(isTRUE(row[["sparse_data"]]), label = inf)
     expect_identical(row[["few_patients"]], FALSE, label = inf)
     expect_identical(row[["df_low"]], FALSE, label = inf)
@@ -5271,19 +5380,23 @@ test_that("a dataset of no risk time leaves every incidence-density row in the e
 })
 
 test_that("the device-associated reference figures come from the wired engine, department clusters and its zero without an interval", {
-  # The fixture's six CVC-days stand in the first department and its three in
-  # the second, the one associated sepsis over the first: the pooled 0 of the
-  # peripheral row prints no interval (§13.1.4 item 2).
+  # Five departments keep 100 CVC-days in two patients each and 1, 2, 3, 4, and
+  # 5 CVC-associated sepses; the pooled 0 of the peripheral row prints no
+  # interval (§13.1.4 item 2).
+  ds <- make_clustered_calc_test_ds(
+    tibble::tibble(patient_key = 1:10, department_key = rep(1:5, each = 2L),
+                   patient_days = 60L, cvc_days = 50L, pvc_days = 10L),
+    forms = tibble::tibble(event_type_key = "bsi",
+                           department_key = rep(1:5, 1:5), dev_ass = "1"))
   ref <- get_dev_ass_incidence_density_rate_table(
-    calc_ds, use_cache = FALSE, include_quartiles = TRUE)
-  expected <- neoipcr:::.wired_rate_figure(c(1, 0), c(6, 3), multiplier = 1000,
-                                  role = "reference", family = "poisson",
-                                  basis = "count")
+    ds, use_cache = FALSE, include_quartiles = TRUE)
   row <- ref[ref$dev == "cvc", ]
-  expect_equal(row$effective_value, expected$effective_value)
-  expect_equal(row$ci_df, expected$ci_df)
-  expect_equal(c(row$ci_lower, row$ci_upper),
-               c(expected$ci_lower, expected$ci_upper))
+  expect_equal(row$pooled, 30)
+  de <- neoipcr:::.design_effect(1:5, rep(100, 5), family = "poisson")
+  ci <- neoipcr:::.gamma_rate_ci(15 / de$effect, 500 / de$effect,
+                                 multiplier = 1000)
+  expect_equal(c(row$ci_lower, row$ci_upper), round(c(ci$lower, ci$upper), 1))
+  expect_false(row$no_interval)
   pvc <- ref[ref$dev == "pvc", ]
   expect_true(pvc$no_interval)
   expect_true(pvc$sparse_data)
@@ -5362,7 +5475,7 @@ test_that("the secondary-BSI shares come from the wired engine, and a type witho
   # denominator to figure over (§13.5).
   r <- get_secondary_bsi_rate_table(golden_ds, use_cache = FALSE,
                                     include_quartiles = FALSE)
-  expect_true(all(wired_engine_cols %in% names(r)))
+  expect_true(all(own_engine_cols %in% names(r)))
   expect_equal(r$pooled[r$event_type_key == "nec"], 50)
   expect_equal(r$n[r$event_type_key == "nec"], 1L)
   expect_equal(r$followup_n[r$event_type_key == "nec"], 2L)
@@ -5392,7 +5505,7 @@ test_that("the per-infection-type table's shares come from the wired engine, bot
   # under their `tested_` prefix.
   r <- get_infectious_agent_detection_rate_per_inf_type_table(
     golden_ds, use_cache = FALSE, include_quartiles = FALSE)
-  expect_true(all(paste0("tested_", wired_engine_cols) %in% names(r)))
+  expect_true(all(paste0("tested_", own_engine_cols) %in% names(r)))
   bsi <- r[r$inf == "bsi", ]
   expect_equal(bsi$pooled, 80)
   # The single patient leaves no design effect to estimate, so the fallback
@@ -5431,14 +5544,15 @@ test_that("the per-agent table's pooled figures and quartiles come from the engi
     ds, use_cache = FALSE)
   gpc <- r[r$node_id %in% "gram-positive-cocci", ]
   expect_equal(gpc$pooled, 19 / 29 * 100)
-  expected <- neoipcr:::.wired_rate_figure(c(1, 2, 3, 4, 5, 4), c(5, 5, 5, 5, 5, 4),
-                                 multiplier = 100,
-                                 role = "reference", family = "binomial",
-                                 basis = "denominator")
-  expect_equal(c(gpc$ci_lower, gpc$ci_upper),
-               c(expected$ci_lower, expected$ci_upper))
-  expect_equal(gpc$effective_value, expected$effective_value)
-  expect_equal(gpc$ci_df, expected$ci_df)
+  # The pooled share's interval corrects for the clustering of the 29 in the
+  # six departments, and stands at 1 decimal (§13.1.4 item 2).
+  de <- neoipcr:::.design_effect(c(1, 2, 3, 4, 5, 4), c(5, 5, 5, 5, 5, 4),
+                                 family = "binomial")
+  ci <- neoipcr:::.clopper_pearson_ci(19 / de$effect, 29 / de$effect,
+                                      scale = 100)
+  expect_equal(c(gpc$ci_lower, gpc$ci_upper), round(c(ci$lower, ci$upper), 1))
+  expect_true(gpc$sparse_data)
+  expect_true(gpc$df_low)
   expect_equal(c(gpc$q1, gpc$q2, gpc$q3), c(40, 60, 80))
   q <- neoipcr:::.order_statistic_quartile_ci(1:5, rep(5L, 5L), multiplier = 100)
   expect_equal(
@@ -5449,10 +5563,10 @@ test_that("the per-agent table's pooled figures and quartiles come from the engi
            use.names = FALSE))
   # The blood stream infections' own type columns carry the same wiring; the
   # types without infections of the row leave no denominator and flag that.
-  expect_true(all(paste0(wired_engine_cols, "_bsi") %in% names(r)))
-  expect_true(all(paste0(wired_engine_cols, "_hap") %in% names(r)))
-  expect_equal(gpc$ci_lower_bsi, expected$ci_lower)
-  expect_equal(gpc$effective_value_bsi, expected$effective_value)
+  expect_true(all(paste0(reference_engine_cols, "_bsi") %in% names(r)))
+  expect_true(all(paste0(reference_engine_cols, "_hap") %in% names(r)))
+  expect_false(any(grepl("^(effective_value|ci_df)", names(r))))
+  expect_equal(gpc$ci_lower_bsi, round(ci$lower, 1))
   expect_true(gpc$no_interval_hap)
   expect_true(gpc$sparse_data_hap)
   expect_true(is.na(gpc$pooled_hap))
@@ -6183,13 +6297,12 @@ test_that("the utilization table gives the departments' quartiles of the share w
   effect <- neoipcr:::.design_effect(c(0, 0, 0, 0, 0, 1), rep(5, 6),
                                      family = "binomial")
   expect_equal(effect$status, "ok")
-  expect_equal(group$ci_lower_share,
-               stats::qbeta(0.025, 1 / effect$effect,
-                            30 / effect$effect - 1 / effect$effect + 1) *
-                 100)
-  expect_equal(group$ci_upper_share,
-               stats::qbeta(0.975, 1 / effect$effect + 1,
-                            30 / effect$effect - 1 / effect$effect) * 100)
+  expect_equal(group$ci_lower_share, round(
+    stats::qbeta(0.025, 1 / effect$effect,
+                 30 / effect$effect - 1 / effect$effect + 1) * 100, 1))
+  expect_equal(group$ci_upper_share, round(
+    stats::qbeta(0.975, 1 / effect$effect + 1,
+                 30 / effect$effect - 1 / effect$effect) * 100, 1))
 })
 
 test_that("the share's zero note rides the order-statistic interval on a row whose first quartile stands at 0", {
@@ -6271,15 +6384,12 @@ test_that("the reference share divides the departments' clustering by the CR2 de
                                      family = "binomial")
   expect_equal(effect$status, "ok")
   expect_equal(effect$effect, 20.6, tolerance = 0.1)
-  expect_equal(ca04$ci_lower_share,
-               stats::qbeta(0.025, 30 / effect$effect,
-                            60 / effect$effect - 30 / effect$effect + 1) *
-                 100)
-  expect_equal(ca04$ci_upper_share,
-               stats::qbeta(0.975, 30 / effect$effect + 1,
-                            60 / effect$effect - 30 / effect$effect) * 100)
-  expect_equal(ca04$ci_lower_share, 3.6, tolerance = 0.1)
-  expect_equal(ca04$ci_upper_share, 96.4, tolerance = 0.1)
+  expect_equal(
+    round(stats::qbeta(0.025, 30 / effect$effect,
+                       60 / effect$effect - 30 / effect$effect + 1) * 100, 1),
+    3.6)
+  expect_equal(ca04$ci_lower_share, 3.6)
+  expect_equal(ca04$ci_upper_share, 96.4)
   # A reference of one department leaves no design effect to estimate:
   # its rows stand at their shares without the bounds of the raw counts,
   # which no design effect divides here (§13.1.4 item 2).
@@ -6296,14 +6406,15 @@ test_that("the reference share divides the departments' clustering by the CR2 de
 })
 
 test_that("the share figure carries the engine's effective value, degrees of freedom, and flags under the share suffix", {
-  # Every figure the table returns carries its effective number, the degrees
-  # of freedom of its design effect, and its flags beside it (API design
-  # §13.1.2); the share figure is no exception, so it carries the same engine
-  # measures under the `_share` suffix, read the way the engine reads a share:
-  # the reference's on the CR2 design effect of the departments, its own on
-  # the patients counted once, a design effect of 1. Six departments of five
-  # infants, every infant given J01CF04 but infant 30 (given J01CR02), so the
-  # J01CF04 share is 29 of the 30 patients given any antibiotic.
+  # Every figure the table returns carries its flags beside it, and a
+  # department's its effective number and the degrees of freedom of its design
+  # effect (API design §13.1.2); the share figure is no exception, so it
+  # carries the same engine measures under the `_share` suffix, read the way
+  # the engine reads a share: the reference's on the CR2 design effect of the
+  # departments, its own on the patients counted once, a design effect of 1.
+  # Six departments of five infants, every infant given J01CF04 but infant 30
+  # (given J01CR02), so the J01CF04 share is 29 of the 30 patients given any
+  # antibiotic.
   entries <- tibble::tibble(
     patient_key = c(1:5, 6:10, 11:15, 16:20, 21:25, 26:30),
     substance_code = c(rep("J01CF04", 29), "J01CR02"))
@@ -6313,33 +6424,34 @@ test_that("the share figure carries the engine's effective value, degrees of fre
   ref <- get_antibiotic_utilization_table(ds, use_cache = FALSE)
   own <- get_antibiotic_utilization_table(ds, use_cache = FALSE,
                                           include_quartiles = FALSE)
-  measure_share_cols <- c(
-    "effective_value_share", "ci_df_share", "no_interval_share",
-    "sparse_data_share", "df_low_share", "few_patients_share",
-    "n_contributing_patients_share")
   # The columns stand beside the share's interval in both editions.
-  expect_true(all(measure_share_cols %in% names(ref)))
-  expect_true(all(measure_share_cols %in% names(own)))
+  expect_true(all(paste0(reference_engine_cols, "_share") %in% names(ref)))
+  expect_true(all(paste0(own_engine_cols, "_share") %in% names(own)))
+  # The reference's row at a threshold of the sparse-data flag, which tells the
+  # effective number the row does not store.
+  sparse_at <- function(threshold, row_type, row_id) {
+    ds$metadata$sparse_threshold <- threshold
+    r <- get_antibiotic_utilization_table(ds, use_cache = FALSE)
+    r$sparse_data_share[r$row_type == row_type & r$row_id %in% row_id]
+  }
 
   # The reference J01CF04 row: the CR2 design effect of the departments'
-  # shares (c(5, 5, 5, 5, 5, 4) over 5 each) is the figure's, so its effective
-  # denominator - the 30 patients given any antibiotic over that effect - is
-  # the figure's effective value, the degrees of freedom the pooled interval's;
-  # that effective value stands just above the sparse threshold of 16, so the
+  # shares (c(5, 5, 5, 5, 5, 4) over 5 each) is the figure's, so its sparse flag
+  # tests the effective denominator - the 30 patients given any antibiotic over
+  # that effect; it stands just above the sparse threshold of 16, so the
   # figure is not flagged sparse, but low on degrees of freedom, and not on few
   # patients (a reference carries no patient count, API design §13.1.2).
   row <- ref[ref$row_id %in% "J01CF04", ]
   effect <- neoipcr:::.design_effect(c(5, 5, 5, 5, 5, 4), rep(5, 6),
                                      family = "binomial")
   expect_equal(effect$status, "ok")
-  expect_equal(row$effective_value_share, 30 / effect$effect)
-  expect_equal(row$ci_df_share, effect$df)
   expect_false(row$no_interval_share)
-  # The effective denominator stands just above the threshold of 16, so the
-  # reference row is not flagged sparse - the premise the line below reads.
-  expect_gt(row$effective_value_share, 16)
+  expect_gt(30 / effect$effect, 16)
   expect_false(row$sparse_data_share)
-  expect_equal(row$df_low_share, effect$df < 8)
+  expect_true(sparse_at(30 / effect$effect * 1.01, "substance", "J01CF04"))
+  expect_false(sparse_at(30 / effect$effect * 0.99, "substance", "J01CF04"))
+  expect_lt(effect$df, 8)
+  expect_true(row$df_low_share)
   expect_false(row$few_patients_share)
   expect_true(is.na(row$n_contributing_patients_share))
 
@@ -6361,12 +6473,11 @@ test_that("the share figure carries the engine's effective value, degrees of fre
   # department's side, where the 30 patients given any antibiotic stand at an
   # effect of 1; the reference divides those 30 by its design effect and reads
   # the same flag on it.
-  sref <- ref[ref$row_type == "atc5" & ref$row_id %in% "J01CR", ]
   seffect <- neoipcr:::.design_effect(c(0, 0, 0, 0, 0, 1), rep(5, 6),
                                        family = "binomial")
   expect_equal(seffect$status, "ok")
-  expect_equal(sref$effective_value_share, 30 / seffect$effect)
-  expect_equal(sref$sparse_data_share, 30 / seffect$effect < 16)
+  expect_true(sparse_at(30 / seffect$effect * 1.01, "atc5", "J01CR"))
+  expect_false(sparse_at(30 / seffect$effect * 0.99, "atc5", "J01CR"))
   sown <- own[own$row_type == "atc5" & own$row_id %in% "J01CR", ]
   expect_equal(sown$effective_value_share, 30)
   expect_false(sown$sparse_data_share)
@@ -6382,13 +6493,10 @@ test_that("the share figure carries the engine's effective value, degrees of fre
     use_cache = FALSE)
   norow <- one[one$row_id %in% "J01CF04", ]
   expect_true(norow$no_interval_share)
+  expect_true(norow$few_departments_share)
   expect_true(norow$sparse_data_share)
-  expect_true(is.na(norow$ci_df_share))
+  expect_false(norow$df_low_share)
   expect_true(is.na(norow$ci_lower_share))
-  # With no design effect to estimate the figure stands on an effect of 1, its
-  # effective value the ten patients given any antibiotic - an effect of 1, all
-  # ten of the department's infants.
-  expect_equal(norow$effective_value_share, 10)
 })
 
 test_that("the department edition's share interval reads the raw counts at a design effect of 1", {
@@ -6761,36 +6869,41 @@ test_that("the Access share's quartiles take each department's own substance-day
   expect_equal(effect$status, "ok")
   effective <- 150 / effect$effect
   whole <- 640 / effect$effect
-  expect_equal(row$ci_lower,
-               stats::qbeta(0.025, effective, whole - effective + 1) * 100)
-  expect_equal(row$ci_upper,
-               stats::qbeta(0.975, effective + 1, whole - effective) * 100)
+  expect_equal(row$ci_lower, round(
+    stats::qbeta(0.025, effective, whole - effective + 1) * 100, 1))
+  expect_equal(row$ci_upper, round(
+    stats::qbeta(0.975, effective + 1, whole - effective) * 100, 1))
 })
 
 test_that("a department with patients but no completed surveillance-end form enters the share's design effect", {
-  ds <- make_exposure_incomplete_form_test_ds()
+  # Five departments of six patients expose 1, 2, 3, 4, and 5 of them to a CVC.
+  # The first loses its six surveillance-end forms, its exposed patient with
+  # them, and keeps its patients, who hold the denominator: it enters the design
+  # effect at no exposed patient over six. The 14 of 30 therefore keep an
+  # interval, where a clustering that dropped the formless department would
+  # leave four, too few for one.
+  ds <- make_exposure_quartiles_test_ds()
+  formless <- ds$events$event_key[ds$events$event_type_key == "end" &
+                                    ds$events$patient_key %in% 1:6]
+  ds$events <- ds$events[!ds$events$event_key %in% formless, ]
+  ds$surveillanceEndData <- ds$surveillanceEndData[
+    !ds$surveillanceEndData$event_key %in% formless, ]
   result <- get_patients_exposed_table(ds, use_cache = FALSE)
   cvc <- result[result$factor == "cvc" &
                   result$measure == "patients_exposed", ]
-  # Both departments hold patients and so hold the denominator; the second,
-  # whose patients hold no completed surveillance-end form, enters the design
-  # effect at no exposed patient over its three patients (2 of the first
-  # department's 4 exposed, none of the second's 3). The reference share of 2
-  # of 7 therefore keeps an interval on the effective denominator, where a
-  # clustering that dropped the formless department would fall to one
-  # department and print none.
-  de <- neoipcr:::.design_effect(c(2L, 0L), c(4L, 3L), family = "binomial")
-  ci <- neoipcr:::.clopper_pearson_ci(2 / de$effect, 7 / de$effect, scale = 100)
-  expect_equal(cvc$ci_lower, ci$lower, tolerance = 1e-9)
-  expect_equal(cvc$ci_upper, ci$upper, tolerance = 1e-9)
-  expect_equal(cvc$effective_value, 7 / de$effect, tolerance = 1e-9)
-  expect_equal(cvc$ci_df, de$df, tolerance = 1e-9)
+  expect_equal(cvc$pooled, 14 / 30 * 100)
+  de <- neoipcr:::.design_effect(c(0, 2:5), rep(6, 5), family = "binomial")
+  ci <- neoipcr:::.clopper_pearson_ci(14 / de$effect, 30 / de$effect,
+                                      scale = 100)
+  expect_equal(c(cvc$ci_lower, cvc$ci_upper), round(c(ci$lower, ci$upper), 1))
   expect_false(cvc$no_interval)
   expect_identical(cvc$n_contributing_patients, NA_integer_)
 
   # The department's own edition stands at the raw counts over its patients,
-  # each patient its own cluster at a design effect of 1.
-  own <- get_patients_exposed_table(ds, use_cache = FALSE,
+  # three of the seven without a form, each patient its own cluster at a design
+  # effect of 1.
+  own <- get_patients_exposed_table(make_exposure_incomplete_form_test_ds(),
+                                    use_cache = FALSE,
                                     include_quartiles = FALSE)
   own_cvc <- own[own$factor == "cvc" & own$measure == "patients_exposed", ]
   own_ci <- neoipcr:::.clopper_pearson_ci(2L, 7L, scale = 100)

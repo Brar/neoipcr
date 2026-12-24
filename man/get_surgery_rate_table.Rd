@@ -20,18 +20,12 @@ Either way it caches the figures it computes on \code{x}, unlike
 under \code{FALSE} compute on a cache private to the call.}
 }
 \value{
-A tibble with the columns \code{pro_cat}, \code{n_patients},
-\code{n_patients_operated}, \code{n_operations}, \code{pooled_share}, \code{ci_lower_share},
-\code{ci_upper_share}, \code{pooled_operations}, \code{ci_lower_operations}, and
-\code{ci_upper_operations}; and, for each measure and suffixed \verb{_share} or
-\verb{_operations}, the effective number its flag tests
-(\code{effective_value_share}, \code{effective_value_operations}), the degrees of
-freedom behind its interval (\code{ci_df_share}, \code{ci_df_operations}, \code{NA} where
-no design effect lies behind it), whether it prints none
-(\code{no_interval_share}, \code{no_interval_operations}), and the §13.1.2 flags
-\code{sparse_data}, \code{df_low}, \code{few_patients}, and \code{n_contributing_patients}. The
+A tibble with a row for each procedure group and the overall one
+(\code{pro_cat}): the counts \code{n_patients}, \code{n_patients_operated}, and
+\code{n_operations}, and the figures \code{pooled_share}, in percent, and
+\code{pooled_operations}, each with its interval and flags under its suffix. The
 share counts its patients once, so it is never \code{few_patients} and its
-effective number is its patients; the ratio tests its patients operated on
+effective value is its patients; the ratio tests its patients operated on
 for \code{few_patients} and reports them as its contributing patients.
 }
 \description{
@@ -49,3 +43,45 @@ that effect and the fallback of one effective operation per patient
 operated on below eight, and the fallback alone where no effect can be
 estimated; no lower limit of the ratio prints below one operation.
 }
+\section{The interval, its flags, and the quartiles}{
+
+Beside a figure \code{pooled} the table holds:
+\itemize{
+\item \code{ci_lower} and \code{ci_upper}, its 95\% interval, which corrects for the
+clustering within the patients of a department's own table and within the
+departments of a reference (API design §13.1.4). A reference stores the
+limits at 1 decimal.
+\item \code{no_interval}, \code{TRUE} where the figure has none: a row without a
+denominator, a share whose days exceed their denominator, and in a
+reference also a pooled 0, a share of 100\%, a figure to which fewer than 5
+departments contribute, and one whose clustering cannot be estimated.
+\item \code{few_departments}, \code{TRUE} where fewer than 5 contributing departments leave
+a reference's figure without an interval, which would give the departments'
+counts back; \code{FALSE} in a department's own table.
+\item \code{sparse_data}, \code{TRUE} below the dataset's sparse-data threshold and for a
+figure without an interval; \code{df_low}, \code{TRUE} below 8 degrees of freedom of
+the design effect; and \code{few_patients}, \code{TRUE} where fewer than 9 patients
+contribute to a department's figure, and \code{FALSE} in a reference and for a
+share whose denominator counts each patient once, which \code{sparse_data} alone
+marks (API design §13.1.2).
+\item \code{n_contributing_patients}, the patients that contribute a denominator to a
+department's figure, \code{NA} in a reference.
+\item In a department's own table alone, \code{effective_value}, the effective count or
+denominator that \code{sparse_data} tests, and \code{ci_df}, the degrees of freedom of
+the figure's own design effect, \code{NA} where it has none.
+\item In a reference with its quartiles alone, \code{q1}, \code{q2}, and \code{q3} of the
+departments' figures; their order-statistic intervals, \code{q1_ci_lower} to
+\code{q3_ci_upper}, an open side \code{NA} and flagged among \code{q1_ci_lower_open} to
+\code{q3_ci_upper_open}; \code{entering_departments} and \code{zero_departments}, the
+departments behind these intervals and those of them at 0, with
+\code{q1_zero_note} where they leave the first quartile's interval at 0; and
+\code{quartile_departments}, the departments that enter the row's quartiles.
+The quartiles are shown where at least 5 departments enter and their median
+denominator exceeds the one in which the pooled figure gives 1 event, and
+are \code{NA} otherwise; \code{quartile_departments} is given either way.
+}
+
+A figure named by a prefix or a suffix, as \code{tested_pooled} or \code{pooled_share}
+is, gives it to each of these columns.
+}
+

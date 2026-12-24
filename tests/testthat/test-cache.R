@@ -67,6 +67,31 @@ test_that("a second calculation at the same threshold leaves the cache as the fi
   expect_equal(again$n_patient_days, first$n_patient_days)
 })
 
+test_that("no value an earlier build cached answers a builder", {
+  # A dataset saved with its cache carries the entries of the build that filled
+  # it. Every key names the layout of the cached values, so entries under the
+  # keys without one, and under another layout's, answer nothing: neither a
+  # table nor a count a table is built from.
+  ds <- make_calc_test_ds()
+  builders <- list(
+    get_incidence_density_rate_table, get_usage_density_rate_table,
+    get_surgery_rate_table, get_ref_surgery_rate_table, get_ssi_rate_table,
+    get_ref_ssi_rate_table, get_dev_ass_incidence_density_rate_table,
+    get_abr_infection_rate_table)
+  fresh <- lapply(builders, \(build) build(ds))
+  keys <- ls(ds$.cache)
+  layout <- neoipcr:::.cache_key(ds, "")
+  expect_gt(length(keys), length(builders))
+  expect_true(all(endsWith(keys, layout)))
+  stale <- new.env(parent = emptyenv())
+  for (key in keys)
+    for (earlier in c("", ".l0"))
+      assign(sub(paste0(layout, "$"), earlier, key),
+             tibble::tibble(stale = TRUE), envir = stale)
+  ds$.cache <- stale
+  expect_equal(lapply(builders, \(build) build(ds)), fresh)
+})
+
 test_that("a second default call reads its table off the dataset's cache", {
   # The helpers' pins show a stored figure answers its own threshold alone;
   # what a builder does with one is the same through its own door. A served

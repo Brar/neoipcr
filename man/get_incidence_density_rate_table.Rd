@@ -20,11 +20,14 @@ Either way it caches the figures it computes on \code{x}, unlike
 under \code{FALSE} compute on a cache private to the call. Ignored if \code{x} is a
 \code{neoipcr_rep_ds} object.}
 
-\item{include_quartiles}{Choose the table's clustering: TRUE builds the
-reference table, whose figures are pooled over the departments and whose
-quartile columns (q1, q2, and q3) rest on them; FALSE builds a department's
-own table, pooled over its stays and clustered by patient, without those
-columns. FALSE is what a department-level report asks for.}
+\item{include_quartiles}{Whose table to build from a \code{neoipcr_ds}: TRUE
+builds the reference's, whose figures are pooled over the departments and
+correct for the clustering within them, with the departments' quartiles;
+FALSE builds a department's own, whose figures correct for the clustering
+within its patients, without quartiles, which is what a department-level
+report asks for. A \code{neoipcr_rep_ds} answers with the table it stores,
+whichever it is: FALSE only leaves the quartile columns out of a reference's
+table, whose figures stay pooled over the departments.}
 }
 \value{
 A table with a row for each infection type and kind (\code{inf}:
@@ -33,25 +36,10 @@ A table with a row for each infection type and kind (\code{inf}:
 \code{nec_surgical} and \code{nec_medical} that add up to it): \code{n}, the infections
 counted; \code{n_agent_unclassified}, on the \code{bsi} row alone, the positive
 cultures whose infectious agent the infectious-agent list cannot classify,
-\code{NA} on the other rows; and the wired figure for the chosen clustering -
-\code{pooled}, the density per 1000 patient-days; its exact interval \code{ci_lower}
-and \code{ci_upper}, \code{NA} with \code{no_interval} TRUE where the figure carries none;
-\code{effective_value}, the infections divided by the row's design effect, the
-quantity the flags test; \code{ci_df}; and the flags \code{sparse_data} and \code{df_low},
-with \code{few_patients} and \code{n_contributing_patients} only meaningful in a
-department's own table - \code{FALSE} and \code{NA} in a reference's. A kind's figure
-is wired over the same patient-days as its parent type's. With
-\code{include_quartiles}, the departments' quartiles of the rate per 1000
-patient-days (\code{q1}, \code{q2}, \code{q3}) and their order-statistic intervals
-(\code{q1_ci_lower} to \code{q3_ci_upper}, an open side \code{NA} with its flag among
-\code{q1_ci_lower_open} to \code{q3_ci_upper_open} TRUE), the \code{q1_zero_note}, and
-\code{quartile_departments}, which counts the departments that enter the row's
-quartiles whether or not they are shown: a department enters every type's
-quartiles with at least 50 of its patient-days, at 0 where it holds none of
-the type's infections; the quartiles are shown where at least five
-departments enter, the type's infections number above 0, and the entering
-departments' median patient-days exceed the patient-days in which the
-pooled rate gives one infection.
+\code{NA} on the other rows; and \code{pooled}, their density per 1000 patient-days,
+with the gamma interval, a kind's over the same patient-days as its type's.
+A department enters every type's quartiles with at least 50 of its
+patient-days, at 0 where it holds none of the type's infections.
 }
 \description{
 Get the table with incidence density rates of the infections with time
@@ -63,3 +51,45 @@ table; a dataset whose patient table lacks either is refused with an error of
 class \code{neoipcr_unmet_import_options}, naming this function and the
 \code{patient_columns} attribute to re-import.
 }
+\section{The interval, its flags, and the quartiles}{
+
+Beside a figure \code{pooled} the table holds:
+\itemize{
+\item \code{ci_lower} and \code{ci_upper}, its 95\% interval, which corrects for the
+clustering within the patients of a department's own table and within the
+departments of a reference (API design §13.1.4). A reference stores the
+limits at 1 decimal.
+\item \code{no_interval}, \code{TRUE} where the figure has none: a row without a
+denominator, a share whose days exceed their denominator, and in a
+reference also a pooled 0, a share of 100\%, a figure to which fewer than 5
+departments contribute, and one whose clustering cannot be estimated.
+\item \code{few_departments}, \code{TRUE} where fewer than 5 contributing departments leave
+a reference's figure without an interval, which would give the departments'
+counts back; \code{FALSE} in a department's own table.
+\item \code{sparse_data}, \code{TRUE} below the dataset's sparse-data threshold and for a
+figure without an interval; \code{df_low}, \code{TRUE} below 8 degrees of freedom of
+the design effect; and \code{few_patients}, \code{TRUE} where fewer than 9 patients
+contribute to a department's figure, and \code{FALSE} in a reference and for a
+share whose denominator counts each patient once, which \code{sparse_data} alone
+marks (API design §13.1.2).
+\item \code{n_contributing_patients}, the patients that contribute a denominator to a
+department's figure, \code{NA} in a reference.
+\item In a department's own table alone, \code{effective_value}, the effective count or
+denominator that \code{sparse_data} tests, and \code{ci_df}, the degrees of freedom of
+the figure's own design effect, \code{NA} where it has none.
+\item In a reference with its quartiles alone, \code{q1}, \code{q2}, and \code{q3} of the
+departments' figures; their order-statistic intervals, \code{q1_ci_lower} to
+\code{q3_ci_upper}, an open side \code{NA} and flagged among \code{q1_ci_lower_open} to
+\code{q3_ci_upper_open}; \code{entering_departments} and \code{zero_departments}, the
+departments behind these intervals and those of them at 0, with
+\code{q1_zero_note} where they leave the first quartile's interval at 0; and
+\code{quartile_departments}, the departments that enter the row's quartiles.
+The quartiles are shown where at least 5 departments enter and their median
+denominator exceeds the one in which the pooled figure gives 1 event, and
+are \code{NA} otherwise; \code{quartile_departments} is given either way.
+}
+
+A figure named by a prefix or a suffix, as \code{tested_pooled} or \code{pooled_share}
+is, gives it to each of these columns.
+}
+

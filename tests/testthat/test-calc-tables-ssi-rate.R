@@ -737,10 +737,9 @@ test_that("get_ssi_rate_table computes on a genuine pseudonymized-enrolment impo
 test_that("an SSI table cached before the row ids is computed again", {
   # The contributors' keyed entries pin the SSI rate table's rows by their
   # `row_id`, a column builds before them did not carry (§13.1.6). A table
-  # cached by such a build must not answer a build that needs the column: the
-  # SSI cache keys carry `.ssi_table_cache_layout`, which retired the
-  # pre-`row_id` shape while the rate-definitions version stayed at its
-  # release-line value. The stale frames are seeded as a build of the old
+  # cached by such a build must not answer a build that needs the column: every
+  # cache key carries `.cache_layout`, which retires a shape while the
+  # rate-definitions version stays at its release-line value. The stale frames are seeded as a build of the old
   # shape left them, under the keys without that part, and every edition
   # answers with the recomputed table.
   ds <- make_ssi_min_ds(

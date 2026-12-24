@@ -4,15 +4,24 @@ add_class <- function(x, class_name) {
   return(x)
 }
 
+# The layout of the cached values, part of every key. A dataset saved with its
+# cache outlives the build that filled it, and neither a table's name nor the
+# version of its rate definitions tells a later build that the method behind a
+# cached value, or its shape, has changed: raise this with every such change,
+# to a table or to a count a table is built from, so that no value of an
+# earlier build answers.
+.cache_layout <- 1L
+
 # A cached figure answers to the sparse-data threshold its rows flagged
 # against (§13.1.2), and the cache rides on the dataset across calculations:
 # the threshold a container's metadata carries therefore composes into the
 # key, so an entry one calculation warmed never answers another testing a
 # different cut. An import no `calculate_*_data()` has run carries no
 # threshold and flags at the default, as `.dataset_threshold()` reads it; its
-# builders' entries stay under the plain key, which a thresholded calculation
-# neither reads nor writes.
+# builders' entries stay under a key without one, which a thresholded
+# calculation neither reads nor writes.
 .cache_key <- function(container, key) {
+  key <- paste0(key, ".l", .cache_layout)
   threshold <- container$metadata$sparse_threshold
   if (is.null(threshold)) return(key)
   # `sprintf` with `%.0f` names whole-number doubles apart where `as.character`

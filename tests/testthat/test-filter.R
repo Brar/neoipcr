@@ -469,7 +469,8 @@ test_that("filter_dataset clears the reader cache so a narrowed read recomputes"
   expect_identical(cached, honest)
   # The narrowed dataset re-caches on its own environment: the cached read left
   # its figure behind rather than recomputing on every call.
-  expect_true("risk_time" %in% ls(narrowed$.cache))
+  expect_true(neoipcr:::.cache_key(narrowed, "risk_time") %in%
+                ls(narrowed$.cache))
   # Isolation: the narrowed dataset does not share the original's cache, so the
   # recompute above cannot disturb it. A fresh environment leaves two distinct
   # environments; `clean_cache()` would have left them the same one.

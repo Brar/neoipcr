@@ -29,31 +29,25 @@ under \code{FALSE} compute on a cache private to the call. Ignored if \code{ref}
 a \code{neoipcr_ref_ds} object.}
 }
 \value{
-A tibble with the columns of \code{\link[=get_ssi_rate_table]{get_ssi_rate_table()}} and, after them,
-\code{design_effect}, then the overall row's quartiles: \code{q1}, \code{q2}, \code{q3},
-their order-statistic intervals \code{q1_ci_lower} to \code{q3_ci_upper} (§13.1.4
-item 1; a limit whose quartile rank would rest on the lowest or highest
-entering department alone stands \code{NA}), and \code{quartile_departments}, the
-number of departments that enter the overall row's quartiles, and last
-\code{pooled_groups}. The quartile
+A tibble with the rows and counts of \code{\link[=get_ssi_rate_table]{get_ssi_rate_table()}}, the rate
+\code{pooled} with its interval and flags, then \code{design_effect}, the departments'
+quartiles of the overall rate, and last \code{pooled_groups}. The quartile
 columns stand in the overall row alone, \code{NA} in every other row
 (§13.10.3), and a suppressed overall row holds none of them (§13.10.4).
 \code{design_effect} is the CR2 design
 effect of the row's SSIs clustering in the network's patients — the effect a
 department's own figure takes as its fallback, not the
 department-clustered effect the row's own pooled interval rests on
-(item 2). Where this table's §13.10.4 blanking reaches a row,
-\code{design_effect} stands \code{NA} with its other measures; the substitute item 4
-gives in its place — that of a pooled row naming the row's own name or the
+(item 2) — at 1 decimal, rounded up, and \code{NA} where it cannot be estimated
+or fewer than 5 departments contribute to the row. Where this table's
+§13.10.4 blanking reaches a row, \code{design_effect} stands \code{NA} with its other
+measures; the substitute item 4 gives in its place, as in that of a row of
+few departments — the effect of a pooled row naming the row's own name or the
 group above it, else of the nearest standing ancestor — the department
-edition resolves it from the standing rows of this table. \code{pooled_groups} names the
-pooled row's member groups, comma-separated in the order of §13.9.2, and is
-\code{NA} on every other row. On this edition the wired columns follow the
-pooled figure: \code{effective_value} divides the row's SSIs by the
-department-clustered effect its interval rests on and \code{ci_df} carries that
-effect's degrees of freedom, while \code{few_patients} and
-\code{n_contributing_patients} stand at \code{FALSE} and \code{NA} as in every other
-reference table. The table carries the
+edition resolves from the standing rows of this table. \code{pooled_groups} names
+the pooled row's member groups, comma-separated in the order of §13.9.2, and
+is \code{NA} on every other row. A suppressed row (§13.10.4) is \code{NA} in every
+column but those that name it. The table carries the
 classes \code{neoipcr_tbl_ssi_ref} and \code{neoipcr_tbl_ssi}: a consumer that wants
 the reference edition selects \code{neoipcr_tbl_ssi_ref}, and every reader of
 the rate table's own class sees this edition too.
@@ -62,13 +56,14 @@ the rate table's own class sees this edition too.
 The reference edition of \code{\link[=get_ssi_rate_table]{get_ssi_rate_table()}}: the same rows and measures
 of the whole network, every row intervalled as a pooled figure on the CR2
 design effect of its counts' clustering in the departments, with no
-interval where fewer than two departments contribute to the row or none can
+interval where fewer than five departments contribute to the row or none can
 be estimated (§13.1.4 item 2); such a row without an interval is flagged
 (§13.1.2). It adds, after the dataset edition's columns, the CR2 design
 effect of the row's SSIs clustering in the network's patients (§13.1.4
 item 4), the effect a department's own figure takes as its fallback — a row
-the disclosure control below blanks holds none, the substitute item 4 gives
-in its place resolving in the department edition — and
+of fewer than five departments and one the disclosure control below blanks
+hold none, the substitute item 4 gives in its place resolving in the
+department edition — and
 after it the overall row's quartiles of the departments' own overall rates
 (§13.10.3): the departments that reach the five-procedure minimum enter,
 the overall row shows its quartiles where at least five of them enter and
@@ -85,9 +80,47 @@ A suppressed overall row withholds every row beneath it; a pool that would
 hold every group with procedures forms no row, its members standing
 withheld. A dataset counting procedures on stays that carry no department is
 refused (\code{neoipcr_unmapped_departments}), since every cell is judged by
-department. The dataset edition prints what it holds. \code{design_effect} stores
-none wherever the patients' estimate does not stand — the row holds no
-procedures, or no effect can be estimated — and wherever the blanking of the
-disclosure control reaches the row, with its other measures, and the
-estimated effect (at least 1) where the estimate stands.
+department. The dataset edition prints what it holds.
 }
+\section{The interval, its flags, and the quartiles}{
+
+Beside a figure \code{pooled} the table holds:
+\itemize{
+\item \code{ci_lower} and \code{ci_upper}, its 95\% interval, which corrects for the
+clustering within the patients of a department's own table and within the
+departments of a reference (API design §13.1.4). A reference stores the
+limits at 1 decimal.
+\item \code{no_interval}, \code{TRUE} where the figure has none: a row without a
+denominator, a share whose days exceed their denominator, and in a
+reference also a pooled 0, a share of 100\%, a figure to which fewer than 5
+departments contribute, and one whose clustering cannot be estimated.
+\item \code{few_departments}, \code{TRUE} where fewer than 5 contributing departments leave
+a reference's figure without an interval, which would give the departments'
+counts back; \code{FALSE} in a department's own table.
+\item \code{sparse_data}, \code{TRUE} below the dataset's sparse-data threshold and for a
+figure without an interval; \code{df_low}, \code{TRUE} below 8 degrees of freedom of
+the design effect; and \code{few_patients}, \code{TRUE} where fewer than 9 patients
+contribute to a department's figure, and \code{FALSE} in a reference and for a
+share whose denominator counts each patient once, which \code{sparse_data} alone
+marks (API design §13.1.2).
+\item \code{n_contributing_patients}, the patients that contribute a denominator to a
+department's figure, \code{NA} in a reference.
+\item In a department's own table alone, \code{effective_value}, the effective count or
+denominator that \code{sparse_data} tests, and \code{ci_df}, the degrees of freedom of
+the figure's own design effect, \code{NA} where it has none.
+\item In a reference with its quartiles alone, \code{q1}, \code{q2}, and \code{q3} of the
+departments' figures; their order-statistic intervals, \code{q1_ci_lower} to
+\code{q3_ci_upper}, an open side \code{NA} and flagged among \code{q1_ci_lower_open} to
+\code{q3_ci_upper_open}; \code{entering_departments} and \code{zero_departments}, the
+departments behind these intervals and those of them at 0, with
+\code{q1_zero_note} where they leave the first quartile's interval at 0; and
+\code{quartile_departments}, the departments that enter the row's quartiles.
+The quartiles are shown where at least 5 departments enter and their median
+denominator exceeds the one in which the pooled figure gives 1 event, and
+are \code{NA} otherwise; \code{quartile_departments} is given either way.
+}
+
+A figure named by a prefix or a suffix, as \code{tested_pooled} or \code{pooled_share}
+is, gives it to each of these columns.
+}
+

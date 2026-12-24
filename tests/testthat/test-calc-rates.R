@@ -566,12 +566,14 @@ test_that("resistance counts group by the stay's department, not the recording d
 
 test_that("a department enters a row's quartiles with a positive denominator at the minimum, at 0 without the row's events", {
   # Departments 1-5 have 5 infections each, with 0 to 4 of the row's; 6 has 4,
-  # below the minimum of a count denominator; 7 has none.
+  # below the minimum of a count denominator; 7 has none. The last 5, all with
+  # the row's events, are of stays without a department and enter as none.
   departments <- tibble::tibble(
     row = "a",
-    events = c(0L, 1L, 2L, 3L, 4L, 4L, 0L),
-    denominator = c(5L, 5L, 5L, 5L, 5L, 4L, 0L))
-  pooled <- tibble::tibble(row = "a", pooled = 14 / 29 * 100)
+    department_key = c(1:7, NA),
+    events = c(0L, 1L, 2L, 3L, 4L, 4L, 0L, 5L),
+    denominator = c(5L, 5L, 5L, 5L, 5L, 4L, 0L, 5L))
+  pooled <- tibble::tibble(row = "a", pooled = 19 / 34 * 100)
 
   r <- neoipcr:::.department_quartiles(
     departments, pooled, by = "row", scale = 100, denominator = "count")
@@ -590,6 +592,7 @@ test_that("a department enters a row's quartiles with a positive denominator at 
 test_that("a day denominator enters the quartiles from 50 days", {
   departments <- tibble::tibble(
     row = "a",
+    department_key = 1:6,
     events = c(1L, 2L, 3L, 4L, 5L, 9L),
     denominator = c(50L, 60L, 70L, 80L, 100L, 49L))
   pooled <- tibble::tibble(row = "a", pooled = 24 / 409 * 1000)
@@ -625,7 +628,8 @@ test_that("a row shows its quartiles only where 5 departments enter and their me
                    denominator = 5L),
     tibble::tibble(row = "c", events = 0L, denominator = rep(5L, 5L)),
     tibble::tibble(row = "d", events = c(1L, 2L, 3L, 4L),
-                   denominator = 5L))
+                   denominator = 5L)) |>
+    dplyr::mutate(department_key = dplyr::row_number(), .by = "row")
   pooled <- tibble::tibble(row = c("a", "b", "c", "d"),
                            pooled = c(40, 20, 0, 50))
 
@@ -655,7 +659,8 @@ test_that("the display test takes the median of the entering departments' denomi
     tibble::tibble(row = "a", events = c(0L, 1L, 1L, 4L, 4L),
                    denominator = c(5L, 5L, 12L, 40L, 40L)),
     tibble::tibble(row = "b", events = c(1L, 1L, 1L, 4L, 3L),
-                   denominator = c(5L, 5L, 6L, 30L, 30L)))
+                   denominator = c(5L, 5L, 6L, 30L, 30L))) |>
+    dplyr::mutate(department_key = dplyr::row_number(), .by = "row")
   pooled <- tibble::tibble(row = c("a", "b"), pooled = c(10, 12.5))
 
   r <- neoipcr:::.department_quartiles(

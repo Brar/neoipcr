@@ -1,0 +1,211 @@
+# What a reference stores of its pooled intervals (§13.1.4 items 2 and 4): none
+# from fewer than 5 contributing departments, with a flag that names this
+# reason; from 5 on the limits at 1 decimal without the effective value and the
+# degrees of freedom behind them; and a design effect at 1 decimal, rounded up.
+
+# The figures of a table, a frame each, whatever prefix or suffix names their
+# columns: the figure, its limits, and the two flags that speak of a missing
+# interval.
+figures_of <- function(tbl) {
+  limits <- grep("^(tested_)?ci_lower(_|$)", names(tbl), value = TRUE)
+  columns <- c("pooled", "ci_lower", "ci_upper", "no_interval",
+               "few_departments")
+  names(limits) <- sub("ci_lower", "pooled", limits, fixed = TRUE)
+  lapply(limits, \(limit) stats::setNames(
+    tbl[vapply(columns, \(name) sub("ci_lower", name, limit, fixed = TRUE), "")],
+    columns))
+}
+
+# The figures of every table of `tables`, by table and figure. A sepsis has no
+# tested share, so its row leaves that figure's columns empty and goes.
+all_figures <- function(tables) {
+  figures <- lapply(tables, figures_of)
+  tested <- figures$infectious_agent_detection_rate_per_inf_type_table
+  expect_identical(is.na(tested$tested_pooled$no_interval),
+                   c(TRUE, FALSE, FALSE))
+  figures$infectious_agent_detection_rate_per_inf_type_table$tested_pooled <-
+    tested$tested_pooled[-1L, ]
+  figures
+}
+
+test_that("no figure of a reference on 4 departments has an interval, and each names its departments as the reason", {
+  tables <- calculate_interval_tables(calculate_reference_data, 4L)
+  # No design effect either, which a department's edition would read.
+  expect_true(all(is.na(tables$ssi_rate_table$design_effect)))
+  figures <- all_figures(tables)
+  for (slot in names(figures)) {
+    for (figure in names(figures[[slot]])) {
+      rows <- figures[[slot]][[figure]]
+      where <- paste(slot, figure)
+      expect_true(all(is.na(rows$ci_lower)), label = where)
+      expect_true(all(is.na(rows$ci_upper)), label = where)
+      expect_true(all(rows$no_interval), label = where)
+      expect_identical(rows$few_departments, !is.na(rows$pooled),
+                       label = where)
+    }
+    expect_true(any(purrr::list_rbind(figures[[slot]])$few_departments),
+                label = slot)
+  }
+})
+
+test_that("from 5 departments on a reference stores its limits at 1 decimal, and nothing behind them", {
+  tables <- calculate_interval_tables(calculate_reference_data, 5L)
+  for (slot in names(tables))
+    expect_false(any(grepl("effective_value|ci_df", names(tables[[slot]]))),
+                 label = slot)
+  figures <- all_figures(tables)
+  for (slot in names(figures)) {
+    rows <- purrr::list_rbind(figures[[slot]])
+    expect_false(any(rows$few_departments), label = slot)
+    expect_true(any(!is.na(rows$ci_lower)), label = slot)
+    limits <- c(rows$ci_lower, rows$ci_upper)
+    expect_equal(limits, round(limits, 1), tolerance = 1e-12, label = slot)
+  }
+  ssi <- tables$ssi_rate_table
+  expect_false(is.na(ssi$design_effect[ssi$row_kind == "overall"]))
+})
+
+test_that("stays without a department are no fifth department of a reference", {
+  # The same 5 departments' records, the last one's without a department: they
+  # count in the figures, and the 4 departments that are left give no figure an
+  # interval and no design effect.
+  no_department <- function(ds, department) {
+    for (slot in c("patients", "enrollments", "events"))
+      for (key in grep("department_key$", names(ds[[slot]]), value = TRUE))
+        ds[[slot]][[key]][ds[[slot]][[key]] %in% department] <- NA_integer_
+    ds
+  }
+  ref <- calculate_reference_data(
+    no_department(make_reference_interval_ds(5L), 5L), use_cache = FALSE)
+  whole <- calculate_reference_data(make_reference_interval_ds(5L),
+                                    use_cache = FALSE)
+  expect_identical(ref$n_departments, 4L)
+  slots <- names(ref)[vapply(ref, \(slot) is.data.frame(slot) &&
+                               any(grepl("ci_lower", names(slot))), NA)]
+  slots <- setdiff(slots, c("ssi_rate_table", "surgery_rate_table"))
+  figures <- all_figures(ref[slots])
+  for (slot in slots) {
+    rows <- purrr::list_rbind(figures[[slot]])
+    expect_identical(
+      rows$pooled,
+      purrr::list_rbind(all_figures(whole[slots])[[slot]])$pooled,
+      label = slot)
+    expect_true(all(is.na(rows$ci_lower)), label = slot)
+    expect_true(all(rows$few_departments[!is.na(rows$pooled)]), label = slot)
+    entering <- unlist(dplyr::select(
+      ref[[slot]], tidyselect::contains("quartile_departments")))
+    expect_true(all(entering <= 4L, na.rm = TRUE), label = slot)
+  }
+  contributing <- ref$table_contributors$n_departments
+  expect_identical(max(contributing, na.rm = TRUE), 4L)
+})
+
+test_that("a department's own table never names its departments as a reason", {
+  tables <- calculate_interval_tables(calculate_department_data, 1L)
+  for (slot in names(tables)) {
+    flags <- unlist(dplyr::select(
+      tables[[slot]], tidyselect::contains("few_departments")))
+    expect_gt(length(flags), 0L, label = slot)
+    expect_false(any(flags, na.rm = TRUE), label = slot)
+  }
+})
+
+test_that("a pooled 0 from 5 departments lacks its interval for the 0, one from 4 for its departments as well", {
+  row <- function(n_dep) {
+    ds <- make_clustered_calc_test_ds(tibble::tibble(
+      patient_key = seq_len(n_dep), department_key = seq_len(n_dep),
+      patient_days = 100L))
+    r <- get_incidence_density_rate_table(ds, use_cache = FALSE)
+    r[r$inf == "bsi", ]
+  }
+  expect_equal(row(5L)$pooled, 0)
+  expect_true(row(5L)$no_interval)
+  expect_false(row(5L)$few_departments)
+  expect_equal(row(4L)$pooled, 0)
+  expect_true(row(4L)$no_interval)
+  expect_true(row(4L)$few_departments)
+})
+
+# Every way to share `events` events over `exposure` units of the denominator
+# out to members of the kinds `kinds`, a data frame of their events `y` and
+# denominators `w`: one row per way, one column per kind, the number of members
+# of the kind. `members` fixes how many there are.
+splits_of <- function(kinds, events, exposure, members = NULL) {
+  found <- list()
+  place <- function(i, events, exposure, members, taken) {
+    if (i > nrow(kinds)) {
+      if (events == 0 && exposure == 0 && (is.null(members) || members == 0))
+        found[[length(found) + 1L]] <<- taken
+      return(invisible())
+    }
+    y <- kinds$y[[i]]
+    w <- kinds$w[[i]]
+    most <- min(exposure %/% w, if (y > 0) events %/% y,
+                if (!is.null(members)) members)
+    for (k in 0:most)
+      place(i + 1L, events - k * y, exposure - k * w,
+            if (!is.null(members)) members - k, c(taken, k))
+  }
+  place(1L, events, exposure, members, integer())
+  do.call(rbind, found)
+}
+
+test_that("a stored figure, limits, and flags single out no split of the others' counts from 3 or 4 departments, and few from 5", {
+  # A reader's department has 1 of the row's events over 4 of its denominator,
+  # and the row 6 over 20 in `n_dep` departments. Every split of the remaining 5
+  # over 16 among the other departments is tried; those whose stored row equals
+  # another split's are not told apart. The row's quartiles, which are single
+  # departments' own values where 5 enter them, are not part of this count.
+  kinds <- expand.grid(y = 0:5, w = 15:1)
+  kinds <- kinds[kinds$y <= kinds$w, ]
+  told_apart <- function(n_dep) {
+    splits <- splits_of(kinds, 5, 16, members = n_dep - 1L)
+    stored <- apply(splits, 1L, \(k) {
+      row <- neoipcr:::.wired_rate_figure(
+        c(1, rep(kinds$y, k)), c(4, rep(kinds$w, k)), multiplier = 100,
+        role = "reference", family = "binomial", basis = "denominator")
+      paste(unlist(row), collapse = " ")
+    })
+    c(splits = length(stored), rows = length(unique(stored)),
+      singled_out = sum(table(stored) == 1L))
+  }
+  # From 3 and 4 departments the row stores the same whatever the split is.
+  expect_identical(told_apart(3L)[["rows"]], 1L)
+  expect_identical(told_apart(4L)[["rows"]], 1L)
+  # From 5 on, limits at 1 decimal leave most splits of even so small a cell
+  # among others: 110 of the 696 stand alone. At 4 decimals 509 would.
+  five <- told_apart(5L)
+  expect_identical(five[["splits"]], 696L)
+  expect_lte(five[["singled_out"]], 110L)
+})
+
+test_that("a stored design effect singles out few patterns of the patients' procedures and SSIs, and more beside the number of patients", {
+  # Every way 16 or 24 procedures and their SSIs can fall to patients with 1 to
+  # 3 procedures and no more SSIs than these: the effect at 1 decimal, rounded
+  # up, singles out 2 patterns of 158, 6 of 411, and none of 1,119. A reference
+  # also stores the row's number of patients in `table_contributors`; the two
+  # together single out 48, 72, and 77.
+  singled_out <- function(n_ssi, n_procedures) {
+    kinds <- expand.grid(y = 0:n_ssi, w = 3:1)
+    kinds <- kinds[kinds$y <= kinds$w, ]
+    patterns <- splits_of(kinds, n_ssi, n_procedures)
+    stored <- apply(patterns, 1L, \(k)
+      neoipcr:::.stored_design_effect(neoipcr:::.design_effect(
+        rep(kinds$y, k), rep(kinds$w, k), family = "poisson")$effect))
+    alone <- function(key) sum(table(key) == 1L)
+    c(patterns = length(stored), effect = alone(stored),
+      with_patients = alone(paste(stored, rowSums(patterns))))
+  }
+  small <- singled_out(2, 16)
+  expect_identical(small[["patterns"]], 158L)
+  expect_lte(small[["effect"]], 2L)
+  expect_lte(small[["with_patients"]], 48L)
+  middle <- singled_out(4, 16)
+  expect_identical(middle[["patterns"]], 411L)
+  expect_lte(middle[["effect"]], 6L)
+  expect_lte(middle[["with_patients"]], 72L)
+  large <- singled_out(4, 24)
+  expect_identical(large[["patterns"]], 1119L)
+  expect_identical(large[["effect"]], 0L)
+  expect_lte(large[["with_patients"]], 77L)
+})
