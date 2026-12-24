@@ -1162,6 +1162,172 @@ day_denominator_columns <- c("patient_days", "vs_days",
   list(division = division, part = part)
 }
 
+# The stays behind the rows of the usage table that a blank day count leaves
+# out (API-DESIGN.md §13.1.6): of each stay with patient-days its key, its
+# department, and its patient-days, and its days of every factor whose count a
+# surveillance-end form can leave blank, a column per factor.
+.usage_row_stays <- function(x) {
+  stays <- .stay_day_counts(new_cache(x)) |>
+    dplyr::filter(.data$patient_days > 0)
+  days <- as.matrix(stays[c("vs_days", exposure_factor_day_columns)])
+  colnames(days) <- stringr::str_remove(colnames(days), "_days$")
+  list(stay = stays$enrollment_key, department = stays$enrollment_department_key,
+       patient_days = as.numeric(stays$patient_days), days = days)
+}
+
+# The stays `of` those of .usage_row_stays().
+.usage_row_stays_of <- function(stays, of)
+  list(stay = stays$stay[of], department = stays$department[of],
+       patient_days = stays$patient_days[of],
+       days = stays$days[of, , drop = FALSE])
+
+# The least number of patient-days that a usage figure at 1 decimal leaves open
+# for the stays its row leaves out, about 2 infants' stays (API-DESIGN.md
+# §13.1.6).
+.usage_row_open_days <- 100L
+
+# How a reference may store the usage figure of each factor, so that nobody can
+# work out the patient-days of stays that too few departments left blank
+# (API-DESIGN.md §13.1.6). A row's days over its figure are the patient-days of
+# the stays that answered it, so the table's patient-days, or those of another
+# row, less these are the patient-days of the stays that only one of the two
+# counts. Where the stays that a row leaves out come from fewer than 5
+# departments, its figure stands at 1 decimal if it reads the same as over all of
+# the table's patient-days and leaves enough of them open, and else not at all.
+# Whether it stands thus follows from its days, the table's patient-days, and the
+# figure itself, all of which the reader has: a condition on the patient-days
+# left out would tell of them. Rows that leave out the same stays leave them open
+# from 0 on together as well as alone.
+#
+# The rows are taken in the order of the patient-days they leave out, each
+# compared with the table and with the rows before it whose patient-days stand
+# exactly. Three rows tell more than their pairs: the row of any ventilatory
+# support leaves out the stays that lack either kind of days, so that the
+# patient-days the rows of the 2 kinds leave out, less its own, are those of the
+# stays that lack both.
+#
+# Returns a row per factor: `figure`, "calculated", "rounded", or "withheld";
+# `contributors`, whether the row's number of contributing departments and
+# patients stays; and `counts`, whether its days do: those of any ventilatory
+# support go where its 2 kinds' days together less these give days that fewer
+# than 5 departments' stays state of 1 kind beside a blank of the other.
+.usage_row_storage <- function(stays) {
+  of_few <- function(of)
+    any(of) && length(unique(stats::na.omit(stays$department[of]))) <
+      reference_interval_minimum_departments
+  table_days <- sum(stays$patient_days)
+  factors <- colnames(stays$days)
+  out <- is.na(stays$days)
+  days <- colSums(stays$days, na.rm = TRUE)
+  hidden_at_1_decimal <- function(row) {
+    stored <- .stored_reference_value(days[[row]] / table_days * 100)
+    own <- days[[row]] / sum(stays$patient_days[!out[, row]]) * 100
+    fewest <- max(days[[row]], days[[row]] / (stored + 0.05) * 100)
+    stored == .stored_reference_value(own) &&
+      table_days - fewest >= .usage_row_open_days
+  }
+  figure <- rlang::rep_named(factors, "calculated")
+  contributors <- rlang::rep_named(factors, TRUE)
+  exact <- character()
+  for (row in factors[order(colSums(out * stays$patient_days))]) {
+    beside_table <- of_few(out[, row])
+    beside_row <- any(vapply(
+      exact, \(other) of_few(xor(out[, row], out[, other])), logical(1)))
+    contributors[[row]] <- !beside_table && !beside_row
+    if (contributors[[row]])
+      # A row that leaves nothing out is the table over again.
+      exact <- c(exact, if (any(out[, row])) row)
+    else if (days[[row]] > 0)
+      # A 0 tells nothing of the patient-days.
+      figure[[row]] <-
+        if (!beside_row && hidden_at_1_decimal(row)) "rounded" else "withheld"
+  }
+  kinds <- c("inv", "niv")
+  one_kind <- xor(out[, "inv"], out[, "niv"]) &
+    rowSums(stays$days[, kinds, drop = FALSE], na.rm = TRUE) > 0
+  counts <- rlang::rep_named(factors, TRUE)
+  counts[["vs"]] <- !of_few(one_kind)
+  if (!counts[["vs"]] ||
+      (of_few(out[, "inv"] & out[, "niv"]) && any(contributors[c("vs", kinds)]))) {
+    contributors[["vs"]] <- FALSE
+    if (!counts[["vs"]] || days[["vs"]] > 0)
+      figure[["vs"]] <- "withheld"
+  }
+  tibble::tibble(factor = factors, figure = unname(figure),
+                 contributors = unname(contributors), counts = unname(counts))
+}
+
+# Apply .usage_row_storage() to the reference dataset `ds` that ran over the
+# import `x`: over the stays it covers and, for a published class or range, over
+# those the overall report counts beside them, with the division's other part
+# and without it, since a report's figures less another's give the rest's. A
+# figure that would tell of these is withheld and never rounded, unless it is a
+# 0, which tells nothing.
+.withhold_usage_row_stays <- function(ds, x, edition) {
+  bounds <- .edition_to_bounds(edition)
+  covered <- .usage_row_stays(
+    if (is.null(bounds)) x else .narrow_edition_import(x, bounds))
+  rows <- .usage_row_storage(covered)
+  target <- .edition_withholding_target(bounds)
+  if (!is.null(target)) {
+    whole <- .usage_row_stays(.whole_range_import(x))
+    other <- .usage_row_stays(.narrow_edition_import(x, .reference_editions[[
+      setdiff(.division_names(target$division), target$part)]]))
+    outside <- !whole$stay %in% covered$stay
+    for (of in list(outside, outside & !whole$stay %in% other$stay)) {
+      beside <- .usage_row_storage(.usage_row_stays_of(whole, of))
+      rows$figure[!beside$contributors &
+                    colSums(covered$days, na.rm = TRUE) > 0] <- "withheld"
+      rows$contributors <- rows$contributors & beside$contributors
+      rows$counts <- rows$counts & beside$counts
+    }
+  }
+
+  withhold <- function(ds, table, key, parts)
+    purrr::reduce(
+      parts, \(ds, part) withhold_cells(ds, table, part = part, keys = key),
+      .init = ds)
+  figure <- c("pooled", "ci_lower", "ci_upper", "no_interval",
+              "few_departments", "sparse_data", "df_low")
+  usage <- "usage_density_rate_table"
+  devices <- "dev_ass_incidence_density_rate_table"
+  for (i in seq_len(nrow(rows))) {
+    row <- rows$factor[[i]]
+    at <- which(ds[[usage]]$factor == row)
+    if (length(at) == 0L)
+      next
+    if (rows$figure[[i]] == "rounded")
+      ds[[usage]][at, figure] <- .rounded_usage_figure(
+        covered, row, .dataset_threshold(ds))[figure]
+    if (rows$figure[[i]] == "withheld" || !rows$counts[[i]])
+      ds <- withhold(ds, usage, c(factor = row),
+                     c(if (!rows$counts[[i]]) "n", figure))
+    if (!rows$counts[[i]])
+      ds <- withhold(ds, devices, c(dev = row), c("n", figure))
+    without <- c(if (!rows$contributors[[i]] || !rows$counts[[i]]) usage,
+                 if (!rows$counts[[i]]) devices)
+    for (table in without)
+      ds <- withhold_cells(ds, "table_contributors",
+                           keys = c(table = table, row = row))
+  }
+  ds
+}
+
+# The usage figure of one factor at 1 decimal with its interval and flags, over
+# all of the table's patient-days, over which it reads the same: its limits then
+# tell no more of the row's own than the figure does.
+.rounded_usage_figure <- function(stays, row, threshold) {
+  answered <- !is.na(stays$days[, row])
+  days <- stays$days[answered, row]
+  by_department <- function(v)
+    as.numeric(tapply(v, stays$department[answered], sum))
+  .wired_rate_figure(
+    by_department(days), by_department(stays$patient_days[answered]),
+    multiplier = 100, role = "reference", family = "binomial", basis = "count",
+    threshold = threshold, totals = c(sum(days), sum(stays$patient_days))) |>
+    dplyr::mutate(pooled = .stored_reference_value(.data$pooled))
+}
+
 # Apply API-DESIGN.md §13.11.2 to a per-class reference dataset: its own
 # division's joint rule, read over the whole-range import `x` the edition ran on
 # before the build narrowed it, decides what the report prints — its overview's

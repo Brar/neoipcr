@@ -15,7 +15,13 @@
 #' index of the cells its report withholds — the rows, counts, figures, and
 #' numbers of patients it does not print — named by coordinate and never by
 #' value; a reference dataset as calculated already carries the cells its
-#' reference SSI rate table suppressed (§13.10.4). `table_contributors`
+#' reference SSI rate table suppressed (§13.10.4), and the figures of the usage
+#' table that would tell the patient-days of stays with a blank day count from
+#' fewer than 5 departments, with the contributors of these rows; a usage
+#' figure that hides them at 1 decimal stands at that (§13.1.6). The days of any
+#' ventilatory support, in the device-associated table as well, can be among
+#' these cells.
+#' `table_contributors`
 #' counts who fed the pooled tables' figures (API design §13.1.6), keyed
 #' `table`, the table's slot: a table's own entry leaves `abr` and `row`
 #' `NA`, every data row of a table carries its own `row`, and a row of the
@@ -135,6 +141,7 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE,
                                      sparse_threshold = 16L) {
   ds <- .build_reference_data(x, edition = edition, use_cache = use_cache,
                               sparse_threshold = sparse_threshold)
+  ds <- .withhold_usage_row_stays(ds, x, edition)
   .apply_reference_withholding(x, edition, ds)
 }
 
@@ -142,8 +149,10 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE,
 #'
 #' This runs the same reference calculation as [calculate_reference_data()] and
 #' returns it before that route applies a published edition's §13.11.2 joint
-#' withholding: each count, figure, and row a published edition would mark for
-#' its part carries its own figures here. It does not undo the §13.10.4
+#' withholding and, with an edition or without, that of the usage rows that
+#' stays with a blank day count leave (§13.1.6): each count, figure, and row a
+#' published dataset would mark by these carries its own figures here. It does
+#' not undo the §13.10.4
 #' minimum-cell disclosure control, which belongs to the reference SSI rate table
 #' and cascades over the SSI figures that leave with the withheld overall cell —
 #' its counts, detection, resistance, and secondary-BSI figures, and its
@@ -159,7 +168,7 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE,
 #' [calculate_reference_data()] is the route to a dataset a report or a
 #' benchmark reads. It takes the same arguments as
 #' [calculate_reference_data()] and returns the same dataset before that one
-#' marks its edition's cells. The dataset bears
+#' marks these cells. The dataset bears
 #' `metadata$edition_withholding` `"unwithheld"`; [write_json()] writes such a
 #' file, since the audit works from it, while the routes that read a reference
 #' for published output — the `get_*_table()` accessors that take a reference,
@@ -170,9 +179,10 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE,
 #' type error, so the mark never reaches their published output.
 #'
 #' @inheritParams calculate_reference_data
-#' @returns A NeoIPC reference data set with its edition-withheld cells restored
-#'   and, where it stores the reference SSI rate table, its §13.10.4 cells and the
-#'   cascade's SSI figures still blanked and recorded.
+#' @returns A NeoIPC reference data set with the cells of its edition's
+#'   withholding and those of the usage rows of §13.1.6 restored and, where it
+#'   stores the reference SSI rate table, its §13.10.4 cells and the cascade's
+#'   SSI figures still blanked and recorded.
 #' @export
 calculate_unwithheld_reference_data <- function(x, edition = NULL,
                                                 use_cache = TRUE,
@@ -193,10 +203,10 @@ calculate_unwithheld_reference_data <- function(x, edition = NULL,
 # `calculate_unwithheld_reference_data()` share. It applies the §13.10.4
 # minimum-cell blanking of the reference SSI rate table and the cascade's
 # withholding of the SSI figures that leave with its withheld overall cell, and
-# returns the dataset before the §13.11.2 edition withholding.
-# `calculate_reference_data()` applies an edition's withholding on top of what
-# this returns;
-# `calculate_unwithheld_reference_data()` returns it without that withholding,
+# returns the dataset before the withholding of §13.1.6 on the usage rows and
+# the §13.11.2 edition withholding.
+# `calculate_reference_data()` applies both on top of what this returns;
+# `calculate_unwithheld_reference_data()` returns it without either,
 # its §13.10.4 blanking standing as this build left it. `published` tells the
 # two routes apart: only the published one refuses a run that bounds nothing
 # over an import that carries a range bound. `call` reaches the refusals from

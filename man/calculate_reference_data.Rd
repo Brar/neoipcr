@@ -89,7 +89,13 @@ existed; a summary of another shape is refused. \code{withheld} is the dataset's
 index of the cells its report withholds — the rows, counts, figures, and
 numbers of patients it does not print — named by coordinate and never by
 value; a reference dataset as calculated already carries the cells its
-reference SSI rate table suppressed (§13.10.4). \code{table_contributors}
+reference SSI rate table suppressed (§13.10.4), and the figures of the usage
+table that would tell the patient-days of stays with a blank day count from
+fewer than 5 departments, with the contributors of these rows; a usage
+figure that hides them at 1 decimal stands at that (§13.1.6). The days of any
+ventilatory support, in the device-associated table as well, can be among
+these cells.
+\code{table_contributors}
 counts who fed the pooled tables' figures (API design §13.1.6), keyed
 \code{table}, the table's slot: a table's own entry leaves \code{abr} and \code{row}
 \code{NA}, every data row of a table carries its own \code{row}, and a row of the

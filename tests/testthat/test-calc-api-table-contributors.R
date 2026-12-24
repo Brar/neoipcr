@@ -857,11 +857,13 @@ test_that("a blank day count contributes to no table", {
   # computes the ventilator days from the entered invasive and non-invasive
   # ventilation days; what a blank form item leaves in the dataset is the
   # blank entered days and an NA computed from them, which is what the
-  # fixture blanks here.
+  # fixture blanks here. A published reference withholds the entries of the
+  # usage rows that the 1 stay leaves (§13.1.6), so the counts are read before
+  # the withholding.
   ds <- make_two_department_patient_ds()
   ds$surveillanceEndData$niv_days[2] <- NA_integer_
   ds$surveillanceEndData$vs_days[2] <- NA_integer_
-  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  ref <- calculate_unwithheld_reference_data(ds, use_cache = FALSE)
   e <- ref$table_contributors[ref$table_contributors$table ==
                                 "dev_ass_incidence_density_rate_table" &
                                 is.na(ref$table_contributors$row), ]

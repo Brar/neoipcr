@@ -73,7 +73,10 @@ test_that("a blank device-day count reaches the reference dataset's contributors
   # usage row; the blank stay itself contributes to neither. Six departments
   # and six patients stand in both entries, and the whole reference
   # calculation runs to the end, its quartiles over six departments included.
-  ref <- calculate_reference_data(make_blank_cvc_ds(), use_cache = FALSE)
+  # A published reference withholds the usage row's entry, which 1 department's
+  # stay leaves (§13.1.6), so the counts are read before the withholding.
+  ref <- calculate_unwithheld_reference_data(make_blank_cvc_ds(),
+                                             use_cache = FALSE)
   contrib <- ref$table_contributors
   row_entry <- function(slot) {
     contrib[contrib$table == slot & !is.na(contrib$row) &
@@ -146,7 +149,8 @@ test_that("the department whose stays all leave the device's row stands in no co
   pvc <- u[u$factor == "pvc", ]
   expect_equal(pvc$n, 0L)
   expect_equal(pvc$pooled, 0)
-  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  # The entries before a published reference withholds the usage row's.
+  ref <- calculate_unwithheld_reference_data(ds, use_cache = FALSE)
   contrib <- ref$table_contributors
   entry_of <- function(slot, row) {
     e <- contrib[contrib$table == slot &

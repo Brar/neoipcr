@@ -1002,7 +1002,13 @@ section above it for the next changes.
   and the import removing the flagged patient. A stay whose form leaves the days of a device or of
   another factor blank leaves that row in the same way, in the usage table with its patient-days and
   in the device-associated table with its infections with that device, and counts in every other row,
-  where one such stay formerly left the usage row without a figure. A row that every stay leaves
+  where one such stay formerly left the usage row without a figure. Where the stays so left out come
+  from fewer than five departments, `calculate_reference_data()` keeps the row from telling their
+  patient-days and patients: it withholds the row's contributors and stores the usage figure at one
+  decimal, or, where that would still tell, withholds it with its interval, while the row's days and
+  quartiles stand (API design §13.1.6). The row of any ventilatory support can lose its days as well,
+  in both tables, since the two kinds' days together less these are those of the stays that state only
+  one kind. A row that every stay leaves
   stores no figure and a flag instead of stopping the calculation. The count and the rate stand on
   every event and day the row counts, those of a patient or department without the row's
   denominator included, which only the design effect leaves out: 3 device-associated sepses over

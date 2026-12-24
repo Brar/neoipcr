@@ -71,15 +71,18 @@ every table this dataset builds and every \code{\link[=get_benchmark_data]{get_b
 test the same threshold; it defaults to 16.}
 }
 \value{
-A NeoIPC reference data set with its edition-withheld cells restored
-and, where it stores the reference SSI rate table, its §13.10.4 cells and the
-cascade's SSI figures still blanked and recorded.
+A NeoIPC reference data set with the cells of its edition's
+withholding and those of the usage rows of §13.1.6 restored and, where it
+stores the reference SSI rate table, its §13.10.4 cells and the cascade's
+SSI figures still blanked and recorded.
 }
 \description{
 This runs the same reference calculation as \code{\link[=calculate_reference_data]{calculate_reference_data()}} and
 returns it before that route applies a published edition's §13.11.2 joint
-withholding: each count, figure, and row a published edition would mark for
-its part carries its own figures here. It does not undo the §13.10.4
+withholding and, with an edition or without, that of the usage rows that
+stays with a blank day count leave (§13.1.6): each count, figure, and row a
+published dataset would mark by these carries its own figures here. It does
+not undo the §13.10.4
 minimum-cell disclosure control, which belongs to the reference SSI rate table
 and cascades over the SSI figures that leave with the withheld overall cell —
 its counts, detection, resistance, and secondary-BSI figures, and its
@@ -95,7 +98,7 @@ benchmarked against it would print the very figures the edition withholds.
 \code{\link[=calculate_reference_data]{calculate_reference_data()}} is the route to a dataset a report or a
 benchmark reads. It takes the same arguments as
 \code{\link[=calculate_reference_data]{calculate_reference_data()}} and returns the same dataset before that one
-marks its edition's cells. The dataset bears
+marks these cells. The dataset bears
 \code{metadata$edition_withholding} \code{"unwithheld"}; \code{\link[=write_json]{write_json()}} writes such a
 file, since the audit works from it, while the routes that read a reference
 for published output — the \verb{get_*_table()} accessors that take a reference,
