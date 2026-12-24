@@ -230,6 +230,14 @@ test_that("a row at 0 stands, since it tells nothing of its patient-days", {
   expect_equal(row$pooled, 0)
   expect_identical(contributors_of(ref, "kangaroo_care"),
                    c(NA_integer_, NA_integer_))
+  # So it does in a table of 80 patient-days, which leaves no 100 of them open.
+  days <- matrix(0, 2L, 4L,
+                 dimnames = list(NULL, c("cvc", "vs", "inv", "niv")))
+  days[[2L, "cvc"]] <- NA
+  small <- neoipcr:::.usage_row_storage(list(
+    stay = 1:2, department = 1:2, patient_days = c(40, 40), days = days))
+  expect_identical(small$figure[small$factor == "cvc"], "calculated")
+  expect_false(small$contributors[small$factor == "cvc"])
 })
 
 test_that("two rows whose left-out stays differ by 1 stay do not tell its patient-days", {
@@ -360,9 +368,21 @@ test_that("stays without a department are no fifth department that hides the oth
   expect_false(stored(NA))
 })
 
+test_that("a stay of unknown patient-days, which no row counts, is no fifth department's either", {
+  # Four departments leave the factor blank on a stay each, and a fifth on one
+  # whose patient-days are unknown, which leaves the table too.
+  ref <- calculate_reference_data(
+    left_out_ds(\(frame) frame |>
+                  blank("kangaroo_care_days", seq(1L, 41L, 10L))() |>
+                  blank("patient_days", 41L)()),
+    use_cache = FALSE)
+  expect_withheld_figure(ref, "kangaroo_care")
+})
+
 test_that("a class's report tells nothing of the stays outside it, beside the overall report", {
-  class_of <- function(blank_stays) {
-    ds <- left_out_ds(blank("kangaroo_care_days", blank_stays))
+  class_of <- function(blank_stays, change = identity) {
+    ds <- left_out_ds(\(frame) frame |> change() |>
+                        blank("kangaroo_care_days", blank_stays)())
     # Per department 5 patients of 700 g, 3 of 1200 g, and 2 of 2000 g.
     ds$patients$birth_weight <- rep_len(
       rep(c(700L, 1200L, 2000L), c(5L, 3L, 2L)), 70L)
@@ -382,6 +402,11 @@ test_that("a class's report tells nothing of the stays outside it, beside the ov
   # Of 5 departments' stays outside the class, 4 lie in the other class, which
   # leaves 1 for a reader who has both classes' figures.
   expect_withheld_figure(class_of(c(7L, 17L, 27L, 37L, 50L)), "kangaroo_care")
+  # A 0 of the class stands, as in the overall report.
+  zero <- class_of(10L, \(frame) dplyr::mutate(frame, kangaroo_care_days = 0L))
+  expect_equal(usage_row(zero, "kangaroo_care")$pooled, 0)
+  expect_identical(contributors_of(zero, "kangaroo_care"),
+                   c(NA_integer_, NA_integer_))
 })
 
 test_that("a class's row leaves for a stay outside it that 1 decimal would hide, and for its days of 1 kind of ventilation", {
