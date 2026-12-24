@@ -1339,50 +1339,57 @@ test_that("the benchmark's reference side carries the reference builder's own en
   agree("patients_exposed_table")
 })
 
-test_that("a reference dataset on a range stores the totals of the overview counts alone", {
-  # §13.2: with the few departments that survive a narrowing, the pooled mean
-  # and the quartiles of the counts over the departments give the departments'
-  # sizes back. Six departments of one stay each, every infant at 30+0 (210
+test_that("a reference dataset stores the totals of the overview counts alone, over a range too", {
+  # §13.2: the quartiles and the mean of the counts over the departments would
+  # tell single departments' sizes. Six departments of one stay each, every
+  # infant at 30+0 (210
   # days) and so all standing in the 24-to-31-week range: the narrowing drops
-  # nothing and the totals agree across the runs; what stands or falls is the
-  # distribution beside them. `quartile_departments` is a department count,
-  # not a distribution over the departments, and stands; the surgical counts
-  # store their totals alone as well (§13.9.4 beside §13.2). The unwithheld
-  # twin accepts the import that carries its own bound — the published route
-  # refuses it — and decides from the dataset's own options, storing the same
-  # fields.
+  # nothing and the totals agree across the runs. `quartile_departments` is a
+  # department count,
+  # not a distribution over the departments, and stands. The unwithheld
+  # twin accepts the import that carries its own bound, which the published
+  # route refuses.
   ds <- make_patient_entry_test_ds(
     n_dep = 6L, patients_per_department = 1L,
     stay_days = c(60L, 90L, 100L, 110L, 120L, 150L))
-  ga_range <- list(gestational_age_from = 24L, gestational_age_to = 31L)
-
-  ref_range <- calculate_reference_data(ds, edition = ga_range, use_cache = FALSE)
-  expect_identical(names(ref_range$n_patients), "total")
-  expect_identical(names(ref_range$n_enrollments), "total")
-  expect_identical(names(ref_range$n_patient_days),
-                   c("total", "quartile_departments"))
-  expect_equal(ref_range$n_patients$total, 6L)
-  expect_identical(names(ref_range$n_surgical_patients), "total")
-  expect_identical(names(ref_range$n_surgical_procedures), "total")
-
-  ref_whole <- calculate_reference_data(ds, use_cache = FALSE)
-  for (counts in c("n_patients", "n_enrollments", "n_patient_days",
-                   "n_surgical_patients", "n_surgical_procedures"))
-    expect_true(
-      all(c("pooled_mean", "q1", "q2", "q3") %in% names(ref_whole[[counts]])),
-      label = paste0("`", counts, "` keeps the distribution on the whole range"))
-  expect_equal(ref_range$n_patients$total, ref_whole$n_patients$total)
-  expect_equal(ref_range$n_patient_days$total, ref_whole$n_patient_days$total)
-
   bound <- ds
   bound$metadata$dataset_options$gestational_age_from <- 24L
   bound$metadata$dataset_options$gestational_age_to <- 31L
-  ref_bound <- calculate_unwithheld_reference_data(bound, use_cache = FALSE)
-  expect_identical(names(ref_bound$n_patients), "total")
-  expect_identical(names(ref_bound$n_patient_days),
-                   c("total", "quartile_departments"))
-  expect_identical(names(ref_bound$n_surgical_patients), "total")
-  expect_identical(names(ref_bound$n_surgical_procedures), "total")
+  refs <- list(
+    whole = calculate_reference_data(ds, use_cache = FALSE),
+    range = calculate_reference_data(
+      ds, use_cache = FALSE,
+      edition = list(gestational_age_from = 24L, gestational_age_to = 31L)),
+    bound = calculate_unwithheld_reference_data(bound, use_cache = FALSE))
+  for (run in names(refs)) {
+    ref <- refs[[run]]
+    for (counts in c("n_patients", "n_enrollments", "n_surgical_patients",
+                     "n_surgical_procedures"))
+      expect_identical(names(ref[[counts]]), "total",
+                       label = paste(run, counts))
+    expect_identical(names(ref$n_patient_days),
+                     c("total", "quartile_departments"), label = run)
+    expect_equal(ref$n_patients$total, 6L, label = run)
+    expect_equal(ref$n_patient_days$total, 630L, label = run)
+    expect_equal(ref$n_patient_days$quartile_departments, 6L, label = run)
+  }
+  expect_identical(names(refs$whole$n_infections), c("inf_type", "total"))
+})
+
+test_that("the benchmark leaves the departments' distribution of an older reference's counts behind", {
+  # NEOIPC-PERMANENT(dataset-format): a reference stored before its overview
+  # gave totals alone holds a mean and quartiles beside each of them.
+  ds <- make_patient_entry_test_ds(n_dep = 6L, patients_per_department = 1L)
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  counts <- c("n_patients", "n_enrollments", "n_patient_days",
+              "n_surgical_patients", "n_surgical_procedures", "n_infections")
+  older <- ref
+  for (slot in counts)
+    older[[slot]] <- dplyr::mutate(
+      older[[slot]], pooled_mean = 1L, q1 = 1L, q2 = 1L, q3 = 1L)
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  expect_identical(get_benchmark_data(own = own, ref = older)[counts],
+                   get_benchmark_data(own = own, ref = ref)[counts])
 })
 
 test_that("a reference dataset on a range stores only the tables its report prints, and its twin trims alike", {

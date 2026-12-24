@@ -258,7 +258,7 @@ counts in no period. Every SSI figure — the per-infectious-agent figures inclu
 - The two case-mix figures differ from a department's (§4.2): a reference stores no `frequency` piece; its `density` is computed from the binned values and stored and drawn only between its 2 trim points, so it may hold no rows where no such span remains and its values sum to the mass their grid points cover, below 1 (§13.11.1); its `location_parameters` marks round to their bin except where that bin holds records of at least 3 departments (§13.11.1); and its `scale` runs from the edges of its outermost bins, not from its exact extremes.
 - `metadata$dataset_options$department_filter` is the marker `"applied"` (or `NULL` for an empty filter), never the department codes; the emitted copy is asserted to name no department. `validationSummary` and `reconciliationSummary` are carried as in §4.2 — or, where an `edition` narrowed the import, they are the part's own recount rather than the whole range's (§4.1).
 - `calculate_reference_data()` takes an `edition` argument: one of the four published edition names of §13.11.2 (`"500–999 g"`, `"1000–1499 g"`, `"24–27 weeks"`, `"28–31 weeks"`, each naming its class's or range's bounds as the table there gives them), or a named list of the four range options (`birth_weight_from`, `birth_weight_to`, `gestational_age_from`, `gestational_age_to`), each a whole number within R's integer range given as an integer, a whole double, or a numeric string, or `NULL` for a side that stays unbounded, naming the birth-weight class or gestational-age range to report. An edition that bounds at least one side runs the calculation over a whole-range import narrowed to its bounds on a fresh cache, and the result states the narrowed range on its stamped options and the whole-range import's effective analysis period, with `metadata$effective_analysis_period_is_whole_range_import` beside the period: the stamped options cannot tell the edition's narrowing from one applied at the import, and a dataset without that record states its own span; a malformed `edition` aborts with class `neoipcr_invalid_edition` whatever its bounds, and so does a bound edition over an import that already carries a range bound. A run that bounds nothing — no `edition`, or a list whose named bounds all stand `NULL` — is the overall report and takes a whole-range import: over an import that carries a range bound of its own it aborts with the same class, naming the whole-range import with an `edition` as the way, since the bound the import carries and the marks §13.11.2 leaves off cannot be told apart by a reader. The empty list names none of the four range options and is a malformed `edition`, refused like any other. `calculate_unwithheld_reference_data()` takes the same `edition` and keeps accepting the import that carries its own bound: the audit compares a published dataset against what the same data would have printed, and reads the range the import states. On the options route, `dhis2_dataset_options()` refuses a bound that is negative, fractional, infinite, `NA`, no number at all, or beyond R's integers, whatever its type, and a `from` above its `to`, with class `neoipcr_invalid_range_options`.
-- A dataset with a range — bounds from an `edition` or from the import — stores the summary counts of §4.2 as totals alone, no `pooled_mean` and no departments' `q1`–`q3` (§13.2), stores `n_surgical_patients` and `n_surgical_procedures` as totals alone (§13.9.4), and stores no `n_infections`: its pooled mean and the departments' quartiles are a distribution of the counts over the departments, which with a narrowing's few departments gives those departments' infection counts back.
+- The summary counts of §4.2 stand as totals alone, without quartiles or a mean over the departments (§13.2), beside `quartile_departments` of `n_patient_days`. A dataset with a range — bounds from an `edition` or from the import — stores no `n_infections`, since its report prints none of these counts and can withhold the rows that hold them (§13.11.2).
 - A published class or range edition (a bounding `edition`, §3 row 4) further marks and blanks the §13.11.2 cells for its part and stores only the rate tables its report prints, every other table slot `NULL`; the range a bound import gives `calculate_unwithheld_reference_data()` likewise stores only the tables its report prints and leaves every other table slot `NULL`, keeping the build's own §13.10.4 blanking while applying none of the §13.11.2 edition marks, bearing instead the `"unwithheld"` mark of its dataset.
 - The reference dataset carries the slot `table_contributors`: one entry per pooled table it holds with the number of its contributing departments (`n_departments`) and patients (`n_patients`); every pooled table also carries one entry per data row keyed `row`, and a row of the density tables of §13.8.5, the resistance-rate tables of §13.8.6, and the completeness table of §13.8.7 is keyed `abr` (the resistance category) too, the completeness table's `row` holding the test condition — §13.1.6 gives the counting rules, and the slot names no department. `withhold_cells()` blanks an entry whole or its `n_patients` alone, and a whole-row or whole-table mark of a pooled table carries to that table's entries beside the row's figures, so a withheld row never leaves its entry standing — the table's own entry goes with a withheld row wherever it states that row's scope, the SSI rate table's overall row and the per-agent detection-rate tables' `Total` row taking the table's own entry down with them; the §13.8.5 density tables' `Total` rows keep it, their entry counting every patient-day contributor while the row divides only its category's leave-out remainder; `get_benchmark_data()` carries the reference's frame unjoined under the dataset's name.
 
@@ -1798,20 +1798,18 @@ before any calculation is reached, since each classification gives a substance a
 ### §13.2. Overview of the Dataset
 
 `calculate_reference_data()` and `calculate_department_data()` give `n_departments`, a single count, and `n_patients`,
-`n_enrollments`, and `n_patient_days`, each with its `total` and, in a reference dataset over the whole range, the
-departments' `pooled_mean`, `q1`, `q2`, and `q3`, the type 7 quartiles of §13.1.1 over every department — the
-patient-day quartiles over the departments that carry a patient-day total (§13.2 below) — truncated to whole numbers.
+`n_enrollments`, and `n_patient_days`, each with its `total`.
 Both also give `n_patients_without_birth_weight`, the patient records of the period without a recorded
-birth weight, which fall in no birth-weight class (§13.1.5). A reference dataset with a birth-weight or gestational-age
-range stores no quartiles of these counts, and a per-class report prints none, since with few departments they give the
-departments' sizes back; the overall Reference Report prints them only where at least 5 departments enter, as §13.1.1's
-display test shows every row's quartiles; from 5 departments, a quartile can equal 1 department's count, as a rate's
-quartile can equal 1 department's rate, without naming the department. The reports' introductions print the counts and
+birth weight, which fall in no birth-weight class (§13.1.5). A reference stores no quartiles and no mean of these counts
+over the departments, nor of the infections (`n_infections`) or the surgical counts (§13.9.4), since they would tell
+single departments' sizes: with 20 departments, the quartiles of patient-days gave a reader who is one of them the
+middle one's exactly, beside tables whose own quartiles leave it some 30% open (§13.1.1), and the mean of an infection
+type over the departments that recorded one gave their number. `get_benchmark_data()` leaves such columns of an older
+reference behind. The reports' introductions print the counts and
 the mean surveillance time per admission, which replaces today's average surveillance period per patient record, a
 per-class report only where at least 3 departments contribute patient records and its division's joint rule lets it
-(§13.11.2); the overall Reference Report also prints the departments' quartiles of patient records and of patient-days,
-which no report prints today, and the number of patient records without a recorded birth weight. None of them has an
-interval or flag, and no report prints `pooled_mean`. A reference dataset's `n_patient_days` also gives
+(§13.11.2); the overall Reference Report also prints the number of patient records without a recorded birth weight. None
+of them has an interval or flag. A reference dataset's `n_patient_days` also gives
 `quartile_departments`, its departments with at least 50 patient-days, which enter at 0 a row of the density of
 infections with resistant infectious agents in which none of them has a detection, so that `get_benchmark_data()` gives
 such a row, which the reference lacks, the departments that enter its quartiles (§13.8.5).
@@ -1823,17 +1821,13 @@ such a row, which the reference lacks, the departments that enter its quartiles 
 | Patient admissions | such stays | — | count | — | — | — |
 | Patient-days | every calendar day of the stays that record patient days, the days of admission and discharge included | — | days | — | — | — |
 | Mean surveillance time per admission | patient-days | admissions | days | — | — | — |
-| Patient records per department, Q₁, Q₂, and Q₃ (overall Reference Report) | each department's patient records | — | count | — | — | every department, from 5 departments |
-| Patient-days per department, Q₁, Q₂, and Q₃ (overall Reference Report) | each department's patient-days | — | days | — | — | every department with a patient-day total, from 5 that enter |
 
-The mean surveillance time per admission is the mean length of stay over which exposure accrues; the quartiles per
-department show how far the largest departments carry the pooled rates. The patient-day totals sum the days of the
-stays that record them; a department whose stays record none carries a missing total and stands out of the
-patient-day quartiles, and its rates and intervals follow those of a department without patient-days. Two universes
-enumerate the departments here:
-`n_departments`, `n_patients`, and `n_enrollments` count from the population, while `n_patient_days` and the
-distribution of its `quartile_departments` count only the stays whose surveillance ended, so a department with nothing
-but open stays stands in the counts and holds no day to place in the distribution; the withholding of §13.11.2 counts
+The mean surveillance time per admission is the mean length of stay over which exposure accrues. The patient-day totals
+sum the days of the stays that record them; the rates and intervals of a department whose stays record none follow those
+of a department without patient-days. Two universes enumerate the departments here:
+`n_departments`, `n_patients`, and `n_enrollments` count from the population, while `n_patient_days` and its
+`quartile_departments` count only the stays whose surveillance ended, so a department with nothing
+but open stays stands in the counts and holds no day; the withholding of §13.11.2 counts
 its departments for the publication floor by this table's Departments row, a stay whose surveillance ended in the
 period, which `n_departments` does not follow: a department with nothing but open stays stands in `n_departments` and
 in no floor; the joint rules of that section enumerate from the population and read the absent stay days as 0, as the
@@ -2503,11 +2497,7 @@ of a surgical procedure above and joins no antibiotic data, so a patient operate
 records an antibiotic. The dataset's slots `n_surgical_departments`, `n_surgical_patients`, and
 `n_surgical_procedures`, in both `calculate_reference_data()` and `calculate_department_data()`, take their totals from
 the table: the departments with at least 1 surgical procedure, and the overall row's patients operated on and surgical
-procedures. In `calculate_reference_data()`, their per-department mean and quartiles take every department, one that
-does not operate at 0, each counting its patients operated on and surgical procedures under the same definition, with
-no antibiotic join. As §13.2 restricts the distribution of the overview counts to the whole range, a reference dataset
-with a birth-weight or gestational-age range stores the totals of `n_surgical_patients` and `n_surgical_procedures`
-alone; a whole-range dataset carries the mean and quartiles. Where the joint rules of §13.11.2 withhold a per-class report's overview counts, its three surgical totals stand withheld beside them: the surgery paragraph quotes the very overview those counts head, and an unmarked total would publish what the report omits. The surgery paragraph replaces today's, which says that SSI
+procedures, without a distribution over the departments (§13.2). Where the joint rules of §13.11.2 withhold a per-class report's overview counts, its three surgical totals stand withheld beside them: the surgery paragraph quotes the very overview those counts head, and an unmarked total would publish what the report omits. The surgery paragraph replaces today's, which says that SSI
 rates are not calculated; §13.10 gives them.
 
 ### §13.10. Surgical Site Infections per 100 Surgical Procedures
@@ -2868,10 +2858,8 @@ any pair of a largest and a second-largest part leaves outside.
 A record whose stay carries no department stands in the figure and counts as no department: its value draws the curve,
 extends the axis and counts in `n`, while the department tests of the trim and the marks leave it out, never counting it
 as a department of its own. The reference build reads such a stay the same way in its dataset counts: the record enters
-the totals that are not per department, as it enters `n`, while the departments' distributions behind the `n_patients`,
-`n_enrollments`, `n_patient_days` and surgical-count slots and the `n_departments` count itself leave the blank key out,
-so such a stay opens no bin, shifts no pooled mean and no quartile, and raises neither `n_departments` nor the count of
-the departments entering the quartiles (§13.10.4).
+the totals, as it enters `n`, and raises neither `n_departments` nor `n_surgical_departments` nor the count of the
+departments entering the quartiles (§13.10.4).
 
 A 50 g bin is centred on a multiple of 50 g, so that the 1500 g bin holds 1475 to 1524 g: recorded birth weights heap at
 the class boundaries that reimbursement draws, an infant being recorded on the side of a boundary that pays more, and
@@ -2963,8 +2951,7 @@ class or range for a report of a class or range. Where a report is not published
 and the joint rules below count it among the parts that print nothing.
 
 A report of a class or a range, a per-class report below, is the same Reference Report, rendered with its range and a
-preset of its table parameters. It prints the overview, without the departments' quartiles of patient records and
-patient-days (§13.2), the case-mix figures (§13.11.1), and the tables of §13.3, §13.4, and §13.6, and leaves out those
+preset of its table parameters. It prints the overview (§13.2), the case-mix figures (§13.11.1), and the tables of §13.3, §13.4, and §13.6, and leaves out those
 of §13.5, §13.7, §13.8 with its opening, §13.9, and §13.10, as NEO-KISS's reference data give the infectious agents and
 resistance over all classes; its header names its class or range. It prints its overview's counts (§13.2) only where at
 least 3 departments contribute patient records, which a published report always meets, so that only the joint rule below

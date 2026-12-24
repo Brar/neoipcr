@@ -284,169 +284,55 @@ calculate_unwithheld_reference_data <- function(x, edition = NULL,
       "Data is missing country metadata; the resulting dataset cannot be used to create reference reports.",
       namespace = "neoipcr")
 
-  # The dataset's range decides what it stores (§13.2, at the overview slots):
-  # a dataset narrowed to a class or range stores no distribution of the counts
-  # over the departments, so its per-department risk population and the
-  # quantiles of the counts are computed for the whole range only. The slot
-  # `n_infections` is the departments' distribution of the infection counts
-  # itself, so a dataset with a range stores none of it.
+  # The dataset's range decides which tables it stores (§13.11.2, at
+  # `unprinted()` below).
   range_bound <- .import_has_range_bound(x)
 
-  # A stay whose surveillance-end form records no patient-days leaves its
-  # department's total missing here and out of the quartiles and the pooled
-  # mean (§13.2), while a department with known days beside such a stay
-  # totals the days that stand recorded. The tables whose rates divide
-  # patient-days in both clustering roles drop the stay whole in their own
-  # builders (§13.1.4 item 5); the overview reads the dataset as it stands.
+  # The overview gives the totals of its counts alone: over the departments,
+  # they would tell single departments' sizes (§13.2). A stay whose
+  # surveillance-end form records no patient-days adds none, and leaves the
+  # tables whose rates divide patient-days whole in their own builders
+  # (§13.1.4 item 5).
   pd <- get_risk_time(x, use_cache = use_cache)$patient_days
-  # A stay without a department counts in the totals that are not per
-  # department, as it counts in `n`, and stands as no department of its own
-  # (§13.10.4, §13.11.1): the per-department reads below drop its blank key,
-  # and the infection distributions leave it out already in
-  # `get_infection_counts()`.
-  # The departments with a known patient-day total stand under
-  # quartile_departments whatever the range; their quantile and pooled mean
-  # only for the whole range.
+  # The departments that enter the quartiles of a row over all patient-days. A
+  # stay without a department counts in the totals and stands as no department
+  # of its own (§13.10.4, §13.11.1), and a department whose stays record no
+  # patient-days carries a missing total.
   pd_dept <- get_risk_time(
     x,
     group_cols = "enrollment_department_key",
     use_cache = use_cache) |>
     dplyr::filter(!is.na(.data$enrollment_department_key)) |>
     dplyr::pull("patient_days")
-  # A department whose stays record no patient days carries a missing
-  # total: it enters neither the quartiles nor the pooled mean, standing
-  # out of them rather than coalescing to 0 (§13.2).
-  pd_kept <- pd_dept[!is.na(pd_dept)]
-  pd_q <- NULL
 
   rp <- x |>
     get_risk_population(use_cache = use_cache)
-  rp_dept <- NULL
-  pat_q <- NULL
-  enr_q <- NULL
-  if (!range_bound) {
-    pd_q <- pd_kept |>
-      stats::quantile(probs = quartile_probs) |>
-      as.integer()
-    rp_dept <- x |>
-      get_risk_population(group_cols = "enrollment_department_key", use_cache = use_cache) |>
-      dplyr::filter(!is.na(.data$enrollment_department_key))
-    pat_q <- rp_dept$n_patients |>
-      stats::quantile(probs = quartile_probs) |>
-      as.integer()
-    enr_q <- rp_dept$n_enrollments |>
-      stats::quantile(probs = quartile_probs) |>
-      as.integer()
-  }
 
-  # The dataset's surgical counts stand on the surgery table's denominator:
-  # their totals are the overall row's of the table, and §13.9.4 takes every
-  # department, one that does not operate at 0, for their per-department mean
-  # and quartiles — which a range dataset does not store (§13.2, at the
-  # overview slots below).
+  # The dataset's surgical counts are those of the surgery table's overall row
+  # (§13.9.4).
   surgery_counts <- x |>
     get_surgery_counts(use_cache = use_cache)
   # The grouped counts stand keyed by the stay leg's department, so a stay
-  # recorded under none contributes a row the blank key alone identifies;
-  # every per-department count here leaves the blank key out, as in the
-  # patient-day and enrolment counts above. The totals above keep such a
-  # stay's procedures: §13.9 counts them apart from the departments'
-  # distribution.
+  # recorded under none contributes a row the blank key alone identifies,
+  # which is no department. The totals above keep such a stay's procedures.
   surgery_counts_by_dept <- x |>
     get_surgery_counts(
       group_cols = "enrollment_department_key",
       use_cache = use_cache) |>
     dplyr::filter(!is.na(.data$enrollment_department_key))
-  surgery_by_dept <- NULL
-  sur_pat_q <- NULL
-  sur_proc_q <- NULL
-  if (!range_bound) {
-    surgery_by_dept <- surgery_counts_by_dept |>
-      dplyr::full_join(
-        x$enrollments |>
-          dplyr::filter(!is.na(.data$department_key)) |>
-          dplyr::select(enrollment_department_key = "department_key") |>
-          dplyr::distinct(),
-        dplyr::join_by("enrollment_department_key")) |>
-      dplyr::mutate(
-        n_patients_operated = tidyr::replace_na(.data$n_patients_operated, 0L),
-        n_operations = tidyr::replace_na(.data$n_operations, 0L))
-    sur_pat_q <- surgery_by_dept$n_patients_operated |>
-      stats::quantile(probs = quartile_probs) |>
-      as.integer()
-    sur_proc_q <- surgery_by_dept$n_operations |>
-      stats::quantile(probs = quartile_probs) |>
-      as.integer()
-  }
 
   ds_opts <- serializable_dataset_options(
     x$metadata$dataset_options, keep_department_filter = FALSE)
   assert_serializable_dataset_options(ds_opts, allow_department_filter = FALSE)
 
-  # §13.2: a reference dataset with a birth-weight or gestational-age range
-  # stores the totals of its counts alone. With the few departments that
-  # survive a narrowing, the pooled mean and the quartiles give the
-  # departments' sizes back; only a whole-range dataset carries the
-  # distribution. `quartile_departments` is a department count, not a
-  # distribution over the departments, and stands whatever the range. The
-  # surgical counts store their totals alone as well (§13.9.4 beside §13.2).
-  distribution_fields <- function(counts, quartiles) {
-    if (range_bound)
-      return(list())
-    list(
-      pooled_mean = counts |> mean() |> round() |> as.integer(),
-      q1 = quartiles[1],
-      q2 = quartiles[2],
-      q3 = quartiles[3])
-  }
-
-  # A dataset with a range stores no `n_infections`: the slot's quartiles and
-  # pooled mean are the departments' distribution of the counts per infection
-  # type, and with the few departments a narrowing leaves they give those
-  # departments' infection counts back.
-  infection_fields <- if (range_bound) {
-    list()
-  } else {
-    list(n_infections = dplyr::bind_rows(
-      dplyr::bind_cols(
-        tibble::tibble(event_type_key = "overall"),
-        x |>
-          get_infection_counts() |>
-          dplyr::bind_cols(
-            x |>
-              get_infection_counts(group_cols = "enrollment_department_key") |>
-              dplyr::summarise(
-                pooled_mean = as.integer(round(mean(.data$n))),
-                q = list(
-                  stats::quantile(.data$n, quartile_probs, names = FALSE))) |>
-              tidyr::unnest_wider(q, names_sep = "", transform = as.integer) |>
-              ensure_quartile_cols())),
-      x |>
-        get_infection_counts(group_cols = c("event_type_key")) |>
-        dplyr::inner_join(
-          x |>
-            get_infection_counts(
-              group_cols = c("enrollment_department_key", "event_type_key")) |>
-            dplyr::group_by(.data$event_type_key) |>
-            dplyr::summarise(
-              pooled_mean = as.integer(round(mean(.data$n))),
-              q = list(
-                stats::quantile(.data$n, quartile_probs, names = FALSE))) |>
-            tidyr::unnest_wider(q, names_sep = "", transform = as.integer) |>
-            ensure_quartile_cols(),
-          dplyr::join_by("event_type_key"))) |>
-      dplyr::rename(inf_type = "event_type_key", total = "n"))
-  }
-
-  # A class or range report prints the overview's counts (§13.2, without the
-  # departments' quartiles), the case-mix figures (§13.11.1), and the tables of
+  # A class or range report prints the overview's counts (§13.2), the case-mix
+  # figures (§13.11.1), and the tables of
   # §13.3, §13.4, and §13.6, so its reference dataset stores none of the tables
   # it leaves out (§13.11.2): each such slot stands as
   # `NULL`, which the benchmark reads as a table the reference lacks and leaves
   # the department's own table standing (§13.1.3). The whole-range reference builds
-  # all of them. The gate is the import's own range bound, the §13.2 flag the
-  # totals trim beside it already keys on, so it covers a published edition and a
-  # bound import alike; a bound import run without a published edition (`edition =
+  # all of them. The gate is the import's own range bound, so it covers a
+  # published edition and a bound import alike; a bound import run without a published edition (`edition =
   # NULL`) names no published part, so §13.11.2 stores no withheld marks for it
   # and the figures it keeps stand unmarked.
   unprinted <- function(build) if (range_bound) NULL else build()
@@ -464,26 +350,20 @@ calculate_unwithheld_reference_data <- function(x, edition = NULL,
       gestational_age_figure = x|> get_gestational_age_figure_data(reference = TRUE),
       n_departments = x$enrollments$department_key[
         !is.na(x$enrollments$department_key)] |> unique() |> length(),
-      n_patients = tibble::tibble(
-        total = rp$n_patients,
-        !!!distribution_fields(rp_dept$n_patients, pat_q)),
-      n_enrollments = tibble::tibble(
-        total = rp$n_enrollments,
-        !!!distribution_fields(rp_dept$n_enrollments, enr_q)),
+      n_patients = tibble::tibble(total = rp$n_patients),
+      n_enrollments = tibble::tibble(total = rp$n_enrollments),
       n_patient_days = tibble::tibble(
         total = pd,
-        !!!distribution_fields(pd_kept, pd_q),
         quartile_departments = sum(
-          pd_kept >= quartile_minimum_denominator[["days"]])),
+          pd_dept >= quartile_minimum_denominator[["days"]], na.rm = TRUE)),
       n_surgical_departments = nrow(surgery_counts_by_dept),
-      n_surgical_patients = tibble::tibble(
-        total = surgery_counts$n_patients_operated,
-        !!!distribution_fields(
-          surgery_by_dept$n_patients_operated, sur_pat_q)),
-      n_surgical_procedures = tibble::tibble(
-        total = surgery_counts$n_operations,
-        !!!distribution_fields(surgery_by_dept$n_operations, sur_proc_q)),
-      !!!infection_fields,
+      n_surgical_patients =
+        tibble::tibble(total = surgery_counts$n_patients_operated),
+      n_surgical_procedures =
+        tibble::tibble(total = surgery_counts$n_operations),
+      # A class or range report prints none of these counts and withholds some of
+      # the rows that hold them (§13.11.2), so its dataset has no such slot.
+      !!!if (!range_bound) list(n_infections = .infection_totals(x, use_cache)),
       n_patients_with_severe_infection =
         .get_severe_infection_patient_count(x, use_cache),
       validationSummary = x$validationSummary,
@@ -733,17 +613,6 @@ calculate_department_data <- function(x, use_cache = TRUE, ref = NULL,
     dplyr::rename(days = "n", rate = "pooled") |>
     dplyr::arrange(.data$factor)
 
-  # Extract infection counts for metadata
-  n_infections <- dplyr::bind_rows(
-    dplyr::bind_cols(
-      tibble::tibble(inf_type = "overall"),
-      x |>
-        get_infection_counts(use_cache = use_cache) |>
-        dplyr::rename(total = "n")),
-    x |>
-      get_infection_counts(group_cols = c("event_type_key"), use_cache = use_cache) |>
-      dplyr::rename(inf_type = "event_type_key", total = "n"))
-
   ds_opts <- serializable_dataset_options(
     x$metadata$dataset_options, keep_department_filter = TRUE)
   # Kish's effective number of the department's patients over their
@@ -773,7 +642,7 @@ calculate_department_data <- function(x, use_cache = TRUE, ref = NULL,
       n_patients = list(total = rp$n_patients),
       n_enrollments = list(total = rp$n_enrollments),
       n_patient_days = list(total = rt$patient_days),
-      n_infections = n_infections,
+      n_infections = .infection_totals(x, use_cache),
       n_patients_with_severe_infection =
         .get_severe_infection_patient_count(x, use_cache),
       n_surgical_departments = nrow(surgery_counts_by_dept),
@@ -1191,6 +1060,7 @@ get_benchmark_data <- function(...) {
       if (!is.data.frame(tbl))
         tbl <- tibble::as_tibble(if (is.list(tbl)) tbl else list(n = tbl))
       tbl <- tbl |>
+        dplyr::select(!tidyselect::any_of(overview_distribution_columns)) |>
         dplyr::rename_with(~ paste0(.x, suffix))
 
       if (joins[[slot]])
@@ -1798,8 +1668,8 @@ get_benchmark_data <- function(...) {
       }
     }
     if (!is.na(joins[["n_infections"]])) {
-      tbl <- ds$n_infections
-      tbl <- tbl |>
+      tbl <- ds$n_infections |>
+        dplyr::select(!tidyselect::any_of(overview_distribution_columns)) |>
         dplyr::rename_with(~ paste0(.x, suffix), !"inf_type")
 
       if (is.null(output$n_infections)) {
@@ -2553,13 +2423,23 @@ withhold_cells <- function(ds, table, part = "", keys = character()) {
 
 quartile_probs <- c(0.25,0.5,0.75)
 
-ensure_quartile_cols <- function(df) {
-  for (col in c("q1", "q2", "q3")) {
-    if (!col %in% names(df))
-      df[[col]] <- NA_real_
-  }
-  df
-}
+# The slot `n_infections` of a calculated dataset: the infections of all types
+# together ("overall") and of each type.
+.infection_totals <- function(x, use_cache = TRUE)
+  dplyr::bind_rows(
+    dplyr::mutate(get_infection_counts(x, use_cache = use_cache),
+                  event_type_key = "overall"),
+    get_infection_counts(x, group_cols = "event_type_key",
+                         use_cache = use_cache)) |>
+    dplyr::select(inf_type = "event_type_key", total = "n")
+
+# The columns by which an overview count can hold its distribution over the
+# departments, which would tell single departments' sizes (§13.2), so that the
+# benchmark leaves them behind.
+# NEOIPC-PERMANENT(dataset-format): never drop them from the benchmark's reading.
+# A reference dataset stored before its overview gave totals alone holds them
+# and outlives every deployment.
+overview_distribution_columns <- c("pooled_mean", "q1", "q2", "q3")
 
 # Who contributes to the patient-days of the calculated dataset `ds`, which a
 # row the benchmark repairs over them takes as the dataset's own rows over them

@@ -2,7 +2,7 @@
 # patient-day totals sum the days of the stays that record them: a department
 # with a known total and blank stays beside them stands on its known days
 # alone, and a department whose stays are all blank carries a missing total
-# and stands out of the patient-day quartiles rather than coalescing to 0
+# and enters no quartile of a row over patient-days
 # (§13.2). A dataset holding no surveillance-end form records no stay at all
 # and keeps its known 0. The day totals are the stay forms' `patient_days`; a
 # blank imports as a missing integer.
@@ -79,53 +79,29 @@ test_that("the reference pipeline runs a dataset with a blank stay-level total",
   expect_no_warning(
     ref <- calculate_reference_data(ds, use_cache = FALSE))
   t <- ref$n_patient_days
-  # The overall total and department 1's stand on the known 15 + 16 and 15
-  # days; the quartiles run over the departments' 15 and 16, truncated.
+  # The total stands on the known 15 + 16 days, and neither department reaches
+  # the 50 days with which one enters a row's quartiles.
   expect_equal(t$total, 31L)
-  expect_equal(t$q1, 15L)
-  expect_equal(t$q2, 15L)
-  expect_equal(t$q3, 15L)
-  expect_equal(t$pooled_mean, 16L)
   expect_equal(t$quartile_departments, 0L)
 })
 
-test_that("a department whose stay-days are all blank stands out of the patient-day quartiles", {
-  ds <- make_blank_days_ds(c(15L, 16L, NA))
-  expect_no_warning(
-    ref <- calculate_reference_data(ds, use_cache = FALSE))
-  t <- ref$n_patient_days
-  # Department 2's total is left out, not coalesced to 0: the quartiles and
-  # the pooled mean run over department 1's 31 days alone.
-  expect_equal(t$total, 31L)
-  expect_equal(t$q1, 31L)
-  expect_equal(t$q2, 31L)
-  expect_equal(t$q3, 31L)
-  expect_equal(t$pooled_mean, 31L)
-  expect_equal(t$quartile_departments, 0L)
+test_that("a department whose stay-days are all blank leaves the other to enter the quartiles", {
+  for (days in list(c(30L, 30L, NA), c(NA, NA, 60L))) {
+    expect_no_warning(
+      ref <- calculate_reference_data(make_blank_days_ds(days),
+                                      use_cache = FALSE))
+    t <- ref$n_patient_days
+    expect_equal(t$total, 60L)
+    expect_equal(t$quartile_departments, 1L)
+  }
 })
 
-test_that("a blank department at the head of the order stands out of the quartiles too", {
-  ds <- make_blank_days_ds(c(NA, NA, 16L))
-  expect_no_warning(
-    ref <- calculate_reference_data(ds, use_cache = FALSE))
-  t <- ref$n_patient_days
-  expect_equal(t$total, 16L)
-  expect_equal(t$q1, 16L)
-  expect_equal(t$pooled_mean, 16L)
-})
-
-test_that("a dataset whose every stay-level total is blank runs with quartiles left empty", {
+test_that("a dataset whose every stay-level total is blank runs without a total", {
   ds <- make_blank_days_ds(c(NA, NA, NA))
   expect_no_warning(
     ref <- calculate_reference_data(ds, use_cache = FALSE))
   t <- ref$n_patient_days
-  # No department stands in, so the quartile block has no number to show,
-  # and no day total was recorded: the total is missing too.
   expect_true(is.na(t$total))
-  expect_true(is.na(t$q1))
-  expect_true(is.na(t$q2))
-  expect_true(is.na(t$q3))
-  expect_true(is.na(t$pooled_mean))
   expect_equal(t$quartile_departments, 0L)
 })
 

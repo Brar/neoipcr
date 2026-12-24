@@ -128,8 +128,12 @@ section above it for the next changes.
   serves the calculation through `patient_columns`; it refuses a patient table
   missing either column with class `neoipcr_unmet_import_options` whatever the
   edition. A reference dataset bound to a range, by an edition or by options
-  set at the import, keeps its overview and surgical counts as totals alone
-  and stores no `n_infections` (§13.9.4).
+  set at the import, stores no `n_infections` (§13.11.2).
+* A reference dataset gives its counts of patients, admissions, patient-days,
+  infections, patients operated on, and surgical procedures as totals alone
+  (API design §13.2). It no longer stores their `pooled_mean`, `q1`, `q2`, and
+  `q3` over the departments, which told single departments' sizes, and
+  `get_benchmark_data()` leaves these columns of an older reference behind.
 * `dhis2_dataset_options()` now refuses range options it cannot bound with:
   each must be `NULL` or a whole number standing at 0 or above and within the
   whole numbers R reads, given as a number or a string naming one, and a
@@ -417,10 +421,8 @@ section above it for the next changes.
 * The reference birth-weight and gestational-age figures now take a record whose
   stay carries no department: its value draws the density curve, extends the
   axis, and counts in `n`, and only the department tests of the trim and the
-  marks drop it, never counted as a department of its own: the build's dataset
-  counts and the departments' distributions behind its summary slots leave such
-  a stay's department out, while the totals that are not per department hold
-  the record. The whole reference
+  marks drop it, never counted as a department of its own: the build's counts of
+  departments leave such a stay out, while its totals hold the record. The whole reference
   build completes over such stays as long as none of them counts a procedure,
   where it aborted with `neoipcr_department_test_count`; a dataset counting a
   procedure on a stay without a department is refused with

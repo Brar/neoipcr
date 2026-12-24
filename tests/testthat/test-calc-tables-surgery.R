@@ -587,15 +587,6 @@ test_that("the surgical counts come from the surgery table's overall row", {
   expect_equal(as.integer(ref$n_surgical_departments), 2L)
   expect_equal(ref$n_surgical_patients$total, overall$n_patients_operated)
   expect_equal(ref$n_surgical_procedures$total, overall$n_operations)
-  # The per-department mean and quartiles take every department, the one
-  # that does not operate at 0.
-  operated_by_dept <- c(2L, 3L, 0L)
-  expect_equal(ref$n_surgical_patients$pooled_mean,
-               as.integer(round(mean(operated_by_dept))))
-  expect_equal(ref$n_surgical_patients$q1,
-               as.integer(stats::quantile(operated_by_dept, 0.25)))
-  expect_equal(ref$n_surgical_patients$q3,
-               as.integer(stats::quantile(operated_by_dept, 0.75)))
   # And the table its slots stand on.
   expect_equal(tab$n_patients[tab$pro_cat == "overall"], 18L)
 })

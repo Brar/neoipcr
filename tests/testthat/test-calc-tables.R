@@ -908,19 +908,17 @@ test_that("the whole reference build completes when no stay carries a department
   expect_identical(ga$location_parameters$n, 5L)
   expect_equal(ga$location_parameters$q2, 213.5)
   # No department stands in the dataset counts either: these stays record
-  # their days, but the build leaves every blank key out of the per-department
-  # patient-day distribution, so nothing enters its quartiles.
+  # enough days for a department to enter the quartiles, but the blank key is
+  # none.
+  expect_gte(ref$n_patient_days$total, 50L)
   expect_identical(ref$n_patient_days$quartile_departments, 0L)
-  expect_identical(ref$n_patient_days$pooled_mean, NA_integer_)
 })
 
 test_that("a stay without a department stands in none of the build's department counts", {
   # The min-cell pool fixture once as built and once with patient 33's stay
-  # added without a department: the record counts in the totals that are not
-  # per department, as it counts in `n`, and stands in none of the build's
-  # per-department counts and distributions (§13.10.4, §13.11.1) — it opens
-  # no count of the departments, shifts no pooled mean and no quartile, and
-  # adds no row to the surgical join.
+  # added without a department: the record counts in the totals, as it counts
+  # in `n`, and stands in none of the build's counts of departments
+  # (§13.10.4, §13.11.1).
   base <- make_ssi_min_ds(
     code = c(rep("MAA.FA.AA", 16L), rep("PAK.FC.AA", 10L), rep("PAM.MK.AA", 6L)),
     department = c(rep(1L, 6L), rep(2L, 5L), rep(3L, 5L),
@@ -940,19 +938,12 @@ test_that("a stay without a department stands in none of the build's department 
                           department_key = NA_integer_))
   ref <- calculate_reference_data(with, use_cache = FALSE)
   ref_without <- calculate_reference_data(base, use_cache = FALSE)
-  dist <- c("pooled_mean", "q1", "q2", "q3")
   expect_identical(ref$n_departments, 3L)
   expect_identical(ref$n_departments, ref_without$n_departments)
   expect_identical(ref$n_surgical_departments, ref_without$n_surgical_departments)
-  expect_identical(ref$n_patients[dist], ref_without$n_patients[dist])
-  expect_identical(ref$n_enrollments[dist], ref_without$n_enrollments[dist])
-  expect_identical(
-    ref$n_patient_days[c(dist, "quartile_departments")],
-    ref_without$n_patient_days[c(dist, "quartile_departments")])
-  expect_identical(ref$n_surgical_patients[dist],
-                   ref_without$n_surgical_patients[dist])
-  expect_identical(ref$n_surgical_procedures[dist],
-                   ref_without$n_surgical_procedures[dist])
+  expect_identical(ref$n_patient_days, ref_without$n_patient_days)
+  expect_identical(ref$n_surgical_patients, ref_without$n_surgical_patients)
+  expect_identical(ref$n_surgical_procedures, ref_without$n_surgical_procedures)
   expect_identical(ref$n_infections, ref_without$n_infections)
   # The stay stands in the totals that hold it: one patient and one
   # enrolment more than the same dataset without the stay.
@@ -967,7 +958,7 @@ test_that("a procedure on a form not yet completed on a stay without a departmen
   # The procedure counts in the totals: `get_surgery_counts()` reads every
   # event, with no form status and no enrolment status, and §13.9 takes the
   # totals from that denominator's overall row. It stands in no department
-  # count and no distribution: §13.10.1's denominator behind the SSI rate
+  # count: §13.10.1's denominator behind the SSI rate
   # table reads only completed forms, so this open one reaches it as neither a
   # department's procedure nor the blank-department procedure its check names.
   base <- make_ssi_min_ds(
@@ -1004,15 +995,10 @@ test_that("a procedure on a form not yet completed on a stay without a departmen
       primary_closure = FALSE, implant = FALSE))
   ref <- calculate_reference_data(with, use_cache = FALSE)
   ref_without <- calculate_reference_data(base, use_cache = FALSE)
-  dist <- c("pooled_mean", "q1", "q2", "q3")
   expect_identical(ref$n_surgical_departments,
                    ref_without$n_surgical_departments)
-  expect_identical(ref$n_surgical_patients[dist],
-                   ref_without$n_surgical_patients[dist])
-  expect_identical(ref$n_surgical_procedures[dist],
-                   ref_without$n_surgical_procedures[dist])
-  # The procedure keeps its place in the totals that count it apart from the
-  # departments' distribution: one operated patient and one operation more.
+  # The procedure keeps its place in the totals: one operated patient and one
+  # operation more.
   expect_identical(ref$n_surgical_patients$total,
                    ref_without$n_surgical_patients$total + 1L)
   expect_identical(ref$n_surgical_procedures$total,
@@ -1497,9 +1483,6 @@ test_that("procedures count for the stay's department, not the recording desk's"
   ref <- calculate_reference_data(ds, use_cache = FALSE)
   expect_equal(as.integer(ref$n_surgical_departments), 1L)
   expect_equal(ref$n_surgical_procedures$total, 1L)
-  # The one stay's department is the single unit the quartiles stand over.
-  expect_equal(ref$n_surgical_procedures$q1, 1L)
-  expect_equal(ref$n_surgical_procedures$q3, 1L)
   counts <- get_surgery_counts(
     ds, group_cols = "enrollment_department_key", use_cache = FALSE)
   expect_equal(as.integer(counts$enrollment_department_key), 2L)

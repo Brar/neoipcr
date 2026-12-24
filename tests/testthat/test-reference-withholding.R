@@ -1317,9 +1317,9 @@ test_that("an import without patient records is refused for a reference calculat
 })
 
 test_that("a dataset with a range stores no infection counts", {
-  # Under a range the overview counts keep their totals alone; `n_infections`
-  # is the departments' distribution of the infection counts itself, and a
-  # dataset narrowed to a class or range stores none of it — by an edition, or
+  # The report of a class or range prints none of these counts and can withhold
+  # the rows that hold them, so a dataset narrowed to one stores none — by an
+  # edition, or
   # over an import bound by hand through the unwithheld route, which keeps the
   # manual path: the range decides, not the route.
   x <- make_calc_test_ds()
@@ -1342,10 +1342,9 @@ test_that("a dataset with a range stores no infection counts", {
   expect_false("n_infections" %in% names(by_hand))
   expect_false("n_infections" %in% by_hand$metadata$rate_definitions$table)
 
-  # The whole range keeps the slot with the departments' distribution.
+  # The whole range keeps the slot.
   whole <- calculate_reference_data(x, use_cache = FALSE)
   expect_s3_class(whole$n_infections, "data.frame")
-  expect_true(all(c("pooled_mean", "q1", "q2", "q3") %in% names(whole$n_infections)))
   expect_true("n_infections" %in% names(whole))
   expect_true("n_infections" %in% whole$metadata$rate_definitions$table)
 })

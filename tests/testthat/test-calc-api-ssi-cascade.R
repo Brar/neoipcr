@@ -161,8 +161,6 @@ test_that("withholding the SSI overall cell withholds the figures that count SSI
   expect_gte(secondary$followup_n[sec_ssi], 1L)
   expect_false(is.na(secondary$pooled[sec_ssi]))
   expect_gte(counts$total[cnt_ssi], 1L)
-  expect_false(any(is.na(unlist(
-    counts[cnt_ssi, c("pooled_mean", "q1", "q2", "q3")]))))
   expect_true(all(ssi_columns %in% names(agents)))
   expect_true(all(ssi_columns %in% names(agents_ontology)))
   for (tbl in list(agents, agents_ontology)) {
