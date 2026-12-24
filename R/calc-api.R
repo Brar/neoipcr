@@ -105,20 +105,97 @@
 #'   division as API-DESIGN.md §13.11.2 names it, the part the joint
 #'   withholding rules of that section judge; any other bounds name no such
 #'   part. The narrowing itself applies to every bounds, published or not, and
-#'   this calculation stores no withholding either way: the joint rules of
-#'   §13.11.2 stand beside it, in code that judges the part a published
-#'   edition names. Every run, `edition` or none, aborts with class
+#'   a published edition's part then carries the joint rules of §13.11.2, which
+#'   mark and blank the cells its report withholds; any other bounds name no
+#'   such part and store none. Every run, `edition` or none, aborts with class
 #'   `neoipcr_unmet_import_options` when the patient table lacks `birth_weight`
 #'   or `total_gestation_days`, which the reference calculation reads for every
 #'   dataset it builds.
+#'   A run that bounds nothing — no `edition`, or a list whose named bounds all
+#'   stand `NULL` — is the overall report and takes a whole-range import: over an
+#'   import that carries a range bound of its own it aborts with the same class,
+#'   since the bound such an import carries and the marks an unwithheld edition
+#'   leaves off cannot be told apart by a reader. An import carrying its own
+#'   bound builds the same stored range through
+#'   [calculate_unwithheld_reference_data()], whose route the audit of a
+#'   published edition takes.
 #' @param use_cache Whether the calculation may read the figures cached on `x`
 #'   and cache its own there. Under `FALSE` it computes on a cache private to
 #'   the call, so `x`'s cache keeps its entries, none read and none written;
 #'   either way each figure its tables share is computed once.
 #'
-#' @returns A NeoIPC reference data set
+#' @returns A NeoIPC reference data set, its report's withheld cells marked.
 #' @export
 calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
+  ds <- .build_reference_data(x, edition = edition, use_cache = use_cache)
+  .apply_reference_withholding(x, edition, ds)
+}
+
+#' Calculate a NeoIPC reference data set before its edition withholding
+#'
+#' This runs the same reference calculation as [calculate_reference_data()] and
+#' returns it before that route applies a published edition's §13.11.2 joint
+#' withholding: each count, figure, and row a published edition would mark for
+#' its part carries its own figures here. It does not undo the §13.10.4
+#' minimum-cell disclosure control, which belongs to the reference SSI rate table
+#' and cascades over the SSI figures that leave with the withheld overall cell —
+#' its counts, detection, resistance, and secondary-BSI figures, and its
+#' contributors: over a dataset that stores the table, its suppressed cells and
+#' every figure the cascade reaches stand blanked here and their coordinates
+#' stand recorded in `withheld` (see [calculate_reference_data()]). It exists
+#' for the audit of the reference report's edition withholding, which compares a
+#' published, withheld dataset against what the same data would have printed
+#' before that withholding; a blanked SSI cell stands blank on both sides of
+#' that comparison. Nothing published reads this result: no report renders it,
+#' no benchmark joins it, and it is never uploaded, since a Partner Report
+#' benchmarked against it would print the very figures the edition withholds.
+#' [calculate_reference_data()] is the route to a dataset a report or a
+#' benchmark reads. It takes the same arguments as
+#' [calculate_reference_data()] and returns the same dataset before that one
+#' marks its edition's cells. The dataset bears
+#' `metadata$edition_withholding` `"unwithheld"`; [write_json()] writes such a
+#' file, since the audit works from it, while the routes that read a reference
+#' for published output — the `get_*_table()` accessors that take a reference,
+#' [calculate_department_data()] reading it as its `ref`, and
+#' [get_benchmark_data()] — refuse it (`neoipcr_unwithheld_reference`); the
+#' `get_*_table()` accessors that take a dataset alone run
+#' `check_neoipcr_ds()` first and refuse every reference dataset with a plain
+#' type error, so the mark never reaches their published output.
+#'
+#' @inheritParams calculate_reference_data
+#' @returns A NeoIPC reference data set with its edition-withheld cells restored
+#'   and, where it stores the reference SSI rate table, its §13.10.4 cells and the
+#'   cascade's SSI figures still blanked and recorded.
+#' @export
+calculate_unwithheld_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
+  ds <- .build_reference_data(x, edition = edition, use_cache = use_cache,
+                              fn_name = "calculate_unwithheld_reference_data",
+                              published = FALSE)
+  # The mark tells an audit file from a published one wherever the dataset
+  # stands, and `write_json()` writes it: the audit works from these files.
+  # The publishing routes refuse a marked dataset — see
+  # `.assert_publishable_reference()`.
+  ds$metadata$edition_withholding <- "unwithheld"
+  ds
+}
+
+# The reference build both `calculate_reference_data()` and
+# `calculate_unwithheld_reference_data()` share. It applies the §13.10.4
+# minimum-cell blanking of the reference SSI rate table and the cascade's
+# withholding of the SSI figures that leave with its withheld overall cell, and
+# returns the dataset before the §13.11.2 edition withholding.
+# `calculate_reference_data()` applies an edition's withholding on top of what
+# this returns;
+# `calculate_unwithheld_reference_data()` returns it without that withholding,
+# its §13.10.4 blanking standing as this build left it. `published` tells the
+# two routes apart: only the published one refuses a run that bounds nothing
+# over an import that carries a range bound. `call` reaches the refusals from
+# the entry the caller used, so their banners name `calculate_reference_data()`
+# or `calculate_unwithheld_reference_data()`, never this function.
+.build_reference_data <- function(x, edition = NULL, use_cache = TRUE,
+                                  fn_name = "calculate_reference_data",
+                                  published = TRUE,
+                                  call = rlang::caller_env()) {
   check_neoipcr_ds(x)
   # From here on the calculation reads its own cache: `x`'s, or one private to
   # the call under `use_cache = FALSE`.
@@ -138,28 +215,31 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
     include_patient    = c("pseudo", "full"),
     include_enrollment = c("pseudo", "full"),
     include_event      = c("pseudo", "full")
-  ), fn_name = "calculate_reference_data", reasons = list(
+  ), fn_name = fn_name, reasons = list(
     include_patient = gettext(
       "The reference calculation reads `birth_weight` and `total_gestation_days` from the patient records on every run.")
   ))
-  assert_validation_summary(x, fn_name = "calculate_reference_data")
-  assert_reconciliation_summary(x, fn_name = "calculate_reference_data")
-  assert_hierarchy_pair(x, fn_name = "calculate_reference_data")
+  assert_validation_summary(x, fn_name = fn_name)
+  assert_reconciliation_summary(x, fn_name = fn_name)
+  assert_hierarchy_pair(x, fn_name = fn_name)
   # A class or range edition runs the whole calculation over the import narrowed
   # to its bounds, on a fresh cache so the builders recompute the denominators
   # over the part rather than reuse the whole range's. The reference calculation
   # reads the birth-weight and gestational-age columns of the patient table on
   # every run, edition or no edition (reference-withholding.R).
-  edition_bounds <- .edition_to_bounds(edition)
-  .assert_reference_import_columns(x)
-  .assert_fit_for_calculation(x)
+  edition_bounds <- .edition_to_bounds(edition, call = call)
+  .assert_reference_import_columns(x, fn_name = fn_name, call = call)
+  .assert_fit_for_calculation(x, fn_name = fn_name, call = call)
   # The effective analysis period is the whole-range import's: the few
   # surveillance-end dates a small part holds must not shrink the period the
   # dataset states, so it is computed before the narrowing.
   effective_analysis_period <- get_effective_analysis_period(x)
   if (!is.null(edition_bounds)) {
-    .assert_whole_range_import(x)
+    .assert_whole_range_import(x, fn_name = fn_name, call = call)
     x <- .narrow_edition_import(x, edition_bounds)
+  } else if (published) {
+    .assert_whole_range_import(x, fn_name = fn_name, edition_bounded = FALSE,
+                               call = call)
   }
   # The unknown-code warning reads the findings the run answers for, so it
   # follows the narrowing: an edition answers for its part, not for codes the
@@ -322,11 +402,26 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
       dplyr::rename(inf_type = "event_type_key", total = "n"))
   }
 
+  # A class or range report prints the overview's counts (§13.2, without the
+  # departments' quartiles), the case-mix figures (§13.11.1), and the tables of
+  # §13.3, §13.4, and §13.6, so its reference dataset stores none of the tables
+  # it leaves out (§13.11.2): each such slot stands as
+  # `NULL`, which the benchmark reads as a table the reference lacks and leaves
+  # the department's own table standing (§13.1.3). The whole-range reference builds
+  # all of them. The gate is the import's own range bound, the §13.2 flag the
+  # totals trim beside it already keys on, so it covers a published edition and a
+  # bound import alike; a bound import run without a published edition (`edition =
+  # NULL`) names no published part, so §13.11.2 stores no withheld marks for it
+  # and the figures it keeps stand unmarked.
+  unprinted <- function(build) if (range_bound) NULL else build()
+
   # The reference SSI rate table stands blanked of its suppressed cells when
   # it is built (§13.10.4); its withheld coordinates are recorded once the
   # dataset exists, so the index and the stored table agree from the first
-  # serialization.
-  ssi_rate_pair <- .ref_ssi_rate_pair(x, use_cache)
+  # serialization. A class or range dataset stores no SSI table (§13.11.2),
+  # so the pair is computed only where that table stands, and nothing is
+  # recorded for a dataset that stores none.
+  ssi_rate_pair <- unprinted(function() .ref_ssi_rate_pair(x, use_cache))
 
   tables <- rlang::list2(
       birth_weight_figure = x|> get_birthweight_figure_data(reference = TRUE),
@@ -367,43 +462,55 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
       patients_exposed_table =
         get_patients_exposed_table(x, use_cache),
       antibiotic_utilization_table =
-        get_antibiotic_utilization_table(x, use_cache),
+        unprinted(function()
+          get_antibiotic_utilization_table(x, use_cache)),
       surgery_rate_table =
-        get_ref_surgery_rate_table(x, use_cache),
+        unprinted(function()
+          get_ref_surgery_rate_table(x, use_cache)),
       ssi_rate_table =
-        ssi_rate_pair$table,
+        unprinted(function() ssi_rate_pair$table),
       incidence_density_rate_table =
         get_incidence_density_rate_table(x, use_cache),
       dev_ass_incidence_density_rate_table =
         get_dev_ass_incidence_density_rate_table(x, use_cache),
       infectious_agent_detection_rate_per_agent_table =
-        get_infectious_agent_detection_rate_per_agent_table(x, use_cache),
+        unprinted(function()
+          get_infectious_agent_detection_rate_per_agent_table(x, use_cache)),
       infectious_agent_detection_rate_per_agent_ontology_table =
-        get_infectious_agent_detection_rate_per_agent_table(
-          x, use_cache, rows = "ontology"),
+        unprinted(function()
+          get_infectious_agent_detection_rate_per_agent_table(
+            x, use_cache, rows = "ontology")),
       abr_infection_rate_table =
-        get_abr_infection_rate_table(x, use_cache),
+        unprinted(function()
+          get_abr_infection_rate_table(x, use_cache)),
       abr_infection_rate_ontology_table =
-        get_abr_infection_rate_table(x, use_cache, rows = "ontology"),
+        unprinted(function()
+          get_abr_infection_rate_table(x, use_cache, rows = "ontology")),
       infectious_agent_resistance_rate_table =
-        get_infectious_agent_resistance_rate_table(x, use_cache),
+        unprinted(function()
+          get_infectious_agent_resistance_rate_table(x, use_cache)),
       infectious_agent_resistance_rate_ontology_table =
-        get_infectious_agent_resistance_rate_table(
-          x, use_cache, rows = "ontology"),
+        unprinted(function()
+          get_infectious_agent_resistance_rate_table(
+            x, use_cache, rows = "ontology")),
       secondary_bsi_rate_table =
-        get_secondary_bsi_rate_table(x, use_cache),
+        unprinted(function()
+          get_secondary_bsi_rate_table(x, use_cache)),
       infectious_agent_detection_rate_per_inf_type_table =
-        get_infectious_agent_detection_rate_per_inf_type_table(x, use_cache),
+        unprinted(function()
+          get_infectious_agent_detection_rate_per_inf_type_table(x, use_cache)),
       resistance_test_rate_table =
-        get_resistance_test_rate_table(x, use_cache),
+        unprinted(function()
+          get_resistance_test_rate_table(x, use_cache)),
       table_contributors = .table_contributors(x, use_cache)
   )
   # The stamping stamps each table the result carries (see the "Versions of
-  # the rate definitions" section); a table this calculation function does not
-  # carry — the infections table of a range-bound dataset — is stamped
-  # nowhere, and `.carried_tables()` lists the result's tables so the stamping
-  # covers exactly them. The metadata stands first in the result, ahead of the
-  # tables it describes.
+  # the rate definitions" section); `.carried_tables()` lists the tables a result
+  # stores except those it stores as `NULL` (§13.11.2), and a table this
+  # calculation does not store at all — the infections table of a range-bound
+  # dataset — is stamped nowhere, so the stamping covers exactly the tables a
+  # reader finds. The metadata stands first in the result, ahead of the tables
+  # it describes.
   ref <- structure(
     c(
       list(
@@ -432,8 +539,11 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
   # on the stored dataset here (§13.10.4): `withhold_cells` records the
   # coordinate before it blanks the cell's measures, and a dataset whose index
   # marks a cell still holding a value is refused wherever a calculated
-  # dataset is checked and where it is serialized.
-  for (i in seq_len(nrow(ssi_rate_pair$withheld)))
+  # dataset is checked and where it is serialized. A class or range dataset
+  # stores no SSI table (§13.11.2), so its pair is `NULL` and nothing is
+  # recorded on it.
+  if (!is.null(ssi_rate_pair))
+    for (i in seq_len(nrow(ssi_rate_pair$withheld)))
     ref <- withhold_cells(
       ref, "ssi_rate_table",
       keys = c(row_kind = ssi_rate_pair$withheld$row_kind[[i]],
@@ -756,7 +866,10 @@ calculate_department_data <- function(x, use_cache = TRUE, ref = NULL) {
 #'  to that dataset's column names in the resulting tables, so
 #'  `get_benchmark_data(own = x, ref = y)` yields `n_own` and `n_ref`. At
 #'  least one dataset is required; a call without any aborts with class
-#'  `neoipcr_no_benchmark_datasets`.
+#'  `neoipcr_no_benchmark_datasets`. An unwithheld reference dataset — one
+#'  bearing `metadata$edition_withholding` `"unwithheld"` — is refused
+#'  (`neoipcr_unwithheld_reference`), since a benchmark joined against it would
+#'  print the cells its published edition withholds.
 #' @details
 #' A table is joined only across datasets whose stamps of it match: the
 #' version of its rate definitions, the digests of what it reads from the
@@ -891,6 +1004,8 @@ get_benchmark_data <- function(...) {
     rlang::abort(
       gettext("No dataset to benchmark: pass at least one calculated dataset."),
       class = "neoipcr_no_benchmark_datasets")
+  for (ds in x)
+    .assert_publishable_reference(ds)
   ds_names = rlang::names2(x)
   # Which of the datasets are reference datasets: a backfilled 0 on one of
   # their sides takes no interval (API design §13.1.4 item 2), and the surgical
@@ -2479,10 +2594,13 @@ rate_definition_columns <- c(
                            "reconciliationSummary", "withheld",
                            "table_contributors")
 
-# The tables a calculated dataset carries: every slot but the names in
-# `.calc_non_table_slots`. The stamping stamps exactly these tables.
+# The tables a calculated dataset carries: its stored table slots, every slot
+# except the names in `.calc_non_table_slots` and except those it stores as
+# `NULL` (§13.11.2 leaves a class or range report's unprinted tables absent, and
+# an absent table is stamped nowhere). The stamping stamps exactly these tables.
 .carried_tables <- function(result)
-  setdiff(names(result), .calc_non_table_slots)
+  setdiff(names(result)[!vapply(result, is.null, logical(1))],
+          .calc_non_table_slots)
 
 # The release of the bundled infectious-agent list a calculated dataset was
 # built from, and the layout of its tables whose rows are infectious agents,

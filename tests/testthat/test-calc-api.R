@@ -506,6 +506,98 @@ test_that("the calculation functions run on a pseudonymized event tier", {
   expect_no_error(calculate_reference_data(ds, use_cache = FALSE))
 })
 
+test_that("the unwithheld route runs on a pseudonymized event tier, with the full tier's figures", {
+  # The audit compares a published edition with the unwithheld figures of the
+  # same import, so its route cannot refuse an import the published route
+  # accepts: an edition imported at "pseudo" could not be audited at all. Both
+  # routes run the same build, so the audit route has no tier of its own. The
+  # fixture's tibbles are full and only the recorded option is set, so the tier
+  # is pinned alone; its figures are the full tier's, the claim behind the
+  # import-options refusal in the refusal cases that follow.
+  ds_pseudo <- make_calc_test_ds()
+  ds_pseudo$metadata$dataset_options$include_event <- "pseudo"
+  ds_full <- make_calc_test_ds()
+  ds_full$metadata$dataset_options$include_event <- "full"
+  expect_no_error(calculate_unwithheld_reference_data(ds_pseudo, use_cache = FALSE))
+  fig_pseudo <- calculate_unwithheld_reference_data(ds_pseudo, use_cache = FALSE)
+  fig_full <- calculate_unwithheld_reference_data(ds_full, use_cache = FALSE)
+  slots <- names(fig_full)[vapply(fig_full, is.data.frame, logical(1))]
+  expect_gt(length(slots), 0L)
+  for (slot in slots)
+    expect_equal(fig_pseudo[[slot]], fig_full[[slot]],
+                 label = paste0("`", slot, "` is the full tier's figure on a pseudonymized import"))
+})
+
+test_that("the unwithheld route's refusals name calculate_unwithheld_reference_data()", {
+  # The two reference routes share one build, whose guards must name the route
+  # the caller took: the audit reads a refusal of the function it calls. Each
+  # case trips one guard of the shared build on its own.
+  cases <- list(
+    list(
+      "the import options",
+      function(d) {
+        d$metadata$dataset_options$include_event <- "no"
+        d
+      },
+      NULL, "neoipcr_unmet_import_options"
+    ),
+    list("the hierarchy pair", function(d) make_stale_import_ds(),
+         NULL, "neoipcr_missing_hierarchy_pair"),
+    list(
+      "the validation summary",
+      function(d) {
+        d$validationSummary <- NULL
+        d
+      },
+      NULL, NULL
+    ),
+    list(
+      "the reconciliation summary",
+      function(d) {
+        d$reconciliationSummary <- tibble::tibble(reconciliation_id = 1L)
+        d
+      },
+      NULL, "neoipcr_malformed_reconciliation_summary"
+    ),
+    list(
+      "the patient columns",
+      function(d) {
+        d$patients$birth_weight <- NULL
+        d
+      },
+      NULL, "neoipcr_unmet_import_options"
+    ),
+    list(
+      "the whole-range import",
+      function(d) {
+        d$metadata$dataset_options$birth_weight_from <- 1000L
+        neoipcr:::filter_dataset(d, d$metadata$dataset_options)
+      },
+      list(birth_weight_from = 1000L), "neoipcr_invalid_edition"
+    ),
+    # A malformed edition is refused by the shared build's edition guard; its
+    # refusal carries the entry point in the call it displays, not the build.
+    list("the edition", function(d) d, "nonsense",
+         "neoipcr_invalid_edition", banner = TRUE),
+    list("the reversed bounds", function(d) d,
+         list(birth_weight_from = 1499L, birth_weight_to = 1000L),
+         "neoipcr_invalid_edition", banner = TRUE)
+  )
+  for (case in cases) {
+    ds <- case[[2]](make_calc_test_ds())
+    cnd <- expect_error(
+      calculate_unwithheld_reference_data(
+        ds, edition = case[[3]], use_cache = FALSE),
+      class = case[[4]])
+    if (isTRUE(case$banner))
+      expect_match(rlang::cnd_message(cnd, prefix = TRUE),
+                   "calculate_unwithheld_reference_data(", fixed = TRUE)
+    else
+      expect_match(conditionMessage(cnd),
+                   "calculate_unwithheld_reference_data()", fixed = TRUE)
+  }
+})
+
 test_that("calculate_department_data aborts when dataset_options is NULL", {
   ds <- make_calc_test_ds()
   ds$metadata$dataset_options <- NULL
@@ -796,8 +888,10 @@ test_that("a reference dataset on a range stores the totals of the overview coun
   # nothing and the totals agree across the runs; what stands or falls is the
   # distribution beside them. `quartile_departments` is a department count,
   # not a distribution over the departments, and stands; the surgical counts
-  # store their totals alone as well (§13.9.4 beside §13.2). The manual path
-  # decides from the dataset's own options and stores the same fields.
+  # store their totals alone as well (§13.9.4 beside §13.2). The unwithheld
+  # twin accepts the import that carries its own bound — the published route
+  # refuses it — and decides from the dataset's own options, storing the same
+  # fields.
   ds <- make_patient_entry_test_ds(
     n_dep = 6L, patients_per_department = 1L,
     stay_days = c(60L, 90L, 100L, 110L, 120L, 150L))
@@ -824,10 +918,88 @@ test_that("a reference dataset on a range stores the totals of the overview coun
   bound <- ds
   bound$metadata$dataset_options$gestational_age_from <- 24L
   bound$metadata$dataset_options$gestational_age_to <- 31L
-  ref_bound <- calculate_reference_data(bound, use_cache = FALSE)
+  ref_bound <- calculate_unwithheld_reference_data(bound, use_cache = FALSE)
   expect_identical(names(ref_bound$n_patients), "total")
   expect_identical(names(ref_bound$n_patient_days),
                    c("total", "quartile_departments"))
   expect_identical(names(ref_bound$n_surgical_patients), "total")
   expect_identical(names(ref_bound$n_surgical_procedures), "total")
 })
+
+test_that("a reference dataset on a range stores only the tables its report prints, and its twin trims alike", {
+  # §13.11.2: a class or range edition's report prints §13.3, §13.4, and §13.6,
+  # so its reference dataset stores those four tables and none of the others. The
+  # non-printed slots stand as `NULL`, the same way a range dataset stores none of
+  # the distribution beside its overview counts; the whole-range reference builds
+  # all of them. The unwithheld twin shares the build and trims to the same four.
+  # The narrowing (24 to 31 weeks) drops no stay from this fixture, so what
+  # stands or falls is which tables the run stores, not their rows.
+  printed <- c("incidence_density_rate_table",
+               "dev_ass_incidence_density_rate_table",
+               "usage_density_rate_table", "patients_exposed_table")
+  nonprinted <- c("secondary_bsi_rate_table", "antibiotic_utilization_table",
+                  "infectious_agent_detection_rate_per_agent_table",
+                  "infectious_agent_detection_rate_per_agent_ontology_table",
+                  "infectious_agent_detection_rate_per_inf_type_table",
+                  "abr_infection_rate_table", "abr_infection_rate_ontology_table",
+                  "infectious_agent_resistance_rate_table",
+                  "infectious_agent_resistance_rate_ontology_table",
+                  "resistance_test_rate_table", "surgery_rate_table",
+                  "ssi_rate_table")
+
+  ds <- make_patient_entry_test_ds(
+    n_dep = 6L, patients_per_department = 1L,
+    stay_days = c(60L, 90L, 100L, 110L, 120L, 150L))
+  ga_range <- list(gestational_age_from = 24L, gestational_age_to = 31L)
+
+  ref_range <- calculate_reference_data(ds, edition = ga_range, use_cache = FALSE)
+  for (slot in printed)
+    expect_true(is.data.frame(ref_range[[slot]]),
+                label = paste0("`", slot, "` is printed and stands on a range"))
+  for (slot in nonprinted)
+    expect_null(ref_range[[slot]],
+                label = paste0("`", slot, "` is not printed and is absent on a range"))
+  # A `NULL` slot is a table the reference lacks, not a broken dataset: the range
+  # reference still passes the check a published dataset is held to.
+  expect_no_error(neoipcr:::check_neoipcr_rep_ds(ref_range))
+
+  ref_whole <- calculate_reference_data(ds, use_cache = FALSE)
+  for (slot in c(printed, nonprinted))
+    expect_true(is.data.frame(ref_whole[[slot]]),
+                label = paste0("`", slot, "` stands on the whole range"))
+
+  # The stamping stamps none of the tables the range reference stores absent
+  # (§13.11.2): were `.carried_tables()` to stamp every named slot, the twelve
+  # trimmed tables would stand in its stamped set. The rate tables it does keep
+  # stay stamped.
+  range_stamped <- ref_range$metadata$rate_definitions$table
+  expect_false(any(nonprinted %in% range_stamped))
+  expect_true(all(c("incidence_density_rate_table",
+                    "dev_ass_incidence_density_rate_table") %in% range_stamped))
+
+  twin_range <- calculate_unwithheld_reference_data(
+    ds, edition = ga_range, use_cache = FALSE)
+  for (slot in printed)
+    expect_true(is.data.frame(twin_range[[slot]]),
+                label = paste0("`", slot, "` is printed on the twin's range"))
+  for (slot in nonprinted)
+    expect_null(twin_range[[slot]],
+                label = paste0("`", slot, "` is absent on the twin's range"))
+})
+
+test_that("the unwithheld route still runs on a range-bound import", {
+  # The refusal of a range-bound import stands on the published route only:
+  # the audit answers what the same data would have printed, and its route
+  # hands the twin the bounded import. The twin trims as the import's range
+  # says and bears the mark that keeps it out of the publishing routes.
+  raw <- make_calc_test_ds()
+  opts <- raw$metadata$dataset_options
+  opts$birth_weight_to <- 2500L
+  x <- neoipcr:::filter_dataset(raw, opts)
+  x$metadata$dataset_options <- opts
+  twin <- calculate_unwithheld_reference_data(x, use_cache = FALSE)
+  expect_identical(twin$metadata$edition_withholding, "unwithheld")
+  expect_true(is.data.frame(twin$usage_density_rate_table))
+  expect_null(twin$ssi_rate_table)
+})
+
