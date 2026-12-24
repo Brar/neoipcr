@@ -439,7 +439,7 @@ test_that("a second get_ref_ssi_rate_table call is served from the dataset's cac
   ds <- make_calc_test_ds()
   first <- get_ref_ssi_rate_table(ds, use_cache = TRUE)
   second <- get_ref_ssi_rate_table(ds, use_cache = TRUE)
-  expect_identical(tracemem(first), tracemem(second))
+  expect_true(rlang::is_reference(first, second))
 })
 
 test_that("a quartile-less table cached before the block is retired by the version", {
