@@ -1344,7 +1344,9 @@ day_denominator_columns <- c("patient_days", "vs_days",
 # keep their own test over device-days and fall to no counts' cascade, while the
 # §13.6 block of a unit is a rate over patient-days and follows the counts, and
 # the Access share follows the whole AWaRe family; the count of patients with a
-# severe infection leaves with the §13.3 severe-infection row it counts. Each
+# severe infection leaves with the §13.3 severe-infection row it counts. The
+# numbers of patients in `table_contributors` leave wherever they would state a
+# withheld one, and the departments stay (§13.1.6). Each
 # decision marks only the rows the dataset holds, so a mark never names a row of
 # a table the report does not print.
 .apply_reference_withholding <- function(x, edition, ds) {
@@ -1362,6 +1364,10 @@ day_denominator_columns <- c("patient_days", "vs_days",
                    "n_surgical_patients", "n_surgical_procedures",
                    "n_surgical_departments"))
       ds <- withhold_cells(ds, slot)
+  # The contributors of most tables are all of the report's patients, and those
+  # of the device-associated table a device's exposed ones.
+  without_patients <-
+    if (isTRUE(counts[[part]])) unique(ds$table_contributors$table)
   for (figure in c("birth_weight", "gestational_age"))
     if (isTRUE(.figure_withheld_decisions(x, division, figure, counts)[[part]]))
       ds <- withhold_cells(ds, paste0(figure, "_figure"))
@@ -1398,8 +1404,16 @@ day_denominator_columns <- c("patient_days", "vs_days",
       if (u %in% exposed_factors)
         ds <- withhold_cells(
           ds, "patients_exposed_table", keys = c(factor = u))
+      # The §13.4 row of a device counts as its contributors the patients
+      # exposed to it, and the table's other entries bound them.
+      if (u %in% devices)
+        without_patients <- union(
+          without_patients, "dev_ass_incidence_density_rate_table")
     }
   }
+  for (table in without_patients)
+    ds <- withhold_cells(ds, "table_contributors", part = "n_patients",
+                         keys = c(table = table))
   # The Access share follows the whole family, whose categories carry one shared
   # decision alike; the Access category's is taken once for the share's row.
   if (isTRUE(.unit_withheld_decisions(

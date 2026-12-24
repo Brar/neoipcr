@@ -22,7 +22,9 @@
 #' ventilatory support, in the device-associated table as well, can be among
 #' these cells.
 #' `table_contributors`
-#' counts who fed the pooled tables' figures (API design §13.1.6), keyed
+#' counts who fed the figures of the pooled tables that the dataset holds (API
+#' design §13.1.6), without the patients where the report of a class or range
+#' withholds their number, keyed
 #' `table`, the table's slot: a table's own entry leaves `abr` and `row`
 #' `NA`, every data row of a table carries its own `row`, and a row of the
 #' density tables of §13.8.5, the resistance-rate tables of §13.8.6, and the
@@ -538,6 +540,11 @@ calculate_unwithheld_reference_data <- function(x, edition = NULL,
           get_resistance_test_rate_table(x, use_cache)),
       table_contributors = .table_contributors(x, use_cache)
   )
+  # The slot keeps no entry of a table the dataset leaves out, which would state
+  # the departments and patients behind figures the report does not print.
+  stored <- names(purrr::discard(tables, is.null))
+  tables$table_contributors <- dplyr::filter(
+    tables$table_contributors, .data$table %in% stored)
   # The stamping stamps each table the result carries (see the "Versions of
   # the rate definitions" section); `.carried_tables()` lists the tables a result
   # stores except those it stores as `NULL` (§13.11.2), and a table this

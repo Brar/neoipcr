@@ -1919,3 +1919,100 @@ test_that("every pooled table the contributors slot keys by row has a row mappin
   expect_gt(length(keyed_tables), 0L)
   expect_true(all(keyed_tables %in% names(neoipcr:::.contributors_row_of)))
 })
+
+# Five departments, each with 2 patients at 700 g who have 20 CVC-days each. At
+# 1200 g, each has 3 more, or, for `few_exposed`, 6 patients of department 1 have
+# 5 CVC-days, 1 of department 2 has 20, and 1 of each other has none, beside 1
+# patient at 2000 g with 20 in each of departments 3 to 5.
+two_class_ds <- function(few_exposed = FALSE) {
+  of <- function(birth_weight, department_key, cvc_days)
+    tibble::tibble(birth_weight = birth_weight, department_key = department_key,
+                   patient_days = 40L, cvc_days = cvc_days)
+  stays <- dplyr::bind_rows(
+    of(700L, rep(1:5, 2L), 20L),
+    if (few_exposed)
+      dplyr::bind_rows(of(1200L, rep(1L, 6L), 5L), of(1200L, 2L, 20L),
+                       of(1200L, 3:5, 0L), of(2000L, 3:5, 20L))
+    else
+      of(1200L, rep(1:5, 3L), 20L))
+  stays$patient_key <- seq_len(nrow(stays))
+  ds <- make_clustered_calc_test_ds(stays[-1L])
+  ds$patients$birth_weight <- stays$birth_weight[ds$patients$patient_key]
+  ds
+}
+
+test_that("a class report that withholds its number of patients states it beneath no table", {
+  # Without a patient outside the two classes, the smaller one withholds its
+  # counts, since the overall report's less the other's would give them
+  # (§13.11.2). Its CVC-days come alike from 5 departments and give the device
+  # its rate.
+  ds <- two_class_ds()
+  calculate <- function(route)
+    route(ds, edition = "500–999 g", use_cache = FALSE)
+  ref <- calculate(calculate_reference_data)
+  expect_true(is.na(ref$n_patients$total))
+  devices <- ref$dev_ass_incidence_density_rate_table
+  expect_false(is.na(devices$pooled[devices$dev %in% "cvc"]))
+
+  entries <- ref$table_contributors
+  expect_gt(nrow(entries), 0L)
+  expect_true(all(is.na(entries$n_patients)))
+  for (table in unique(entries$table))
+    expect_true(neoipcr:::withheld_is_withheld(
+      ref$withheld, "table_contributors", part = "n_patients",
+      keys = c(table = table)), label = table)
+  # The departments stand beneath the tables that the report keeps.
+  of_device <- function(ref)
+    ref$table_contributors[
+      ref$table_contributors$table == "dev_ass_incidence_density_rate_table" &
+        ref$table_contributors$row %in% "cvc", ]
+  expect_identical(of_device(ref)$n_departments, 5L)
+  expect_no_error(neoipcr:::check_neoipcr_rep_ds(ref))
+  # The calculation without the withholding shows the number they would state.
+  bare <- calculate(calculate_unwithheld_reference_data)
+  expect_identical(of_device(bare)$n_patients, 10L)
+
+  # Neither a file nor a benchmark holds a number either.
+  written <- jsonlite::fromJSON(write_json(ref))$table_contributors
+  expect_true(all(is.na(written$n_patients)))
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  joined <- get_benchmark_data(own = own, ref = ref)
+  expect_identical(joined$table_contributors$ref, entries)
+})
+
+test_that("a class report that withholds a device's exposed patients states them beneath no rate of the device", {
+  # The other class withholds everything on the catheter, since 2 departments
+  # have it there. Outside the 700 g infants, department 1 then has 6 of the 10
+  # exposed patients and 30 of the 110 days: the exposed patients' row of this
+  # class has to leave as well (§13.11.2), and the device's rate stands, whose
+  # contributors these patients are.
+  ref <- calculate_reference_data(two_class_ds(few_exposed = TRUE),
+                                  edition = "500–999 g", use_cache = FALSE)
+  expect_equal(ref$n_patients$total, 10L)
+  exposed <- ref$patients_exposed_table
+  expect_true(all(is.na(exposed$n[exposed$factor %in% "cvc"])))
+  devices <- ref$dev_ass_incidence_density_rate_table
+  expect_false(is.na(devices$pooled[devices$dev %in% "cvc"]))
+  entries <- ref$table_contributors
+  of_devices <- entries$table == "dev_ass_incidence_density_rate_table"
+  expect_true(all(is.na(entries$n_patients[of_devices])))
+  expect_identical(entries$n_departments[of_devices & entries$row %in% "cvc"],
+                   5L)
+  # The other tables' numbers stand.
+  expect_identical(
+    entries$n_patients[entries$table == "incidence_density_rate_table"],
+    rep(10L, sum(entries$table == "incidence_density_rate_table")))
+})
+
+test_that("a class report states contributors for the tables it holds and for no other", {
+  ds <- two_class_ds()
+  ref <- calculate_reference_data(ds, edition = "500–999 g", use_cache = FALSE)
+  expect_null(ref$secondary_bsi_rate_table)
+  expect_setequal(
+    ref$table_contributors$table,
+    c("usage_density_rate_table", "patients_exposed_table",
+      "incidence_density_rate_table", "dev_ass_incidence_density_rate_table"))
+  # The overall report holds every table and states them all.
+  whole <- calculate_reference_data(ds, use_cache = FALSE)
+  expect_true("secondary_bsi_rate_table" %in% whole$table_contributors$table)
+})

@@ -1636,7 +1636,8 @@ test_that("each unit's rule marks its own rows, and a printed row keeps its figu
   # Kangaroo care and probiotics fail their own test in the 1000 to 1499 g
   # class only, and their sides complete without drawing in the other class:
   # that class marks their §13.6 rows, the 500 to 999 g class prints theirs
-  # with their figures.
+  # with their figures. With the patients exposed to a peripheral catheter, the
+  # numbers of patients leave the device-associated table's contributors.
   expect_setequal(
     index_marks(a),
     c("dev_ass_incidence_density_rate_table pvc",
@@ -1644,6 +1645,7 @@ test_that("each unit's rule marks its own rows, and a printed row keeps its figu
       "patients_exposed_table kangaroo_care",
       "patients_exposed_table probiotic",
       "patients_exposed_table pvc",
+      "table_contributors dev_ass_incidence_density_rate_table",
       "usage_density_rate_table human_milk",
       "usage_density_rate_table kangaroo_care",
       "usage_density_rate_table probiotic",

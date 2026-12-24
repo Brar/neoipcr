@@ -333,7 +333,11 @@ section above it for the next changes.
   entry, whose count of every patient-day contributor is wider than the row's
   leave-out remainder. So a
   withheld row never leaves an entry of its own scope standing, and a mark that
-  leaves one holding a number is refused (`neoipcr_withheld_value`). The SSI
+  leaves one holding a number is refused (`neoipcr_withheld_value`). The
+  dataset of a birth-weight class or a gestational-age range keeps the entries
+  of the tables it holds alone, and gives their departments without their
+  patients where its report withholds its number of patients, or, in the
+  device-associated table, a device's exposed patients. The SSI
   rate table's cache keys carry a layout token, so a table cached before it
   gained the `row_id` column that keys its row entries is computed again rather
   than answered from the cache without that column. No benchmark joins the

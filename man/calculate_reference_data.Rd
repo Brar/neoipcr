@@ -96,7 +96,9 @@ figure that hides them at 1 decimal stands at that (§13.1.6). The days of any
 ventilatory support, in the device-associated table as well, can be among
 these cells.
 \code{table_contributors}
-counts who fed the pooled tables' figures (API design §13.1.6), keyed
+counts who fed the figures of the pooled tables that the dataset holds (API
+design §13.1.6), without the patients where the report of a class or range
+withholds their number, keyed
 \code{table}, the table's slot: a table's own entry leaves \code{abr} and \code{row}
 \code{NA}, every data row of a table carries its own \code{row}, and a row of the
 density tables of §13.8.5, the resistance-rate tables of §13.8.6, and the
