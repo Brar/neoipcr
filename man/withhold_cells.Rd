@@ -69,18 +69,19 @@ the infection counts' row over all infection types, are marked and blanked
 beside it, as are the SSI columns and the columns over all infection types
 of both tables of the infectious agents detected — their measures, the
 quartiles with the intervals and the number of departments entering them,
-and the infectious agents counted in the Total only. A node of the
+and the infectious agents counted in the Total only. A row of the
 infectious-agent tables whose other infection types' counts all stand
-recorded at 0 stands on its SSI detections alone and is taken out of its
-detection table and recorded as removed, a coordinate told from the row-wide
-mark of a standing blanked row by its \code{part}. Whenever the overall cell
+recorded at 0 is, once the withheld part is blank, told from none that stood
+on SSI detections alone, and it is taken out of its detection table and
+recorded as removed under no keys, a coordinate told from the row-wide mark
+of a standing blanked row by its \code{part}. Whenever the overall cell
 stands withheld, the two resistance-rate tables, the two
 antibiotic-resistance infection tables, and the table of the completeness
 of antimicrobial susceptibility testing go whole: every row leaves each of
 them, recorded as the removal of the whole table under no keys, which leaves
-the taken nodes unnamed in them — the resistant counts beside the printed
+the taken rows unnamed in them — the resistant counts beside the printed
 detections of the other infection types state the SSI the withheld cell
-hides, taken node or not. A mark of another
+hides, row taken or not. A mark of another
 row of the table, or of one measure of the overall cell, starts no
 cascade. The take reads the detection tables' counts and the cascade
 removes the four paired tables whole, so any mark of the

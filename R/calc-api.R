@@ -1616,6 +1616,12 @@ get_benchmark_data <- function(...) {
   for (cell in .withheld_index_cells(index)) {
     if (!identical(cell$table, table))
       next
+    # A removal names rows the table no longer prints, keyed or not: none of
+    # the rows standing here is reached, and marking them all under the
+    # cascade's keyless record would keep legitimate zero-event fills from a
+    # row whose figures print.
+    if (identical(cell$part, .withheld_removed_row_part))
+      next
     if (!.withheld_mark_is_row_wide(cell$part) &&
         !(cell$part %in% marked_parts))
       next
@@ -1697,6 +1703,26 @@ get_benchmark_data <- function(...) {
 # blanks the dataset's whole row but its keys and layout columns, whatever their type.
 # The contributors' frame is the dataset's own account carried under its name,
 # joined into nothing: the mark reaches that frame by the slot's own keys.
+# The rows of a keyless removal: the merged rows whose keys match no row of the
+# dataset's own table — rows that side does not print, whether the take removed
+# them or they never stood. Their figures must stay missing on that side: the
+# join zero-fills a row a side lacks, and a reference zero for a node the
+# reference withheld would state the reference's shape of it.
+.withheld_rows_absent <- function(tbl, slot, key_columns) {
+  columns <- intersect(intersect(key_columns, names(tbl)), names(slot))
+  if (!length(columns))
+    return(rep(TRUE, nrow(tbl)))
+  row_key <- function(frame) {
+    values <- lapply(frame[columns], as.character)
+    vapply(seq_len(NROW(frame)), function(i)
+      paste(vapply(columns, function(column) {
+        value <- values[[column]][i]
+        if (is.na(value)) "\r-1" else paste0("\r", nchar(value), ":", value)
+      }, character(1)), collapse = ""), character(1))
+  }
+  !(row_key(tbl) %in% row_key(slot))
+}
+
 .withheld_mask_benchmark <- function(benchmark, ds, suffix, ds_name) {
   for (cell in .withheld_index_cells(ds[["withheld"]])) {
     if (identical(cell$table, "table_contributors")) {
@@ -1736,10 +1762,14 @@ get_benchmark_data <- function(...) {
     # logical, blanking no row and hiding a standing value from the check.
     if (length(cell$keys) > 0L && !all(names(cell$keys) %in% names(tbl)))
       next
-    rows <- if (length(cell$keys) == 0L)
-      rep(TRUE, nrow(tbl))
-    else
+    rows <- if (length(cell$keys) == 0L) {
+      if (identical(cell$part, .withheld_removed_row_part))
+        .withheld_rows_absent(tbl, slot, slot_keys)
+      else
+        rep(TRUE, nrow(tbl))
+    } else {
       .withheld_row_matches(tbl, cell$keys)
+    }
     tbl[rows, blanked] <- NA
     benchmark[[cell$table]] <- tbl
   }
@@ -1801,10 +1831,14 @@ get_benchmark_data <- function(...) {
     # logical, reading no value and so refusing nothing.
     if (length(cell$keys) > 0L && !all(names(cell$keys) %in% names(tbl)))
       next
-    rows <- if (length(cell$keys) == 0L)
-      rep(TRUE, nrow(tbl))
-    else
+    rows <- if (length(cell$keys) == 0L) {
+      if (identical(cell$part, .withheld_removed_row_part))
+        .withheld_rows_absent(tbl, slot, slot_keys)
+      else
+        rep(TRUE, nrow(tbl))
+    } else {
       .withheld_row_matches(tbl, cell$keys)
+    }
     values <- unlist(tbl[rows, held, drop = FALSE], use.names = FALSE)
     if (any(!is.na(values)))
       rlang::abort(
@@ -1919,18 +1953,19 @@ pretty_names.neoipcr_tbl_sr_ref <- function(x, ...) {
 #' beside it, as are the SSI columns and the columns over all infection types
 #' of both tables of the infectious agents detected — their measures, the
 #' quartiles with the intervals and the number of departments entering them,
-#' and the infectious agents counted in the Total only. A node of the
+#' and the infectious agents counted in the Total only. A row of the
 #' infectious-agent tables whose other infection types' counts all stand
-#' recorded at 0 stands on its SSI detections alone and is taken out of its
-#' detection table and recorded as removed, a coordinate told from the row-wide
-#' mark of a standing blanked row by its `part`. Whenever the overall cell
+#' recorded at 0 is, once the withheld part is blank, told from none that stood
+#' on SSI detections alone, and it is taken out of its detection table and
+#' recorded as removed under no keys, a coordinate told from the row-wide mark
+#' of a standing blanked row by its `part`. Whenever the overall cell
 #' stands withheld, the two resistance-rate tables, the two
 #' antibiotic-resistance infection tables, and the table of the completeness
 #' of antimicrobial susceptibility testing go whole: every row leaves each of
 #' them, recorded as the removal of the whole table under no keys, which leaves
-#' the taken nodes unnamed in them — the resistant counts beside the printed
+#' the taken rows unnamed in them — the resistant counts beside the printed
 #' detections of the other infection types state the SSI the withheld cell
-#' hides, taken node or not. A mark of another
+#' hides, row taken or not. A mark of another
 #' row of the table, or of one measure of the overall cell, starts no
 #' cascade. The take reads the detection tables' counts and the cascade
 #' removes the four paired tables whole, so any mark of the
@@ -2029,9 +2064,11 @@ withhold_cells <- function(ds, table, part = "", keys = character()) {
     # stands nowhere to blank — it is absorbed and records nothing. A keyless
     # mark meets the same coverage in its own branch: only a keyless
     # coordinate of the same slot answers a keyless query, so a mark of a row
-    # never absorbs a whole-table mark, while a whole-table removal or
-    # blanking absorbs the keyless marks of that table. A keyed mark of a
-    # standing row is recorded afresh each time.
+    # never absorbs a whole-table mark, while a whole-table blanking or
+    # removal absorbs the keyless marks of that table — a keyless removal only
+    # where it left no row standing, since it names no row and an absorbed
+    # mark of standing rows would drop their blanking unseen. A keyed mark of
+    # a standing row is recorded afresh each time.
     if (length(keys) > 0L) {
       if (!any(.withheld_row_matches(slot, keys))) {
         if (withheld_is_withheld(ds$withheld, table, part = part,
@@ -2043,7 +2080,17 @@ withhold_cells <- function(ds, table, part = "", keys = character()) {
           class = "neoipcr_withheld_no_row")
       }
     } else if (withheld_is_withheld(ds$withheld, table, part = part,
-                                    keys = keys)) {
+                                    keys = keys) &&
+               (nrow(slot) == 0L ||
+                withheld_is_withheld(ds$withheld, table, part = part,
+                                     keys = keys,
+                                     ignore_keyless_removals = TRUE))) {
+      # A keyless mark meets the coverage answer, the cascade's removal record
+      # among them. A keyless removal absorbs it only where the removal
+      # emptied the table: the record names no row and says nothing of the
+      # rows that stand, so an absorbed mark of a table with standing rows
+      # would drop the blanking of those rows unseen. Where the table is
+      # empty, nothing stands that the mark could miss.
       return(ds)
     }
   } else if (is.list(slot)) {
@@ -3213,11 +3260,15 @@ withheld_mark <- function(index = withheld_index(), table, part = "",
 #' @param part A single string naming the part withheld, `""` for the whole row
 #'   under `keys`.
 #' @param keys As for `withheld_mark()`.
+#' @param ignore_keyless_removals Whether the table's keyless removed-row
+#'   record answers nothing on its own: the caller who holds the table asks
+#'   whether anything besides the cascade's removal covers the query.
 #' @returns `TRUE` where a withheld coordinate covers the query, `FALSE`
 #'   otherwise.
 #' @noRd
 withheld_is_withheld <- function(index, table, part = "",
-                                 keys = character()) {
+                                 keys = character(),
+                                 ignore_keyless_removals = FALSE) {
   if (is.null(index) || nrow(index) == 0L)
     return(FALSE)
   if (length(table) != 1L || length(part) != 1L || is.na(table) || is.na(part))
@@ -3232,19 +3283,27 @@ withheld_is_withheld <- function(index, table, part = "",
     # and answers no query.
     if (is.na(mark_part))
       next
+    # The mark reaches the queried row when it constrains no key the query
+    # leaves open: its key pairs are a subset of the query's. A mark on a
+    # whole column (empty keys) reaches every row, and one on a subset of the
+    # keys reaches each row it blanked; a query naming no key is answered only
+    # by a mark that names none either.
+    mark_keys <- .withheld_signature(index$key_column[held],
+                                     index$key_value[held])
     # A whole-row mark reaches every part of its row; a part mark reaches only
-    # its own part. A removed-row mark reaches every part like a whole-row mark,
-    # because the row's figures are gone with the row: the token is never a
-    # column of a table, so only a whole-row query could name it.
+    # its own part. A removed-row mark reaches every part like a whole-row
+    # mark, because the row's figures are gone with the row. The one it must
+    # not answer alone is a query that would blank the rows standing under a
+    # keyless removal: that record names no row and says nothing of the
+    # standing ones, so `ignore_keyless_removals` lets a caller with the table
+    # in hand ask whether anything else covers the query.
+    if (ignore_keyless_removals &&
+        identical(mark_part, .withheld_removed_row_part) &&
+        length(mark_keys) == 0L)
+      next
     if (identical(mark_part, "") ||
-        identical(mark_part, .withheld_removed_row_part) || mark_part == part) {
-      # The mark reaches the queried row when it constrains no key the query
-      # leaves open: its key pairs are a subset of the query's. A mark on a
-      # whole column (empty keys) reaches every row, and one on a subset of the
-      # keys reaches each row it blanked; a query naming no key is answered only
-      # by a mark that names none either.
-      mark_keys <- .withheld_signature(index$key_column[held],
-                                       index$key_value[held])
+        identical(mark_part, .withheld_removed_row_part) ||
+        mark_part == part) {
       if (all(mark_keys %in% wanted))
         return(TRUE)
     }
@@ -3347,6 +3406,17 @@ withheld_is_withheld <- function(index, table, part = "",
 # refused as an unknown slot by the same check, so the token cannot collide
 # with a slot either.
 .withheld_removed_row_part <- "row_removed"
+
+# The tables the SSI cascade empties whole when its take runs, each recorded as
+# a keyless removal under no keys. The cascade marks these tables, and
+# `.assert_withheld_cells_blank()` reads their keyless removals as admitting no
+# row: one set names the family on both sides, so the marks and the check
+# cannot drift apart.
+.withheld_whole_removed_slots <- c("infectious_agent_resistance_rate_table",
+                                   "infectious_agent_resistance_rate_ontology_table",
+                                   "abr_infection_rate_table",
+                                   "abr_infection_rate_ontology_table",
+                                   "resistance_test_rate_table")
 
 # Whether a mark's `part` is a whole-row one, covering every measure of its
 # row: the empty part of a row left standing blanked, or `.withheld_removed_row_part`
@@ -3675,18 +3745,20 @@ withheld_is_withheld <- function(index, table, part = "",
 # the columns over all infection types of the tables of the infectious agents
 # detected — their measures, the quartiles with their intervals and the number
 # of departments entering them, and the infectious agents counted in the Total
-# only — and any row of those tables standing on SSI detections alone. The
-# all-types figures hold the SSIs themselves, and the other types' columns,
-# which keep printing, give the SSIs back through them. A node of the
-# infectious-agent tables whose every other type's count stands at 0 states an
-# SSI with that infectious agent by standing at all, and its row leaves the
-# detection table under the removed-row mark — blanked columns would still say
-# the node was counted. The two resistance-rate tables, the two
+# only — and any row of those tables whose counts of the other infection types
+# all stand recorded at 0. The all-types figures hold the SSIs themselves, and
+# the other types' columns, which keep printing, give the SSIs back through
+# them. Such a row of the infectious-agent tables is blank of the withheld part
+# like every other, and nothing then tells it from one standing on SSI
+# detections alone; it states an SSI with that infectious agent by standing at
+# all, and leaves the detection table under the removed-row mark — blanked
+# columns would still say the node was counted. The two resistance-rate tables,
+# the two
 # antibiotic-resistance infection tables, and the table of the completeness of
 # antimicrobial susceptibility testing go whole on every withholding of the
 # overall cell, each recorded under the removed-row mark with no keys: the
-# resistant counts of the taken nodes stand on the rows above them with no
-# other agent they can belong to, and where no node is taken a category's
+# resistant counts of the taken rows stand on the rows above them with no
+# other agent they can belong to, and where no row is taken a category's
 # counts state an SSI beside the agent's printed detections of the other
 # infection types, exceeding what those account for. All of these would else
 # leave the suppressed cell readable. Called after the mark that triggered
@@ -3709,15 +3781,23 @@ withheld_is_withheld <- function(index, table, part = "",
   if (!.withheld_ssi_trigger_hit(ds[["ssi_rate_table"]], keys))
     return(ds)
   # A row of the infectious-agent tables whose other types' counts all stand
-  # recorded at 0 exists through its SSI detections alone: printed, it states
+  # recorded at 0 stands on its SSI part alone — or, once that part is blank,
+  # on nothing its printout could still state: nothing then tells such a row
+  # from one that stood on SSI detections alone, and printed, it would state
   # that at least one SSI grew this infectious agent, the very disclosure the
-  # withheld overall cell exists to prevent. Such a node's row leaves the
-  # detection table with its own take — no column mark does this, and blanked
-  # columns of a standing row would still state that the node was tested at
-  # all. A node beside a detection of another type stands: the other types'
-  # columns print, and its rows state nothing of the SSI part the withheld
-  # cell hides. These rows are read as the tables stand here, before this
-  # pass marks or removes anything.
+  # withheld overall cell exists to prevent. Such a row leaves the detection
+  # table with its own take — no column mark does this, and blanked columns of
+  # a standing row would still state that the node was tested at all. A row
+  # beside a detection of another type stands: the other types' columns print,
+  # and its rows state nothing of the SSI part the withheld cell hides. These
+  # rows are read as the tables stand here, before this pass marks or removes
+  # anything.
+  # One keyless record per touched table, with the rows computed here and
+  # carried to the removal separately: an index keyed by the taken rows' nodes
+  # names which infectious agents the edition's SSIs alone grew, the very
+  # disclosure this cascade withholds. The record says only that rows left; the
+  # check before serializing reads from the standing table which rows a
+  # returned take would be (`.assert_withheld_cells_blank()`).
   take_targets <- list()
   for (slot in c("infectious_agent_detection_rate_per_agent_table",
                  "infectious_agent_detection_rate_per_agent_ontology_table")) {
@@ -3727,17 +3807,16 @@ withheld_is_withheld <- function(index, table, part = "",
     if (!all(c("n_ssi", "n_bsi", "n_hap", "n_nec", "node_id", "group") %in%
              names(agents)))
       next
-    only_ssi <- !is.na(agents$n_ssi) & agents$n_ssi > 0L &
-      !is.na(agents$n_bsi) & agents$n_bsi == 0L &
+    zero_other_types <- !is.na(agents$n_bsi) & agents$n_bsi == 0L &
       !is.na(agents$n_hap) & agents$n_hap == 0L &
       !is.na(agents$n_nec) & agents$n_nec == 0L
-    for (i in which(only_ssi)) {
-      keys <- c(node_id = as.character(agents$node_id[i]),
-                group = as.character(agents$group[i]))
-      take_targets[[length(take_targets) + 1L]] <- list(
-        table = slot, part = .withheld_removed_row_part, keys = keys,
-        remove = TRUE)
-    }
+    taken <- which(zero_other_types)
+    if (!length(taken))
+      next
+    rows <- seq_len(nrow(agents)) %in% taken
+    take_targets[[length(take_targets) + 1L]] <- list(
+      table = slot, part = .withheld_removed_row_part, keys = character(),
+      remove = TRUE, rows = rows)
   }
   # Whenever the overall cell is withheld, the two resistance-rate tables, the
   # two antibiotic-resistance infection tables, and the table of the
@@ -3753,11 +3832,7 @@ withheld_is_withheld <- function(index, table, part = "",
   # under no keys — which also leaves the taken nodes unnamed in them. The
   # marks that follow are for the tables the edition keeps.
   targets <- list()
-  for (slot in c("infectious_agent_resistance_rate_table",
-                 "infectious_agent_resistance_rate_ontology_table",
-                 "abr_infection_rate_table",
-                 "abr_infection_rate_ontology_table",
-                 "resistance_test_rate_table"))
+  for (slot in .withheld_whole_removed_slots)
     targets[[length(targets) + 1L]] <-
       list(table = slot, part = .withheld_removed_row_part,
            keys = character(), remove = TRUE)
@@ -3831,9 +3906,9 @@ withheld_is_withheld <- function(index, table, part = "",
       # still states the agent the edition hides — so only a recorded
       # removal answers a removal target.
       if (.withheld_removal_recorded(ds$withheld, target$table,
-                                     target$keys))
+                                      target$keys))
         next
-      ds <- .withheld_remove_rows(ds, target$table, target$keys)
+      ds <- .withheld_remove_rows(ds, target$table, rows = target$rows)
     } else {
       if (withheld_is_withheld(ds$withheld, target$table,
                                part = target$part, keys = target$keys))
@@ -3947,39 +4022,54 @@ withheld_is_withheld <- function(index, table, part = "",
   .withheld_ssi_cascade(ds, table, part, keys)
 }
 
-# `ds` with the rows `keys` names in `table` recorded withheld as removed and
-# taken out of the table. A whole-row take removes rather than blanks: a row
-# standing with its every measure blanked still states that the node was
-# counted at all, which is the disclosure §13.10.4 withholds the row for. The
-# mark carries `.withheld_removed_row_part`, told apart from the empty whole-row
-# part of a row that stands blanked; the check before serializing refuses a
-# table that holds a row back under such a mark, so the row cannot return
-# through a later recalculation of a stored index.
-.withheld_remove_rows <- function(ds, table, keys) {
-  # The cascade's loop already refuses such a target; the test stands here
-  # too, because a key column the table lacks collapses the match below to
-  # a zero-length logical and empties the whole table, a state the absent
-  # row this mark records cannot show.
-  stopifnot(length(keys) == 0L || all(names(keys) %in% names(ds[[table]])))
-  # §13.1.6, read as the whole-row take applies it: a row removed from its
-  # table leaves no contributors entry standing for it. The keyed entries
-  # partition the rows a table still prints, so an entry for a row taken out
-  # would count a contribution no printed figure rests on; the whole-table
-  # entry states a denominator the removed table no longer divides. The set
-  # is the one a blanking of the same rows carries, resolved through
-  # `.contributors_rows_marked` at the empty part (a removal covers whole
-  # rows, whatever part records it), so a taken row and a blanked one carry
-  # the very same entries, and the benchmark joins none of them. It is read
-  # before the rows go, since a keyed entry is named by a data row that the
-  # removal is about to take away.
-  marked <- .contributors_rows_marked(ds, table, "", keys)
+# `ds` with the rows taken out of `table` recorded withheld as removed. The
+# record always stands under no keys: the cascade computes the taken rows from
+# the table's counts, and keys naming them would name the very agents this
+# cascade withholds. `rows`, where given, is a logical naming the rows that
+# leave; where it is missing, the whole table leaves. A whole-row take removes
+# rather than blanks: a row standing with its every measure blanked still
+# states that the node was counted at all, which is the disclosure
+# §13.10.4 withholds the row for. The mark carries `.withheld_removed_row_part`,
+# told apart from the empty whole-row part of a row that stands blanked; the
+# check before serializing refuses a row that returns under such a mark, so the
+# take cannot return through a later recalculation of a stored index.
+.withheld_remove_rows <- function(ds, table, rows = NULL) {
+  slot <- ds[[table]]
+  if (is.null(rows)) {
+    # §13.1.6, read as the whole-row take applies it: a row removed from its
+    # table leaves no contributors entry standing for it. The keyed entries
+    # partition the rows a table still prints, so an entry for a row taken out
+    # would count a contribution no printed figure rests on; the whole-table
+    # entry states a denominator the removed table no longer divides. The set
+    # is the one a blanking of the same rows carries, resolved through
+    # `.contributors_rows_marked` at the empty part (a removal covers whole
+    # rows, whatever part records it), so a taken row and a blanked one carry
+    # the very same entries, and the benchmark joins none of them.
+    marked <- .contributors_rows_marked(ds, table, "", character())
+    take <- rep(TRUE, nrow(slot))
+  } else {
+    stopifnot(length(rows) == nrow(slot))
+    take <- rows
+    # The set is read before the rows go, since a keyed entry is named by a
+    # data row that the removal is about to take away.
+    slot_keys <- .withheld_slot_keys(table)
+    marked <- integer(0)
+    for (i in which(rows)) {
+      row_keys <- stats::setNames(
+        as.character(unlist(slot[i, slot_keys, drop = FALSE],
+                            use.names = FALSE)),
+        slot_keys)
+      marked <- union(marked,
+                      .contributors_rows_marked(ds, table, "", row_keys))
+    }
+  }
   if (length(marked))
     ds[["table_contributors"]] <-
       ds[["table_contributors"]][-marked, , drop = FALSE]
   ds$withheld <- withheld_mark(ds$withheld, table,
-                               part = .withheld_removed_row_part, keys = keys)
-  slot <- ds[[table]]
-  ds[[table]] <- slot[!.withheld_row_matches(slot, keys), , drop = FALSE]
+                               part = .withheld_removed_row_part,
+                               keys = character())
+  ds[[table]] <- slot[!take, , drop = FALSE]
   ds
 }
 
@@ -4086,12 +4176,44 @@ withheld_is_withheld <- function(index, table, part = "",
         rep(TRUE, nrow(slot))
       else
         .withheld_row_matches(slot, cell$keys)
-      # A removed-row mark holds no column: its invariant is that the table
-      # carries no row under the keys any more. A recalculation or a join that
-      # brings such a row back leaves the figures the edition took out, so a
-      # standing row is the leaked value.
+      # A removed-row mark holds no column. A keyed one's invariant is that
+      # the table carries no row under the keys any more
+      # (NEOIPC-PERMANENT(persisted-withheld-index): no live code mints a
+      # keyed removal and `withhold_cells()` refuses the part as input, so
+      # keyed records stand only in datasets serialized by the earlier
+      # row-by-row code; without this branch, a taken row joined back into
+      # such a dataset would pass unchecked). A keyless one names
+      # no row — the cascade records its take this way, because a keyed index
+      # would name the infectious agents its SSIs alone grew — so it is read
+      # off the standing table: §13.10.4's own condition, no row of a touched
+      # table may hold the other infection types' counts all recorded at 0,
+      # whatever its SSI count reads. A table of `.withheld_whole_removed_slots`
+      # is one the take removed whole, where no row may stand at all; the
+      # cascade's marks and this check read the same set. A recalculation or
+      # a join that brings such a row back leaves the figures the edition took
+      # out, so a standing row is the leaked value.
       if (identical(cell$part, .withheld_removed_row_part)) {
-        if (all(names(cell$keys) %in% names(slot)) && any(rows))
+        refused <- FALSE
+        if (length(cell$keys) > 0L) {
+          refused <- all(names(cell$keys) %in% names(slot)) && any(rows)
+        } else if (!(cell$table %in% .withheld_whole_removed_slots) &&
+                   all(c("n_bsi", "n_hap", "n_nec") %in% names(slot))) {
+          other_zero <- rep(TRUE, nrow(slot))
+          for (column in c("n_bsi", "n_hap", "n_nec"))
+            other_zero <- other_zero & !is.na(slot[[column]]) &
+              slot[[column]] == 0L
+          refused <- any(other_zero)
+          if (refused)
+            rlang::abort(
+              c(gettextf(
+                  "The calculated dataset holds a row of %s whose counts of the other infection types all stand at 0, under a withheld removal: such a row states a withheld SSI through its presence.",
+                  paste0("`", cell$table, "`")),
+                "i" = gettext("Drop the rows of that table whose counts of the other infection types all stand at 0, or recalculate the dataset with `withhold_cells()`.")),
+              class = "neoipcr_withheld_value", call = call)
+        } else {
+          refused <- nrow(slot) > 0L
+        }
+        if (refused)
           rlang::abort(
             c(gettextf(
                 "The calculated dataset still holds a row removed under the withheld coordinate %s.",

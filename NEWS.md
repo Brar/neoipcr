@@ -455,13 +455,20 @@ section above it for the next changes.
   detected — beside them the columns over all infection types of those tables,
   the measures `n`, `total`, `pooled`, `ci_lower`, and `ci_upper`, the quartiles
   `q1` to `q3` with their intervals, `quartile_departments`, and `n_total_only`.
-  Every
-  row of either version of the table of the infectious agents detected whose
-  `n_bsi`, `n_hap`, and `n_nec` all stand recorded at 0 is taken whole: such a
-  node states an SSI with that infectious agent by standing at all, so its row
-  leaves the detection table and the index records it as removed under the part
-  `row_removed`, told apart from the caller's row-wide mark, which keeps the
-  rows the cascade left standing blanked. Whenever the overall cell stands
+  Every row of either version of the table of the infectious agents detected
+  whose `n_bsi`, `n_hap`, and `n_nec` all stand recorded at 0 is taken whole:
+  once the withheld part is blank nothing tells such a row from one that
+  stood on SSI detections alone, and it would state an SSI with that
+  infectious agent by standing at all, so its row leaves the detection table
+  and the index records the take under no keys and the part `row_removed` —
+  naming the taken rows would name the agents the cascade withholds — told
+  apart from the caller's row-wide mark, which keeps the rows the cascade
+   left standing blanked. The check that no mark covers a value reads that
+   condition from the standing table: a table carrying a keyless
+   `row_removed` record and any row whose three counts all stand recorded at
+   0 is refused (`neoipcr_withheld_value`), and a table recorded as removed
+   whole is refused wherever any row of it stands. Whenever the overall cell
+   stands
   withheld, the two resistance-rate tables — `infectious_agent_resistance_rate_table`
   and its ontology version — the two antibiotic-resistance infection tables —
   `abr_infection_rate_table` and its ontology version — and
