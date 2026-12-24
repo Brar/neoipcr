@@ -3050,8 +3050,10 @@ per exposed patient thus giving back the factor's exposed patients, who come clo
 every infant has the factor, as with peripheral catheters, while the joint rule chooses a row's further report by the
 row's own denominator; the device-associated rates (§13.4), over device-days, give back no number of patients and keep
 their own tests, and the contributors' statement beneath each table it keeps gives its departments but not its patients
-(§13.1.6). The same holds beneath the device-associated rates alone in a report that withholds a device's exposed
-patients and prints the device's rate, since these patients are the rate's contributors.
+(§13.1.6). The same holds in a report that withholds the exposed patients of a unit alone. Where the unit is a device, it
+holds beneath the device-associated rates, whether or not the report prints that device's own, since these patients are
+its contributors and those of the other devices bound them. Where it is antibiotics, it holds beneath the Access share,
+whose contributors are the patients with substance-days.
 The joint rules of the rows and the figures then count it among the parts that do not print them, and for a device or
 factor whose rows of §13.6 it withholds so, the joint rule chooses the further reports for those rows once — by
 the known days the exposed-patients table reads of a factor and by its days otherwise — and withholds all of them

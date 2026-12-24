@@ -1923,8 +1923,9 @@ test_that("every pooled table the contributors slot keys by row has a row mappin
 # Five departments, each with 2 patients at 700 g who have 20 CVC-days each. At
 # 1200 g, each has 3 more, or, for `few_exposed`, 6 patients of department 1 have
 # 5 CVC-days, 1 of department 2 has 20, and 1 of each other has none, beside 1
-# patient at 2000 g with 20 in each of departments 3 to 5.
-two_class_ds <- function(few_exposed = FALSE) {
+# patient at 2000 g with 20 in each of departments 3 to 5. For `antibiotic`, the
+# days are those of amoxicillin instead.
+two_class_ds <- function(few_exposed = FALSE, antibiotic = FALSE) {
   of <- function(birth_weight, department_key, cvc_days)
     tibble::tibble(birth_weight = birth_weight, department_key = department_key,
                    patient_days = 40L, cvc_days = cvc_days)
@@ -1936,7 +1937,16 @@ two_class_ds <- function(few_exposed = FALSE) {
     else
       of(1200L, rep(1:5, 3L), 20L))
   stays$patient_key <- seq_len(nrow(stays))
-  ds <- make_clustered_calc_test_ds(stays[-1L])
+  ds <- if (antibiotic) {
+    names(stays)[names(stays) == "cvc_days"] <- "ab_days"
+    treated <- which(stays$ab_days > 0L)
+    make_clustered_calc_test_ds(
+      stays[-1L], substances = tibble::tibble(
+        stay = treated, substance_code = "J01CA04",
+        days = stays$ab_days[treated]))
+  } else {
+    make_clustered_calc_test_ds(stays[-1L])
+  }
   ds$patients$birth_weight <- stays$birth_weight[ds$patients$patient_key]
   ds
 }
@@ -2002,6 +2012,36 @@ test_that("a class report that withholds a device's exposed patients states them
   expect_identical(
     entries$n_patients[entries$table == "incidence_density_rate_table"],
     rep(10L, sum(entries$table == "incidence_density_rate_table")))
+})
+
+test_that("a class report that withholds the patients exposed to an antibiotic states them beneath no Access share", {
+  # The same network with days of amoxicillin in place of the CVC-days. The
+  # patients who have any are the contributors of the Access share, which the
+  # class prints.
+  calculate <- function(route)
+    route(two_class_ds(few_exposed = TRUE, antibiotic = TRUE),
+          edition = "500–999 g", use_cache = FALSE)
+  ref <- calculate(calculate_reference_data)
+  exposed <- ref$patients_exposed_table
+  expect_true(all(is.na(exposed$n[exposed$factor %in% "ab"])))
+  usage <- ref$usage_density_rate_table
+  expect_false(is.na(usage$pooled[usage$factor %in% "access_share"]))
+  entry <- function(ref, row = "access_share")
+    ref$table_contributors[
+      ref$table_contributors$table == "usage_density_rate_table" &
+        ref$table_contributors$row %in% row, ]
+  expect_identical(entry(ref)$n_patients, NA_integer_)
+  expect_identical(entry(ref)$n_departments, 5L)
+  expect_no_error(neoipcr:::check_neoipcr_rep_ds(ref))
+  # The other rows' contributors are all patients of the class.
+  expect_identical(entry(ref, "cvc")$n_patients, 10L)
+  # The calculation without the withholding shows the number it would state.
+  bare <- calculate(calculate_unwithheld_reference_data)
+  expect_identical(entry(bare)$n_patients, 10L)
+  shares <- bare$patients_exposed_table
+  expect_identical(
+    unique(shares$n[shares$factor %in% "ab" &
+                      shares$measure == "patients_exposed"]), 10L)
 })
 
 test_that("a class report states contributors for the tables it holds and for no other", {

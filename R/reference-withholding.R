@@ -1375,10 +1375,13 @@ day_denominator_columns <- c("patient_days", "vs_days",
                    "n_surgical_patients", "n_surgical_procedures",
                    "n_surgical_departments"))
       ds <- withhold_cells(ds, slot)
-  # The contributors of most tables are all of the report's patients, and those
-  # of the device-associated table a device's exposed ones.
+  # The contributors of most tables are all of the report's patients, those of
+  # the device-associated table a device's exposed ones, and those of the Access
+  # share the patients exposed to an antibiotic.
   without_patients <-
     if (isTRUE(counts[[part]])) unique(ds$table_contributors$table)
+  usage <- "usage_density_rate_table"
+  without_treated <- FALSE
   for (figure in c("birth_weight", "gestational_age"))
     if (isTRUE(.figure_withheld_decisions(x, division, figure, counts)[[part]]))
       ds <- withhold_cells(ds, paste0(figure, "_figure"))
@@ -1420,11 +1423,19 @@ day_denominator_columns <- c("patient_days", "vs_days",
       if (u %in% devices)
         without_patients <- union(
           without_patients, "dev_ass_incidence_density_rate_table")
+      # The usage table's other entries count all patients of the report and
+      # say nothing of those with an antibiotic.
+      if (u == "ab")
+        without_treated <- usage_density_access_share_level %in% densities
     }
   }
   for (table in without_patients)
     ds <- withhold_cells(ds, "table_contributors", part = "n_patients",
                          keys = c(table = table))
+  if (without_treated && !usage %in% without_patients)
+    ds <- withhold_cells(
+      ds, "table_contributors", part = "n_patients",
+      keys = c(table = usage, row = usage_density_access_share_level))
   # The Access share follows the whole family, whose categories carry one shared
   # decision alike; the Access category's is taken once for the share's row.
   if (isTRUE(.unit_withheld_decisions(

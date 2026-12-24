@@ -341,7 +341,8 @@ section above it for the next changes.
   dataset of a birth-weight class or a gestational-age range keeps the entries
   of the tables it holds alone, and gives their departments without their
   patients where its report withholds its number of patients, or, in the
-  device-associated table, a device's exposed patients. The SSI
+  device-associated table and for the Access share, the patients exposed to a
+  device or to an antibiotic. The SSI
   rate table's cache keys carry a layout token, so a table cached before it
   gained the `row_id` column that keys its row entries is computed again rather
   than answered from the cache without that column. No benchmark joins the
