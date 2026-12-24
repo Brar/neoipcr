@@ -44,12 +44,20 @@ of them, whichever order it names its options in — are a part of their
 division as API-DESIGN.md §13.11.2 names it, the part the joint
 withholding rules of that section judge; any other bounds name no such
 part. The narrowing itself applies to every bounds, published or not, and
-this calculation stores no withholding either way: the joint rules of
-§13.11.2 stand beside it, in code that judges the part a published
-edition names. Every run, \code{edition} or none, aborts with class
+a published edition's part then carries the joint rules of §13.11.2, which
+mark and blank the cells its report withholds; any other bounds name no
+such part and store none. Every run, \code{edition} or none, aborts with class
 \code{neoipcr_unmet_import_options} when the patient table lacks \code{birth_weight}
 or \code{total_gestation_days}, which the reference calculation reads for every
-dataset it builds.}
+dataset it builds.
+A run that bounds nothing — no \code{edition}, or a list whose named bounds all
+stand \code{NULL} — is the overall report and takes a whole-range import: over an
+import that carries a range bound of its own it aborts with the same class,
+since the bound such an import carries and the marks an unwithheld edition
+leaves off cannot be told apart by a reader. An import carrying its own
+bound builds the same stored range through
+\code{\link[=calculate_unwithheld_reference_data]{calculate_unwithheld_reference_data()}}, whose route the audit of a
+published edition takes.}
 
 \item{use_cache}{Whether the calculation may read the figures cached on \code{x}
 and cache its own there. Under \code{FALSE} it computes on a cache private to
@@ -63,7 +71,7 @@ every table this dataset builds and every \code{\link[=get_benchmark_data]{get_b
 test the same threshold; it defaults to 16.}
 }
 \value{
-A NeoIPC reference data set
+A NeoIPC reference data set, its report's withheld cells marked.
 }
 \description{
 The \code{metadata$dataset_options} the result carries are a serializable copy

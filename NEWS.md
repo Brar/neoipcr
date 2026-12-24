@@ -1016,7 +1016,8 @@ section above it for the next changes.
   of patients operated over the side's patients each print a `pooled` 0; the surgery operations
   figure, a resistance table's row, and a row on a side that reports none of its infection type rest
   on no denominator and stay `NA`.
-* `calculate_department_data()` and `calculate_reference_data()` take the new argument
+* `calculate_department_data()`, `calculate_reference_data()`, and
+  `calculate_unwithheld_reference_data()` take the new argument
   `sparse_threshold`, the effective count or denominator below which the sparse-data flag marks a
   figure (API design §13.1.2): a whole number of at least 1, 16 by default, and refused otherwise. The
   calculated dataset records it as `metadata$sparse_threshold`. `get_benchmark_data()` refuses
@@ -1044,6 +1045,55 @@ section above it for the next changes.
 * `calculate_department_data()` and `calculate_reference_data()` take about a third less time: the
   resistance tables find the node of the bundled tree each infectious agent is recorded at, and every
   reader and assertion builds a tibble's shape from its schema, at a fraction of the earlier cost.
+* `calculate_reference_data()` now marks the cells a birth-weight class or
+  gestational-age range's report withholds under API design §13.11.2 and blanks
+  their measures, where it published the suppressed figures before: the part's
+  overview counts and its birth-weight and gestational-age figures, every §13.3
+  incidence-density row and the count of patients with a severe infection that
+  leaves with the severe-infection row it counts, each §13.4 device-associated
+  figure, and every §13.6 exposure-rate and exposed-patients row with the Access
+  share.
+  `calculate_unwithheld_reference_data()` is new: the same calculation with none of
+  these cells withheld, for the audit that weighs a published dataset against what
+  the same data would have printed; nothing published reads it, since a report
+  benchmarked against it would print the very figures the edition withholds.
+* A birth-weight class or gestational-age range reference dataset now stores only
+  the rate tables its report prints: §13.3 incidence density with its
+  severe-infection count, §13.4 device-associated incidence density, §13.6.1
+  antibiotic usage density with its AWaRe groups and Access share, and §13.6.2
+  exposed patients. A whole-range reference still builds every table; a class or
+  range one stores none of the rest, because its report prints no row of them.
+* A published run that bounds nothing takes a whole-range import:
+  `calculate_reference_data()` without an `edition`, or with a list whose named
+  bounds all stand `NULL`, now refuses an import that carries a range bound of its
+  own (`neoipcr_invalid_edition`), since the bound such an import carries and the
+  marks an unwithheld edition leaves off cannot be told apart by a reader. The
+  import's own bound builds the same stored range through
+  `calculate_unwithheld_reference_data()`, whose route the audit of a published
+  edition takes. A refusal reached from a published run names the entry it was
+  called from, not the build function beneath it.
+* The unwithheld twin's dataset bears a mark its file carries:
+  `metadata$edition_withholding` stands `"unwithheld"`, and `write_json()` keeps
+  writing it, since the audit works from the file. The routes that read a reference
+  for published output refuse a dataset so marked with class
+  `neoipcr_unwithheld_reference`: the `get_*_table` accessors that take a
+  reference, `calculate_department_data()` when it reads the twin as its `ref`,
+  and `get_benchmark_data()` joining it, since a report or benchmark fed the twin
+  would print the very cells the edition withholds. The three `get_*_table`
+  accessors that take a dataset alone — `get_surgery_rate_table()`,
+  `get_ssi_rate_table()`, and `get_cumulative_incidence_table()` — refuse every
+  reference dataset with a plain type error, so the twin reaches none of their
+  published output.
+* Where the joint rules of API design §13.11.2 withhold a class or range report's
+  overview counts, its surgical totals stand withheld beside them:
+  `n_surgical_patients`, `n_surgical_procedures`, and `n_surgical_departments`
+  are stored as withheld with the counts whose overview they head, so a marked
+  dataset publishes nothing the report omits.
+* A reference table accessor asked for a table a reference dataset stores none of
+  — one bound to a birth-weight class or gestational-age range — now says so,
+  naming the class or range edition, in place of the older refusal naming a
+  recalculation that would answer `NULL` again. A whole-range dataset that
+  predates the table keeps that refusal.
 * `calculate_reference_data()` reports one birth-weight class or gestational-age range on its
   `edition` argument, and such an edition's report now counts its own part in the validation and
   reconciliation summaries. The whole-range import keeps, beside the public tables, what that

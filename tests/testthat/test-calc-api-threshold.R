@@ -39,6 +39,14 @@ test_that("a calculation records its sparse-data threshold in the dataset's meta
     threshold_fixture(), sparse_threshold = 40L, use_cache = FALSE)
   expect_equal(ref_default$metadata$sparse_threshold, 16)
   expect_equal(ref_raised$metadata$sparse_threshold, 40)
+
+  # The unwithheld twin takes it as the published calculation does, so that an
+  # audit compares figures flagged at one threshold.
+  twin <- calculate_unwithheld_reference_data(
+    threshold_fixture(), sparse_threshold = 40L, use_cache = FALSE)
+  expect_equal(twin$metadata$sparse_threshold, 40)
+  expect_identical(twin$incidence_density_rate_table,
+                   ref_raised$incidence_density_rate_table)
 })
 
 test_that("a non-default sparse-data threshold moves the exposed mean-days figure's sparse flag", {
