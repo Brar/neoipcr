@@ -1418,7 +1418,7 @@ department's figure, and a zero's upper limit (§13.1.3), while its quartiles ta
    bound it, since it names none and tells the reader that [0, 0] need not mean a majority; with few departments, as in
    a per-class report, the interval [0, 0] itself says nearly as much. A reference stores the quartiles and their limits
    at 1 decimal, the precision at which the reports print them, since each limit is 1 department's own rate, and each
-   quartile 1 department's or a value between 2.
+   quartile 1 department's or a value between 2. The limits are rounded outwards, as item 2 gives it.
 2. **Pooled figures:** a reference dataset's pooled rate, ratio, or share takes the row's interval on effective counts,
    its events and denominator divided by a design effect: the bias-reduced cluster-robust (CR2) variance of the pooled
    figure, with the departments as clusters, over its Poisson or binomial variance, at least 1 and widened for the
@@ -1442,13 +1442,22 @@ department's figure, and a zero's upper limit (§13.1.3), while its quartiles ta
 
    For the same reason, a reference stores the limits at 1 decimal, the precision at which the reports print them, and
    stores neither the effective number nor the degrees of freedom behind them, which at 4 decimals fitted the true split
-   alone with 3, 4, and 5 departments. Rounded to the nearest, both limits of a very small rate can stand at 0: 3 events
-   in 200,000 days, 0.015 per 1000, have the limits 0.0027 and 0.0463. The figures themselves stand unrounded, since the
+   alone with 3, 4, and 5 departments. The limits are rounded outwards, the lower one down and the upper one up, so that no
+   interval is narrower than calculated or leaves its own figure out: 3 events in 200,000 days, 0.015 per 1000, have the
+   limits 0.0027 and 0.0463, which stand as 0 and 0.1. The figures themselves stand unrounded, since the
    dataset holds the counts they divide, but for a usage figure that would tell the patient-days of stays its row leaves
    out (§13.1.6). A department's own dataset stores all of these in full, being the department's
    own records.
 
-   The 5 departments and the 1 decimal protect the interval alone; the quartiles beside it tell more and need 15
+   A share whose row carries the sparse-data flag has its limits in whole percents, rounded outwards as well, and the
+   reports print them so. A share here is a figure in percent whose flag tests its effective denominator (§13.1.2), the
+   Access share and the shares of patients included; a rate over days, a share of patient-days included, keeps 1
+   decimal. In so small a row, 1 decimal still tells much, and nothing about the figure: for a reader whose department
+   has 1 event over 4 of the row's denominator, the limits of 5 events over 16 in 5 departments would single out 80 of the
+   181 ways in which the other departments' counts can lie, and those of 6 over 20, 112 of 696. In whole percents, they
+   single out 2 and none, and an interval of 5% to 71% reads the same as one of 5.4% to 70.9%.
+
+   The 5 departments and the rounding protect the interval alone; the quartiles beside it tell more and need 15
    departments (§13.1.1).
 3. **Shares of days:** a share of patient-days (§13.6.1, §13.7) and the Access share of substance-days (§13.6.1) take
    Clopper-Pearson's interval on an effective number of days, the days divided by the design effect, so that their

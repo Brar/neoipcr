@@ -1698,7 +1698,10 @@ test_that("the exposed patients' share rests on the departments' clustering, and
   de <- neoipcr:::.design_effect(1:5, rep(6, 5), family = "binomial")
   ci <- neoipcr:::.clopper_pearson_ci(14 / de$effect, 29 / de$effect,
                                       scale = 100)
-  expect_equal(c(cvc$ci_lower, cvc$ci_upper), round(c(ci$lower, ci$upper), 1))
+  # A sparse share's limits stand in whole percents.
+  expect_true(cvc$sparse_data)
+  expect_equal(c(cvc$ci_lower, cvc$ci_upper),
+               c(floor(ci$lower), ceiling(ci$upper)))
   expect_false(cvc$no_interval)
   expect_false(cvc$few_departments)
   # Five departments leave 4 degrees of freedom.
@@ -3006,12 +3009,13 @@ test_that("the reference per-type table gives each share the departments' quarti
   # Both shares' pooled intervals correct for the clustering in the departments:
   # the positive share runs over eighteen departments, the four pneumonias of
   # department 6 and its copies counting in the pool though they leave the
-  # quartiles.
+  # quartiles. Neither is sparse, so the limits keep 1 decimal.
   limits <- function(y, w) {
     de <- neoipcr:::.design_effect(y, w, family = "binomial")
+    expect_gt(sum(w) / de$effect, 16)
     ci <- neoipcr:::.clopper_pearson_ci(sum(y) / de$effect, sum(w) / de$effect,
                                         scale = 100)
-    round(c(ci$lower, ci$upper), 1)
+    c(floor(ci$lower * 10), ceiling(ci$upper * 10)) / 10
   }
   expect_equal(c(hap$ci_lower, hap$ci_upper),
                limits(rep(positive, 3), rep(tested, 3)))
@@ -4685,8 +4689,7 @@ test_that("a quartile bound its rank needs more departments than entered is stor
   expect_equal(c(cvc$q2_ci_lower, cvc$q2_ci_upper), c(0, 10))
   expect_false(ab$q2_ci_lower_open)
   expect_false(ab$q2_ci_upper_open)
-  expect_equal(c(ab$q2_ci_lower, ab$q2_ci_upper),
-               round(c(80 / 400, 80 / 220) * 100, 1))
+  expect_equal(c(ab$q2_ci_lower, ab$q2_ci_upper), c(20, 36.4))
 })
 
 # The substance table on the same engine: a substance's days are a share of
@@ -4746,7 +4749,8 @@ test_that("the substance table's reference figures come from the wired engine, d
   # The 465 days are worth fewer than two effective ones: a gamma interval on
   # them would pass 1000 per 1000 patient-days, this one stays inside.
   expect_equal(c(amx$ci_lower, amx$ci_upper), c(34.3, 767.5))
-  expect_equal(c(amx$ci_lower, amx$ci_upper), round(c(cp$lower, cp$upper), 1))
+  expect_equal(c(amx$ci_lower, amx$ci_upper),
+               c(floor(cp$lower * 10), ceiling(cp$upper * 10)) / 10)
 })
 
 test_that("a substance that one department in five used keeps its zero-department count and open bounds", {
@@ -5474,7 +5478,8 @@ test_that("the device-associated reference figures come from the wired engine, d
   de <- neoipcr:::.design_effect(1:5, rep(100, 5), family = "poisson")
   ci <- neoipcr:::.gamma_rate_ci(15 / de$effect, 500 / de$effect,
                                  multiplier = 1000)
-  expect_equal(c(row$ci_lower, row$ci_upper), round(c(ci$lower, ci$upper), 1))
+  expect_equal(c(row$ci_lower, row$ci_upper),
+               c(floor(ci$lower * 10), ceiling(ci$upper * 10)) / 10)
   expect_false(row$no_interval)
   pvc <- ref[ref$dev == "pvc", ]
   expect_true(pvc$no_interval)
@@ -5624,12 +5629,13 @@ test_that("the per-agent table's pooled figures and quartiles come from the engi
   gpc <- r[r$node_id %in% "gram-positive-cocci", ]
   expect_equal(gpc$pooled, 19 / 29 * 100)
   # The pooled share's interval corrects for the clustering of the 29 in the
-  # six departments, and stands at 1 decimal (§13.1.4 item 2).
+  # six departments, and stands in whole percents, being sparse (§13.1.4 item 2).
   de <- neoipcr:::.design_effect(c(1, 2, 3, 4, 5, 4), c(5, 5, 5, 5, 5, 4),
                                  family = "binomial")
   ci <- neoipcr:::.clopper_pearson_ci(19 / de$effect, 29 / de$effect,
                                       scale = 100)
-  expect_equal(c(gpc$ci_lower, gpc$ci_upper), round(c(ci$lower, ci$upper), 1))
+  expect_equal(c(gpc$ci_lower, gpc$ci_upper),
+               c(floor(ci$lower), ceiling(ci$upper)))
   expect_true(gpc$sparse_data)
   expect_true(gpc$df_low)
   repeated <- get_infectious_agent_detection_rate_per_agent_table(
@@ -5650,7 +5656,7 @@ test_that("the per-agent table's pooled figures and quartiles come from the engi
   expect_true(all(paste0(reference_engine_cols, "_bsi") %in% names(r)))
   expect_true(all(paste0(reference_engine_cols, "_hap") %in% names(r)))
   expect_false(any(grepl("^(effective_value|ci_df)", names(r))))
-  expect_equal(gpc$ci_lower_bsi, round(ci$lower, 1))
+  expect_equal(gpc$ci_lower_bsi, floor(ci$lower))
   expect_true(gpc$no_interval_hap)
   expect_true(gpc$sparse_data_hap)
   expect_true(is.na(gpc$pooled_hap))
@@ -6387,12 +6393,13 @@ test_that("the utilization table gives the departments' quartiles of the share w
   effect <- neoipcr:::.design_effect(rep(c(0, 0, 0, 0, 0, 1), 3), rep(5, 18),
                                      family = "binomial")
   expect_equal(effect$status, "ok")
-  expect_equal(group$ci_lower_share, round(
+  expect_false(group$sparse_data_share)
+  expect_equal(group$ci_lower_share, floor(
     stats::qbeta(0.025, 3 / effect$effect,
-                 90 / effect$effect - 3 / effect$effect + 1) * 100, 1))
-  expect_equal(group$ci_upper_share, round(
+                 90 / effect$effect - 3 / effect$effect + 1) * 1000) / 10)
+  expect_equal(group$ci_upper_share, ceiling(
     stats::qbeta(0.975, 3 / effect$effect + 1,
-                 90 / effect$effect - 3 / effect$effect) * 100, 1))
+                 90 / effect$effect - 3 / effect$effect) * 1000) / 10)
 })
 
 test_that("the share's zero note rides the order-statistic interval on a row whose first quartile stands at 0", {
@@ -6470,7 +6477,8 @@ test_that("the reference share divides the departments' clustering by the CR2 de
   # per cent of the 60 given any antibiotic. Clopper-Pearson on the raw
   # counts read 36.8 to 63.2; the CR2 design effect of the patients
   # clustering in the departments with a patient given any antibiotic,
-  # 20.6 here, widens the bounds to 3.6 to 96.4 (API design §13.1.4
+  # 20.6 here, widens the bounds to 3.6 to 96.4, which stand as 3 and 97,
+  # the share resting on 3 effective patients (API design §13.1.4
   # item 2).
   ds <- make_patient_entry_test_ds(
     n_dep = 6L, patients_per_department = 10L, stay_days = 10L,
@@ -6491,8 +6499,8 @@ test_that("the reference share divides the departments' clustering by the CR2 de
     round(stats::qbeta(0.025, 30 / effect$effect,
                        60 / effect$effect - 30 / effect$effect + 1) * 100, 1),
     3.6)
-  expect_equal(ca04$ci_lower_share, 3.6)
-  expect_equal(ca04$ci_upper_share, 96.4)
+  expect_equal(ca04$ci_lower_share, 3)
+  expect_equal(ca04$ci_upper_share, 97)
   # A reference of one department leaves no design effect to estimate:
   # its rows stand at their shares without the bounds of the raw counts,
   # which no design effect divides here (§13.1.4 item 2).
@@ -6974,10 +6982,11 @@ test_that("the Access share's quartiles take each department's own substance-day
   expect_equal(effect$status, "ok")
   effective <- 450 / effect$effect
   whole <- 1920 / effect$effect
-  expect_equal(row$ci_lower, round(
-    stats::qbeta(0.025, effective, whole - effective + 1) * 100, 1))
-  expect_equal(row$ci_upper, round(
-    stats::qbeta(0.975, effective + 1, whole - effective) * 100, 1))
+  expect_false(row$sparse_data)
+  expect_equal(row$ci_lower, floor(
+    stats::qbeta(0.025, effective, whole - effective + 1) * 1000) / 10)
+  expect_equal(row$ci_upper, ceiling(
+    stats::qbeta(0.975, effective + 1, whole - effective) * 1000) / 10)
 })
 
 test_that("a department with patients but no completed surveillance-end form enters the share's design effect", {
@@ -7000,7 +7009,10 @@ test_that("a department with patients but no completed surveillance-end form ent
   de <- neoipcr:::.design_effect(c(0, 2:5), rep(6, 5), family = "binomial")
   ci <- neoipcr:::.clopper_pearson_ci(14 / de$effect, 30 / de$effect,
                                       scale = 100)
-  expect_equal(c(cvc$ci_lower, cvc$ci_upper), round(c(ci$lower, ci$upper), 1))
+  # A sparse share's limits stand in whole percents.
+  expect_true(cvc$sparse_data)
+  expect_equal(c(cvc$ci_lower, cvc$ci_upper),
+               c(floor(ci$lower), ceiling(ci$upper)))
   expect_false(cvc$no_interval)
   expect_identical(cvc$n_contributing_patients, NA_integer_)
 

@@ -637,7 +637,9 @@ usage_density_access_share_level <- "access_share"
 #' * `ci_lower` and `ci_upper`, its 95% interval, which corrects for the
 #'   clustering within the patients of a department's own table and within the
 #'   departments of a reference (API design §13.1.4). A reference stores the
-#'   limits at 1 decimal.
+#'   limits at 1 decimal, the lower one rounded down and the upper one up, and
+#'   those of a share flagged sparse in whole percents. A share is a figure in
+#'   percent whose flag tests its denominator, no share of patient-days.
 #' * `no_interval`, `TRUE` where the figure has none: a row without a
 #'   denominator, a share whose days exceed their denominator, and in a
 #'   reference also a pooled 0, a share of 100%, a figure to which fewer than 5
@@ -663,10 +665,10 @@ usage_density_access_share_level <- "access_share"
 #'   departments behind these intervals and those of them at 0, with
 #'   `q1_zero_note` where they leave the first quartile's interval at 0; and
 #'   `quartile_departments`, the departments that enter the row's quartiles.
-#'   The quartiles and their limits stand at 1 decimal. They are shown where at
-#'   least 15 departments enter and their median denominator exceeds the one in
-#'   which the pooled figure gives 1 event, and are `NA` otherwise;
-#'   `quartile_departments` is given either way.
+#'   The quartiles and their limits stand at 1 decimal, the limits rounded
+#'   outwards. They are shown where at least 15 departments enter and their
+#'   median denominator exceeds the one in which the pooled figure gives 1
+#'   event, and are `NA` otherwise; `quartile_departments` is given either way.
 #'
 #' A figure named by a prefix or a suffix, as `tested_pooled` or `pooled_share`
 #' is, gives it to each of these columns.

@@ -158,8 +158,8 @@ test_that("the pooled row's interval rests on the departments contributing to it
   expect_identical(dept_effect$status, "ok")
   g <- neoipcr:::.gamma_rate_ci(12 / dept_effect$effect,
                                16 / dept_effect$effect, multiplier = 100)
-  expect_equal(unname(pooled$ci_lower), round(g$lower, 1))
-  expect_equal(unname(pooled$ci_upper), round(g$upper, 1))
+  expect_equal(unname(pooled$ci_lower), floor(g$lower * 10) / 10)
+  expect_equal(unname(pooled$ci_upper), ceiling(g$upper * 10) / 10)
   # The 16 pooled procedures are one per patient, six of them with two SSIs
   # each, whose effect by the 7 steps of §13.1.4 is 1.577.
   expect_equal(unname(pooled$design_effect), 1.6)

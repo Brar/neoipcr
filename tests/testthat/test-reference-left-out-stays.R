@@ -114,7 +114,7 @@ test_that("a figure at 1 decimal stands where it leaves the left-out patient-day
   # The interval of 219 days over the 10,000 patient-days, 1.871 to 2.547, with
   # the design effect that the 7 steps of §13.1.4 give over the departments
   # (1.3322), both quantiles of the beta distribution.
-  expect_equal(c(row$ci_lower, row$ci_upper), c(1.9, 2.5))
+  expect_equal(c(row$ci_lower, row$ci_upper), c(1.8, 2.6))
   expect_false(row$no_interval)
   # The number of patients would tell of the 1 that is missing.
   expect_identical(contributors_of(ref, "probiotic"),
@@ -123,17 +123,17 @@ test_that("a figure at 1 decimal stands where it leaves the left-out patient-day
     ref$withheld, "usage_density_rate_table", part = "pooled",
     keys = c(factor = "probiotic")))
 
-  # The limits rest on the table's patient-days. Of 3,855 days, 10 of the 10,013
-  # patient-days are left out: 38.5 per 100 over both numbers, but the upper
-  # limit is 39.6 over all and would be 39.7 over the row's own 10,003, and so
-  # tell of them. The flag takes the threshold it is given: 2,894 effective days
-  # are few beside 3,000.
+  # The limits rest on the table's patient-days. Of 3,005 days, 10 of the 10,013
+  # patient-days are left out: 30.0 per 100 over both numbers, but the lower
+  # limit is 28.98 over all and 29.01 over the row's own 10,003, which would
+  # stand as 29.0 and so tell of them. The flag takes the threshold it is given:
+  # 2,256 effective days are few beside 3,000.
   stays <- list(stay = 1:11, department = c(1:10, 10L),
                 patient_days = c(1003, rep(1000, 9), 10),
-                days = cbind(cvc = c(390, rep(385, 9), NA)))
+                days = cbind(cvc = c(305, rep(300, 9), NA)))
   figure <- neoipcr:::.rounded_usage_figure(stays, "cvc", 16)
   expect_equal(c(figure$pooled, figure$ci_lower, figure$ci_upper),
-               c(38.5, 37.4, 39.6))
+               c(30, 28.9, 31.1))
   expect_false(figure$sparse_data)
   expect_true(neoipcr:::.rounded_usage_figure(stays, "cvc", 3000)$sparse_data)
 })

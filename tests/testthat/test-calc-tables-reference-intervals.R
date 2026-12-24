@@ -1,6 +1,7 @@
 # What a reference stores of its pooled intervals (§13.1.4 items 2 and 4): none
 # from fewer than 5 contributing departments, with a flag that names this
-# reason; from 5 on the limits at 1 decimal without the effective value and the
+# reason; from 5 on the limits at 1 decimal, those of a share flagged sparse in
+# whole percents, rounded outwards, without the effective value and the
 # degrees of freedom behind them; and a design effect at 1 decimal, rounded up.
 
 # The figures of a table, a frame each, whatever prefix or suffix names their
@@ -70,6 +71,42 @@ test_that("from 5 departments on a reference stores its limits at 1 decimal, and
   expect_false(is.na(ssi$design_effect[ssi$row_kind == "overall"]))
 })
 
+test_that("a share flagged sparse stores its limits in whole percents, every other figure at 1 decimal", {
+  # The rates over days and the ratios, whose limits keep 1 decimal whatever
+  # their flag says. In the tables of the infectious agents detected, the Total
+  # is one as well: it counts infectious agents per 100 infections.
+  rates <- c("usage_density_rate_table pooled",
+             "antibiotic_utilization_table pooled",
+             "surgery_rate_table pooled_operations",
+             "ssi_rate_table pooled",
+             "incidence_density_rate_table pooled",
+             "dev_ass_incidence_density_rate_table pooled",
+             "abr_infection_rate_table pooled",
+             "abr_infection_rate_ontology_table pooled")
+  tables <- calculate_interval_tables(calculate_reference_data, 5L)
+  seen <- character()
+  for (slot in names(tables)) {
+    tbl <- tables[[slot]]
+    total <- if (grepl("_detection_rate_per_agent_", slot)) tbl$level == 0L
+      else rep(FALSE, nrow(tbl))
+    for (lower in grep("^(tested_)?ci_lower(_|$)", names(tbl), value = TRUE)) {
+      column <- function(name) tbl[[sub("ci_lower", name, lower, fixed = TRUE)]]
+      figure <- paste(slot, sub("ci_lower", "pooled", lower, fixed = TRUE))
+      has <- !is.na(tbl[[lower]])
+      share <- !figure %in% rates & !total
+      sparse <- column("sparse_data") %in% TRUE
+      whole <- abs(tbl[[lower]] - round(tbl[[lower]])) < 1e-9 &
+        abs(column("ci_upper") - round(column("ci_upper"))) < 1e-9
+      expect_identical(whole[has], (share & sparse)[has], label = figure)
+      kind <- paste(ifelse(share, "share", "rate"),
+                    ifelse(sparse, "sparse", "not sparse"))
+      seen <- union(seen, rep_len(kind, nrow(tbl))[has])
+    }
+  }
+  expect_setequal(seen, c("share sparse", "share not sparse", "rate sparse",
+                          "rate not sparse"))
+})
+
 test_that("a reference stores its quartiles and their limits at 1 decimal, each the departments' own to that decimal", {
   # Nine departments, 3 times over: their patient-days and sepses, whose rates
   # no 1 decimal gives. From 20 departments on every limit is closed.
@@ -89,11 +126,14 @@ test_that("a reference stores its quartiles and their limits at 1 decimal, each 
                      1))
   # Of the 27 departments, the first quartile's interval runs between the 3rd
   # and the 12th, the median's between the 8th and the 20th, and the third
-  # quartile's between the 16th and the 25th.
+  # quartile's between the 16th and the 25th, each lower limit rounded down and
+  # each upper one up.
   expect_equal(
-    unlist(row[c("q1_ci_lower", "q1_ci_upper", "q2_ci_lower", "q2_ci_upper",
-                 "q3_ci_lower", "q3_ci_upper")], use.names = FALSE),
-    round(rates[c(3, 12, 8, 20, 16, 25)], 1))
+    unlist(row[c("q1_ci_lower", "q2_ci_lower", "q3_ci_lower")],
+           use.names = FALSE), floor(rates[c(3, 8, 16)] * 10) / 10)
+  expect_equal(
+    unlist(row[c("q1_ci_upper", "q2_ci_upper", "q3_ci_upper")],
+           use.names = FALSE), ceiling(rates[c(12, 20, 25)] * 10) / 10)
 
   # The shares followed up for a secondary BSI have quartiles without limits: of
   # 1 to 5 of 7 infections, each in 3 departments, they are 2, 3, and 4 of 7.
@@ -122,7 +162,7 @@ test_that("a reference stores its quartiles and their limits at 1 decimal, each 
   row <- ref$antibiotic_utilization_table
   row <- row[row$row_id %in% "J01CA04", ]
   expect_equal(c(row$q1_share, row$q2_share, row$q3_share), c(28.6, 42.9, 71.4))
-  expect_equal(c(row$q2_ci_lower_share, row$q2_ci_upper_share), c(28.6, 71.4))
+  expect_equal(c(row$q2_ci_lower_share, row$q2_ci_upper_share), c(28.5, 71.5))
 
   # Every quartile of every table, whatever prefix or suffix names it. The
   # tables named here show quartiles; in the others, the fixture's departments
@@ -233,7 +273,7 @@ splits_of <- function(kinds, events, exposure, members = NULL) {
   do.call(rbind, found)
 }
 
-test_that("a stored figure, limits, and flags single out no split of the others' counts from 3 or 4 departments, and few from 5", {
+test_that("a stored share, its limits, and its flags single out no split of the others' counts", {
   # A reader's department has 1 of the row's events over 4 of its denominator,
   # and the row 6 over 20 in `n_dep` departments. Every split of the remaining 5
   # over 16 among the other departments is tried; those whose stored row equals
@@ -255,11 +295,12 @@ test_that("a stored figure, limits, and flags single out no split of the others'
   # From 3 and 4 departments the row stores the same whatever the split is.
   expect_identical(told_apart(3L)[["rows"]], 1L)
   expect_identical(told_apart(4L)[["rows"]], 1L)
-  # From 5 on, limits at 1 decimal leave most splits of even so small a cell
-  # among others: 110 of the 696 stand alone. At 4 decimals 492 would.
+  # From 5 on, whole percents, which the limits of so small a share stand in,
+  # leave every split among others. At 1 decimal 112 of the 696 would stand
+  # alone, and at 4 decimals 492.
   five <- told_apart(5L)
   expect_identical(five[["splits"]], 696L)
-  expect_lte(five[["singled_out"]], 110L)
+  expect_identical(five[["singled_out"]], 0L)
 })
 
 test_that("a stored design effect singles out few patterns of the patients' procedures and SSIs, and more beside the number of patients", {

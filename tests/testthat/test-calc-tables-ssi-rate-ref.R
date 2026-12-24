@@ -137,14 +137,14 @@ test_that("the reference pooled interval rests on the departments as its cluster
 
   # The department counts the interval rests on: 7 SSIs over 6 procedures in
   # department 1, and 1, 2, 2, and 2 over the 3, 6, 6, and 6 procedures of the
-  # others. The reference stores the limits at 1 decimal.
+  # others. The reference stores the limits at 1 decimal, rounded outwards.
   de <- neoipcr:::.design_effect(c(7, 1, 2, 2, 2), c(6, 3, 6, 6, 6),
                                  family = "poisson")
   expect_identical(de$status, "ok")
   g <- neoipcr:::.gamma_rate_ci(14 / de$effect, 27 / de$effect,
                                multiplier = 100)
-  expect_equal(unname(reference$ci_lower[overall]), round(g$lower, 1))
-  expect_equal(unname(reference$ci_upper[overall]), round(g$upper, 1))
+  expect_equal(unname(reference$ci_lower[overall]), floor(g$lower * 10) / 10)
+  expect_equal(unname(reference$ci_upper[overall]), ceiling(g$upper * 10) / 10)
 
   # The design effect the table stores is not the one its own interval rests
   # on: it is the patient-clustering effect a department's own figure takes as
@@ -308,8 +308,8 @@ test_that("the reference flag tests the SSI count divided by the departmental ef
   expect_gt(de$effect, 20 / 16)
   g <- neoipcr:::.gamma_rate_ci(20 / de$effect, 56 / de$effect,
                                multiplier = 100)
-  expect_equal(unname(reference$ci_lower[overall]), round(g$lower, 1))
-  expect_equal(unname(reference$ci_upper[overall]), round(g$upper, 1))
+  expect_equal(unname(reference$ci_lower[overall]), floor(g$lower * 10) / 10)
+  expect_equal(unname(reference$ci_upper[overall]), ceiling(g$upper * 10) / 10)
   expect_true(unname(reference$sparse_data[overall]))
   expect_false(unname(dataset$sparse_data[overall]))
 })
@@ -351,7 +351,7 @@ test_that("an SSI seen in another department than its procedure's joins the proc
   expect_identical(de$status, "ok")
   g <- neoipcr:::.gamma_rate_ci(1 / de$effect, 32 / de$effect,
                                multiplier = 100)
-  expect_equal(unname(reference$ci_upper[overall]), round(g$upper, 1))
+  expect_equal(unname(reference$ci_upper[overall]), ceiling(g$upper * 10) / 10)
 
   # The fixture distinguishes the two clusterings: the SSI over department 2's
   # six procedures against department 1's eight and the others' six leaves
@@ -362,7 +362,7 @@ test_that("an SSI seen in another department than its procedure's joins the proc
   expect_identical(de_stay$status, "ok")
   g_stay <- neoipcr:::.gamma_rate_ci(1 / de_stay$effect, 32 / de_stay$effect,
                                      multiplier = 100)
-  expect_false(round(g$upper, 1) == round(g_stay$upper, 1))
+  expect_false(ceiling(g$upper * 10) == ceiling(g_stay$upper * 10))
 })
 
 test_that("calculate_reference_data carries the ssi_rate_table slot", {

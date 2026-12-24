@@ -2196,9 +2196,13 @@ quartile_minimum_departments <- 15L
   dplyr::bind_cols(
     tibble::tibble(q1 = q[1], q2 = q[2], q3 = q[3]),
     .order_statistic_quartile_ci(events, exposure, multiplier = scale)) |>
-    dplyr::mutate(dplyr::across(
-      tidyselect::matches("^q[123](_ci_(lower|upper))?$"),
-      .stored_reference_value))
+    dplyr::mutate(
+      dplyr::across(tidyselect::all_of(c("q1", "q2", "q3")),
+                    .stored_reference_value),
+      dplyr::across(tidyselect::matches("^q[123]_ci_lower$"),
+                    .stored_lower_limit),
+      dplyr::across(tidyselect::matches("^q[123]_ci_upper$"),
+                    .stored_upper_limit))
 }
 
 # The departments' quartiles of each row of a table, with their

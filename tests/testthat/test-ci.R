@@ -1305,9 +1305,9 @@ test_that("a share row takes the binomial design effect and its Clopper-Pearson 
     family = "binomial", basis = "count")
   ci <- neoipcr:::.clopper_pearson_ci(sum(y) / de_b$effect,
                                       sum(w) / de_b$effect, scale = 100)
-  # The reference stores the limits at 1 decimal.
-  expect_equal(row$ci_lower, round(ci$lower, 1))
-  expect_equal(row$ci_upper, round(ci$upper, 1))
+  # The reference stores the limits at 1 decimal, rounded outwards.
+  expect_equal(row$ci_lower, floor(ci$lower * 10) / 10)
+  expect_equal(row$ci_upper, ceiling(ci$upper * 10) / 10)
   expect_lte(row$ci_upper, 100)
   # The same clusters as a department's patients store them in full, with the
   # effective count beside them.
@@ -1327,6 +1327,54 @@ test_that("a stored design effect is rounded up to 1 decimal, and one that has 1
     tolerance = 1e-12)
 })
 
+test_that("a reference's limits are rounded outwards, one that has their precision stands", {
+  # 0.1 + 0.2 is a hair above 0.3 in binary fractions and still 0.3, as
+  # 0.57 * 100 is a hair below 57 and still 57.
+  expect_equal(neoipcr:::.stored_lower_limit(c(0.0463, 5.39, 5.4, NA)),
+               c(0, 5.3, 5.4, NA), tolerance = 1e-12)
+  expect_equal(neoipcr:::.stored_upper_limit(c(0.0463, 70.91, 0.1 + 0.2, NA)),
+               c(0.1, 71, 0.3, NA), tolerance = 1e-12)
+  expect_equal(neoipcr:::.stored_lower_limit(c(5.9, 0.57 * 100, 0), whole = TRUE),
+               c(5, 57, 0), tolerance = 1e-12)
+  expect_equal(neoipcr:::.stored_upper_limit(c(70.1, 100), whole = TRUE),
+               c(71, 100), tolerance = 1e-12)
+})
+
+test_that("a sparse share's limits stand in whole percents, a rate's and a share's of days at 1 decimal", {
+  # Seven events over 26 of the denominator in 5 departments. The limits before
+  # the rounding come from the beta and gamma quantiles on the counts over the
+  # design effect.
+  y <- c(1, 2, 0, 3, 1)
+  w <- c(4, 6, 5, 7, 4)
+  limits <- function(family) {
+    d <- neoipcr:::.design_effect(y, w, family = family)$effect
+    events <- sum(y) / d
+    exposure <- sum(w) / d
+    100 * if (family == "binomial")
+      c(stats::qbeta(0.025, events, exposure - events + 1),
+        stats::qbeta(0.975, events + 1, exposure - events))
+    else
+      c(stats::qgamma(0.025, events), stats::qgamma(0.975, events + 1)) / exposure
+  }
+  stored <- function(family, basis, threshold, role = "reference") {
+    row <- neoipcr:::.wired_rate_figure(
+      y, w, multiplier = 100, role = role, family = family, basis = basis,
+      threshold = threshold)
+    expect_identical(row$sparse_data, threshold > 1)
+    c(row$ci_lower, row$ci_upper)
+  }
+  at <- function(x, steps) c(floor(x[[1L]] * steps), ceiling(x[[2L]] * steps)) / steps
+  share <- limits("binomial")
+  rate <- limits("poisson")
+  expect_equal(stored("binomial", "denominator", 1000), at(share, 1))
+  expect_equal(stored("binomial", "denominator", 1), at(share, 10))
+  expect_equal(stored("binomial", "count", 1000), at(share, 10))
+  expect_equal(stored("poisson", "count", 1000), at(rate, 10))
+  expect_equal(stored("poisson", "denominator", 1000), at(rate, 10))
+  # A department's own limits are not rounded.
+  expect_equal(stored("binomial", "denominator", 1000, role = "own"), share)
+})
+
 test_that("a day-count row keeps the Poisson design effect and the gamma interval", {
   y <- c(5, 0, 12, 3, 8, 20)
   w <- c(1000, 800, 1200, 600, 900, 1500)
@@ -1336,8 +1384,8 @@ test_that("a day-count row keeps the Poisson design effect and the gamma interva
   de <- neoipcr:::.design_effect(y, w, "poisson")
   ci <- neoipcr:::.gamma_rate_ci(sum(y) / de$effect, sum(w) / de$effect,
                                  multiplier = 1000)
-  expect_equal(row$ci_lower, round(ci$lower, 1))
-  expect_equal(row$ci_upper, round(ci$upper, 1))
+  expect_equal(row$ci_lower, floor(ci$lower * 10) / 10)
+  expect_equal(row$ci_upper, ceiling(ci$upper * 10) / 10)
   # 7.1 effective counts: the flag tests them though the reference stores
   # neither them nor the degrees of freedom.
   expect_lt(sum(y) / de$effect, 16)
@@ -1438,7 +1486,7 @@ test_that("the events of a cluster at a denominator of 0 count in the figure and
   ref <- neoipcr:::.wired_rate_figure(y, w, multiplier = 1000,
                                       role = "reference", basis = "count")
   expect_equal(ref$pooled, 3 / 110 * 1000)
-  expect_equal(ref$ci_upper, round(own$ci_upper, 1))
+  expect_equal(ref$ci_upper, ceiling(own$ci_upper * 10) / 10)
 
   # An infection only a patient without a device-day has is no 0: the figure
   # stands at 1 over the ten's days, on the fallback of an effect of 1.

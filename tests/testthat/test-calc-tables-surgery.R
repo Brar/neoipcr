@@ -261,7 +261,7 @@ test_that("the quartile points and their interval rank one set of
   neuro <- ref[ref$pro_cat == "neurosurgery", ]
   expect_equal(hernia$quartile_departments_share, 21L)
   # The nine zero shares are the lowest ranks: they stand in the points,
-  # stored at 1 decimal as their limits are.
+  # stored at 1 decimal as their limits are, which are rounded outwards.
   q21 <- round(stats::quantile(rep(c(0, 0, 0, 1, 2, 3, 3), 3) / 6 * 100,
                                probs = neoipcr:::quartile_probs, names = FALSE), 1)
   expect_equal(hernia$q1_share, q21[1])
@@ -277,10 +277,10 @@ test_that("the quartile points and their interval rank one set of
   ci21 <- neoipcr:::.order_statistic_quartile_ci(
     rep(c(0L, 0L, 0L, 1L, 2L, 3L, 3L), 3), rep(6L, 21L), multiplier = 100)
   expect_equal(hernia$q1_ci_lower_share, ci21$q1_ci_lower)
-  expect_equal(hernia$q1_ci_upper_share, round(ci21$q1_ci_upper, 1))
+  expect_equal(hernia$q1_ci_upper_share, ceiling(ci21$q1_ci_upper * 10) / 10)
   expect_equal(hernia$q2_ci_lower_share, ci21$q2_ci_lower)
   expect_equal(hernia$q2_ci_upper_share, ci21$q2_ci_upper)
-  expect_equal(hernia$q3_ci_lower_share, round(ci21$q3_ci_lower, 1))
+  expect_equal(hernia$q3_ci_lower_share, floor(ci21$q3_ci_lower * 10) / 10)
   expect_equal(hernia$q3_ci_upper_share, ci21$q3_ci_upper)
   # The neurosurgery row takes the nine hernia-only departments at their 0
   # too, 21 in all; it stays hidden on the display test above.
@@ -308,7 +308,7 @@ test_that("the quartile points and their interval rank one set of
   expect_equal(hernia2$q1_ci_upper_share, ci18$q1_ci_upper)
   expect_equal(hernia2$q2_ci_lower_share, ci18$q2_ci_lower)
   expect_equal(hernia2$q2_ci_upper_share, ci18$q2_ci_upper)
-  expect_equal(hernia2$q3_ci_lower_share, round(ci18$q3_ci_lower, 1))
+  expect_equal(hernia2$q3_ci_lower_share, floor(ci18$q3_ci_lower * 10) / 10)
   expect_equal(hernia2$q3_ci_upper_share, ci18$q3_ci_upper)
   # Without the dropping departments the Q1 interval's upper rank is the
   # 9th, the last of the zeros, and the median falls between the zeros and
@@ -673,10 +673,12 @@ test_that("a reference's surgery figures rest on the design effect of its depart
   ci <- neoipcr:::.clopper_pearson_ci(30 / de$effect, 100 / de$effect,
                                       scale = 100)
   expect_false(overall$no_interval_share)
-  expect_equal(overall$ci_lower_share, round(ci$lower, 1))
-  expect_equal(overall$ci_upper_share, round(ci$upper, 1))
+  # The effective 20.9 patients are not sparse, so the limits keep 1 decimal.
+  expect_equal(overall$ci_lower_share, floor(ci$lower * 10) / 10)
+  expect_equal(overall$ci_upper_share, ceiling(ci$upper * 10) / 10)
   expect_true(overall$df_low_share)
-  expect_equal(overall$sparse_data_share, 100 / de$effect < 16)
+  expect_gt(100 / de$effect, 16)
+  expect_false(overall$sparse_data_share)
   expect_false(overall$few_patients_share)
   expect_identical(overall$n_contributing_patients_share, NA_integer_)
   expect_false(overall$no_interval_operations)
@@ -718,8 +720,8 @@ test_that("a reference's operations ratio takes its departments' estimable effec
   expect_equal(overall$n_patients_operated, 25L)
   expect_equal(overall$n_operations, 50L)
   g <- neoipcr:::.gamma_rate_ci(50 / de$effect, 25 / de$effect, multiplier = 1)
-  expect_equal(overall$ci_upper_operations, round(g$upper, 1))
-  expect_equal(overall$ci_lower_operations, max(1, round(g$lower, 1)))
+  expect_equal(overall$ci_upper_operations, ceiling(g$upper * 10) / 10)
+  expect_equal(overall$ci_lower_operations, max(1, floor(g$lower * 10) / 10))
   # The flags test what the reference does not store: 50 operations over the
   # effect, below 16 where the raw count and the fallback's 25 are not, and the
   # effect's 4 degrees of freedom.
@@ -920,7 +922,9 @@ test_that("a reference's category figure divides by every department holding pat
                                       scale = 100)
   expect_equal(hernia$pooled_share, 8)
   expect_false(hernia$no_interval_share)
-  expect_equal(hernia$ci_upper_share, round(ci$upper, 1))
+  # The share is sparse and its limits stand in whole percents.
+  expect_true(hernia$sparse_data_share)
+  expect_equal(hernia$ci_upper_share, ceiling(ci$upper))
   # The operations per patient operated on have the one department's patients
   # as their denominator, too few departments for an interval.
   expect_true(hernia$no_interval_operations)

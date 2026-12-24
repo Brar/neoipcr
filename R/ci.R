@@ -1284,7 +1284,8 @@ bootstrap_quantile_ci <- function(events, exposure,
     role, pooled = Y / S * multiplier, lower = lower, upper = upper,
     effective = effective, df = df, n_contrib = n_contrib,
     no_interval = no_interval, threshold = threshold,
-    counts_patients_once = counts_patients_once)
+    counts_patients_once = counts_patients_once,
+    is_share = family == "binomial" && basis == "denominator")
 }
 
 #' The stored row of one wired figure
@@ -1295,7 +1296,9 @@ bootstrap_quantile_ci <- function(events, exposure,
 #' published edition may hold (§13.1.4, item 2): with fewer contributing
 #' departments than [reference_interval_minimum_departments], and with more
 #' at any finer precision, the interval or the numbers behind it give single
-#' departments' counts back, so its limits stand at 1 decimal, neither the
+#' departments' counts back, so its limits stand at 1 decimal or, for a share
+#' flagged sparse, in whole percents, rounded outwards
+#' ([.stored_lower_limit()], [.stored_upper_limit()]), neither the
 #' effective value nor the degrees of freedom are stored, and
 #' `few_departments` tells a row the minimum leaves without an interval from
 #' one whose uncertainty the data cannot give. The flags are taken before
@@ -1316,6 +1319,10 @@ bootstrap_quantile_ci <- function(events, exposure,
 #'   no interval whatever its data: its flags then rest on its numbers alone,
 #'   not on the interval it lacks, except in a reference's row of few
 #'   departments, whose flags are raised for the interval it lacks.
+#' @param is_share Logical scalar. Whether the figure is a share in percent
+#'   whose flag tests its effective denominator, no share of patient-days:
+#'   where it is flagged sparse, a reference stores its limits in whole
+#'   percents.
 #'
 #' @returns A one-row tibble.
 #'
@@ -1324,7 +1331,8 @@ bootstrap_quantile_ci <- function(events, exposure,
                               upper = NA_real_, effective = NA_real_,
                               df = NA_real_, n_contrib, no_interval,
                               threshold = 16, counts_patients_once = FALSE,
-                              without_interval_by_rule = FALSE) {
+                              without_interval_by_rule = FALSE,
+                              is_share = FALSE) {
   own <- identical(role, "own")
   # From few departments, a reference's flags speak of nothing but their number
   # (§13.1.2): raised by the numbers of a measure without an interval by rule,
@@ -1342,8 +1350,10 @@ bootstrap_quantile_ci <- function(events, exposure,
     threshold = threshold)
   tibble::new_tibble(c(
     list(pooled = pooled,
-         ci_lower = if (own) lower else .stored_reference_value(lower),
-         ci_upper = if (own) upper else .stored_reference_value(upper)),
+         ci_lower = if (own) lower else
+           .stored_lower_limit(lower, whole = is_share && flags$sparse_data),
+         ci_upper = if (own) upper else
+           .stored_upper_limit(upper, whole = is_share && flags$sparse_data)),
     if (own) list(effective_value = as.numeric(effective), ci_df = df),
     list(no_interval = no_interval,
          few_departments = !own && .few_departments(pooled, n_contrib),
@@ -1377,16 +1387,40 @@ reference_interval_minimum_departments <- 5L
   !is.na(pooled) & n_departments < reference_interval_minimum_departments
 }
 
-#' The precision at which a reference stores a pooled interval's limits, the
-#' departments' quartiles, and the quartiles' limits
+#' The precision at which a reference stores the departments' quartiles, and a
+#' figure that has to hide what its row leaves out
 #'
-#' The 1 decimal the reports print: at a finer one, the pooled limits single
-#' out how a row's counts split over the departments, and a quartile or its
-#' limit, which is one department's own rate or lies between two, gives that
-#' department's counts (§13.1.4, items 1 and 2).
+#' The 1 decimal the reports print: at a finer one, a quartile, which is one
+#' department's own rate or lies between two, gives that department's counts
+#' (§13.1.4, item 1).
 #'
 #' @noRd
 .stored_reference_value <- function(x) round(x, 1)
+
+#' The precision at which a reference stores an interval's limits
+#'
+#' The 1 decimal the reports print, since at a finer one the limits single out
+#' how a row's counts split over the departments (§13.1.4, items 1 and 2). They
+#' are rounded outwards, the lower one down and the upper one up, so that no
+#' interval is narrower than calculated or leaves its own figure out. The inner
+#' rounding keeps a product a binary fraction leaves a hair beside a tenth from
+#' being moved to the next one. A share whose row is flagged sparse has whole
+#' percents, since in so small a row 1 decimal still singles many splits out.
+#'
+#' @param x Numeric vector.
+#' @param whole Logical scalar. Whether the limits stand in whole percents.
+#'
+#' @returns A numeric vector.
+#'
+#' @noRd
+.stored_lower_limit <- function(x, whole = FALSE) {
+  steps <- if (whole) 1 else 10
+  floor(round(x * steps, 6)) / steps
+}
+.stored_upper_limit <- function(x, whole = FALSE) {
+  steps <- if (whole) 1 else 10
+  ceiling(round(x * steps, 6)) / steps
+}
 
 #' The precision at which a reference stores a design effect
 #'

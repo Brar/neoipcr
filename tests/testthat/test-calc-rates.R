@@ -607,16 +607,14 @@ test_that("a day denominator enters the quartiles from 50 days", {
   expect_equal(r$quartile_departments, 15L)
   rates <- c(1 / 50, 2 / 60, 3 / 70, 4 / 80, 5 / 100) * 1000
   # The quartiles are the 2nd to 4th of these rates, stored at 1 decimal as
-  # their limits are.
+  # their limits are, which are rounded outwards.
   expect_equal(c(r$q1, r$q2, r$q3), round(rates[2:4], 1))
   # With these 15 departments, the first quartile's lower and the third
   # quartile's upper side are open; the other four limits rest on an inner rank.
-  closed <- c("q1_ci_upper", "q2_ci_lower", "q2_ci_upper", "q3_ci_lower")
-  expect_equal(
-    r[closed],
-    round(neoipcr:::.order_statistic_quartile_ci(
-      events, days, multiplier = 1000)[closed], 1))
-  expect_false(anyNA(r[closed]))
+  # They are the 8th, 4th, 12th, and 8th of the 15 rates: 42.86, 33.33, 50, and
+  # 42.86.
+  expect_equal(c(r$q1_ci_upper, r$q2_ci_lower, r$q2_ci_upper, r$q3_ci_lower),
+               c(42.9, 33.3, 50, 42.8))
   expect_identical(
     r[c("q1_ci_lower", "q3_ci_upper")],
     tibble::tibble(q1_ci_lower = NA_real_, q3_ci_upper = NA_real_))
