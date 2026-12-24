@@ -409,6 +409,28 @@ reconciliations <- list(
       `6` = sepsis$changes))
 }
 
+# The slot that holds the records of each level a reconciliation acts on, and
+# the column that identifies a record there and on the log.
+.reconciliation_kinds <- c(
+  patient = "patients", enrollment = "enrollments", event = "events")
+.reconciliation_level_keys <- c(
+  patient = "patient_key", enrollment = "enrollment_key", event = "event_key")
+
+# The rows of the log `log` whose record the dataset `x` holds, by the key of
+# the level their reconciliation acts on: what `.reconciliation_summary()`
+# counts from, for `x` and for any part of it.
+.held_reconciliation_log <- function(log, x)
+{
+  held <- logical(nrow(log))
+  for (entry in reconciliations) {
+    rows <- log$reconciliation_id == entry$id
+    key  <- .reconciliation_level_keys[[entry$level]]
+    held[rows] <- log[[key]][rows] %in%
+      x[[.reconciliation_kinds[[entry$level]]]][[key]]
+  }
+  log[held, ]
+}
+
 # The summary of the reconciliations: one row per registered reconciliation,
 # in id order, with the record kind its level counts, and the distinct
 # records of that kind in `x` that the log `log` lists as repaired and as
@@ -420,14 +442,12 @@ reconciliations <- list(
 # reconciliation read its records and found none to change.
 .reconciliation_summary <- function(log, x)
 {
-  opts  <- x$metadata$dataset_options
-  kinds <- c(patient = "patients", enrollment = "enrollments", event = "events")
-  keys  <- c(patient = "patient_key", enrollment = "enrollment_key",
-             event = "event_key")
+  opts <- x$metadata$dataset_options
 
   rows <- purrr::map(reconciliations, \(entry) {
-    key <- keys[[entry$level]]
-    held <- x[[kinds[[entry$level]]]][[key]]
+    key <- .reconciliation_level_keys[[entry$level]]
+    kind <- .reconciliation_kinds[[entry$level]]
+    held <- x[[kind]][[key]]
     count <- function(action) {
       if (!.reconciliation_runs(opts) || !.tiers_held(opts, entry$tiers))
         return(NA_integer_)
@@ -437,7 +457,7 @@ reconciliations <- list(
     }
     tibble::tibble(
       reconciliation_id = entry$id,
-      record_kind       = kinds[[entry$level]],
+      record_kind       = kind,
       n_repaired        = count("repair"),
       n_reported        = count("report"))
   })
