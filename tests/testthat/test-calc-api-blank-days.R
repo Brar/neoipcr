@@ -184,34 +184,36 @@ test_that("a dataset holding no surveillance-end form keeps its known 0 total", 
 })
 
 test_that("the usage-density quartiles stand over the departments with known days", {
-  # The fixture's control: six departments enter, and the quartiles are the
-  # type 7 quartiles of their CVC densities 10, 20, 30, 40, 50, and 60.
-  ds <- make_days_quartiles_ds()
+  # The fixture's control: 18 departments enter, and the quartiles are the
+  # type 7 quartiles of their CVC densities 10, 20, 30, 40, 50, and 60, each
+  # that of 3 departments: the 5th, the mean of the 9th and the 10th, and the
+  # 14th in order.
+  ds <- repeat_departments(make_days_quartiles_ds())
   t <- get_usage_density_rate_table(ds, use_cache = FALSE)
   row <- t[t$factor == "cvc", ]
-  expect_equal(row$quartile_departments, 6L)
-  expect_equal(row$q1, 22.5)
+  expect_equal(row$quartile_departments, 18L)
+  expect_equal(row$q1, 20)
   expect_equal(row$q2, 35)
-  expect_equal(row$q3, 47.5)
+  expect_equal(row$q3, 50)
 })
 
 test_that("an all-blank department leaves the other departments' quartiles standing", {
-  # The blank department's missing total leaves its density unknown, so it
+  # A blank department's missing total leaves its density unknown, so it
   # drops out of the row's quartile departments; the quartiles of the
   # departments with known days stand (§13.2). The row keys share the
   # mechanism, and what this run pins is the `cvc` row. The stay's days are
   # blank, so it leaves this table whole with its central-line days before
-  # its sums (§13.1.4 item 5): `n` stands at the 90 days of the five
-  # departments that keep their stays.
-  ds <- make_days_quartiles_ds(blank_department = 6L)
+  # its sums (§13.1.4 item 5): `n` stands at the 270 days of the 15
+  # departments that keep their stays, beside 3 blank ones.
+  ds <- repeat_departments(make_days_quartiles_ds(blank_department = 6L))
   t <- get_usage_density_rate_table(ds, use_cache = FALSE)
   row <- t[t$factor == "cvc", ]
-  expect_equal(row$n, 90L)
-  expect_equal(row$quartile_departments, 5L)
+  expect_equal(row$n, 270L)
+  expect_equal(row$quartile_departments, 15L)
   expect_equal(row$q1, 20)
   expect_equal(row$q2, 30)
   expect_equal(row$q3, 40)
-  # The intervals are the engine's order-statistic ones: over five entering
+  # The intervals are the engine's order-statistic ones: over 15 entering
   # departments the limit below the first quartile would rest on the lowest
   # of them alone, and stands `NA` with its open-side flag (§13.1.4 item 1).
   expect_true(is.na(row$q1_ci_lower))

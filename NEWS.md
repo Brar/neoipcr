@@ -743,7 +743,7 @@ section above it for the next changes.
   any row give all types together, whose share would depend on each department's mix of infection
   types. In the reference table, a department enters a share's quartiles with at least 5 infections
   in its denominator of the share, at 0 where none of them is in its numerator; a share shows them
-  where at least 5 departments enter and their median denominator exceeds the number of infections
+  where at least 15 departments enter and their median denominator exceeds the number of infections
   in which the pooled share gives 1 infection, and gives the number of departments that enter them,
   shown or not, as `quartile_departments`, and for the share tested as
   `tested_quartile_departments`, beside `tested_q1` to `tested_q3` and their intervals.
@@ -871,7 +871,10 @@ section above it for the next changes.
   count taken per row. Each of these tables gives the number of departments that enter a row's
   quartiles as `quartile_departments`, whether or not the row shows them. A department below the
   minimum leaves the row's quartiles, its count, and its gate but stays in the pooled rate, and a row
-  with fewer than five entering departments shows its pooled rate and interval only.
+  with fewer than 15 entering departments shows its pooled rate and interval only, since the quartiles
+  of a table's rows together can tell the departments' sizes and counts to a reader who is one of
+  them, almost exactly with up to 11 departments (API design §13.1.1). The surgery table's quartiles
+  and the follow-up quartiles have the same minimum.
 * `get_resistance_test_rate_table()` gives, for each category, the share of the detections to which
   the list applies it that have a result, a blank counting as undocumented in the denominator, where
   it counted every slot holding a value of the category and left the blanks out. "Not listed" counts
@@ -885,7 +888,7 @@ section above it for the next changes.
   followed up for a secondary BSI (`followup_pooled`), with its counts (`followup_n`, the infections
   followed up, answered Yes or No; `total_n`, all infections of the type), and the reference table
   the quartiles of the departments' shares (`followup_q1`, `followup_q2`, `followup_q3`) over the
-  departments with at least 5 infections of the type, `NA` with fewer than 5 such departments.
+  departments with at least 5 infections of the type, `NA` with fewer than 15 such departments.
 * `calculate_department_data()` and `calculate_reference_data()` take a dataset imported at the
   pseudonymized tier: they require `include_department`, `include_patient`, `include_enrollment`, and
   `include_event` each not `"no"`, and under `include_event = "pseudo"` the findings carry the
@@ -999,8 +1002,7 @@ section above it for the next changes.
   pooled figure to which fewer than five departments contribute has no interval, and
   `few_departments` names this reason. It stores the departments' quartiles and the limits of their
   intervals at one decimal as well, as the reports print them, since each is one department's own
-  figure or lies between two. This does not hide the departments of a small network: the quartiles of
-  a table's rows together can still tell their counts. The
+  figure or lies between two. The
   infectious-agent tables carry these columns for their per-type figures too, under
   the type's suffix, and for the tested shares, under their `tested_` prefix. A rate of counts
   per patients, patient-days, or device-days takes the exact Poisson (gamma) interval on the

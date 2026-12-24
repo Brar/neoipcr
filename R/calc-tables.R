@@ -664,7 +664,7 @@ usage_density_access_share_level <- "access_share"
 #'   `q1_zero_note` where they leave the first quartile's interval at 0; and
 #'   `quartile_departments`, the departments that enter the row's quartiles.
 #'   The quartiles and their limits stand at 1 decimal. They are shown where at
-#'   least 5 departments enter and their median denominator exceeds the one in
+#'   least 15 departments enter and their median denominator exceeds the one in
 #'   which the pooled figure gives 1 event, and are `NA` otherwise;
 #'   `quartile_departments` is given either way.
 #'
@@ -1128,8 +1128,9 @@ get_patients_exposed_table <- function(
 # 5 patients given any antibiotic `quartile_minimum_denominator` gives a
 # count denominator, at a share of 0 where none of its patients received
 # the row's substance or group; the row shows its quartiles where at
-# least 5 departments enter, and `quartile_departments_share` counts the
-# entering departments whether or not the row shows them. The quartiles'
+# least `quartile_minimum_departments` enter, and
+# `quartile_departments_share` counts the entering departments whether or
+# not the row shows them. The quartiles'
 # interval is the order-statistic one on the entering departments' shares
 # (§13.1.4 item 1), `q1_ci_lower_share` to `q3_ci_upper_share`, with the
 # open sides the rate quartiles beside them show. The patient of an entry
@@ -1251,11 +1252,11 @@ get_patients_exposed_table <- function(
       quartile_departments_share = dplyr::coalesce(
         .data$quartile_departments_share, 0L),
       # §13.1.1's display test, the same `.department_quartiles()` gives
-      # the rate family: shown where at least 5 departments enter, the
-      # row's pooled share is above 0, and the entering departments'
+      # the rate family: shown where at least `quartile_minimum_departments`
+      # enter, the row's pooled share is above 0, and the entering departments'
       # median denominator exceeds the denominator in which the pooled
       # share gives 1 patient - the share's scale of 100 over it.
-      shown = .data$quartile_departments_share >= 5L &
+      shown = .data$quartile_departments_share >= quartile_minimum_departments &
         !is.na(.data$pooled_share) & .data$pooled_share > 0 &
         .data$median_denominator > 100 / .data$pooled_share)
 
@@ -2131,7 +2132,7 @@ get_ssi_rate_table <- function(x, use_cache = TRUE) {
 #' resolving in the department edition — and
 #' after it the overall row's quartiles of the departments' own overall rates
 #' (§13.10.3): the departments that reach the five-procedure minimum enter,
-#' the overall row shows its quartiles where at least five of them enter and
+#' the overall row shows its quartiles where at least 15 of them enter and
 #' §13.1.1's display test over its pooled figure stands, and every other row
 #' carries none. The disclosure
 #' control of §13.10.4 stands carried here: a cell below the minimum is
@@ -2630,7 +2631,7 @@ get_cumulative_incidence_table <- function(
 #'
 #' A department enters a share's quartiles where at least 5 infections are in
 #' its denominator of the share, at 0 where none of them is in its numerator.
-#' A share shows its quartiles where at least 5 departments enter and their
+#' A share shows its quartiles where at least 15 departments enter and their
 #' median denominator exceeds the number of infections in which the pooled
 #' share gives 1 infection; the order statistics of their intervals take the
 #' same departments.
@@ -2773,7 +2774,7 @@ get_infectious_agent_detection_rate_per_inf_type_table <- function(
 #' among the confirmed infections of each type, without quartiles. A
 #' department enters a row's quartiles where at least 5 confirmed infections
 #' are in its denominator of the row, at 0 where none of them is the row's; a
-#' row shows its quartiles where at least 5 departments enter and their median
+#' row shows its quartiles where at least 15 departments enter and their median
 #' denominator exceeds the number of infections in which the pooled rate gives
 #' 1 event; the order statistics of their intervals take the same departments.
 #'
@@ -2940,7 +2941,7 @@ infectious_agent_detection_table_names <- c(
 #' Total tests all of a department's detections to which the list applies its
 #' category, as [get_resistance_test_rate_table()] counts them. A department
 #' without such detections stays in the row or Total. A row shows its
-#' quartiles where at least 5 departments enter and their median patient-days
+#' quartiles where at least 15 departments enter and their median patient-days
 #' exceed the patient-days in which the pooled density gives 1 infection; the
 #' order statistics of their intervals take the same departments.
 #'
@@ -3309,7 +3310,7 @@ abr_infection_rate_table_names <- c(
 #'
 #' A department enters a row's quartiles where at least 5 infections are in
 #' its denominator of the row, at 0 where none of them is resistant; a row
-#' shows its quartiles where at least 5 departments enter and their median
+#' shows its quartiles where at least 15 departments enter and their median
 #' denominator exceeds the number of infections in which the pooled rate
 #' gives 1 resistant one; the order statistics of their intervals take the same
 #' departments. The Tested share has no quartiles.
@@ -3449,7 +3450,7 @@ infectious_agent_resistance_rate_table_names <- c(
 #'
 #' A department enters a row's quartiles where at least 5 detections are in
 #' its denominator of the row, at 0 where none of them has a result; a row
-#' shows its quartiles where at least 5 departments enter and their median
+#' shows its quartiles where at least 15 departments enter and their median
 #' denominator exceeds the number of detections in which the pooled share
 #' gives 1 with a result; the order statistics of their intervals take the same
 #' departments.
@@ -3540,7 +3541,7 @@ get_resistance_test_rate_table <- function(
 #'  quartiles of the departments' follow-up shares (`followup_q1`,
 #'  `followup_q2`, `followup_q3`) over the departments with at least 5
 #'  infections of the type - one that followed none up enters at share 0 -,
-#'  `NA` with fewer than 5 such departments.
+#'  `NA` with fewer than 15 such departments.
 #' @export
 get_secondary_bsi_rate_table <- function(
     x, use_cache = TRUE, include_quartiles = TRUE) {
@@ -3600,7 +3601,10 @@ get_secondary_bsi_rate_table <- function(
   if(include_quartiles)
     r <- r |>
     dplyr::left_join(
-      followup_share_quartiles(rates_by_cluster, r$event_type_key),
+      # The stays recorded under no department stand as none (§13.10.4).
+      followup_share_quartiles(
+        dplyr::filter(rates_by_cluster, !is.na(.data[[cluster_col]])),
+        r$event_type_key),
       dplyr::join_by("event_type_key"))
 
   # Convert to factor and sort
@@ -3616,13 +3620,14 @@ get_secondary_bsi_rate_table <- function(
 # secondary BSI (`followup_q1`, `followup_q2`, `followup_q3`) for each of
 # `event_type_keys`, from `dept_rates`, the secondary-BSI rates by
 # `department_key`. A department enters a type's quartiles with at least 5
-# infections of the type, and the quartiles need at least 5 such departments;
-# otherwise they are `NA`.
+# infections of the type, and the quartiles need at least
+# `quartile_minimum_departments` of these; otherwise they are `NA`.
 followup_share_quartiles <- function(dept_rates, event_type_keys)
   purrr::map(as.character(event_type_keys), \(type) {
     shares <- dept_rates$followup_rate[
-      dept_rates$event_type_key == type & dept_rates$total_n >= 5L]
-    q <- if (length(shares) < 5L) rep(NA_real_, 3L) else
+      dept_rates$event_type_key == type &
+        dept_rates$total_n >= quartile_minimum_denominator[["count"]]]
+    q <- if (length(shares) < quartile_minimum_departments) rep(NA_real_, 3L) else
       .stored_reference_value(
         stats::quantile(shares, probs = quartile_probs, names = FALSE))
     tibble::tibble(

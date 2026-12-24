@@ -46,8 +46,8 @@
 .tested_share_columns <- c("tested_n", "tested_total", "tested_pooled",
                            "tested_ci_lower", "tested_ci_upper")
 # The measures of the completeness table that hold values in the two-department
-# fixture; its interval and its quartile block stand empty below the
-# five-department floor, so their blanking rests on the marks alone.
+# fixture; its interval, which needs 5 departments, and its quartile block,
+# which needs 15, stand empty, so their blanking rests on the marks alone.
 .completeness_valued <- c("n", "total", "pooled", "quartile_departments")
 # The rate block of the resistance-rate tables (§13.8.6): the denominator, the
 # rate, and its interval. Withheld with the SSI overall cell (§13.10.4): on a
@@ -244,8 +244,8 @@ test_that("withholding the SSI overall cell withholds the figures over all infec
 
   # The figures the cascade must withhold hold values before, on the Total or
   # somewhere else, or their blanking proves nothing: the all-types quartiles
-  # stand empty in this fixture, whose two departments fall below the
-  # five-department floor, so the mark, not the value, shows them withheld.
+  # stand empty in this fixture, whose two departments fall below the 15 that
+  # quartiles need, so the mark, not the value, shows them withheld.
   cnt_overall <- which(as.character(counts$inf_type) == "overall")
   expect_identical(length(cnt_overall), 1L)
   expect_gte(counts$total[cnt_overall], 1L)
@@ -305,10 +305,11 @@ test_that("withholding the SSI overall cell withholds the figures over all infec
 })
 
 test_that("no column of the SSIs or of all infection types survives the withheld SSI overall cell, in the reference or in the benchmark", {
-  # Five departments, so that the pooled limits and the quartiles hold values to
-  # blank. The columns are read from the tables, not named: whichever joins
-  # either block has to go with it, its flags included.
-  ref <- calculate_reference_data(make_reference_interval_ds(5L),
+  # Twenty departments, so that the pooled limits, the quartiles, and every
+  # limit of these hold values to blank. The columns are read from the tables,
+  # not named: whichever joins either block has to go with it, its flags
+  # included.
+  ref <- calculate_reference_data(make_reference_interval_ds(20L),
                                   use_cache = FALSE)
   own <- calculate_department_data(make_reference_interval_ds(1L),
                                    use_cache = FALSE)
@@ -326,11 +327,7 @@ test_that("no column of the SSIs or of all infection types survives the withheld
                       "few_departments_ssi", "q2_ci_upper_open") %in% blocks))
     empty <- blocks[vapply(before[blocks], \(col) all(is.na(col)), logical(1))]
     expect_true(all(empty %in% c("n_contributing_patients",
-                                 "n_contributing_patients_ssi",
-                                 "q1", "q2", "q3", "q1_ci_lower",
-                                 "q1_ci_upper", "q2_ci_lower", "q2_ci_upper",
-                                 "q3_ci_lower", "q3_ci_upper",
-                                 "zero_departments", "entering_departments")),
+                                 "n_contributing_patients_ssi")),
                 label = paste(slot, paste(empty, collapse = " ")))
     standing <- function(tbl, columns)
       columns[vapply(tbl[columns], \(col) any(!is.na(col)), logical(1))]
@@ -352,9 +349,9 @@ test_that("withholding the SSI overall cell withholds the Tested share and the t
 
   # The figures the cascade must withhold hold values before, or their going
   # proves nothing; the quartile block of the completeness table and the
-  # all-types quartiles of the agents tables stand empty below the
-  # five-department floor, so their removal rests on the whole-table cell
-  # alone. On this fixture, where the take takes no node, the resistance and
+  # all-types quartiles of the agents tables stand empty below the 15
+  # departments that quartiles need, so their removal rests on the whole-table
+  # cell alone. On this fixture, where the take takes no node, the resistance and
   # completeness tables still leave the edition whole: a category's count
   # beside the agent's printed detections of the other infection types states
   # the SSI the withheld cell hides — the removal §13.10.4 keys on the overall

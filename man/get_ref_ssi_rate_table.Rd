@@ -68,7 +68,7 @@ control below blanks hold none, the substitute item 4 gives in its place
 resolving in the department edition — and
 after it the overall row's quartiles of the departments' own overall rates
 (§13.10.3): the departments that reach the five-procedure minimum enter,
-the overall row shows its quartiles where at least five of them enter and
+the overall row shows its quartiles where at least 15 of them enter and
 §13.1.1's display test over its pooled figure stands, and every other row
 carries none. The disclosure
 control of §13.10.4 stands carried here: a cell below the minimum is
@@ -118,7 +118,7 @@ departments behind these intervals and those of them at 0, with
 \code{q1_zero_note} where they leave the first quartile's interval at 0; and
 \code{quartile_departments}, the departments that enter the row's quartiles.
 The quartiles and their limits stand at 1 decimal. They are shown where at
-least 5 departments enter and their median denominator exceeds the one in
+least 15 departments enter and their median denominator exceeds the one in
 which the pooled figure gives 1 event, and are \code{NA} otherwise;
 \code{quartile_departments} is given either way.
 }

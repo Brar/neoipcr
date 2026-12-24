@@ -108,7 +108,7 @@ well, and the pooled and quartile figures describe the same departments. A
 Total tests all of a department's detections to which the list applies its
 category, as \code{\link[=get_resistance_test_rate_table]{get_resistance_test_rate_table()}} counts them. A department
 without such detections stays in the row or Total. A row shows its
-quartiles where at least 5 departments enter and their median patient-days
+quartiles where at least 15 departments enter and their median patient-days
 exceed the patient-days in which the pooled density gives 1 infection; the
 order statistics of their intervals take the same departments.
 
@@ -151,7 +151,7 @@ departments behind these intervals and those of them at 0, with
 \code{q1_zero_note} where they leave the first quartile's interval at 0; and
 \code{quartile_departments}, the departments that enter the row's quartiles.
 The quartiles and their limits stand at 1 decimal. They are shown where at
-least 5 departments enter and their median denominator exceeds the one in
+least 15 departments enter and their median denominator exceeds the one in
 which the pooled figure gives 1 event, and are \code{NA} otherwise;
 \code{quartile_departments} is given either way.
 }

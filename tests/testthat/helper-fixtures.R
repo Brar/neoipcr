@@ -3374,6 +3374,38 @@ make_exposure_mean_single_test_ds <- function() {
       probiotic_days = rep(0L, 7)))
 }
 
+# The dataset `ds` with each of its departments `times` over. A copy of a
+# department has its stays, forms, findings, and substances under keys of its
+# own, so that the pooled rates, each department's rates and denominators, and
+# the median of these stay as they are, while `times` as many departments and
+# patients enter every row: a row shows its quartiles from 15 departments on
+# (§13.1.1), which 5 different ones reach three times over. A stay recorded
+# under no department stays under none.
+repeat_departments <- function(ds, times = 3L) {
+  department <- c("department_key", "event_department_key",
+                  "enrollment_department_key")
+  keys <- c("patient_key", "enrollment_key", "event_key", "agent_finding_key",
+            department)
+  frames <- Filter(is.data.frame, c(unclass(ds), ds$metadata["departments"]))
+  largest <- vapply(keys, \(key) as.integer(max(0, unlist(lapply(
+    frames, \(frame) if (key %in% names(frame)) frame[[key]])), na.rm = TRUE)),
+    integer(1))
+  largest[department] <- max(largest[department])
+  repeated <- function(frame) {
+    copy <- rep(seq_len(times) - 1L, each = nrow(frame))
+    frame <- frame[rep(seq_len(nrow(frame)), times), ]
+    for (key in intersect(names(frame), keys))
+      frame[[key]] <- frame[[key]] + copy * largest[[key]]
+    frame
+  }
+  for (slot in names(ds))
+    if (is.data.frame(ds[[slot]]) && any(keys %in% names(ds[[slot]])))
+      ds[[slot]] <- repeated(ds[[slot]])
+  if (is.data.frame(ds$metadata$departments))
+    ds$metadata$departments <- repeated(ds$metadata$departments)
+  neoipcr:::new_cache(ds)
+}
+
 # Calc pipeline fixture of several patients per department and several stays
 # per patient, for the clustering of days and episodes within patients and
 # within departments: `stays` holds one row per stay (its admission and its

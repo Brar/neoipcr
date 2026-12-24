@@ -1798,16 +1798,16 @@ test_that("get_benchmark_data gives a row of the resistance rates the reference 
 })
 
 test_that("get_benchmark_data leaves a backfilled reference row's quartiles open, not bare NA", {
-  # The reference: 5 departments of 100 patient-days, each with 5 sepsis with
-  # Escherichia coli (1807). The department: Enterococcus faecalis (2345),
-  # VRE, which the reference lacks. The reference's side of those rows is
-  # backfilled: its quartiles stand unknown, which the open-bound columns
-  # state - TRUE on every side, the limits `NA` - with no zero-department
-  # note and no department counts.
+  # The reference: 15 departments of 100 patient-days, each with 5 sepsis with
+  # Escherichia coli (1807), whose rows show their quartiles. The department:
+  # Enterococcus faecalis (2345), VRE, which the reference lacks. The
+  # reference's side of those rows is backfilled: its quartiles stand unknown,
+  # which the open-bound columns state - TRUE on every side, the limits `NA` -
+  # with no zero-department note and no department counts.
   ref <- calculate_reference_data(
-    make_sepsis_findings_test_ds(
+    repeat_departments(make_sepsis_findings_test_ds(
       tibble::tibble(form = 1:25, pathogen_key = 1807L),
-      department_key = rep(1:5, each = 5)),
+      department_key = rep(1:5, each = 5))),
     use_cache = FALSE)
   own <- calculate_department_data(
     make_sepsis_findings_test_ds(
@@ -1821,6 +1821,7 @@ test_that("get_benchmark_data leaves a backfilled reference row's quartiles open
     joined <- benchmark[[slot]]
     lacking <- !joined$node_id %in% ref[[slot]]$node_id
     expect_gt(sum(lacking), 0L, label = slot)
+    expect_true(any(joined$q2_ref[!lacking] %in% 100), label = slot)
     row <- joined[lacking, ][1, ]
     for (side in open_sides) {
       expect_true(isTRUE(row[[side]]), label = paste(slot, side))
@@ -1834,9 +1835,9 @@ test_that("get_benchmark_data leaves a backfilled reference row's quartiles open
     expect_identical(row[["few_patients_ref"]], FALSE, label = slot)
     # The reference side is backfilled over the total its rows share. A
     # reference's pooled 0 is sparse on its own (§13.1.4 item 2), so its flag
-    # stays set whatever the denominator, and its five departments are enough:
+    # stays set whatever the denominator, and its 15 departments are enough:
     # it lacks its interval for the 0.
-    expect_equal(row[["total_ref"]], 25L, label = slot)
+    expect_equal(row[["total_ref"]], 75L, label = slot)
     expect_identical(row[["no_interval_ref"]], TRUE, label = slot)
     expect_identical(row[["few_departments_ref"]], FALSE, label = slot)
     expect_identical(row[["sparse_data_ref"]], TRUE, label = slot)

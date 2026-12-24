@@ -279,24 +279,25 @@ test_that("a suppressed overall row withholds every row beneath it", {
 })
 
 test_that("a suppressed overall row holds no quartiles", {
-  # Department 1's 21 of the 41 procedures cross the half: the overall cell
-  # is below the minimum, and the quartiles of §13.10.3 stand over the five
+  # Department 15's 71 of the 141 procedures cross the half: the overall cell
+  # is below the minimum, and the quartiles of §13.10.3 stand over the 15
   # entering departments — they hold quartile_departments whether or not the
-  # row shows the quartiles, and this fixture's display test stands —
+  # row shows the quartiles, and this fixture's display test stands, its 33
+  # SSIs giving one in 4.3 procedures against the median denominator of 5 —
   # outside the dataset edition's blanked column block; the suppression must
-  # reach them with the rest. The control's department 1 holds 8 procedures
-  # instead of 21, which opens the overall cell over the same departments;
+  # reach them with the rest. The control's department 15 holds 8 procedures
+  # instead of 71, which opens the overall cell over the same departments;
   # its standing quartiles pin the blanking to suppressed cells alone.
-  ssi_cases <- c(1L:5L, 22L:24L, 27L)
+  # Departments 1 to 14 hold five procedures each, the first two of them with
+  # an SSI, and department 15 has an SSI after its first five.
+  ssi_cases <- c(which(rep(1L:5L, 14L) <= 2L), 71L:75L)
   suppressed <- get_ref_ssi_rate_table(make_ssi_min_ds(
-    code = rep("PAK.FC.AA", 41L),
-    department = c(rep(1L, 21L), rep(2L, 5L), rep(3L, 5L),
-                   rep(4L, 5L), rep(5L, 5L)),
+    code = rep("PAK.FC.AA", 141L),
+    department = c(rep(1L:14L, each = 5L), rep(15L, 71L)),
     ssi_cases = ssi_cases))
   open <- get_ref_ssi_rate_table(make_ssi_min_ds(
-    code = rep("PAK.FC.AA", 28L),
-    department = c(rep(1L, 8L), rep(2L, 5L), rep(3L, 5L),
-                   rep(4L, 5L), rep(5L, 5L)),
+    code = rep("PAK.FC.AA", 78L),
+    department = c(rep(1L:14L, each = 5L), rep(15L, 8L)),
     ssi_cases = ssi_cases))
   overall_suppressed <- suppressed[suppressed$row_kind == "overall", ]
   expect_true(is.na(overall_suppressed$pooled))
@@ -307,7 +308,7 @@ test_that("a suppressed overall row holds no quartiles", {
     is.na(overall_suppressed[[col]]), logical(1))))
   overall_open <- open[open$row_kind == "overall", ]
   expect_false(is.na(overall_open$pooled))
-  expect_identical(overall_open$quartile_departments, 5L)
+  expect_identical(overall_open$quartile_departments, 15L)
   expect_false(is.na(overall_open$q2))
 })
 

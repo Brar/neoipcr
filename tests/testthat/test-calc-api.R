@@ -729,7 +729,7 @@ test_that("the benchmark of a department against the reference carries both shar
   # Each of departments 1-5 has a sepsis naming an infectious agent and 20
   # pneumonias, `tested[d]` of department d tested and `positive[d]` of these
   # positive with an infectious agent in an own slot; department 1 is
-  # benchmarked against all 5.
+  # benchmarked against all 5, three times over.
   tested   <- c(5L, 10L, 15L, 20L, 20L)
   positive <- c(2L, 0L, 9L, 5L, 20L)
   infections <- function(departments) {
@@ -748,7 +748,8 @@ test_that("the benchmark of a department against the reference carries both shar
         secondary_bsi = FALSE,
         pathogen_key  = 1L))
   }
-  ref <- calculate_reference_data(infections(1:5), use_cache = FALSE)
+  ref <- calculate_reference_data(repeat_departments(infections(1:5)),
+                                  use_cache = FALSE)
   own <- calculate_department_data(infections(1L), use_cache = FALSE)
 
   tbl <- get_benchmark_data(own = own, ref = ref)$
@@ -757,15 +758,17 @@ test_that("the benchmark of a department against the reference carries both shar
   hap <- tbl[tbl$inf == "hap", ]
   expect_equal(c(hap$n_own, hap$tested_own, hap$total_own), c(2L, 5L, 20L))
   expect_equal(c(hap$pooled_own, hap$tested_pooled_own), c(40, 25))
-  expect_equal(c(hap$n_ref, hap$tested_ref, hap$total_ref), c(36L, 70L, 100L))
+  expect_equal(c(hap$n_ref, hap$tested_ref, hap$total_ref), c(108L, 210L, 300L))
   expect_equal(c(hap$pooled_ref, hap$tested_pooled_ref), c(3600 / 70, 70))
   expect_equal(c(hap$q1_ref, hap$q2_ref, hap$q3_ref), c(25, 40, 60))
   expect_equal(c(hap$tested_q1_ref, hap$tested_q2_ref, hap$tested_q3_ref),
                c(50, 75, 100))
   # An order-statistic interval stores no limit on the side that is open:
-  # each limit is missing exactly where that side's flag says it opens.
+  # each limit is missing exactly where that side's flag says it opens. The 8th
+  # of the 15 shares tested is the first quartile's upper limit and the third's
+  # lower one.
   expect_equal(c(hap$tested_q1_ci_upper_ref, hap$tested_q3_ci_lower_ref),
-               c(100, 50))
+               c(75, 75))
   expect_identical(
     unname(is.na(unlist(hap[paste0(
       "tested_q", rep(1:3, each = 2), c("_ci_lower_ref", "_ci_upper_ref"))]))),
@@ -774,12 +777,12 @@ test_that("the benchmark of a department against the reference carries both shar
       c("_ci_lower_open_ref", "_ci_upper_open_ref"))]))))
   expect_equal(
     c(hap$quartile_departments_ref, hap$tested_quartile_departments_ref),
-    c(5L, 5L))
+    c(15L, 15L))
   # The department's own table has no quartiles.
   expect_false(any(grepl("(q[123]|quartile_departments).*_own$", names(tbl))))
   bsi <- tbl[tbl$inf == "bsi", ]
   expect_equal(c(bsi$n_own, bsi$tested_own, bsi$total_own), c(1L, 1L, 1L))
-  expect_equal(c(bsi$n_ref, bsi$tested_ref, bsi$total_ref), c(5L, 5L, 5L))
+  expect_equal(c(bsi$n_ref, bsi$tested_ref, bsi$total_ref), c(15L, 15L, 15L))
   expect_true(all(is.na(c(bsi$tested_pooled_own, bsi$tested_pooled_ref,
                           bsi$tested_q1_ref,
                           bsi$tested_quartile_departments_ref))))
@@ -948,15 +951,21 @@ test_that("the benchmark joins the open quartile bounds and the zero-department 
   own <- calculate_department_data(
     make_cluster_interval_test_ds(departments = 4), use_cache = FALSE)
   ref <- calculate_reference_data(
-    make_cluster_interval_test_ds(), use_cache = FALSE)
+    repeat_departments(make_cluster_interval_test_ds()), use_cache = FALSE)
   bm <- get_benchmark_data(own = own, ref = ref)
   udr <- bm$usage_density_rate_table
   cvc <- udr[udr$factor == "cvc", ]
 
-  expect_true("q2_ci_lower_open_ref" %in% names(udr))
-  expect_true(cvc$q2_ci_lower_open_ref)
-  expect_true(is.na(cvc$q2_ci_lower_ref))
-  expect_equal(cvc$zero_departments_ref, 3L)
+  # Of the 15 departments, 9 have no CVC-days and 6 have 10 per 100
+  # patient-days. The lowest alone would give the first quartile's lower limit,
+  # which is open; the median's limits are the 4th and the 12th of them.
+  expect_true(all(c("q1_ci_lower_open_ref", "q2_ci_lower_open_ref") %in%
+                    names(udr)))
+  expect_true(cvc$q1_ci_lower_open_ref)
+  expect_true(is.na(cvc$q1_ci_lower_ref))
+  expect_false(cvc$q2_ci_lower_open_ref)
+  expect_equal(c(cvc$q2_ci_lower_ref, cvc$q2_ci_upper_ref), c(0, 10))
+  expect_equal(cvc$zero_departments_ref, 9L)
 })
 
 test_that("the benchmark prints no interval on a row its table printed without one, zero-event denominators notwithstanding", {

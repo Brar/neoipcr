@@ -2182,6 +2182,12 @@ infectious_agent_residual_suffix <- "~n.o.s."
 # the kind of denominator: 5 of a count, 50 of a day denominator.
 quartile_minimum_denominator <- c(count = 5L, days = 50L)
 
+# The least number of departments that enter a row with which it shows its
+# quartiles. They are single departments' rates or lie between two, and the
+# rows of a table together give the departments' sizes and counts back to a
+# reader who is one of them, the more closely the fewer they are (§13.1.1).
+quartile_minimum_departments <- 15L
+
 # The quartiles of the departments' rates `events / exposure * scale` and their
 # order-statistic intervals, as a reference stores them (§13.1.4 item 1).
 .stored_quartiles <- function(events, exposure, scale) {
@@ -2205,8 +2211,9 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
 # its denominator of the row is positive and reaches the minimum
 # `quartile_minimum_denominator` gives its kind (`denominator`), at a rate of
 # 0 where it has none of the row's events. A row shows its quartiles where at
-# least 5 departments enter and their median denominator exceeds the
-# denominator in which the pooled rate gives 1 event, `scale / pooled`, so
+# least `quartile_minimum_departments` enter and their median denominator
+# exceeds the denominator in which the pooled rate gives 1 event,
+# `scale / pooled`, so
 # that a row whose pooled rate is 0 shows none; the order statistics of
 # [.order_statistic_quartile_ci()] take the same departments. Returns
 # `pooled`'s keys, in its order, with `q1`, `q2`, and `q3`, their intervals
@@ -2234,7 +2241,7 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
     dplyr::left_join(entering, by = by, na_matches = "na") |>
     dplyr::mutate(
       quartile_departments = dplyr::coalesce(.data$quartile_departments, 0L),
-      shown = .data$quartile_departments >= 5L &
+      shown = .data$quartile_departments >= quartile_minimum_departments &
         !is.na(.data$pooled) & .data$pooled > 0 &
         .data$median_denominator > scale / .data$pooled)
 

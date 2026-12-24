@@ -53,23 +53,23 @@ expect_withheld_figure <- function(ref, factor) {
 }
 
 test_that("a department that leaves a factor blank on every form gives its patient-days to no reader", {
-  ds <- left_out_ds(blank("kangaroo_care_days", 21:30))
+  ds <- left_out_ds(blank("kangaroo_care_days", 21:30), n_departments = 16L)
   ref <- calculate_reference_data(ds, use_cache = FALSE)
   expect_withheld_figure(ref, "kangaroo_care")
-  # Its days and its quartiles stand, the other 6 departments' alone.
+  # Its days and its quartiles stand, the other 15 departments' alone.
   row <- usage_row(ref, "kangaroo_care")
-  expect_equal(row$n, 6L * 94L)
-  expect_equal(row$quartile_departments, 6L)
+  expect_equal(row$n, 15L * 94L)
+  expect_equal(row$quartile_departments, 15L)
   expect_equal(row$q2, round(94 / 450 * 100, 1))
   # The other rows stand as calculated.
   expect_equal(usage_row(ref, "cvc")$pooled, 20)
-  expect_equal(contributors_of(ref, "cvc"), c(7L, 70L))
+  expect_equal(contributors_of(ref, "cvc"), c(16L, 160L))
   # The calculation without the withholding shows what the figure would tell: 450
-  # of 3,150 patient-days, and 10 of 70 patients.
+  # of 7,200 patient-days, and 10 of 160 patients.
   bare <- calculate_unwithheld_reference_data(ds, use_cache = FALSE)
   told <- usage_row(bare, "kangaroo_care")
-  expect_equal(3150 - told$n / told$pooled * 100, 450)
-  expect_equal(contributors_of(bare, "kangaroo_care"), c(6L, 60L))
+  expect_equal(7200 - told$n / told$pooled * 100, 450)
+  expect_equal(contributors_of(bare, "kangaroo_care"), c(15L, 150L))
   # Neither a file nor a benchmark holds the figure.
   file <- withr::local_tempfile(fileext = ".json")
   write_json(ref, file)
@@ -82,7 +82,7 @@ test_that("a department that leaves a factor blank on every form gives its patie
   joined <- joined[as.character(joined$factor) == "kangaroo_care", ]
   expect_true(is.na(joined$pooled_ref))
   expect_true(is.na(joined$ci_upper_ref))
-  expect_equal(joined$n_ref, 564L)
+  expect_equal(joined$n_ref, 1410L)
   expect_equal(joined$q2_ref, 20.9)
 })
 
@@ -268,8 +268,8 @@ test_that("two rows whose left-out stays differ by 1 stay do not tell its patien
 test_that("the days of any ventilatory support tell nothing of a stay that answered 1 of its 2 kinds", {
   # The first stay leaves its INV-days blank and has 5 NIV-days, which the
   # INV-days and NIV-days together less those of any support would give.
-  ref <- calculate_reference_data(left_out_ds(blank("inv_days", 1L)),
-                                  use_cache = FALSE)
+  ref <- calculate_reference_data(
+    left_out_ds(blank("inv_days", 1L), n_departments = 15L), use_cache = FALSE)
   support <- usage_row(ref, "vs")
   expect_true(is.na(support$n))
   expect_withheld_figure(ref, "vs")
@@ -285,9 +285,9 @@ test_that("the days of any ventilatory support tell nothing of a stay that answe
     contributors_of(ref, "vs", "dev_ass_incidence_density_rate_table"),
     c(NA_integer_, NA_integer_))
   # Each kind keeps its days, and the quartiles stand.
-  expect_equal(usage_row(ref, "inv")$n, 138L)
-  expect_equal(usage_row(ref, "niv")$n, 350L)
-  expect_equal(device_days(ref, "niv"), 350)
+  expect_equal(usage_row(ref, "inv")$n, 298L)
+  expect_equal(usage_row(ref, "niv")$n, 750L)
+  expect_equal(device_days(ref, "niv"), 750)
   expect_false(is.na(support$q2))
 
   # Without NIV-days on that stay, the 3 numbers agree and tell nothing.

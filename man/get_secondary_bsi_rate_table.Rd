@@ -38,7 +38,7 @@ and with \code{include_quartiles} the
 quartiles of the departments' follow-up shares (\code{followup_q1},
 \code{followup_q2}, \code{followup_q3}) over the departments with at least 5
 infections of the type - one that followed none up enters at share 0 -,
-\code{NA} with fewer than 5 such departments.
+\code{NA} with fewer than 15 such departments.
 }
 \description{
 Each row is the share of the NECs, pneumonias, or SSIs followed up for a
@@ -85,7 +85,7 @@ departments behind these intervals and those of them at 0, with
 \code{q1_zero_note} where they leave the first quartile's interval at 0; and
 \code{quartile_departments}, the departments that enter the row's quartiles.
 The quartiles and their limits stand at 1 decimal. They are shown where at
-least 5 departments enter and their median denominator exceeds the one in
+least 15 departments enter and their median denominator exceeds the one in
 which the pooled figure gives 1 event, and are \code{NA} otherwise;
 \code{quartile_departments} is given either way.
 }

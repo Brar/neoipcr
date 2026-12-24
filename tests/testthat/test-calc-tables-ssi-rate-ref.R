@@ -786,25 +786,28 @@ test_that("get_ref_ssi_rate_table refuses a dataset that carries a deleted recor
 })
 
 test_that("the reference overall row takes quartiles over the departments that reach the minimum", {
-  # Six departments, five procedures each and 0 to 2 site infections apiece: every
-  # department reaches the five-procedure minimum, so all six enter and the
-  # overall row shows their quartiles. The third department holds two patients,
-  # its procedures and site infections shared between them, so its rate stands
-  # over two patients and a quartile taken over the patients rather than the
-  # departments would move the figures below. The intervals are recomputed with
-  # the order-statistic engine the builder calls (§13.1.4 item 1), on the same
-  # entering departments; that engine is closed-form, so the recomputation
-  # reproduces exactly.
-  ds <- make_ssi_rate_quartiles_test_ds()
+  # Six departments, five procedures each and 0 to 2 site infections apiece,
+  # three times over: every department reaches the five-procedure minimum, so
+  # all 18 enter and the overall row shows their quartiles. The third of the six
+  # holds two patients, its procedures and site infections shared between them,
+  # so its rate stands over two patients and a quartile taken over the patients
+  # rather than the departments would move the median below. The intervals are
+  # recomputed with the order-statistic engine the builder calls (§13.1.4
+  # item 1), on the same entering departments; that engine is closed-form, so
+  # the recomputation reproduces exactly.
+  ds <- make_ssi_rate_quartiles_test_ds(
+    procs_per_department = rep(5L, 18L),
+    ssi_per_department = rep(c(0L, 1L, 2L, 2L, 2L, 1L), 3),
+    patients_per_department = rep(c(1L, 1L, 2L, 1L, 1L, 1L), 3))
   reference <- get_ref_ssi_rate_table(ds)
   overall <- reference$row_kind == "overall"
-  # The attribution stands: 30 procedures and 8 site infections in the overall
-  # row, the six departments' five procedures each and their site infections.
-  expect_equal(reference$n_procedures[overall], 30L)
-  expect_equal(reference$n_ssi[overall], 8L)
-  expect_identical(reference$quartile_departments[overall], 6L)
-  events <- c(0L, 1L, 2L, 2L, 2L, 1L)
-  exposure <- rep(5L, 6L)
+  # The attribution stands: 90 procedures and 24 site infections in the overall
+  # row, the 18 departments' five procedures each and their site infections.
+  expect_equal(reference$n_procedures[overall], 90L)
+  expect_equal(reference$n_ssi[overall], 24L)
+  expect_identical(reference$quartile_departments[overall], 18L)
+  events <- rep(c(0L, 1L, 2L, 2L, 2L, 1L), 3)
+  exposure <- rep(5L, 18L)
   q <- stats::quantile(events / exposure * 100,
                        probs = c(0.25, 0.5, 0.75), names = FALSE)
   expect_equal(reference$q1[overall], q[1])
@@ -828,25 +831,26 @@ test_that("the reference overall row takes quartiles over the departments that r
 })
 
 test_that("a department below the five-procedure minimum leaves the overall quartiles", {
-  # The seventh department holds three procedures and one site infection, below
-  # the minimum: it enters neither the quartiles nor their intervals nor is
-  # counted among them, though its own procedures and site infection stand in
-  # the overall row. The sixth department holds five procedures and no site
-  # infection and enters both. The builder picks the intervals' departments a
-  # second time, beside the engine's own rule; this spread is shaped so that
-  # the pick bites: a below-minimum department let into the intervals moves the
-  # third quartile's lower limit from 0 onto 20, where every other limit sits
-  # on a plateau or stays open.
+  # Seven departments three times over. The seventh holds three procedures and
+  # one site infection, below the minimum: it enters neither the quartiles nor
+  # their intervals nor is counted among them, though its own procedures and
+  # site infection stand in the overall row. The sixth department holds five
+  # procedures and no site infection and enters both. The spread is shaped so
+  # that the minimum bites in the points and in the intervals: the three
+  # below-minimum departments, at 33.3 per 100, let into the 18 would move the
+  # median from 30 onto 33.3, the first quartile's upper limit from 20 onto
+  # 33.3, and the third quartile's lower limit from 40 onto 33.3.
   ds <- make_ssi_rate_quartiles_test_ds(
-    procs_per_department = c(5L, 5L, 5L, 5L, 5L, 5L, 3L),
-    ssi_per_department = c(0L, 1L, 2L, 2L, 2L, 0L, 1L))
+    procs_per_department = rep(c(5L, 5L, 5L, 5L, 5L, 5L, 3L), 3),
+    ssi_per_department = rep(c(0L, 1L, 2L, 2L, 2L, 0L, 1L), 3),
+    patients_per_department = rep(c(1L, 1L, 2L, 1L, 1L, 1L, 1L), 3))
   reference <- get_ref_ssi_rate_table(ds)
   overall <- reference$row_kind == "overall"
-  expect_equal(reference$n_procedures[overall], 33L)
-  expect_equal(reference$n_ssi[overall], 8L)
-  expect_identical(reference$quartile_departments[overall], 6L)
-  events <- c(0L, 1L, 2L, 2L, 2L, 0L)
-  exposure <- rep(5L, 6L)
+  expect_equal(reference$n_procedures[overall], 99L)
+  expect_equal(reference$n_ssi[overall], 24L)
+  expect_identical(reference$quartile_departments[overall], 18L)
+  events <- rep(c(0L, 1L, 2L, 2L, 2L, 0L), 3)
+  exposure <- rep(5L, 18L)
   q <- stats::quantile(events / exposure * 100,
                        probs = c(0.25, 0.5, 0.75), names = FALSE)
   expect_equal(reference$q1[overall], q[1])
@@ -863,21 +867,22 @@ test_that("a department below the five-procedure minimum leaves the overall quar
 })
 
 test_that("§13.1.1's display test hides the overall quartiles of a thin pooled rate", {
-  # All six departments reach the five-procedure minimum and enter, and the
+  # All 18 departments reach the five-procedure minimum and enter, more than
+  # the 15 that quartiles need, and the
   # overall cell stands open under §13.10.4 — no department holds more than
-  # half of the 80 procedures — so the display test alone keeps the
-  # quartiles down: one site infection each, one department standing over
+  # half of the 240 procedures — so the display test alone keeps the
+  # quartiles down: one site infection each, three departments standing over
   # thirty procedures and pulling the mean well above the median. The
   # denominator in which the pooled rate gives an event then exceeds the
   # median denominator, so the row shows no quartile while the entering
   # departments still stand counted.
   ds <- make_ssi_rate_quartiles_test_ds(
-    procs_per_department = c(30L, 10L, 10L, 10L, 10L, 10L),
-    ssi_per_department = rep(1L, 6L),
-    patients_per_department = rep(1L, 6L))
+    procs_per_department = rep(c(30L, 10L, 10L, 10L, 10L, 10L), 3L),
+    ssi_per_department = rep(1L, 18L),
+    patients_per_department = rep(1L, 18L))
   reference <- get_ref_ssi_rate_table(ds)
   overall <- reference$row_kind == "overall"
-  expect_identical(reference$quartile_departments[overall], 6L)
+  expect_identical(reference$quartile_departments[overall], 18L)
   expect_true(all(is.na(reference[overall, c(
     "q1", "q2", "q3", "q1_ci_lower", "q1_ci_upper", "q2_ci_lower",
     "q2_ci_upper", "q3_ci_lower", "q3_ci_upper")])))

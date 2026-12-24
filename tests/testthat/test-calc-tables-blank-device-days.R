@@ -38,20 +38,22 @@ test_that("the stay of blank device-days leaves that device's reference row, its
   # patient's other stay and every other department count whole. The figures
   # therefore read 20 infections over the six departments' 600 known CVC-days
   # — 33 1/3 per 1000 — and department 6 enters the quartiles with its known
-  # stay's rate of 50, not out of the table.
-  ds <- make_blank_cvc_ds()
+  # stay's rate of 50, not out of the table: without it, the third quartile
+  # would be 40. All of it stands three times over, so that the row shows its
+  # quartiles.
+  ds <- repeat_departments(make_blank_cvc_ds())
   r <- get_dev_ass_incidence_density_rate_table(ds, use_cache = FALSE)
   cvc <- r[r$dev == "cvc", ]
-  expect_equal(cvc$n, 20L)
+  expect_equal(cvc$n, 60L)
   expect_equal(cvc$pooled, 20 / 600 * 1000)
-  expect_equal(c(cvc$q1, cvc$q2, cvc$q3), c(22.5, 35, 47.5))
+  expect_equal(c(cvc$q1, cvc$q2, cvc$q3), c(20, 35, 50))
   ci <- neoipcr:::.order_statistic_quartile_ci(
-    c(1, 2, 3, 4, 5, 5), rep(100, 6), multiplier = 1000)
-  expect_equal(cvc$q1_ci_lower, ci$q1_ci_lower)
-  expect_equal(cvc$q3_ci_upper, ci$q3_ci_upper)
-  expect_equal(cvc$entering_departments, 6L)
+    rep(c(1, 2, 3, 4, 5, 5), 3), rep(100, 18), multiplier = 1000)
+  limits <- paste0("q", rep(1:3, each = 2), c("_ci_lower", "_ci_upper"))
+  expect_equal(unlist(cvc[limits]), unlist(ci[limits]))
+  expect_equal(cvc$entering_departments, 18L)
   expect_equal(cvc$zero_departments, 0L)
-  expect_equal(cvc$quartile_departments, 6L)
+  expect_equal(cvc$quartile_departments, 18L)
 })
 
 test_that("the stay of blank device-days leaves that device's row in the department's own edition too", {
@@ -68,15 +70,18 @@ test_that("the stay of blank device-days leaves that device's row in the departm
 })
 
 test_that("a blank device-day count reaches the reference dataset's contributors of both tables", {
-  # The sixth department keeps a known stay with days of the device, so it
-  # contributes to the device's row and, with its known patient-days, to the
-  # usage row; the blank stay itself contributes to neither. Six departments
-  # and six patients stand in both entries, and the whole reference
-  # calculation runs to the end, its quartiles over six departments included.
-  # A published reference withholds the usage row's entry, which 1 department's
-  # stay leaves (§13.1.6), so the counts are read before the withholding.
-  ref <- calculate_unwithheld_reference_data(make_blank_cvc_ds(),
-                                             use_cache = FALSE)
+  # The fixture's departments 3 times over. The sixth department keeps a known
+  # stay with days of the device, so it contributes to the device's row and,
+  # with its known patient-days, to the usage row; the blank stay itself
+  # contributes to neither. Eighteen departments and 18 patients stand in both
+  # entries, and the whole reference calculation runs to the end, its quartiles
+  # over 18 departments included. A published reference withholds the usage
+  # row's entry, which 3 departments' stays leave (§13.1.6), so the counts are
+  # read before the withholding.
+  ref <- calculate_unwithheld_reference_data(
+    repeat_departments(make_blank_cvc_ds()), use_cache = FALSE)
+  shown <- ref$dev_ass_incidence_density_rate_table
+  expect_false(is.na(shown$q2[shown$dev == "cvc"]))
   contrib <- ref$table_contributors
   row_entry <- function(slot) {
     contrib[contrib$table == slot & !is.na(contrib$row) &
@@ -86,8 +91,8 @@ test_that("a blank device-day count reaches the reference dataset's contributors
                  "usage_density_rate_table")) {
     e <- row_entry(slot)
     expect_identical(nrow(e), 1L, info = slot)
-    expect_identical(e$n_departments, 6L, info = slot)
-    expect_identical(e$n_patients, 6L, info = slot)
+    expect_identical(e$n_departments, 18L, info = slot)
+    expect_identical(e$n_patients, 18L, info = slot)
   }
 })
 
@@ -97,13 +102,13 @@ test_that("the stay of blank factor-days leaves the usage row with its patient-d
   # CVC row's denominator with its unknown days, while the row reads the
   # 600 known CVC-days over the 600 patient-days that stay — 100 per 100
   # patient-days. A factor no stay's form left blank keeps all seven stays'
-  # 700 patient-days.
-  ds <- make_blank_cvc_ds()
+  # 700 patient-days. The table takes these departments three times over.
+  ds <- repeat_departments(make_blank_cvc_ds())
   u <- get_usage_density_rate_table(ds, use_cache = FALSE)
   cvc <- u[u$factor == "cvc", ]
-  expect_equal(cvc$n, 600L)
+  expect_equal(cvc$n, 1800L)
   expect_equal(cvc$pooled, 600 / 600 * 100)
-  expect_equal(cvc$entering_departments, 6L)
+  expect_equal(cvc$entering_departments, 18L)
   pvc <- u[u$factor == "pvc", ]
   expect_equal(pvc$pooled, 0)
 })
@@ -138,14 +143,15 @@ test_that("the department whose stays all leave the device's row stands in no co
   # divides the six departments' 600 known CVC-days over the 600 patient-days
   # of the stays that answered, and department 7 and patient 7 stand in no
   # CVC count. A factor no stay left blank — PVC — keeps all seven, and the
-  # usage table's own entry counts every department with patient-days.
-  ds <- make_blank_all_cvc_ds()
+  # usage table's own entry counts every department with patient-days. The
+  # seven departments stand three times over: 18 of the 21 enter the row.
+  ds <- repeat_departments(make_blank_all_cvc_ds())
   u <- get_usage_density_rate_table(ds, use_cache = FALSE)
   cvc <- u[u$factor == "cvc", ]
-  expect_equal(cvc$n, 600L)
+  expect_equal(cvc$n, 1800L)
   expect_equal(cvc$pooled, 600 / 600 * 100)
-  expect_equal(cvc$entering_departments, 6L)
-  # No stay had a peripheral catheter: a known 0 over all seven departments.
+  expect_equal(cvc$entering_departments, 18L)
+  # No stay had a peripheral catheter: a known 0 over all 21 departments.
   pvc <- u[u$factor == "pvc", ]
   expect_equal(pvc$n, 0L)
   expect_equal(pvc$pooled, 0)
@@ -158,17 +164,17 @@ test_that("the department whose stays all leave the device's row stands in no co
     expect_identical(nrow(e), 1L, info = paste(slot, row))
     c(e$n_departments, e$n_patients)
   }
-  expect_identical(entry_of("usage_density_rate_table", "cvc"), c(6L, 6L))
-  expect_identical(entry_of("usage_density_rate_table", "pvc"), c(7L, 7L))
+  expect_identical(entry_of("usage_density_rate_table", "cvc"), c(18L, 18L))
+  expect_identical(entry_of("usage_density_rate_table", "pvc"), c(21L, 21L))
   expect_identical(
-    entry_of("dev_ass_incidence_density_rate_table", "cvc"), c(6L, 6L))
+    entry_of("dev_ass_incidence_density_rate_table", "cvc"), c(18L, 18L))
   whole <- function(slot) {
     e <- contrib[contrib$table == slot & is.na(contrib$row), ]
     expect_identical(nrow(e), 1L, info = slot)
     c(e$n_departments, e$n_patients)
   }
-  expect_identical(whole("dev_ass_incidence_density_rate_table"), c(6L, 6L))
-  expect_identical(whole("usage_density_rate_table"), c(7L, 7L))
+  expect_identical(whole("dev_ass_incidence_density_rate_table"), c(18L, 18L))
+  expect_identical(whole("usage_density_rate_table"), c(21L, 21L))
 })
 
 test_that("a blank count of a device beside a known one of the same patient leaves its own row, and a ventilation's that of any support", {

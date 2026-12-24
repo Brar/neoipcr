@@ -78,7 +78,7 @@ department's mix of infection types.
 
 A department enters a share's quartiles where at least 5 infections are in
 its denominator of the share, at 0 where none of them is in its numerator.
-A share shows its quartiles where at least 5 departments enter and their
+A share shows its quartiles where at least 15 departments enter and their
 median denominator exceeds the number of infections in which the pooled
 share gives 1 infection; the order statistics of their intervals take the
 same departments.
@@ -117,7 +117,7 @@ departments behind these intervals and those of them at 0, with
 \code{q1_zero_note} where they leave the first quartile's interval at 0; and
 \code{quartile_departments}, the departments that enter the row's quartiles.
 The quartiles and their limits stand at 1 decimal. They are shown where at
-least 5 departments enter and their median denominator exceeds the one in
+least 15 departments enter and their median denominator exceeds the one in
 which the pooled figure gives 1 event, and are \code{NA} otherwise;
 \code{quartile_departments} is given either way.
 }

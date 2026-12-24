@@ -253,7 +253,7 @@ counts in no period. Every SSI figure — the per-infectious-agent figures inclu
 - Every result table gains `q1`, `q2`, `q3` (25th / 50th / 75th percentiles of department-level rates); `ssi_rate_table` gains them on its overall row alone (below).
 - `ssi_rate_table` stands in either edition (§13.10). In a reference dataset it is the surgical site infection rate of the whole network: its quartiles stand on the overall rate alone (§13.10.3), the departments' own overall rates with at least 5 procedures entering, with `design_effect` added besides — the CR2 design effect of the row's SSIs clustering in the network's patients, which a department's own figure takes as its fallback, at 1 decimal, rounded up, and which stores none where that estimate does not stand or the row's SSIs come from fewer than 5 departments (§13.1.4 item 4). In a department dataset (§13.10) it is that department's own rate over the same rows and measures but without the `design_effect` column and without the quartiles: a row's interval rests on its own patient-clustering effect, or, where `calculate_department_data()` is given a whole-range reference dataset, on §13.1.4 item 4's ladder — the row keeps its own effect at 8 or more degrees of freedom, widens its interval to at least the reference's effect for the row below that (or takes it outright where its own cannot be estimated), and falls back to 1 where the reference stores none or takes the standing pooled or ancestor effect in place of one that the reference's §13.10.4 control withheld or that the row's few departments left out (§13.1.4 item 4). A reference whose own import bounds birth weight or gestational age is refused too, as the ladder needs the effect the reference stores over its whole range, not a single bounded class's.
 - Their order-statistic intervals §13.1.4 gives are stored with `q1_ci_lower` / `q1_ci_upper` / `q2_ci_lower` / `q2_ci_upper` / `q3_ci_lower` / `q3_ci_upper`, an open side `NA` with its flag among `q1_ci_lower_open` to `q3_ci_upper_open`, the note `q1_zero_note`, the counts `zero_departments` and `entering_departments`, and, in the tables that give them, `quartile_departments`.
-- `secondary_bsi_rate_table` gains `followup_q1` / `followup_q2` / `followup_q3`, the quartiles of the departments' shares of infections followed up, over the departments with at least 5 infections of the type, `NA` with fewer than 5 such departments.
+- `secondary_bsi_rate_table` gains `followup_q1` / `followup_q2` / `followup_q3`, the quartiles of the departments' shares of infections followed up, over the departments with at least 5 infections of the type, `NA` with fewer than 15 such departments.
 - `infectious_agent_detection_rate_per_inf_type_table` also gains the departments' quartiles of the share tested, `tested_q1` / `tested_q2` / `tested_q3`, with their order-statistic intervals (`tested_q1_ci_lower` and so on) and `tested_quartile_departments`, all `NA` for `bsi`. Each share's quartiles follow the rule of §13.1.1 over the share's own denominator, a department entering with at least 5 infections in it, at 0 without the share's events.
 - The two case-mix figures differ from a department's (§4.2): a reference stores no `frequency` piece; its `density` is computed from the binned values and stored and drawn only between its 2 trim points, so it may hold no rows where no such span remains and its values sum to the mass their grid points cover, below 1 (§13.11.1); its `location_parameters` marks round to their bin except where that bin holds records of at least 3 departments (§13.11.1); and its `scale` runs from the edges of its outermost bins, not from its exact extremes.
 - `metadata$dataset_options$department_filter` is the marker `"applied"` (or `NULL` for an empty filter), never the department codes; the emitted copy is asserted to name no department. `validationSummary` and `reconciliationSummary` are carried as in §4.2 — or, where an `edition` narrowed the import, they are the part's own recount rather than the whole range's (§4.1).
@@ -265,7 +265,7 @@ counts in no period. Every SSI figure — the per-infectious-agent figures inclu
 **Invariants** (in addition to §4.2):
 
 - Computed via `calculate_reference_data()`. Besides the other gates of §4.2, it requires the patient table to carry `birth_weight` and `total_gestation_days`, which it reads from every dataset it builds: `include_patient` may stand at `"pseudo"` or `"full"` but not `"no"`, and a pseudonymized import carries the two columns through `patient_columns`. Requires `country_key` to be present in metadata (warns otherwise). A patient table that lacks either column is refused with class `neoipcr_unmet_import_options`, naming the columns and the `patient_columns` attributes that bring them.
-- Every table's quartiles, their intervals, and their display test take, row by row, the departments and the test of §13.1.1 — a department enters with a positive denominator of the row at or above the minimum (50 days, 5 counts), at 0 without the row's events, and the quartiles are shown where at least 5 departments enter and their median denominator exceeds `scale / pooled` — and give the number of departments that enter a row's quartiles as `quartile_departments`. The surgery table's quartiles (§4.4) follow this rule; only their entry deviates, as §13.9.3 restricts it to the departments that operated in the period. The secondary-BSI table's follow-up quartiles (above) keep rules of their own.
+- Every table's quartiles, their intervals, and their display test take, row by row, the departments and the test of §13.1.1 — a department enters with a positive denominator of the row at or above the minimum (50 days, 5 counts), at 0 without the row's events, and the quartiles are shown where at least 15 departments enter and their median denominator exceeds `scale / pooled` — and give the number of departments that enter a row's quartiles as `quartile_departments`. The surgery table's quartiles (§4.4) follow this rule; only their entry deviates, as §13.9.3 restricts it to the departments that operated in the period. The secondary-BSI table's follow-up quartiles (above) keep rules of their own.
 - Inheritance contract: any generic that dispatches on `neoipcr_rep_ds` also applies to `neoipcr_ref_ds`. Only quartile-specific code paths need `inherits(x, "neoipcr_ref_ds")` checks.
 
 **Predicates**: `is_neoipcr_ref_ds()`, `check_neoipcr_ref_ds()`, `check_neoipcr_ds_or_ref_ds()` — in [R/types-check.R](R/types-check.R).
@@ -311,7 +311,7 @@ counts in no period. Every SSI figure — the per-infectious-agent figures inclu
 - Fixed group vocabulary: nine rows, `"overall"` first, then the 8 procedure groups of §13.9.2 in their fixed order. A group the dataset holds no surgical procedure of stands at `n_patients_operated = 0`, `n_operations = 0`, `pooled_operations = NA`, its share a 0 over the row's patients.
 - Dataset edition: the share's patients are their own clusters at a design effect of 1 (§13.1.4 item 4); the ratio falls back to one effective operation per patient operated on, and where its own design effect over the patients operated on rests on fewer than 8 degrees of freedom it takes the larger of the two, while at 8 degrees of freedom or more it keeps its own (§13.1.4 item 4).
 - Reference edition: the pooled intervals divide the counts by the CR2 design effect of the clustering in the departments and leave no interval where none can be estimated (§13.1.4 item 2).
-- The share's quartiles take the departments that operate in the period (a group row counts a non-operating group as 0 in them), entering at 5 patients; the operations' quartiles enter at 5 patients operated on; both are shown where at least 5 departments enter and their median denominator exceeds `scale / pooled`, and stand empty — points and intervals alike — where either of the two fails; the quartiles are points of the entering departments, so the spread among them is no condition.
+- The share's quartiles take the departments that operate in the period (a group row counts a non-operating group as 0 in them), entering at 5 patients; the operations' quartiles enter at 5 patients operated on; both are shown where at least 15 departments enter and their median denominator exceeds `scale / pooled`, and stand empty — points and intervals alike — where either of the two fails; the quartiles are points of the entering departments, so the spread among them is no condition.
 - **No schema file** — column contract is fixed by `get_ref_surgery_rate_table()` directly (anomaly relative to `neoipcr_ds` members).
 
 **Predicates**: no dedicated `is_*` or `check_*`; callers use `inherits(x, "neoipcr_tbl_sr_ref")` directly. **This is a gap**: `pretty_names.neoipcr_tbl_sr_ref` dispatches on the class but the package does not assert it — callers constructing the class by hand bypass the schema.
@@ -1318,7 +1318,7 @@ interpolating between adjacent ranks), of the rates of the departments that ente
 that row is positive and reaches the minimum, at least 50 days of a day denominator (patient-days, device-days,
 substance-days) or at least 5 of a count denominator (patients, infections, procedures, detections), each at a rate of 0
 where it had none of the row's events. The same departments make up the quartiles, their intervals (§13.1.4), and the
-display test, which is taken row by row: the quartiles are shown where at least 5 departments enter and their median
+display test, which is taken row by row: the quartiles are shown where at least 15 departments enter and their median
 denominator (`stats::median()`) exceeds the denominator in which the pooled rate gives 1 event, the rate's scale divided
 by the pooled rate, so that a row whose pooled rate is 0 shows none. A row that fails the test shows its pooled rate and
 its interval only. The quartiles are those of the departments' observed rates, chance included: the fewer events a
@@ -1327,6 +1327,14 @@ often 0 and the quartiles spread wider than the departments' underlying rates, a
 reason to look closer, not by itself evidence of an excess or a deficit, which the methods texts say. The Partner
 Report's interpretation texts call a department's rate above Q₃ (below Q₁) only where its 95% interval lies wholly above
 (below) the pooled rate, and say of the others that chance can explain the difference.
+
+The minimum of 15 departments protects them, since each quartile is 1 department's rate or lies between 2, and the rows
+of a table tell more together than each alone. For a reader who is one of the departments, a search was made in invented
+networks for other numbers of patient-days and infections that give the same quartiles, limits, and pooled intervals at
+1 decimal in 7 rows of §13.3. With 5 to 11 departments, it found none in which the largest or the middle one of the
+others has patient-days more than 1% from the true ones; with 13, it found some 11% away, with 15 some 20%, and with 20
+some 30%. From 15 on, a reader thus learns the others' sizes only roughly, and never whose they are. The pooled figure
+with its interval stands beside a department's own whatever the number that enter.
 
 #### §13.1.2. Sparse-Data Flag
 
@@ -1402,8 +1410,9 @@ department's figure, and a zero's upper limit (§13.1.3), while its quartiles ta
    limit as open, where its rank does not exist (fewer than 13 departments for Q₁'s lower and Q₃'s upper limit, fewer
    than 6 for each limit of Q₂) or is the lowest rank for a lower limit or the highest for an upper one, by rank
    whatever ties, so that no limit rests on the lowest or highest rank alone: Q₁'s lower and Q₃'s upper limit thus close
-   from 20 departments, and each limit of Q₂ from 9. Q₁'s interval is [0, 0] once as many departments recorded none of
-   the row's events as its upper rank, which need not be a majority, so a Q₁ of 0 with that interval carries a note that
+   from 20 departments, and each limit of Q₂ from 9, below the 15 from which a row shows its quartiles (§13.1.1). Q₁'s
+   interval is [0, 0] once as many departments recorded none of the row's events as its upper rank, which need not be a
+   majority, so a Q₁ of 0 with that interval carries a note that
    counts them: "None recorded in {zeros} of {departments} departments." Every report keeps the note, which gives the
    number of the departments entering the quartiles that recorded the row's events where the quartile limits at 0 only
    bound it, since it names none and tells the reader that [0, 0] need not mean a majority; with few departments, as in
@@ -1439,13 +1448,8 @@ department's figure, and a zero's upper limit (§13.1.3), while its quartiles ta
    out (§13.1.6). A department's own dataset stores all of these in full, being the department's
    own records.
 
-   The 5 departments and the 1 decimal protect the interval alone, not the quartiles beside it: where exactly 5
-   departments enter, Q₁, Q₂, and Q₃ (§13.1.1) are the rates of 3 single departments, and the rows of a table tell more
-   together than each alone. For a reader who is one of the departments, a search was made in invented networks for other
-   numbers of patient-days and infections that give the same quartiles, limits, and pooled intervals at 1 decimal in 7
-   rows of §13.3. With 5 to 11 departments, it found none in which the largest or the middle one of the others has
-   patient-days more than 1% from the true ones, whether or not the overview's quartiles (§13.2) stand beside them; with
-   15, it found some 20% away.
+   The 5 departments and the 1 decimal protect the interval alone; the quartiles beside it tell more and need 15
+   departments (§13.1.1).
 3. **Shares of days:** a share of patient-days (§13.6.1, §13.7) and the Access share of substance-days (§13.6.1) take
    Clopper-Pearson's interval on an effective number of days, the days divided by the design effect, so that their
    interval never passes 100%. Kish's effective number of patients, (Σmᵢ)²/Σmᵢ², mᵢ being patient i's patient-days, or
@@ -2793,10 +2797,10 @@ whole likewise leaves every benchmark row of it without a reference figure, so a
 removed figure never joins back as the zero of a row the reference lacks. In the department edition, a row
 whose reference effect the withheld index covers — by this control's whole-row marks or by a `withhold_cells()` mark on
 the effect itself —, or to which fewer than 5 departments contribute in the reference, none of them where its row has no
-procedure or its table no such row, takes in its place the effect that stands (§13.1.4 item 4): a row whose own name, or
-the name of the group above it, a pooled row lists in `pooled_groups` takes that pooled row's effect, any other such row
-the effect of the nearest row above it whose effect stands, and 1 stands only where none of these does. A cell is empty
-only where it has
+procedure or its table no such row, or whose SSIs there come from fewer than 5, takes in its place the effect that
+stands (§13.1.4 item 4): a row whose own name, or the name of the group above it, a pooled row lists in `pooled_groups`
+takes that pooled row's effect, any other such row the effect of the nearest row above it whose effect stands, and 1
+stands only where none of these does. A cell is empty only where it has
 no surgical procedure before those on the date of death and those with an SSI present at surgery leave: an empty cell
 needs no protection, counts as no suppressed cell, makes no other cell suppressed, and joins no pool, an empty group
 showing 0 procedures and no rate, while a cell whose procedures all left the denominator counts as a cell below the
