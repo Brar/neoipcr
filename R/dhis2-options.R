@@ -239,7 +239,10 @@
 #'  or an exception naming it under rule 1 — the pairing the Validation
 #'  Report uses. Without this option an import with enrollments removes
 #'  every patient with no enrollment, the validation pass having flagged it
-#'  first where it runs.
+#'  first where it runs. Such a patient is kept for validation, not for the
+#'  figures: every rate calculation refuses a dataset that carries one, and
+#'  [filter_for_calculation()] drops them to make the dataset fit for the
+#'  calculations.
 #' @param include_test_data Include data from test departments into the dataset.
 #' @param include_invalid_patients Include data from patient records that
 #'  could have validation errors: `FALSE` (the default) makes the validation
@@ -525,8 +528,7 @@ dhis2_dataset_options <- function(
   # `include_deleted` asks the import for deleted records, whose `deleted` flag
   # the schema materializes only at the full tier. An entity kept below that
   # tier would import its deleted records with no column to tell them from live
-  # ones, so they would stand as live in the calculation; an entity left at
-  # "no" holds no records, so it is no reason to refuse.
+  # ones; an entity left at "no" holds no records, so it is no reason to refuse.
   if (isTRUE(include_deleted)) {
     bullets <- character()
     if (rlang::arg_match(include_patient) == "pseudo")

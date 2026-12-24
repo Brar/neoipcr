@@ -239,6 +239,9 @@ test_that("a blank stay leaves the resistance-rate table whole, not only its cou
     blanked$enrollments$enrollment_key == 3L] <- 1L
   blanked$events$patient_key[
     blanked$events$enrollment_key == 3L] <- 1L
+  # The calculation refuses a dataset holding a patient without a stay.
+  blanked$patients <- blanked$patients[
+    blanked$patients$patient_key %in% blanked$enrollments$patient_key, ]
   blanked$surveillanceEndData$patient_days <- c(15L, 16L, NA_integer_)
   # The same fixture with stay 3 removed whole: the same events, forms and
   # substance-days the narrowing's copy of the data set drops.

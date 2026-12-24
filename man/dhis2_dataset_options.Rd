@@ -288,7 +288,10 @@ removes it first, and it stays with \code{include_invalid_patients = TRUE}
 or an exception naming it under rule 1 — the pairing the Validation
 Report uses. Without this option an import with enrollments removes
 every patient with no enrollment, the validation pass having flagged it
-first where it runs.}
+first where it runs. Such a patient is kept for validation, not for the
+figures: every rate calculation refuses a dataset that carries one, and
+\code{\link[=filter_for_calculation]{filter_for_calculation()}} drops them to make the dataset fit for the
+calculations.}
 
 \item{include_invalid_patients}{Include data from patient records that
 could have validation errors: \code{FALSE} (the default) makes the validation

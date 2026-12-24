@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: neoipcr 0.1.0\n"
 "Report-Msgid-Bugs-To: https://github.com/NeoIPC/neoipcr/issues\n"
-"POT-Creation-Date: 2026-12-24 19:13+0100\n"
+"POT-Creation-Date: 2026-12-24 20:55+0100\n"
 "PO-Revision-Date: 2025-05-27 16:56+0200\n"
 "Last-Translator: Brar Piening <brar.piening@charite.de>\n"
 "Language-Team: NeoIPC-Support <NeoIPC-Support@charite.de>\n"
@@ -16,7 +16,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-#: R/calc-api.R:244
+#: R/calc-api.R:243
 msgid ""
 "The reference calculation reads `birth_weight` and `total_gestation_days` "
 "from the patient records on every run."
@@ -370,11 +370,11 @@ msgstr ""
 msgid "Not yet categorized"
 msgstr ""
 
-#: R/calc-rates.R:63
+#: R/calc-rates.R:67
 msgid "`group_cols` must name one or more columns of `x$events`."
 msgstr ""
 
-#: R/calc-rates.R:64
+#: R/calc-rates.R:68
 msgid "Pass `NULL` to pool the counts over the dataset."
 msgstr ""
 
@@ -390,41 +390,41 @@ msgid ""
 "dataset would give no such table either."
 msgstr ""
 
-#: R/calc-tables.R:452 R/calc-tables.R:2244
+#: R/calc-tables.R:452 R/calc-tables.R:2253
 msgid "The calculated dataset has no table %s."
 msgstr ""
 
-#: R/calc-tables.R:454 R/calc-tables.R:2246
+#: R/calc-tables.R:454 R/calc-tables.R:2255
 msgid ""
 "It was calculated by a version of neoipcr that did not compute this table; "
 "calculate it again from its raw dataset."
 msgstr ""
 
-#: R/calc-tables.R:1377
+#: R/calc-tables.R:1379
 msgid "No ATC group"
 msgstr ""
 
-#: R/calc-tables.R:2551
+#: R/calc-tables.R:2562
 msgid "%s must be a data frame."
 msgstr ""
 
-#: R/calc-tables.R:2556
+#: R/calc-tables.R:2567
 msgid "%s lacks a required column:"
 msgstr ""
 
-#: R/calc-tables.R:2558
+#: R/calc-tables.R:2569
 msgid "%s lacks required columns:"
 msgstr ""
 
-#: R/calc-tables.R:2562
+#: R/calc-tables.R:2573
 msgid "%s and %s must be %s columns."
 msgstr ""
 
-#: R/calc-tables.R:2565
+#: R/calc-tables.R:2576
 msgid "Every window needs %s, with neither date missing."
 msgstr ""
 
-#: R/calc-tables.R:2568
+#: R/calc-tables.R:2579
 msgid "Every window must have a non-missing %s."
 msgstr ""
 
@@ -688,48 +688,48 @@ msgstr ""
 msgid "Invalid DHIS2 metadata. The %s tracked-entity type is missing."
 msgstr ""
 
-#: R/dhis2-options.R:440
+#: R/dhis2-options.R:443
 msgid "`%s` must be a whole number or `NULL`, not a character `NA`."
 msgstr ""
 
-#: R/dhis2-options.R:448
+#: R/dhis2-options.R:451
 msgid "`%s` must be a whole number or `NULL`, not the string \"%s\"."
 msgstr ""
 
-#: R/dhis2-options.R:477
+#: R/dhis2-options.R:480
 msgid "`birth_weight_from` must not be above `birth_weight_to`."
 msgstr ""
 
-#: R/dhis2-options.R:481
+#: R/dhis2-options.R:484
 msgid "`gestational_age_from` must not be above `gestational_age_to`."
 msgstr ""
 
-#: R/dhis2-options.R:513
+#: R/dhis2-options.R:516
 msgid ""
 "`patient_columns` cannot select \"id\" at the pseudonymized patient tier."
 msgstr ""
 
-#: R/dhis2-options.R:514
+#: R/dhis2-options.R:517
 msgid ""
 "`include_patient` is \"pseudo\"; \"id\" names the patient's DHIS2 id, which "
 "only the \"full\" tier carries."
 msgstr ""
 
-#: R/dhis2-options.R:515
+#: R/dhis2-options.R:518
 msgid "Set %s, or drop \"id\" from %s."
 msgstr ""
 
-#: R/dhis2-options.R:534 R/dhis2-options.R:538 R/dhis2-options.R:542
+#: R/dhis2-options.R:536 R/dhis2-options.R:540 R/dhis2-options.R:544
 msgid ""
 "`%s` is \"pseudo\"; only the full tier carries its `deleted` flag, so a "
 "deleted record would stand as a live one."
 msgstr ""
 
-#: R/dhis2-options.R:546
+#: R/dhis2-options.R:548
 msgid "`include_deleted` is not available below the full tier."
 msgstr ""
 
-#: R/dhis2-options.R:549
+#: R/dhis2-options.R:551
 msgid "Set %s, or import every entity you keep at %s."
 msgstr ""
 
@@ -1098,11 +1098,11 @@ msgstr ""
 msgid "The dataset must have been imported via %s."
 msgstr ""
 
-#: R/types-check.R:177 R/types-check.R:438
+#: R/types-check.R:177 R/types-check.R:485
 msgid "%s is %s."
 msgstr ""
 
-#: R/types-check.R:190 R/types-check.R:404
+#: R/types-check.R:190 R/types-check.R:451
 msgid "`%s` is %s; need one of %s."
 msgstr ""
 
@@ -1114,39 +1114,58 @@ msgstr ""
 msgid "Re-import via %s with the required options set."
 msgstr ""
 
-#: R/types-check.R:285
+#: R/types-check.R:284
 msgid ""
 "It holds a cancelled stay or a deleted record, or cannot tell them apart."
 msgstr ""
 
-#: R/types-check.R:287
+#: R/types-check.R:286 R/types-check.R:346
 msgid "Drop them with %s first."
 msgstr ""
 
-#: R/types-check.R:299
+#: R/types-check.R:298
 msgid ""
 "Re-import via %s: a current import carries a %s column whenever it keeps "
 "incomplete or cancelled enrolments, which tells a cancelled stay from a "
 "completed one."
 msgstr ""
 
-#: R/types-check.R:303
+#: R/types-check.R:302
 msgid "Re-import via %s with %s and %s unset."
 msgstr ""
 
-#: R/types-check.R:309
+#: R/types-check.R:308
 msgid "`%s()` needs an import with no cancelled stays and no deleted records."
 msgstr ""
 
-#: R/types-check.R:352
+#: R/types-check.R:342
+msgid ""
+"It holds a patient with no stay, or cannot tell which patients have none."
+msgstr ""
+
+#: R/types-check.R:344
+msgid ""
+"The import keeps such patients for the Validation Report, not for the "
+"figures."
+msgstr ""
+
+#: R/types-check.R:351
+msgid "`%s()` needs an import where every patient has a stay."
+msgstr ""
+
+#: R/types-check.R:354
+msgid "Re-import via %s with %s unset."
+msgstr ""
+
+#: R/types-check.R:399
 msgid "`%s` is %s."
 msgstr ""
 
-#: R/types-check.R:356
+#: R/types-check.R:403
 msgid "%s() needs a reference dataset over the whole range."
 msgstr ""
 
-#: R/types-check.R:358
+#: R/types-check.R:405
 msgid ""
 "The surgical site infection table widens a department's row to the design "
 "effect the reference stores for that row over its whole range, which a "
@@ -1154,71 +1173,71 @@ msgid ""
 "store."
 msgstr ""
 
-#: R/types-check.R:359
+#: R/types-check.R:406
 msgid ""
 "Re-import via %s without the birth-weight or gestational-age bounds, then "
 "recalculate the reference."
 msgstr ""
 
-#: R/types-check.R:385
+#: R/types-check.R:432
 msgid "%s() needs a dataset imported by this version of neoipcr."
 msgstr ""
 
-#: R/types-check.R:387 R/types-check.R:439
+#: R/types-check.R:434 R/types-check.R:486
 msgid ""
 "A raw dataset stored by an older neoipcr cannot be recalculated; it must be "
 "imported again from a live instance with this version of neoipcr; see %s."
 msgstr ""
 
-#: R/types-check.R:394
+#: R/types-check.R:441
 msgid "%s is %s; its import tiers cannot be read."
 msgstr ""
 
-#: R/types-check.R:424
+#: R/types-check.R:471
 msgid "Its events table lacks %s."
 msgstr ""
 
-#: R/types-check.R:426
+#: R/types-check.R:473
 msgid "The plain hierarchy keys of an older neoipcr cannot supply the pair."
 msgstr ""
 
-#: R/types-check.R:437
+#: R/types-check.R:484
 msgid "%s() needs a dataset that carries its validation summary."
 msgstr ""
 
-#: R/types-check.R:460
+#: R/types-check.R:507
 msgid ""
 "%s() needs a dataset whose reconciliation summary is the one an import "
 "writes."
 msgstr ""
 
-#: R/types-check.R:462
+#: R/types-check.R:509
 msgid "%s is not a data frame."
 msgstr ""
 
-#: R/types-check.R:464
+#: R/types-check.R:511
 msgid "%s has the column %s."
 msgstr ""
 
-#: R/types-check.R:466
+#: R/types-check.R:513
 msgid "%s has the columns %s."
 msgstr ""
 
-#: R/types-check.R:469
+#: R/types-check.R:516
 msgid "An import writes %s, or no column where it reconciled nothing; see %s."
 msgstr ""
 
-#: R/types-check.R:487
+#: R/types-check.R:534
 msgid ""
 "The reference SSI rate table needs every counted procedure's stay to carry a "
 "department."
 msgstr ""
 
-#: R/types-check.R:488
+#: R/types-check.R:535
 msgid "The dataset counts procedures whose stay carries no department."
 msgstr ""
 
-#: R/types-check.R:489
+#: R/types-check.R:536
 msgid ""
 "The stay's department comes from its organisation unit: import that unit "
 "among the imported departments or map it to a department, and recalculate "

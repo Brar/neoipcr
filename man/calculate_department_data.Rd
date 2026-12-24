@@ -71,13 +71,14 @@ The department's \code{ssi_rate_table} adds no further demand on the enrolment t
 beyond the four above: as the single-dataset table does, it reads the stay's
 department and the enrolment \code{status} the cancelled-stay exclusion needs, and
 both arrive at the pseudonymized tier (§13.10.1). As every calculation does,
-this one refuses an import whose dataset still holds a kept cancelled stay or a
-deleted record with the same class, naming \code{calculate_department_data} and the
-\code{filter_for_calculation()} that drops them; the pseudonymized tier is not
-refused for its own sake. The shape an earlier build left is closed the same
-way: a dataset that stored no enrolment \code{status} under options that kept
-incomplete enrolments is refused on that option shape, since its cancelled stay
-carries no status for the check to read.
+this one refuses an import whose dataset still holds a kept cancelled stay, a
+deleted record, or a patient without a stay with the same class, naming
+\code{calculate_department_data} and the \code{filter_for_calculation()} that drops
+them; the pseudonymized tier is not refused for its own sake. The shape an
+earlier build left is closed the same way: a dataset that stored no enrolment
+\code{status} under options that kept incomplete enrolments is refused on that
+option shape, since its cancelled stay carries no status for the check to
+read.
 
 Where the findings hold codes the NeoIPC infectious-agent list lacks, a
 warning of class \code{neoipcr_unknown_infectious_agent_code} is raised once,

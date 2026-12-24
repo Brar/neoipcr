@@ -2426,6 +2426,9 @@ test_that("get_cumulative_incidence_table counts a patient admitted twice in one
     occurredAt      = as.Date(c("2024-01-01", "2024-01-08",
                                 "2024-01-20", "2024-01-25")),
     department_key  = c(1L, 1L, 1L, 1L))
+  # The calculation refuses a dataset holding a patient without a stay.
+  ds$patients <- ds$patients[
+    ds$patients$patient_key %in% ds$enrollments$patient_key, ]
 
   by_patient <- get_cumulative_incidence_table(ds, january_window(1L))
   expect_equal(by_patient$n_patients, 1L)
@@ -2464,6 +2467,9 @@ test_that("get_cumulative_incidence_table ties an infection to the admission it 
     event_type_keys = c("adm", "adm", "bsi"),
     occurredAt      = as.Date(c("2024-01-01", "2024-01-10", "2024-01-15")),
     department_key  = c(1L, 2L, 2L))
+  # The calculation refuses a dataset holding a patient without a stay.
+  ds$patients <- ds$patients[
+    ds$patients$patient_key %in% ds$enrollments$patient_key, ]
 
   d1 <- get_cumulative_incidence_table(ds, january_window(1L))
   expect_equal(d1$n_patients, 1L)

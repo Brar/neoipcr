@@ -108,7 +108,7 @@
 #'   summary recounts from, or keeping it in a shape this version's import does
 #'   not write, aborts with class `neoipcr_edition_needs_kept_slots` — import
 #'   it again at the whole range. An edition that bounds nothing runs the plain
-#'   calculation over `x` whatever bounds `x` carries. Of these, only the
+#'   calculation over `x`. Of these, only the
 #'   bounds of the four published reports — a name's, or a list matching one
 #'   of them, whichever order it names its options in — are a part of their
 #'   division as API-DESIGN.md §13.11.2 names it, the part the joint
@@ -121,13 +121,12 @@
 #'   or `total_gestation_days`, which the reference calculation reads for every
 #'   dataset it builds.
 #'   A run that bounds nothing — no `edition`, or a list whose named bounds all
-#'   stand `NULL` — is the overall report and takes a whole-range import: over an
-#'   import that carries a range bound of its own it aborts with the same class,
-#'   since the bound such an import carries and the marks an unwithheld edition
-#'   leaves off cannot be told apart by a reader. An import carrying its own
-#'   bound builds the same stored range through
-#'   [calculate_unwithheld_reference_data()], whose route the audit of a
-#'   published edition takes.
+#'   stand `NULL` — is the overall report. [calculate_reference_data()] takes a
+#'   whole-range import for it: over an import that carries a range bound of its
+#'   own it aborts with the same class, since the bound such an import carries
+#'   and the marks an unwithheld edition leaves off cannot be told apart by a
+#'   reader. [calculate_unwithheld_reference_data()], the route of a published
+#'   edition's audit, takes such an import and builds the range it holds.
 #' @param use_cache Whether the calculation may read the figures cached on `x`
 #'   and cache its own there. Under `FALSE` it computes on a cache private to
 #'   the call, so `x`'s cache keeps its entries, none read and none written;
@@ -507,13 +506,14 @@ calculate_unwithheld_reference_data <- function(x, edition = NULL,
 #' beyond the four above: as the single-dataset table does, it reads the stay's
 #' department and the enrolment `status` the cancelled-stay exclusion needs, and
 #' both arrive at the pseudonymized tier (§13.10.1). As every calculation does,
-#' this one refuses an import whose dataset still holds a kept cancelled stay or a
-#' deleted record with the same class, naming `calculate_department_data` and the
-#' `filter_for_calculation()` that drops them; the pseudonymized tier is not
-#' refused for its own sake. The shape an earlier build left is closed the same
-#' way: a dataset that stored no enrolment `status` under options that kept
-#' incomplete enrolments is refused on that option shape, since its cancelled stay
-#' carries no status for the check to read.
+#' this one refuses an import whose dataset still holds a kept cancelled stay, a
+#' deleted record, or a patient without a stay with the same class, naming
+#' `calculate_department_data` and the `filter_for_calculation()` that drops
+#' them; the pseudonymized tier is not refused for its own sake. The shape an
+#' earlier build left is closed the same way: a dataset that stored no enrolment
+#' `status` under options that kept incomplete enrolments is refused on that
+#' option shape, since its cancelled stay carries no status for the check to
+#' read.
 #'
 #' Where the findings hold codes the NeoIPC infectious-agent list lacks, a
 #' warning of class `neoipcr_unknown_infectious_agent_code` is raised once,

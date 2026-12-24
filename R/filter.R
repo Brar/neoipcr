@@ -64,37 +64,51 @@ filter_dataset <- function(x, dataset_options, remove_orphans = TRUE)
   return(x)
 }
 
-#' Drop the cancelled and deleted records so a dataset can be calculated
+#' Drop the records the calculations refuse so a dataset can be calculated
 #'
-#' A dataset imported with `include_cancelled_enrollments = TRUE` or
-#' `include_deleted = TRUE` holds records its reports read but the
-#' epidemiological calculations refuse: a cancelled stay, a deleted patient,
-#' enrolment, or event stands in no numerator and no denominator, so a rate would
-#' divide a numerator that counts it by a denominator that leaves it out
-#' (§13.10.1). This removes
+#' A dataset imported with `include_cancelled_enrollments = TRUE`,
+#' `include_deleted = TRUE`, or `include_unenrolled_patients = TRUE` holds
+#' records its reports read but the epidemiological calculations refuse: a
+#' cancelled stay, a deleted patient, enrolment, or event stands in no numerator
+#' and no denominator, so a rate would divide a numerator that counts it by a
+#' denominator that leaves it out (§13.10.1), and a patient without a stay moves
+#' the birth-weight and gestational-age case-mix figures while standing in none
+#' of the stay-based ones. This removes
 #'   1. every deleted patient, with its enrolments, events, per-event-type forms,
 #'      notes, and SSI attributions;
 #'   2. every deleted or cancelled enrolment, with its events, forms, notes, and
 #'      SSI attributions;
-#'   3. every deleted event, with its forms and notes.
+#'   3. every deleted event, with its forms and notes;
+#'   4. every patient with no stay — among them the patient that
+#'      `include_unenrolled_patients` kept for the Validation Report, and the
+#'      one a cancelled or deleted removal leaves without a stay — with what is
+#'      keyed to that patient alone.
 #'
-#' Unless its `include_unenrolled_patients` option names otherwise, it also drops
+#' It also drops
 #' any patient and department the removal leaves with no record, leaving a dataset
 #' the calculations accept — as if those records had
-#' never been imported. It removes what a `status` or `deleted` column marks: the
+#' never been imported. It recounts `reconciliationSummary` from the
+#' `reconciliationLog` the import kept beside the public tables, so that slot
+#' counts only the records that remain; a dataset stored without that log keeps
+#' the summary as it came. It removes what a `status` or `deleted` column marks and
+#' what the enrolment link tells: the
 #' import options and those columns are carried unchanged, so a table that came
 #' with one of them keeps it as it was, one that came without it gains none, and
 #' no kept record names a cancelled or deleted one. An entity imported below the
 #' full tier carries no `deleted` column, so a record deleted there is neither seen
 #' nor dropped, and the calculation gate still refuses such a dataset — a
-#' pseudonymized import asked for with `include_deleted`. A dataset that holds no
-#' cancelled stay and no deleted record is returned as it came.
+#' pseudonymized import asked for with `include_deleted`. An enrolment tier
+#' without the patient link tells no patient without a stay, and the gate
+#' likewise refuses a dataset that asked for them with
+#' `include_unenrolled_patients`. A dataset that holds none of these is returned
+#' as it came.
 #'
-#' @param x A `neoipcr_ds` object, imported with `include_cancelled_enrollments`
-#'   or `include_deleted`.
+#' @param x A `neoipcr_ds` object, imported with `include_cancelled_enrollments`,
+#'   `include_deleted`, or `include_unenrolled_patients`.
 #' @returns A `neoipcr_ds` with every cancelled stay, every deleted record its
-#'   `deleted` column marks, and the records keyed to them removed, on a fresh
-#'   cache.
+#'   `deleted` column marks, every patient without a stay, and the records keyed
+#'   to them removed, on a fresh cache and, where the import left a
+#'   `reconciliationLog`, with `reconciliationSummary` recounted from it.
 #' @export
 filter_for_calculation <- function(x) {
   check_neoipcr_ds(x)
@@ -104,7 +118,29 @@ filter_for_calculation <- function(x) {
     x$enrollments <- dplyr::filter(
       x$enrollments, is.na(.data$status) | .data$status != "CANCELLED")
   x$events <- .drop_deleted_rows(x$events)
+  # The post-filter below spares a patient with no stay wherever
+  # `include_unenrolled_patients` asked for it, so these patients leave here,
+  # before that pass: the stay-based removals above can leave one too. The
+  # cascade then prunes what is keyed to the patient alone — its events under a
+  # link-privacy gate, and through them its forms and notes — as it prunes any
+  # orphan, and the spared-patient set the post-filter records is empty. An
+  # enrolment tier without the patient link cannot tell these patients, and the
+  # calculation gate refuses such a dataset; here it drops nothing it cannot
+  # see.
+  if ("patient_key" %in% names(x$patients) &&
+      "patient_key" %in% names(x$enrollments)) {
+    stay_patient_keys <- unique(x$enrollments$patient_key)
+    x$patients <- x$patients |>
+      dplyr::filter(.data$patient_key %in% .env$stay_patient_keys)
+  }
   x <- apply_postfilter(x)
+  # The import counted the summary over the records it kept, so a repair that
+  # ran on a patient or stay the removals above took would stand counted on a
+  # dataset that no longer holds it. Recount from the log the import left
+  # beside the public tables: it counts only the repairs whose keys the
+  # remaining records still hold.
+  if (!is.null(x$reconciliationLog))
+    x$reconciliationSummary <- .reconciliation_summary(x$reconciliationLog, x)
   new_cache(x)
 }
 
