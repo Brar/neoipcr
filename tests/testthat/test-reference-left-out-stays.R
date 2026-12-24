@@ -106,7 +106,7 @@ test_that("a figure stands at 1 decimal with its interval and its flag, beside 1
     stays <- tibble::tibble(
       patient_key = 1:200, department_key = rep(1:10, each = 20L),
       patient_days = 50L, probiotic_days = rep(rep(1:2, c(18L, 2L)), 10))
-    stays$probiotic_days[seq_len(blanks)] <- NA
+    stays$probiotic_days[blanks] <- NA
     calculate_reference_data(make_clustered_calc_test_ds(stays),
                              use_cache = FALSE, ...)
   }
@@ -130,9 +130,16 @@ test_that("a figure stands at 1 decimal with its interval and its flag, beside 1
   expect_false(row$sparse_data)
   expect_true(usage_row(of_blank(1L, sparse_threshold = 200L),
                         "probiotic")$sparse_data)
-  # Two stays have 100 patient-days, which no figure hides, whatever its own
-  # decimal leaves open.
-  expect_withheld_figure(of_blank(2L), "probiotic")
+  # Two stays of 1 department have 100 patient-days, which no figure hides,
+  # whatever its own decimal leaves open.
+  expect_withheld_figure(of_blank(1:2), "probiotic")
+  # One stay in each of 4 departments has 50 of its own, and the figure stands:
+  # 216 days over all 10,000 patient-days, 2.16, where the row's own 9,800 give
+  # 2.204.
+  four <- of_blank(c(1L, 21L, 41L, 61L))
+  expect_identical(usage_row(four, "probiotic")$pooled, 2.2)
+  expect_identical(contributors_of(four, "probiotic"),
+                   c(NA_integer_, NA_integer_))
 
   # The limits rest on the table's patient-days. Of 3,005 days, 10 of the 10,013
   # patient-days are left out: 30.0 per 100 over both numbers, but the lower
@@ -186,9 +193,10 @@ possible_left_out <- function(days, table_days, figure) {
   tried[abs(round(days / (table_days - tried) * 100, 1) - figure) < 1e-9]
 }
 
-test_that("a figure stands at 1 decimal where this hides 100 patient-days and fewer are left out", {
+test_that("a figure stands at 1 decimal where this hides 100 patient-days and each department leaves out fewer", {
   withr::local_seed(20261224)
   seen <- c(calculated = 0L, rounded = 0L, withheld = 0L)
+  several <- 0L
   for (network in 1:90) {
     n <- sample(c(60L, 300L, 1500L), 1L)
     share <- sample(c(0.003, 0.02, 0.1, 0.5, 0.9), 1L) *
@@ -222,15 +230,26 @@ test_that("a figure stands at 1 decimal where this hides 100 patient-days and fe
     figure <- round(total / sum(patient_days) * 100, 1)
     open <- possible_left_out(total, sum(patient_days), figure)
     # The numbers tried are whole, which misses less than 1 at the upper end.
-    hidden <- max(open) >= 99 && sum(patient_days[!known]) < 100
+    by_department <- tapply(patient_days[!known], departments[!known], sum)
+    hidden <- max(open) >= 99 && all(by_department < 100)
     expect_identical(stored$figure, if (hidden) "rounded" else "withheld",
                      label = paste(network, max(open), "open"))
-    # A figure that stands is also that of the row's own patient-days.
-    if (hidden)
-      expect_equal(round(total / sum(patient_days[known]) * 100, 1), figure)
+    # A figure that stands is also that of the row's own patient-days, or no
+    # more than 0.4 below it where several departments' stays are left out.
+    if (hidden) {
+      own <- round(total / sum(patient_days[known]) * 100, 1)
+      if (sum(by_department) < 100)
+        expect_equal(own, figure)
+      else
+        expect_true(own - figure > -0.01 && own - figure < 0.41,
+                    label = paste(network, own, "stored as", figure))
+      several <- several + (sum(by_department) >= 100)
+    }
   }
-  # Every way of storing a figure has been tried.
+  # Every way of storing a figure has been tried, and figures that stand where
+  # several departments leave out 100 patient-days together.
   expect_true(all(seen >= 5L), label = paste(names(seen), seen, collapse = ", "))
+  expect_gte(several, 3L)
 })
 
 test_that("a row at 0 stands, since it tells nothing of its patient-days", {
@@ -281,17 +300,27 @@ test_that("two rows whose left-out stays differ by 1 stay do not tell its patien
 # What .usage_row_storage() gives each factor of 1,200 stays of 50 patient-days
 # in 10 departments with 1 day of every factor each, but for the stays that
 # `blanks` names for a factor.
-figures_beside <- function(blanks) {
+figures_beside <- function(blanks, department = rep_len(1:10, 1200L)) {
   factors <- union(c("cvc", "pvc", "ab", "vs", "inv", "niv"), names(blanks))
   days <- matrix(1, 1200L, length(factors), dimnames = list(NULL, factors))
   for (factor in names(blanks))
     days[blanks[[factor]], factor] <- NA
   days[, "vs"] <- days[, "inv"] + days[, "niv"]
   stored <- neoipcr:::.usage_row_storage(list(
-    stay = 1:1200, department = rep_len(1:10, 1200L),
+    stay = 1:1200, department = department,
     patient_days = rep(50, 1200L), days = days))
   stats::setNames(stored$figure, stored$factor)
 }
+
+test_that("the 100 patient-days are each department's own, and those of all stays without a department together", {
+  # Two stays of 50 patient-days leave the CVC-days blank.
+  of_two <- function(departments)
+    figures_beside(list(cvc = 1:2), c(departments, rep_len(1:10, 1198L)))[["cvc"]]
+  expect_identical(of_two(c(1L, 2L)), "rounded")
+  expect_identical(of_two(c(1L, NA)), "rounded")
+  expect_identical(of_two(c(1L, 1L)), "withheld")
+  expect_identical(of_two(c(NA, NA)), "withheld")
+})
 
 test_that("a row is compared with every row that stands exactly, and the one that leaves out more goes", {
   # The PVC-days are blank on the 5 stays of one of 2 other rows and on 1 more.
@@ -318,7 +347,16 @@ test_that("the row of any ventilatory support leaves where it and its 2 kinds te
     expect_identical(unname(figures[c("inv", "niv", "cvc")]),
                      rep("calculated", 3L))
   }
-  # Beside a row that shares no stay with them, they stand.
+  # So does it where a second row, which shares no stay with them, leaves out
+  # fewer stays than the CVC-days' row or more.
+  for (second in list(31:35, 31:37)) {
+    figures <- figures_beside(
+      list(inv = c(1:5, 11:15), niv = c(1:5, 21:25), cvc = 1:6, pvc = second))
+    expect_identical(figures[["vs"]], "withheld")
+    expect_identical(unname(figures[c("inv", "niv", "cvc", "pvc")]),
+                     rep("calculated", 4L))
+  }
+  # Beside such a row alone, they stand.
   figures <- figures_beside(
     list(inv = c(1:5, 11:15), niv = c(1:5, 21:25), cvc = 31:35))
   expect_identical(unique(unname(figures)), "calculated")
@@ -394,36 +432,54 @@ test_that("the rows of both kinds of ventilation and of any support do not tell 
 })
 
 test_that("the rows and reports that leave out the same stay tell of it only whether it has 100 patient-days", {
-  # One of 1,500 stays has every count blank, in the overall report and in that
-  # of a class with half of the stays. A reader who has every row's days, the
-  # patient-days of both tables, and what each figure is stored as tries every
-  # length up to 300 days, by the rule itself: what is left is all lengths below
-  # 100 or all from there on.
+  # The first of 1,500 stays, department 2's, has every count blank, in the
+  # overall report and in that of a class with half of the stays. The reader has
+  # every row's days, the patient-days of both tables, and what each figure is
+  # stored as, and either no blank count of its own or, as department 1, a count
+  # blank on each of `own`'s stays, whose patient-days it knows. It tries lengths
+  # of the first stay up to 300 days, by the rule itself: what is left is all
+  # lengths below 100 or all from there on.
   withr::local_seed(20261225)
   share <- c(vs = 0.36, cvc = 0.27, pvc = 0.21, inv = 0.12, niv = 0.24,
              ab = 0.18, human_milk = 0.62, probiotic = 0.05,
              kangaroo_care = 0.236)
+  tried <- c(seq(0, 99, 3), seq(100, 300, 5))
+  own <- c(cvc = 30L, pvc = 45L, ab = 36L, kangaroo_care = 62L, probiotic = 20L)
   stored <- function(length, table)
     neoipcr:::.usage_row_storage(list(
-      stay = 1:2, department = 1:2,
-      patient_days = c(length, table$patient_days - length),
-      days = rbind(NA, table$days)))$figure
-  standing <- 0L
-  for (length in c(46L, 99L, 100L, 124L, 149L, 211L)) {
-    n <- 1500L
-    patient_days <- c(length, sample(10:90, n - 1L, replace = TRUE))
-    days <- vapply(share, \(p) stats::rbinom(n, patient_days, p), numeric(n))
-    tables <- lapply(list(1:1500, 1:750), \(covered) list(
-      patient_days = sum(patient_days[covered]),
-      days = colSums(days[covered[-1L], ])))
-    seen <- lapply(tables, \(table) stored(length, table))
-    standing <- standing + sum(unlist(seen) == "rounded")
-    fits <- vapply(0:300, \(tried) identical(
-      lapply(tables, \(table) stored(tried, table)), seen), NA)
-    expect_identical(which(fits) - 1L, if (length < 100L) 0:99 else 100:300,
-                     label = paste("a stay of", length, "days"))
-  }
-  expect_gt(standing, 5L)
+      stay = seq_len(nrow(table$own) + 2L),
+      department = c(2L, rep(1L, nrow(table$own)), 3L),
+      patient_days = c(length, table$own_patient_days,
+                       table$patient_days - length),
+      days = rbind(NA, table$own, table$days)))$figure
+  standing <- c(0L, 0L)
+  for (blanks in 0:1)
+    for (length in c(46L, 63L, 99L, 100L, 124L, 149L, 211L)) {
+      n <- 1500L
+      reader <- seq_along(own)[blanks > 0L] + 1L
+      patient_days <- c(length, sample(10:90, n - 1L, replace = TRUE))
+      patient_days[reader] <- own[reader - 1L]
+      days <- vapply(share, \(p) stats::rbinom(n, patient_days, p), numeric(n))
+      days[cbind(reader, match(names(own), names(share))[reader - 1L])] <- NA
+      # The class holds the reader's first, third, and fifth stay.
+      tables <- lapply(list(1:1500, setdiff(1:750, c(3L, 5L))), \(covered) {
+        mine <- intersect(covered, reader)
+        others <- setdiff(covered, c(1L, reader))
+        list(patient_days = length + sum(patient_days[others]),
+             days = colSums(days[others, ]),
+             own = days[mine, , drop = FALSE],
+             own_patient_days = patient_days[mine])
+      })
+      seen <- lapply(tables, \(table) stored(length, table))
+      standing[[blanks + 1L]] <- standing[[blanks + 1L]] +
+        sum(unlist(seen) == "rounded")
+      fits <- vapply(tried, \(length) identical(
+        lapply(tables, \(table) stored(length, table)), seen), NA)
+      expect_identical(tried[fits], tried[(tried < 100) == (length < 100L)],
+                       label = paste("a stay of", length, "days, beside",
+                                     length(reader), "blank stays of the reader"))
+    }
+  expect_true(all(standing > 5L), label = toString(standing))
 })
 
 test_that("stays without a department are no fifth department that hides the others", {

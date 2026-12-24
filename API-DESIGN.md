@@ -1676,25 +1676,40 @@ network of 7 departments, one that states no kangaroo-care days would so give ba
 patients, and a single blank count the length of 1 infant's stay. `calculate_reference_data()` therefore withholds the
 entry in `table_contributors` of a row whose left-out stays come from fewer than 5 departments, and the row's figure
 
-1. stands at 1 decimal where the stays left out have fewer than 100 patient-days and the figure, taken over all of the
-   table's patient-days, reads the same with 100 of them fewer. Its interval then rests on all of the table's
+1. stands at 1 decimal where each department's stays left out have fewer than 100 patient-days and the figure, taken over
+   all of the table's patient-days, reads the same with 100 of them fewer. Its interval then rests on all of the table's
    patient-days. So 1 stay of 46 days is hidden among 60,000 patient-days at 25 CVC-days per 100: the figure is 25.0 with
-   the stay and without it, as it would be without up to 168 patient-days;
+   the stay and without it, as it would be without up to 168 patient-days. Where 2 to 4 departments left stays out, the
+   figure can lie below that over the row's own patient-days, in a table of 2,000 patient-days or more by at most 0.2
+   with 2 departments and 0.4 with 4, whose stays have 396 patient-days at most;
 2. is withheld otherwise, with its interval and flags, as beside 15,000 patient-days, where 1 decimal hides fewer than
-   100 patient-days, or where the stays left out have more. A row at 0 tells nothing of its patient-days and stands.
+   100 patient-days, or where a department's stays left out have 100 or more. A row at 0 tells nothing of its
+   patient-days and stands.
 
 A reader can work out for each row whether 1 decimal hides 100 patient-days, from the row's days and the table's
-patient-days. For a row where it does, a figure that stands thus says that fewer than 100 are left out, and a withheld
-one that it is 100 or more, unless it is withheld beside another row or, in a class's report, for the stays outside it
-(both below). The 100 are the same for every row and
-every report, so that several rows, or the overall report and that of a class, which leave out the same stays, tell no
-more together than 1 of them alone. Were a figure to stand wherever its own decimal hides the patient-days left out, the
-figures that stand and those that are withheld would bracket them: in invented networks of 40 departments, with 1 stay
-of 100 to 160 days whose form states no count, to within 20 days in 9% of them.
+patient-days. For a row where it does, a figure that stands thus says that no department left out 100 or more, and a
+withheld one that a department did, unless it is withheld beside another row or, in a class's report, for the stays
+outside it (both below). The 100 are the same for every row, every report, and every department, so that several rows,
+or the overall report and that of a class, which leave out the same stays, tell no more together than 1 of them alone.
+Two other lines would let the figures that stand and those that are withheld bracket the patient-days of a stay whose
+form states no count, as a search in invented networks of 40 departments shows:
+
+1. Were a figure to stand wherever its own decimal hides the patient-days left out, every reader would know a stay of
+   100 to 160 days to within 20 days in 9% of the networks.
+2. Were the 100 a limit for all departments' stays together, a department would subtract its own among them, which differ
+   from row to row. With 4 stays of its own that leave 1 count blank each, it would know another department's stay of 20
+   to 150 days to within 20 days in 9% of the networks, and to within 50 days in 37%.
 
 The same holds between 2 rows. Where a row stands as calculated, stays of 5 or more departments having left it, and the
 stays that only 1 of it and another row counts come from fewer than 5, the one that leaves out more patient-days is
-withheld with its entry, whether or not 1 decimal would hide its own stays.
+withheld with its entry, whether or not 1 decimal would hide its own stays. Two combinations stay open, since each needs
+blank counts in 5 or more departments, in several patterns that a reader can only suppose:
+
+1. Where the stays that leave a second row are those that leave a first and some of those that leave a third, the 3 rows,
+   each standing as calculated, give the patient-days of the other stays that leave the third.
+2. The figures of a birth-weight class and of a gestational-age range give the patient-days of the stays that only the
+   one leaves out less those of the stays that only the other does. Each division is decided on its own (§13.11.2), and
+   the 2 tables' whole patient-days give such a difference as well.
 
 What this protects is the patient-days of the stays without an answer. That fewer than 5 departments have such stays, the
 withheld entry says itself, and `quartile_departments` and `entering_departments` give the number of departments that

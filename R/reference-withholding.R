@@ -1182,10 +1182,12 @@ day_denominator_columns <- c("patient_days", "vs_days",
        days = stays$days[of, , drop = FALSE])
 
 # The number of patient-days that a usage figure at 1 decimal has to hide, and
-# that the stays its row leaves out must not reach, about 2 infants' stays
-# (API-DESIGN.md §13.1.6). It is one number for every row and report: a line of
-# each row's or table's own would let the figures that stand and those that are
-# withheld bracket the patient-days of the same stays between them.
+# that no department's stays left out of its row may reach, about 2 infants'
+# stays (API-DESIGN.md §13.1.6). It is one number for every row, report, and
+# department: a line of each row's or table's own would let the figures that
+# stand and those that are withheld bracket the patient-days of the same stays
+# between them, and one for all departments' stays together would do so for a
+# department that knows its own among them, which differ from row to row.
 .usage_row_open_days <- 100L
 
 # How a reference may store the usage figure of each factor, so that nobody can
@@ -1195,11 +1197,14 @@ day_denominator_columns <- c("patient_days", "vs_days",
 # row, less these are the patient-days of the stays that only one of the two
 # counts. Where the stays that a row leaves out come from fewer than 5
 # departments, its figure stands at 1 decimal, over all of the table's
-# patient-days, if this hides `.usage_row_open_days` of them and fewer are left
-# out, and else not at all. It then reads the same over the row's own
-# patient-days. The first condition rests on numbers that every reader has. The
-# second one tells on which side of that number the patient-days left out lie,
-# and no more, since every row and report draws the same line.
+# patient-days, if this hides `.usage_row_open_days` of them and each department
+# left out fewer, and else not at all. It then reads the same over the row's own
+# patient-days where 1 department left stays out, and at most 0.4 lower where 4
+# did in a table of 2,000 patient-days or more. The first condition rests on
+# numbers that every reader has. The second one tells whether a department's
+# patient-days left out reach that number, and no more, since every row and
+# report draws the same line for each. Stays without a department count as those
+# of 1.
 #
 # The rows are taken in the order of the patient-days they leave out, each
 # compared with the table and with the rows before it whose patient-days stand
@@ -1222,11 +1227,14 @@ day_denominator_columns <- c("patient_days", "vs_days",
   factors <- colnames(stays$days)
   out <- is.na(stays$days)
   days <- colSums(stays$days, na.rm = TRUE)
-  hidden_at_1_decimal <- function(row) {
+  department <- addNA(factor(stays$department))
+  stands_at_1_decimal <- function(row) {
     stored <- .stored_reference_value(days[[row]] / table_days * 100)
     fewest <- max(days[[row]], days[[row]] / (stored + 0.05) * 100)
+    left_out <- tapply(stays$patient_days * out[, row], department, sum,
+                       default = 0)
     table_days - fewest >= .usage_row_open_days &&
-      sum(stays$patient_days[out[, row]]) < .usage_row_open_days
+      all(left_out < .usage_row_open_days)
   }
   figure <- rlang::rep_named(factors, "calculated")
   contributors <- rlang::rep_named(factors, TRUE)
@@ -1242,7 +1250,7 @@ day_denominator_columns <- c("patient_days", "vs_days",
     else if (days[[row]] > 0)
       # A 0 tells nothing of the patient-days.
       figure[[row]] <-
-        if (!beside_row && hidden_at_1_decimal(row)) "rounded" else "withheld"
+        if (!beside_row && stands_at_1_decimal(row)) "rounded" else "withheld"
   }
   kinds <- c("inv", "niv")
   one_kind <- xor(out[, "inv"], out[, "niv"]) &
