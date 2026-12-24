@@ -3021,16 +3021,15 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
   }
 
   # §13.1.4 item 4's ladder needs, per row, the design effect the reference
-  # published and — for the rows its §13.10.4 control withheld — the fallback
+  # published and, for the rows whose effect it holds back, the fallback
   # from the reference's published table: the effect of the pooled row the row's
   # group went into or of its nearest standing ancestor. `reference_de` is that
   # published table and `reference_withheld` the withheld index of the reference
   # dataset. The internal `key` the ladder joins on is dropped from the
   # published table, so the resolver aligns the two on the public triple, where
-  # a row's `key` and its triple still coexist. A row whose triple the reference
-  # lacks reads no effect and no withholding, which the ladder takes as a row
-  # without a reference. Only the department edition carries a reference
-  # (`reference` false); the reference edition estimates its own effect.
+  # a row's `key` and its triple still coexist. Only the department edition
+  # carries a reference (`reference` false); the reference edition estimates its
+  # own effect.
   ref_de <- NULL
   if (!reference && !is.null(reference_de)) {
     ref_de <- .ssi_ref_fallback(
