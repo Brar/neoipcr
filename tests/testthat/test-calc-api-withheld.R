@@ -1332,6 +1332,81 @@ test_that("a damaged withheld index is refused wherever a dataset is checked", {
                class = "neoipcr_malformed_withheld_index")
 })
 
+test_that("the unwithheld twin bears a mark its file carries, and the publishing routes refuse it", {
+  # The twin runs the published build before the §13.11.2 withholding, and the
+  # audit reads it from a file, so `write_json()` keeps writing it. Nothing
+  # published reads it: the dataset bears a mark in its metadata that survives
+  # the file, and `check_neoipcr_rep_ds()` and `get_benchmark_data()` each
+  # refuse a dataset bearing it, where a Partner Report benchmarked against the
+  # twin would print the very cells the edition withholds.
+  ds <- make_calc_test_ds()
+  class_bounds <- list(birth_weight_from = 1000L, birth_weight_to = 1499L)
+  twin <- calculate_unwithheld_reference_data(
+    ds, edition = class_bounds, use_cache = FALSE)
+  expect_identical(twin$metadata$edition_withholding, "unwithheld")
+
+  # The mark survives the JSON round trip, so a twin read back from a file is
+  # still told from a published dataset.
+  parsed <- jsonlite::fromJSON(as.character(write_json(twin)))
+  expect_identical(parsed$metadata$edition_withholding, "unwithheld")
+
+  # `check_neoipcr_rep_ds()` refuses the twin, and the published dataset of the
+  # same build bears no mark and passes.
+  published <- calculate_reference_data(ds, edition = class_bounds,
+                                        use_cache = FALSE)
+  expect_null(published$metadata$edition_withholding)
+  expect_no_error(neoipcr:::check_neoipcr_rep_ds(published))
+  expect_error(neoipcr:::check_neoipcr_rep_ds(twin),
+               class = "neoipcr_unwithheld_reference")
+
+  # The benchmark refuses a twin standing as its reference; the published
+  # whole-range reference joins.
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  expect_error(get_benchmark_data(own = own, ref = twin),
+               class = "neoipcr_unwithheld_reference")
+  whole <- calculate_reference_data(ds, use_cache = FALSE)
+  expect_no_error(get_benchmark_data(own = own, ref = whole))
+})
+
+test_that("a twin read back as a report reads its reference is refused at every reference it reaches", {
+  # The reports load their reference with `unserializeJSON(readChar(...))`, not
+  # `fromJSON(write_json(...))`; that route keeps the dataset's class and its
+  # "unwithheld" mark, so every accessor and every function that takes a
+  # reference dataset — not only `get_benchmark_data()` and
+  # `check_neoipcr_rep_ds()` — must refuse it, or an accessor prints the cells
+  # the published edition withholds.
+  ds <- make_calc_test_ds()
+  class_bounds <- list(birth_weight_from = 1000L, birth_weight_to = 1499L)
+  twin <- calculate_unwithheld_reference_data(
+    ds, edition = class_bounds, use_cache = FALSE)
+  read_back <- jsonlite::unserializeJSON(jsonlite::serializeJSON(twin))
+  expect_true(inherits(read_back, "neoipcr_ref_ds"))
+  expect_identical(read_back$metadata$edition_withholding, "unwithheld")
+
+  expect_error(get_incidence_density_rate_table(read_back, use_cache = FALSE),
+               class = "neoipcr_unwithheld_reference")
+  # include_quartiles = FALSE routes the reference check through
+  # check_neoipcr_ds_or_rep_ds(); the TRUE call above reaches the same refusal
+  # through check_neoipcr_ds_or_ref_ds(), so this FALSE call is what pins the
+  # guard that this validator carries.
+  expect_error(
+    get_incidence_density_rate_table(read_back, use_cache = FALSE,
+                                     include_quartiles = FALSE),
+    class = "neoipcr_unwithheld_reference")
+  expect_error(get_usage_density_rate_table(read_back, use_cache = FALSE),
+               class = "neoipcr_unwithheld_reference")
+  expect_error(get_patients_exposed_table(read_back, use_cache = FALSE),
+               class = "neoipcr_unwithheld_reference")
+  expect_error(calculate_department_data(ds, ref = read_back, use_cache = FALSE),
+               class = "neoipcr_unwithheld_reference")
+
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  expect_error(get_benchmark_data(own, read_back),
+               class = "neoipcr_unwithheld_reference")
+  expect_error(get_benchmark_data(read_back, own),
+               class = "neoipcr_unwithheld_reference")
+})
+
 test_that("a withheld row carries its mark to its contributors entry", {
   # §13.11.2: a withheld row withholds the numbers of who stands behind it, so
   # its `table_contributors` entry must not be left standing beside the blank row.
@@ -1394,4 +1469,61 @@ test_that("the backstop refuses a withheld row whose contributors entry stands",
   bad$table_contributors$n_patients[bi] <- 3L
   expect_error(neoipcr:::.assert_withheld_cells_blank(bad),
                class = "neoipcr_withheld_value")
+})
+
+test_that("a repeated keyless mark of a withheld figure or count records no second cell", {
+  # The keyless coordinate the first mark wrote answers the same query again:
+  # a figure withheld whole, marked again whole or as one of its pieces, and a
+  # scalar count marked again, record nothing — a fresh duplicate cell would
+  # read as a second decision about figures the edition already withheld.
+  own <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
+  fig <- withhold_cells(own, "birth_weight_figure")
+  again <- expect_no_error(withhold_cells(fig, "birth_weight_figure"))
+  expect_identical(again$withheld, fig$withheld,
+                   label = "the second whole-figure mark records no new cell")
+  parted <- expect_no_error(withhold_cells(fig, "birth_weight_figure",
+                                           part = "density"))
+  expect_identical(parted$withheld, fig$withheld,
+                   label = "a piece mark under the whole figure records no new cell")
+  cnt <- withhold_cells(own, "n_departments")
+  again <- expect_no_error(withhold_cells(cnt, "n_departments"))
+  expect_identical(again$withheld, cnt$withheld,
+                   label = "the second mark of the count records no new cell")
+  parted <- expect_no_error(withhold_cells(cnt, "n_departments", part = "n"))
+  expect_identical(parted$withheld, cnt$withheld,
+                   label = "the count's own part under its whole mark records no new cell")
+})
+
+test_that("a detection table damaged below the post-mark re-read stands as stored", {
+  # The re-read walks the infectious-agent tree. A stored table whose tree
+  # rows hold a duplicated node_id, or rows caught in a parent cycle, would
+  # loop the walk or drop those rows out of its permutation; both tables
+  # stand as stored: the mark still lands, and the re-read never rewrites a
+  # damaged table from a walk that does not cover its rows.
+  slot <- "infectious_agent_detection_rate_per_agent_table"
+  ds <- calculate_reference_data(make_ssi_cascade_calc_ds(), use_cache = FALSE)
+  summary_keys <- paste0(
+    neoipcr:::internal_infectious_agent_attribute_values$attribute, "|",
+    neoipcr:::internal_infectious_agent_attribute_values$key)
+  tree_rows <- which(!is.na(ds[[slot]]$node_id) &
+                       !ds[[slot]]$node_id %in% summary_keys)
+  expect_gte(length(tree_rows), 3L,
+             label = "the fixture's table holds a tree block to damage")
+  stored <- as.character(ds[[slot]]$node_id)
+  dup <- ds
+  dup[[slot]]$node_id[tree_rows[2]] <- dup[[slot]]$node_id[tree_rows[1]]
+  dup_stored <- as.character(dup[[slot]]$node_id)
+  marked <- expect_no_error(withhold_cells(dup, slot, part = "pooled"))
+  expect_true(all(is.na(marked[[slot]]$pooled)),
+              label = "the mark of the duplicated table blanks the pooled rate")
+  expect_identical(as.character(marked[[slot]]$node_id), dup_stored,
+                   label = "the duplicated node_id leaves the table in its stored order")
+  cycle <- ds
+  cycle[[slot]]$parent_id[tree_rows[1]] <- as.character(ds[[slot]]$node_id[tree_rows[2]])
+  cycle[[slot]]$parent_id[tree_rows[2]] <- as.character(ds[[slot]]$node_id[tree_rows[1]])
+  marked <- expect_no_error(withhold_cells(cycle, slot, part = "pooled"))
+  expect_true(all(is.na(marked[[slot]]$pooled)),
+              label = "the mark of the cycling table blanks the pooled rate")
+  expect_identical(as.character(marked[[slot]]$node_id), stored,
+                   label = "the parent cycle leaves the table in its stored order")
 })

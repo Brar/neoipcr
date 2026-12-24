@@ -2109,7 +2109,7 @@ test_that("calculate_reference_data survives empty data", {
 })
 
 test_that("a table builder refuses a calculated dataset that lacks its table", {
-  # NEOIPC-PERMANENT(dataset-format): see check_ds_and_try_get_table(). A
+  # NEOIPC-PERMANENT(dataset-format): see `.abort_reference_table_not_stored()`. A
   # calculated dataset written before a table existed has no slot for it, and
   # a calculated dataset holds nothing the table could be computed from.
   ds <- make_calc_test_ds()

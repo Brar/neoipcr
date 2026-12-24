@@ -268,6 +268,14 @@ events_cols <- with_entity_gate(
       "followup", logical(),
       include_when = \(opts) opts$include_event == "full"
     ),
+    # NEOIPC-PERMANENT(dataset-format): a dataset an import wrote outlives every
+    # deployment, and one read at the full tier with `include_deleted` set stores
+    # a `deleted` column, so the schema keeps materializing it for that persisted
+    # shape. Below the full tier a kept record cannot be told deleted, so the
+    # calculations refuse such a dataset (the fit gate in `types-check.R`) rather
+    # than read its deleted records as live. `dhis2_dataset_options()` refuses
+    # `include_deleted` below the full tier for a new import, but a persisted
+    # dataset predates that refusal, so the column stays in the schema.
     schema_col(
       "deleted", logical(),
       include_when = \(opts) opts$include_event == "full" &&

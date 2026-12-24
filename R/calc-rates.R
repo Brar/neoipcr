@@ -1867,6 +1867,47 @@ classify_infectious_agent_findings <- function(findings) {
 # agents recorded at its parent's node where that node has nodes beneath it.
 infectious_agent_residual_suffix <- "~n.o.s."
 
+# The sibling order of the infectious-agent tables' rows: `rate` descending,
+# ties by `group` and `node_id`, and a residual row last among its siblings. A
+# row without a rate — one whose rate a withheld mark blanked — stands after
+# every row that has one, ordered among such rows by label and `node_id`. The
+# build's layout and the re-ordering after a withheld mark share this one
+# comparator, so the order a table carries after the marks is always the order
+# the figures now printed give.
+.infectious_agent_sibling_order <- function(rate, residual, group, node_id)
+  order(residual, is.na(rate), -rate, group, node_id,
+        method = "radix", na.last = FALSE)
+
+# The rows of the tree `nodes` (the layout columns `node_id` and `parent_id`,
+# `group`, and the order inputs the comparator reads: the rate `value`, and
+# `residual`) in pre-order, siblings in the comparator's order: every child
+# follows its parent. A parent whose sibling set was re-ordered carries its
+# children with it, in the same order they stand in now.
+.infectious_agent_tree_preorder <- function(nodes) {
+  if (nrow(nodes) == 0L)
+    return(integer())
+  sibs <- .infectious_agent_sibling_order(nodes$value, nodes$residual,
+                                          nodes$group, nodes$node_id)
+  nodes <- nodes[sibs, , drop = FALSE]
+  parent <- match(nodes$parent_id, nodes$node_id)
+  top <- is.na(parent)
+  children <- split(
+    which(!top),
+    factor(nodes$parent_id[!top], levels = unique(nodes$parent_id[!top])))
+  visited <- integer()
+  visit <- function(i) {
+    visited <<- c(visited, i)
+    for (child in children[[nodes$node_id[i]]])
+      visit(child)
+  }
+  for (i in which(top))
+    visit(i)
+  # `visited` counts the rows of the comparator-sorted table; the caller
+  # indexes the table as it stands, so the positions carry back through the
+  # sort.
+  sibs[visited]
+}
+
 # The rows of the version `rows` in which each row of `agents` (classified
 # findings in the tree, with `concept_key`, `gram_reaction`, and
 # `oxygen_requirement`) counts, one row per agent and row, with the row's
@@ -1990,27 +2031,19 @@ infectious_agent_residual_suffix <- "~n.o.s."
                            nodes$name[node]),
     residual = residual,
     rate = tree$rate)
-  tree <- tree[order(tree$residual, -tree$rate, tree$group, tree$node_id,
-                     method = "radix"), ]
   if (nrow(tree) == 0L)
     return(dplyr::bind_rows(summary, tree[names(summary)]))
 
-  top <- is.na(tree$parent_id)
-  children <- split(
-    which(!top),
-    factor(tree$parent_id[!top], levels = unique(tree$parent_id[!top])))
-  visited <- integer()
-  visit <- function(i) {
-    visited <<- c(visited, i)
-    for (child in children[[tree$node_id[i]]])
-      visit(child)
-  }
-  for (i in which(top))
-    visit(i)
-
   dplyr::bind_rows(
     summary,
-    tree[visited, c("level", "rank", "node_id", "parent_id", "group")])
+    tree[.infectious_agent_tree_preorder(
+      tibble::tibble(
+        node_id = tree$node_id,
+        parent_id = tree$parent_id,
+        group = tree$group,
+        residual = tree$residual,
+        value = tree$rate)),
+      c("level", "rank", "node_id", "parent_id", "group")])
 }
 
 # The measures of a table's rows from department-level counts: `counts` holds
