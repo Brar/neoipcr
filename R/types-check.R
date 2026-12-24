@@ -38,13 +38,37 @@ check_neoipcr_dhis2_dsopt <- function(x, require_scalar = TRUE, allow_null = FAL
   stop_input_type(x, "a neoipcr_dhis2_dsopt object")
 }
 
+# Whether a dataset is the unwithheld twin's: `calculate_unwithheld_reference_data()`
+# stamps `metadata$edition_withholding` "unwithheld", and the stamp survives
+# serialization, so the mark tells an audit file from a published one wherever
+# the dataset stands.
+.is_unwithheld_reference <- function(x) {
+  identical(x$metadata$edition_withholding, "unwithheld")
+}
+
+# The publishing routes refuse a dataset marked unwithheld: it holds the cells
+# its published edition would withhold, so a report reading it as its reference,
+# or a benchmark joining it, would print those cells. `write_json()` is not such
+# a route and writes the dataset on purpose, since the audit of a published
+# edition works from its file.
+.assert_publishable_reference <- function(x, call = rlang::caller_env()) {
+  if (!.is_unwithheld_reference(x))
+    return(invisible(TRUE))
+  rlang::abort(
+    c(gettext("This reference dataset is unwithheld: its metadata names its edition withholding \"unwithheld\"."),
+      "i" = gettext("It holds the cells a published edition withholds. Calculate the reference a report or a benchmark reads with `calculate_reference_data()`; `calculate_unwithheld_reference_data()` exists for the audit, which reads its datasets directly.")),
+    class = "neoipcr_unwithheld_reference", call = call)
+}
+
 check_neoipcr_rep_ds <- function(x, require_scalar = TRUE, allow_null = FALSE) {
   if (!missing(x)) {
     if (require_scalar && is_scalar_neoipcr_rep_ds(x)) {
+      .assert_publishable_reference(x)
       .assert_withheld_cells_blank(x)
       return(invisible(NULL))
     }
     if (is_neoipcr_rep_ds(x)) {
+      .assert_publishable_reference(x)
       .assert_withheld_cells_blank(x)
       return(invisible(NULL))
     }
@@ -55,8 +79,14 @@ check_neoipcr_rep_ds <- function(x, require_scalar = TRUE, allow_null = FALSE) {
 
 check_neoipcr_ds_or_rep_ds <- function(x, require_scalar = TRUE, allow_null = FALSE) {
   if (!missing(x)) {
-    if (require_scalar && (is_scalar_neoipcr_ds(x) || is_scalar_neoipcr_rep_ds(x))) return(invisible(NULL))
-    if (is_neoipcr_ds(x) || is_neoipcr_rep_ds(x)) return(invisible(NULL))
+    if (require_scalar && (is_scalar_neoipcr_ds(x) || is_scalar_neoipcr_rep_ds(x))) {
+      .assert_publishable_reference(x)
+      return(invisible(NULL))
+    }
+    if (is_neoipcr_ds(x) || is_neoipcr_rep_ds(x)) {
+      .assert_publishable_reference(x)
+      return(invisible(NULL))
+    }
     if (allow_null && is_null(x)) return(invisible(NULL))
   }
   stop_input_type(x, "a neoipcr_ds or a neoipcr_rep_ds object")
@@ -64,8 +94,14 @@ check_neoipcr_ds_or_rep_ds <- function(x, require_scalar = TRUE, allow_null = FA
 
 check_neoipcr_ref_ds <- function(x, require_scalar = TRUE, allow_null = FALSE) {
   if (!missing(x)) {
-    if (require_scalar && is_scalar_neoipcr_ref_ds(x)) return(invisible(NULL))
-    if (is_neoipcr_ref_ds(x)) return(invisible(NULL))
+    if (require_scalar && is_scalar_neoipcr_ref_ds(x)) {
+      .assert_publishable_reference(x)
+      return(invisible(NULL))
+    }
+    if (is_neoipcr_ref_ds(x)) {
+      .assert_publishable_reference(x)
+      return(invisible(NULL))
+    }
     if (allow_null && is_null(x)) return(invisible(NULL))
   }
   stop_input_type(x, "a neoipcr_ref_ds object")
@@ -73,8 +109,14 @@ check_neoipcr_ref_ds <- function(x, require_scalar = TRUE, allow_null = FALSE) {
 
 check_neoipcr_ds_or_ref_ds <- function(x, require_scalar = TRUE, allow_null = FALSE) {
   if (!missing(x)) {
-    if (require_scalar && (is_scalar_neoipcr_ds(x) || is_scalar_neoipcr_ref_ds(x))) return(invisible(NULL))
-    if (is_neoipcr_ds(x) || is_neoipcr_ref_ds(x)) return(invisible(NULL))
+    if (require_scalar && (is_scalar_neoipcr_ds(x) || is_scalar_neoipcr_ref_ds(x))) {
+      .assert_publishable_reference(x)
+      return(invisible(NULL))
+    }
+    if (is_neoipcr_ds(x) || is_neoipcr_ref_ds(x)) {
+      .assert_publishable_reference(x)
+      return(invisible(NULL))
+    }
     if (allow_null && is_null(x)) return(invisible(NULL))
   }
   stop_input_type(x, "a neoipcr_ds or a neoipcr_ref_ds object")
