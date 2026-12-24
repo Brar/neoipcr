@@ -1373,6 +1373,121 @@ make_calc_test_ds <- function(include = character()) {
     substanceDays       = make_test_substance_days(c(2L, 5L, 8L)))
 }
 
+# A calculation fixture on which the birth-weight division decides its
+# §13.11.2 rules unit by unit, one way for each published class and one more
+# for a third unit, so that no whole-division fixture and no over- or
+# under-withholding mutation can pass its tests. Both published classes keep
+# five departments and the rest three, so the overview counts, both case-mix
+# figures, and every division-wide rule stand everywhere, and the decisions
+# come from the units alone:
+#
+# 1. Kangaroo care and probiotics: each stands in the 1000 to 1499 g class in
+#    one department only, so the class withholds its §13.6 rows; the side of
+#    the rest and the withheld reports carries them in four departments and
+#    passes, so the joint rule withholds no further report and the 500 to
+#    999 g class prints both.
+# 2. Human milk: the class's days stand in two departments and five days, so
+#    its own test fails; the days side — the rest's two days in department 6
+#    beside them — meets the rule, and the day-only rule withholds the class
+#    alone. The block's joint rule reads the exposed patients too: five of
+#    them stand in three departments, of which three together in department
+#    1, and fails at more than half. The 500 to 999 g class, whose three
+#    single-day stays pass its own test on both populations and rank three
+#    known days, completes the side, so the exposure decision withholds the
+#    human-milk block of every published report while the days decision
+#    reaches only the 1000 to 1499 g class.
+# 3. Peripheral venous catheters: the class's days stand in two departments
+#    and five days, so its own test fails; its days side, the rest's single
+#    stay in department 6 beside them, meets the rule at exactly half. The
+#    exposed side holds five exposed in three departments, of which three
+#    stand together in department 1, and fails: the joint rule draws in no
+#    further report, because the 500 to 999 g class's five day columns all
+#    record a known zero and rank no known day, and returns the side
+#    incomplete — only the class's own §13.4 row and §13.6 rows are withheld.
+# 4. Central venous catheters: five departments deep in every part, printed
+#    everywhere, with the ventilatory support, both antibiotics' categories,
+#    and every other unit of the fixture defaults.
+#
+# The rest stands in its own three departments, disjoint from every published
+# class, so the pooled sides never merge a class's department into the rest's
+# figures. P1 to P8 are the 1000 to 1499 g class over departments 1 to 5, P9
+# to P13 the 500 to 999 g class over the same five, and P14 to P16 the rest
+# over departments 6 to 8; each stays ten patient-days with one sepsis, one
+# procedure, and one infectious-agent finding. The surveillance end's day
+# fields carry the asymmetry; the other fields hold the fixture defaults,
+# uniform department by department.
+make_unit_rule_mix_ds <- function() {
+  md <- read_test_metadata(
+    dataset_options = dhis2_dataset_options(
+      include_department = "full",
+      include_country    = "full"))
+  md$departments      <- make_test_metadata_departments(8)
+  md$hospitals        <- make_test_metadata_hospitals(8)
+  md$countries        <- make_test_metadata_countries(8)
+  md$worldBankClasses <- make_test_metadata_wb_classes(8)
+  md$eventTypes       <- make_test_metadata_event_types()
+  md$dataset_options  <- dhis2_dataset_options(
+    include_department = "full",
+    include_country    = "full",
+    include_patient    = "full",
+    include_enrollment = "full",
+    include_event      = "full")
+
+  departments <- c(1, 1, 1, 2, 2, 3, 4, 5, 1, 2, 3, 4, 5, 6, 7, 8)
+  # The primitives' hierarchy defaults run 1 to n and would dangle the
+  # patients and enrollments from department 9 on off metadata the fixture
+  # does not provide; the post-filter would prune those whole stays. The
+  # stay's department carries the rule; hospital, country, and World Bank
+  # class cycle over the eight units the metadata holds.
+  units <- rep(1:8, 2)
+  patients <- make_test_patients(16L,
+    department_key = departments,
+    hospital_key = units,
+    country_key = units,
+    world_bank_class_key = units,
+    birth_weight   = c(rep(1200L, 8), rep(800L, 5), rep(2500L, 3)),
+    gest_age       = rep("28+0", 16),
+    total_gestation_days = rep(196L, 16))
+
+  enrollments <- make_test_enrollments(16L,
+    patient_keys   = 1:16,
+    department_key = departments,
+    hospital_key = units,
+    country_key = units,
+    world_bank_class_key = units,
+    enrolledAt     = as.Date("2024-01-01") + 0:15)
+
+  events <- make_test_events(
+    n               = 64L,
+    enrollment_keys = rep(1:16, each = 4),
+    patient_keys    = rep(1:16, each = 4),
+    event_type_keys = rep(c("adm", "end", "bsi", "pro"), 16),
+    occurredAt      = as.Date("2024-01-01") + 0:63,
+    department_key  = rep(departments, each = 4))
+
+  make_test_ds(
+    metadata                = md,
+    patients                = patients,
+    enrollments             = enrollments,
+    events                  = events,
+    admissionData           = make_test_admission_data(seq(1L, 64L, by = 4L)),
+    surveillanceEndData     = make_test_surveillance_end_data(
+      seq(2L, 64L, by = 4L),
+      patient_days       = rep(10L, 16),
+      kangaroo_care_days = c(5L, rep(0L, 7), 5L, 5L, 5L, 0L, 0L, 5L, 5L, 5L),
+      probiotic_days     = c(6L, rep(0L, 7), 4L, 6L, 4L, 0L, 0L, 4L, 4L, 4L),
+      pvc_days           = c(1L, 1L, 1L, 2L, rep(0L, 9), 1L, rep(0L, 2)),
+      human_milk_days    = c(1L, 1L, 1L, 0L, 2L, rep(0L, 3), rep(0L, 2),
+                             1L, 1L, 1L, 2L, rep(0L, 2)),
+      cvc_days           = rep(4L, 16)),
+    sepsisData              = make_test_sepsis_data(seq(3L, 64L, by = 4L)),
+    surgeryData             = make_test_surgery_data(seq(4L, 64L, by = 4L)),
+    infectiousAgentFindings = make_test_iaf(seq(3L, 64L, by = 4L),
+      pathogen_key = rep(1L, 16)),
+    substanceDays           = make_test_substance_days(seq(2L, 64L, by = 4L)))
+}
+
+
 # The same three stays, three departments, and nine forms as
 # `make_calc_test_ds()`, read through the pseudonymized tiers rather than the
 # full ones: each tibble is narrowed through its own pseudonymized schema, so
@@ -1985,6 +2100,362 @@ make_resistance_calc_test_ds <- function() {
       17L, FALSE,                   390L, "not_tested", NA,    NA,           NA,    NA,
       18L, FALSE,                   503L, NA,           NA,    NA,           NA,    "no")
   make_infection_calc_test_ds(forms, findings, patient_days = 200L)
+}
+
+# Calc fixture of the SSI cascade: ten infections in two departments whose
+# stays hold 100 and 120 patient-days — four sepsis, two NEC, and two
+# pneumonias tested positive, and two SSIs, superficial and deep, whose forms
+# answer the follow-up for a secondary BSI and name an infectious agent. Some
+# findings hold a resistance category, so every table the withholding of the
+# SSI cell reaches holds a figure to withhold.
+make_ssi_cascade_calc_ds <- function() {
+  forms <- tibble::tibble(
+    event_type_key = c("bsi", "bsi", "bsi", "bsi", "nec", "nec",
+                       "hap", "hap", "ssi", "ssi"),
+    department_key = c(1L, 2L, 1L, 2L, 1L, 2L, 1L, 2L, 1L, 2L),
+    sec_bsi = c(NA, NA, NA, NA, "0", "0", "1", "1", "0", "0"),
+    microbiological_test_result = c(NA, NA, NA, NA, NA, NA, "1", "1", NA, NA),
+    infection_type = c(rep(NA, 8), "1", "2"),
+    organisms_superf = c(rep(NA, 8), "1", "-1"),
+    organisms_deep = c(rep(NA, 8), "-1", "1"),
+    organisms_organ = NA_character_,
+    no_pos_culture = c(FALSE, FALSE, FALSE, FALSE, NA, NA, NA, NA, FALSE, FALSE))
+  findings <- tibble::tibble(
+    form = 1:10,
+    pathogen_key = c(1807L, 810L, 934L, 934L, 2345L, 1865L,
+                     390L, 390L, 934L, 1807L),
+    `3gcr` = c("yes", "no", "no", "yes", "not_tested", NA,
+               "no", "yes", "yes", "no"),
+    mrsa = c(NA, NA, "yes", NA, NA, NA, NA, NA, "yes", NA))
+  make_infection_calc_test_ds(forms, findings, patient_days = c(100L, 120L))
+}
+
+# The SSI cascade fixture with the edition's two Gram-positive infectious
+# agents found only in SSIs: the third and fourth sepsis carry 1807 where the
+# base fixture carries 934, so 934 — with its mrsa result on the first SSI —
+# and 810 on the second SSI stand in no infection of another type. Every
+# Gram-positive row of the two tables of infectious agents detected — the
+# Gram-positive and Gram-positive cocci rows of the group table, the whole
+# Staphylococcus clade of the ontology table — holds 0 for BSI, HAP, and NEC
+# alike and exists through SSI detections alone; the same nodes' rows of the
+# resistance-category blocks the edition derives from these findings count
+# SSI infections alone too. §13.10.4 takes such rows out of the edition — a
+# detection row,
+# the node's rows of the resistance-rate and antibiotic-resistance infection
+# tables beside it — where the SSI rate's overall cell stands withheld; rows
+# of the clade's ancestors above a gram-negative detection stand. The
+# infections and their counts per type are the base fixture's; only the two
+# agents' places swap.
+make_ssi_cascade_ssi_agent_calc_ds <- function() {
+  forms <- tibble::tibble(
+    event_type_key = c("bsi", "bsi", "bsi", "bsi", "nec", "nec",
+                       "hap", "hap", "ssi", "ssi"),
+    department_key = c(1L, 2L, 1L, 2L, 1L, 2L, 1L, 2L, 1L, 2L),
+    sec_bsi = c(NA, NA, NA, NA, "0", "0", "1", "1", "0", "0"),
+    microbiological_test_result = c(NA, NA, NA, NA, NA, NA, "1", "1", NA, NA),
+    infection_type = c(rep(NA, 8), "1", "2"),
+    organisms_superf = c(rep(NA, 8), "1", "-1"),
+    organisms_deep = c(rep(NA, 8), "-1", "1"),
+    organisms_organ = NA_character_,
+    no_pos_culture = c(FALSE, FALSE, FALSE, FALSE, NA, NA, NA, NA, FALSE, FALSE))
+  findings <- tibble::tibble(
+    form = 1:10,
+    pathogen_key = c(1807L, 1807L, 1807L, 1807L, 2345L, 1865L,
+                     390L, 390L, 934L, 810L),
+    `3gcr` = c("yes", "no", "no", "yes", "not_tested", NA,
+               "no", "yes", "yes", "no"),
+    mrsa = c(NA, NA, NA, NA, NA, NA, NA, NA, "yes", NA))
+  make_infection_calc_test_ds(forms, findings, patient_days = c(100L, 120L))
+}
+
+# The SSI cascade fixture with the mrsa detections standing on SSI detections
+# alone while no infectious agent is SSI-only: 934 carries its mrsa result on
+# both SSIs, one sepsis carries 934 mrsa-negative, and the other three sepsis
+# forms carry 1807, so every detection row stands beside a count of another
+# infection type and the take removes no row. The MRSA block's counts still
+# come from the SSIs alone: two MRSA detections beside one agent detection
+# outside the SSIs state an SSI with MRSA, which is the leak §13.10.4 closes
+# by removing the resistance and completeness tables whenever the overall SSI
+# cell stands withheld. The infections and their counts per type are the base
+# fixture's; only the findings' agents move.
+make_ssi_cascade_kept_agent_calc_ds <- function() {
+  forms <- tibble::tibble(
+    event_type_key = c("bsi", "bsi", "bsi", "bsi", "nec", "nec",
+                       "hap", "hap", "ssi", "ssi"),
+    department_key = c(1L, 2L, 1L, 2L, 1L, 2L, 1L, 2L, 1L, 2L),
+    sec_bsi = c(NA, NA, NA, NA, "0", "0", "1", "1", "0", "0"),
+    microbiological_test_result = c(NA, NA, NA, NA, NA, NA, "1", "1", NA, NA),
+    infection_type = c(rep(NA, 8), "1", "2"),
+    organisms_superf = c(rep(NA, 8), "1", "-1"),
+    organisms_deep = c(rep(NA, 8), "-1", "1"),
+    organisms_organ = NA_character_,
+    no_pos_culture = c(FALSE, FALSE, FALSE, FALSE, NA, NA, NA, NA, FALSE, FALSE))
+  findings <- tibble::tibble(
+    form = 1:10,
+    pathogen_key = c(1807L, 1807L, 934L, 1807L, 2345L, 1865L,
+                     390L, 390L, 934L, 934L),
+    `3gcr` = c("yes", "no", "no", "yes", "not_tested", NA,
+               "no", "yes", "yes", "no"),
+    mrsa = c(NA, NA, "no", NA, NA, NA, NA, NA, "yes", "yes"))
+  make_infection_calc_test_ds(forms, findings, patient_days = c(100L, 120L))
+}
+
+# The SSI cascade fixture with the Gram-positive sepsis of the SSI-only variant
+# joined by detections in the other two non-BSI types: the HAP that grows
+# Klebsiella pneumoniae (390) grows Staphylococcus aureus (934) instead, and the
+# NEC that grows the base fixture's second NEC agent grows Staphylococcus
+# epidermidis (810) in a secondary-BSI slot, the form answered as a secondary
+# BSI — the way an NEC's finding enters the counts. Both staphylococci are
+# therefore found in an SSI and in one other infection type — S. aureus in a
+# HAP, S. epidermidis in a NEC — while
+# their BSI counts stay at 0, and every node above them to the Gram-positive
+# group counts those HAP and NEC detections too. No node of this edition stands
+# on SSI detections alone, so the take of §13.10.4 removes no row; a predicate
+# that read only the BSI count against the SSI one would take the two species
+# rows all the same. The infections and their counts per type are the base
+# fixture's: the two agents' places move, and each recorded resistance category
+# stands where its agent grew — unchanged from the variant's, save that the
+# arriving S. aureus brings its MRSA category along.
+make_ssi_cascade_hap_nec_calc_ds <- function() {
+  forms <- tibble::tibble(
+    event_type_key = c("bsi", "bsi", "bsi", "bsi", "nec", "nec",
+                       "hap", "hap", "ssi", "ssi"),
+    department_key = c(1L, 2L, 1L, 2L, 1L, 2L, 1L, 2L, 1L, 2L),
+    sec_bsi = c(NA, NA, NA, NA, "0", "1", "1", "1", "0", "0"),
+    microbiological_test_result = c(NA, NA, NA, NA, NA, NA, "1", "1", NA, NA),
+    infection_type = c(rep(NA, 8), "1", "2"),
+    organisms_superf = c(rep(NA, 8), "1", "-1"),
+    organisms_deep = c(rep(NA, 8), "-1", "1"),
+    organisms_organ = NA_character_,
+    no_pos_culture = c(FALSE, FALSE, FALSE, FALSE, NA, NA, NA, NA, FALSE, FALSE))
+  findings <- tibble::tibble(
+    form = 1:10,
+    secondary_bsi = c(rep(FALSE, 5), TRUE, rep(FALSE, 4)),
+    pathogen_key = c(1807L, 1807L, 1807L, 1807L, 2345L, 810L,
+                     934L, 390L, 934L, 810L),
+    `3gcr` = c("yes", "no", "no", "yes", "not_tested", NA,
+               "no", "yes", "yes", "no"),
+    mrsa = c(NA, NA, NA, NA, NA, NA, "yes", NA, "yes", NA))
+  make_infection_calc_test_ds(forms, findings, patient_days = c(100L, 120L))
+}
+
+# The SSI cascade fixture with the infectious agent of its first SSI replaced
+# by Klebsiella pneumoniae (390): the superficial SSI that grows
+# Staphylococcus aureus (934) in the base fixture grows *K. pneumoniae* here,
+# while the second SSI and all other findings, infections, and departments are
+# the base fixture's. No node stands on SSI detections alone and the take
+# removes no row. The two editions print the same detections per infection
+# type and in the Total alike; only which agent holds the first SSI's count
+# moves, so the all-types rate the detection tables order their rows by
+# stands higher for *K. pneumoniae* here than in the base edition. With the
+# overall SSI cell withheld, every rate the tables could order by is blanked;
+# the row order is what the two editions may not print differently.
+make_ssi_cascade_ssi_swap_calc_ds <- function() {
+  forms <- tibble::tibble(
+    event_type_key = c("bsi", "bsi", "bsi", "bsi", "nec", "nec",
+                       "hap", "hap", "ssi", "ssi"),
+    department_key = c(1L, 2L, 1L, 2L, 1L, 2L, 1L, 2L, 1L, 2L),
+    sec_bsi = c(NA, NA, NA, NA, "0", "0", "1", "1", "0", "0"),
+    microbiological_test_result = c(NA, NA, NA, NA, NA, NA, "1", "1", NA, NA),
+    infection_type = c(rep(NA, 8), "1", "2"),
+    organisms_superf = c(rep(NA, 8), "1", "-1"),
+    organisms_deep = c(rep(NA, 8), "-1", "1"),
+    organisms_organ = NA_character_,
+    no_pos_culture = c(FALSE, FALSE, FALSE, FALSE, NA, NA, NA, NA, FALSE, FALSE))
+  findings <- tibble::tibble(
+    form = 1:10,
+    pathogen_key = c(1807L, 810L, 934L, 934L, 2345L, 1865L,
+                     390L, 390L, 390L, 1807L),
+    `3gcr` = c("yes", "no", "no", "yes", "not_tested", NA,
+               "no", "yes", "yes", "no"),
+    mrsa = c(NA, NA, "yes", NA, NA, NA, NA, NA, NA, NA))
+  make_infection_calc_test_ds(forms, findings, patient_days = c(100L, 120L))
+}
+
+# The cascade fixture's findings with two changes to their BSI: the first
+# sepsis grows Klebsiella pneumoniae (390) where the base fixture grows
+# Escherichia coli (1807), and the third grows Escherichia coli where the base
+# fixture grows Staphylococcus aureus (934). Two editions that differ in which
+# infectious agents grew their BSI and, as the third finding's agent moves on,
+# in which sepsis the MRSA category stands — on the sepsis that grows
+# S. aureus, the third in the base fixture and the fourth here. No SSI and no
+# overall-cell mark is involved. The Escherichia coli and Klebsiella pneumoniae
+# rows tie at the base edition's all-types rate and part from the tie in the
+# swapped one, so the tables' order there reads a figure a mark can blank.
+make_ssi_cascade_bsi_swap_calc_ds <- function() {
+  forms <- tibble::tibble(
+    event_type_key = c("bsi", "bsi", "bsi", "bsi", "nec", "nec",
+                       "hap", "hap", "ssi", "ssi"),
+    department_key = c(1L, 2L, 1L, 2L, 1L, 2L, 1L, 2L, 1L, 2L),
+    sec_bsi = c(NA, NA, NA, NA, "0", "0", "1", "1", "0", "0"),
+    microbiological_test_result = c(NA, NA, NA, NA, NA, NA, "1", "1", NA, NA),
+    infection_type = c(rep(NA, 8), "1", "2"),
+    organisms_superf = c(rep(NA, 8), "1", "-1"),
+    organisms_deep = c(rep(NA, 8), "-1", "1"),
+    organisms_organ = NA_character_,
+    no_pos_culture = c(FALSE, FALSE, FALSE, FALSE, NA, NA, NA, NA, FALSE, FALSE))
+  findings <- tibble::tibble(
+    form = 1:10,
+    pathogen_key = c(390L, 810L, 1807L, 934L, 2345L, 1865L,
+                     390L, 390L, 934L, 1807L),
+    `3gcr` = c("yes", "no", "no", "yes", "not_tested", NA,
+               "no", "yes", "yes", "no"),
+    mrsa = c(NA, NA, NA, "yes", NA, NA, NA, NA, "yes", NA))
+  make_infection_calc_test_ds(forms, findings, patient_days = c(100L, 120L))
+}
+
+# The cascade's base edition with a third department: a superficial SSI of
+# department 3 that grew no infectious agent, tested without a positive culture.
+# Departments 1 and 2 and their findings are the base fixture's. Department 3
+# contributes no microbiologically confirmed infection, so the entries of the
+# contributors' frame that count every confirmed infection of the edition —
+# the whole-table entries and the Total entries — stand at two departments
+# here and at three in the edition beside it.
+make_ssi_cascade_contrib_calc_ds <- function() {
+  forms <- tibble::tibble(
+    event_type_key = c("bsi", "bsi", "bsi", "bsi", "nec", "nec",
+                       "hap", "hap", "ssi", "ssi", "ssi"),
+    department_key = c(1L, 2L, 1L, 2L, 1L, 2L, 1L, 2L, 1L, 2L, 3L),
+    sec_bsi = c(NA, NA, NA, NA, "0", "0", "1", "1", "0", "0", "0"),
+    microbiological_test_result = c(NA, NA, NA, NA, NA, NA, "1", "1", NA, NA, NA),
+    infection_type = c(rep(NA, 8), "1", "2", "1"),
+    organisms_superf = c(rep(NA, 8), "1", "-1", "1"),
+    organisms_deep = c(rep(NA, 8), "-1", "1", "-1"),
+    organisms_organ = NA_character_,
+    no_pos_culture = c(FALSE, FALSE, FALSE, FALSE, NA, NA, NA, NA,
+                       FALSE, FALSE, TRUE))
+  findings <- tibble::tibble(
+    form = 1:11,
+    pathogen_key = c(1807L, 810L, 934L, 934L, 2345L, 1865L,
+                     390L, 390L, 934L, 1807L, NA_integer_),
+    `3gcr` = c("yes", "no", "no", "yes", "not_tested", NA,
+               "no", "yes", "yes", "no", NA),
+    mrsa = c(NA, NA, "yes", NA, NA, NA, NA, NA, "yes", NA, NA))
+  make_infection_calc_test_ds(forms, findings,
+                              patient_days = c(100L, 120L, 90L))
+}
+
+# The contributors edition with the third department's SSI grown: the same
+# superficial SSI of department 3 grows Pseudomonas aeruginosa (1958), an
+# infectious agent of no other detection of the edition. The take of §13.10.4
+# removes that agent's row, and the clade of ancestors above it, since none of
+# them holds a detection of another type; the printed tables therefore read
+# like the edition without the agent. What stood before the take was the
+# department's own contribution: the entries counting every confirmed
+# infection held the third department here and not there, which is the
+# give-back the cascade owes the withheld overall cell.
+make_ssi_cascade_contrib_grown_calc_ds <- function() {
+  forms <- tibble::tibble(
+    event_type_key = c("bsi", "bsi", "bsi", "bsi", "nec", "nec",
+                       "hap", "hap", "ssi", "ssi", "ssi"),
+    department_key = c(1L, 2L, 1L, 2L, 1L, 2L, 1L, 2L, 1L, 2L, 3L),
+    sec_bsi = c(NA, NA, NA, NA, "0", "0", "1", "1", "0", "0", "0"),
+    microbiological_test_result = c(NA, NA, NA, NA, NA, NA, "1", "1", NA, NA, NA),
+    infection_type = c(rep(NA, 8), "1", "2", "1"),
+    organisms_superf = c(rep(NA, 8), "1", "-1", "1"),
+    organisms_deep = c(rep(NA, 8), "-1", "1", "-1"),
+    organisms_organ = NA_character_,
+    no_pos_culture = c(FALSE, FALSE, FALSE, FALSE, NA, NA, NA, NA,
+                       FALSE, FALSE, FALSE))
+  findings <- tibble::tibble(
+    form = 1:11,
+    pathogen_key = c(1807L, 810L, 934L, 934L, 2345L, 1865L,
+                     390L, 390L, 934L, 1807L, 1958L),
+    `3gcr` = c("yes", "no", "no", "yes", "not_tested", NA,
+               "no", "yes", "yes", "no", "no"),
+    mrsa = c(NA, NA, "yes", NA, NA, NA, NA, NA, "yes", NA, NA))
+  make_infection_calc_test_ds(forms, findings,
+                              patient_days = c(100L, 120L, 90L))
+}
+
+# The cascade's whole-entry pair: the edition without the SSI holds one BSI of
+# department 1 and one tested HAP of department 2, and the edition beside it
+# alone adds a superficial SSI of department 3 that grew Pseudomonas
+# aeruginosa (1958) and answered the secondary-BSI follow-up. The whole-table
+# entries of the per-infection-type and secondary-BSI tables count every
+# infection type, this SSI among them: they read two departments and two
+# patients against three, and one against two, between the editions — and
+# standing in the withheld editions they would tell the third department's
+# presence, or its absence, from the blanked tables the take leaves alike.
+make_ssi_cascade_type_pair_calc_ds <- function() {
+  forms <- tibble::tibble(
+    event_type_key = c("bsi", "hap"),
+    department_key = c(1L, 2L),
+    sec_bsi = c(NA, "1"),
+    microbiological_test_result = c(NA, "1"),
+    infection_type = c(NA_character_, NA_character_),
+    organisms_superf = NA_character_,
+    organisms_deep = NA_character_,
+    organisms_organ = NA_character_,
+    no_pos_culture = c(FALSE, NA))
+  findings <- tibble::tibble(
+    form = 1:2,
+    pathogen_key = c(1807L, 390L),
+    `3gcr` = c("no", "no"),
+    mrsa = c(NA_character_, NA_character_))
+  make_infection_calc_test_ds(forms, findings, patient_days = c(100L, 120L))
+}
+
+# The whole-entry pair's edition with the third department's SSI: the BSI and
+# the tested HAP stand as in the edition without it; the SSI of department 3 is
+# superficial, tested with a positive culture growing the agent no other
+# detection of the edition names, and answers the secondary-BSI follow-up with
+# no preceding bloodstream infection, which stands it in that table's
+# denominator alone.
+make_ssi_cascade_type_pair_ssi_calc_ds <- function() {
+  forms <- tibble::tibble(
+    event_type_key = c("bsi", "hap", "ssi"),
+    department_key = c(1L, 2L, 3L),
+    sec_bsi = c(NA, "1", "0"),
+    microbiological_test_result = c(NA, "1", NA),
+    infection_type = c(NA_character_, NA_character_, "1"),
+    organisms_superf = c(NA_character_, NA_character_, "1"),
+    organisms_deep = c(NA_character_, NA_character_, "-1"),
+    organisms_organ = NA_character_,
+    no_pos_culture = c(FALSE, NA, FALSE))
+  findings <- tibble::tibble(
+    form = 1:3,
+    pathogen_key = c(1807L, 390L, 1958L),
+    `3gcr` = c("no", "no", "no"),
+    mrsa = c(NA_character_, NA_character_, NA_character_))
+  make_infection_calc_test_ds(forms, findings,
+                              patient_days = c(100L, 120L, 90L))
+}
+
+# The SSI cascade fixture with the *Shigella* rows of the full ontology: the
+# second NEC grows the genus code for *Shigella* (86) where the base fixture
+# grows *Enterococcus faecium*, and the first HAP grows *Shigella sonnei*
+# (1450) where the base fixture grows *Klebsiella pneumoniae*; the second HAP
+# still grows *K. pneumoniae*. The NEC answers as a secondary BSI, which is
+# how its infectious agent enters the detection counts. The genus code names a
+# concept the list's tree holds above its species, so the ontology table
+# prints the genus row, its species row for *S. sonnei*, and a residual row
+# counting the detection recorded at the genus itself — labelled "Shigella
+# n.o.s." — among the genus' children. Neither detection rests on an SSI, so
+# the take removes no row of this edition; with the overall cell withheld, the
+# genus row moves to the label place its blanked rate gives it and carries its
+# two rows with it, and the residual row stands last among its siblings.
+make_ssi_cascade_residual_calc_ds <- function() {
+  forms <- tibble::tibble(
+    event_type_key = c("bsi", "bsi", "bsi", "bsi", "nec", "nec",
+                       "hap", "hap", "ssi", "ssi"),
+    department_key = c(1L, 2L, 1L, 2L, 1L, 2L, 1L, 2L, 1L, 2L),
+    sec_bsi = c(NA, NA, NA, NA, "0", "1", "1", "1", "0", "0"),
+    microbiological_test_result = c(NA, NA, NA, NA, NA, NA, "1", "1", NA, NA),
+    infection_type = c(rep(NA, 8), "1", "2"),
+    organisms_superf = c(rep(NA, 8), "1", "-1"),
+    organisms_deep = c(rep(NA, 8), "-1", "1"),
+    organisms_organ = NA_character_,
+    no_pos_culture = c(FALSE, FALSE, FALSE, FALSE, NA, NA, NA, NA, FALSE, FALSE))
+  findings <- tibble::tibble(
+    form = 1:10,
+    secondary_bsi = c(rep(FALSE, 5), TRUE, rep(FALSE, 4)),
+    pathogen_key = c(1807L, 810L, 934L, 934L, 2345L, 86L,
+                     1450L, 390L, 934L, 1807L),
+    `3gcr` = c("yes", "no", "no", "yes", "not_tested", NA,
+               "no", "yes", "yes", "no"),
+    mrsa = c(NA, NA, "yes", NA, NA, NA, NA, NA, "yes", NA))
+  make_infection_calc_test_ds(forms, findings, patient_days = c(100L, 120L))
 }
 
 # A sepsis per form of `findings` (columns `form`, numbered from 1,

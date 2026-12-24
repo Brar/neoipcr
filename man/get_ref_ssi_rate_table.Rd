@@ -20,7 +20,9 @@ a deleted record, is refused, the refusal naming \code{filter_for_calculation()}
 as the way to drop them first; so is one an earlier build stored at this tier
 without the enrolment status under options that kept incomplete enrolments.
 A classed \code{neoipcr_ref_ds} needs no tiers: it is answered from its stored
-slot.}
+slot, and one that stores no such table — a class or range edition, or a
+whole-range dataset built before this table — is refused
+(\code{neoipcr_table_not_in_dataset}) with the reason.}
 
 \item{use_cache}{Whether the builder may read the figures cached on \code{ref}.
 Either way it caches the figures it computes on \code{ref}, unlike

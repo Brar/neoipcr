@@ -140,14 +140,22 @@ test_that("a class or range edition computes the same report on a pseudonymized 
     include_hospital = "pseudo", include_department = "pseudo"))
   expect_false("patient_id" %in% names(pseudo$patients))
 
+  # The published route blanks the figures an edition withholds, so the
+  # unwithheld one beside it is what compares them.
   editions <- list(
     class = list(birth_weight_from = 500L, birth_weight_to = 999L),
     range = list(gestational_age_from = 28L, gestational_age_to = 31L))
-  for (edition in editions) {
-    of_full <- calculate_reference_data(full, edition = edition, use_cache = FALSE)
-    of_pseudo <- calculate_reference_data(pseudo, edition = edition, use_cache = FALSE)
-    expect_gt(of_full$n_patients$total, 0L)
-    expect_lt(of_full$n_patients$total, nrow(full$patients))
+  runs <- expand.grid(edition = editions, calculate = list(
+    calculate_reference_data, calculate_unwithheld_reference_data))
+  for (i in seq_len(nrow(runs))) {
+    edition <- runs$edition[[i]]
+    calculate <- runs$calculate[[i]]
+    of_full <- calculate(full, edition = edition, use_cache = FALSE)
+    of_pseudo <- calculate(pseudo, edition = edition, use_cache = FALSE)
+    if (identical(calculate, calculate_unwithheld_reference_data)) {
+      expect_gt(of_full$n_patients$total, 0L)
+      expect_lt(of_full$n_patients$total, nrow(full$patients))
+    }
     expect_identical(as.character(of_full$metadata$countries$name),
                      c("Germany", "Switzerland"))
     expect_identical(as.character(of_full$metadata$countries$wb_class),
