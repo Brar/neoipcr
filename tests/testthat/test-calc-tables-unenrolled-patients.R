@@ -90,6 +90,18 @@ test_that("calculate_reference_data and calculate_department_data refuse a patie
   expect_match(conditionMessage(cnd), "filter_for_calculation", fixed = TRUE)
 })
 
+test_that("calculate_unwithheld_reference_data refuses a patient without a stay", {
+  # The twin shares the build and its gate with the published route, and its
+  # refusal names the twin itself, not the route the caller did not call.
+  ds <- make_unenrolled_patient_calc_ds()
+  cnd <- expect_error(
+    calculate_unwithheld_reference_data(ds, use_cache = FALSE),
+    class = "neoipcr_unmet_import_options")
+  expect_match(conditionMessage(cnd), "calculate_unwithheld_reference_data",
+               fixed = TRUE)
+  expect_match(conditionMessage(cnd), "filter_for_calculation", fixed = TRUE)
+})
+
 test_that("get_secondary_bsi_rates refuses a dataset that carries a patient without a stay", {
   # These counts are what the secondary-BSI table is built from; the table's
   # refusal reaches them too now that they run the shared gate themselves.
