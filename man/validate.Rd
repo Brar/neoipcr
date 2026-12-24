@@ -9,13 +9,17 @@ validate(x, rules = NULL, exceptions = NULL, as_of = NULL)
 \arguments{
 \item{x}{A \code{neoipcr_ds} object imported with \code{include_enrollment} and
 \code{include_event} set to \code{"full"} and \code{include_patient} set to \code{"pseudo"} or
-\code{"full"}. The rules read the events' per-event-type form data and the value
-columns on the enrolments and events, which the pseudonymized event and
-enrolment tiers narrow away, so those two tiers must be read in full; a
-pseudonymized patient tier stands, because the rules reach the patient only
-through its key. An exception list in the form a user writes needs the
-patient id and a department tier on top, as \code{\link[=resolve_validation_exceptions]{resolve_validation_exceptions()}}
-describes.}
+\code{"full"}. Rules 20, 52 to 54, 59, 62, and 63 read the slot of an infectious
+agent or a substance, and rule 20 the free-text name of an infectious agent
+as well, which the pseudonymized event tier leaves out. Both pseudonymized
+tiers also leave out \code{deleted}, by which the rules pass over a deleted
+enrolment or event. A pseudonymized patient tier stands, because the rules
+reach the patient only through its key. A dataset that a validated import
+returned at a pseudonymized enrolment or event tier is refused like any
+other: the import's own pass read the full records, and its findings stand
+in the dataset's \code{validationResults} (see \code{\link[=import_dhis2]{import_dhis2()}}). An exception
+list in the form a user writes needs the patient id and a department tier
+on top, as \code{\link[=resolve_validation_exceptions]{resolve_validation_exceptions()}} describes.}
 
 \item{rules}{Integer vector of rule ids to run; \code{NULL} (the default) runs all
 of them. An id outside \code{\link[=validation_rule_ids]{validation_rule_ids()}} is an error. A rule's
@@ -117,6 +121,12 @@ Dates are \code{Date}, statuses factors, counts integers. A dataset imported
 without incomplete enrolments or events (\code{include_incomplete}) carries no
 \code{status} column for them; the rules then treat every such record as
 completed, which is what the import's request filter made it.
+
+In the \code{validationResults} of an import at the pseudonymized event tier, the
+fields that hold what this tier leaves out are \code{NA}: \code{index} of rules 20 and
+52 to 54, \code{index_other} of rule 54, and \code{name} of rule 20. The tier keeps
+\code{procedure_description}, in the context of rules 22 to 24 and 69 to 72 as on
+\code{surgeryData}.
 
 Rules 43 and 44 question an enrolment still active more than 120 days
 after its enrolment date, measured against \code{as_of}: 43 one without a
@@ -360,10 +370,7 @@ another stay sits elsewhere, which is what a transfer within the network
 looks like; a patient with no stay that is not cancelled or without a
 department of its own has nothing to compare. A period-limited import
 makes the comparison on the stays it read before the period narrowed the
-dataset, so a transfer within the network stays silent there too. Below
-the full patient tier
-the context holds the stays' departments with the record's own
-department masked, since the returned dataset does not carry it.
+dataset, so a transfer within the network stays silent there too.
 
 Rules 70 to 72 report what the attribution of the surgical site infections
 could not settle, and are warnings that remove nothing: the SSI form names

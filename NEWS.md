@@ -14,6 +14,25 @@ section above it for the next changes.
 
 # neoipcr (development version)
 
+* `import_dhis2()` validates an import at the pseudonymized enrolment and event tiers, where it
+  used to refuse one (`neoipcr_validation_needs_facts`). The validation pass reads the enrolments and
+  events at the full tier for its own judgment, whatever tiers are asked for, and the dataset
+  returns only what those tiers carry. So a pseudonymized import removes the records that the full
+  import of the same records removes, and `calculate_department_data()` and
+  `calculate_reference_data()` give the same figures over both, given `birth_weight` and
+  `gestational_age` in `patient_columns` where the patients are pseudonymized too, since both
+  calculations read them. Its `validationResults` hold every finding, with `NA` for a context value
+  that comes from a column the tier leaves out: the slot of an infectious agent or a substance
+  (`index` of rules 20 and 52 to 54, `index_other` of rule 54) and the free-text name of an
+  infectious agent (`name` of rule 20). They hold the free text `procedure_description`, which the
+  pseudonymized `surgeryData` returns too. `validate()` still needs a dataset at the full enrolment
+  and event tiers. An import that leaves the enrolments or the events out altogether (`"no"`) cannot
+  be validated and is refused before its first request as before.
+* An import that asks for the enrolments that are not completed without the events that are not
+  completed, which the validation pass refuses (`neoipcr_validation_rule_skipped`), now names the
+  option to change, `include_incomplete`.
+* `enrollment_notes` of an import at the pseudonymized enrolment tier with `include_test_data = TRUE`
+  now says in `isTest` which notes belong to a test unit, where it held `NA` for every note.
 * `dhis2_dataset_options()` now refuses `include_deleted = TRUE` wherever a
   kept entity sits at the pseudonymized tier, and the two surgery-table
   builders now check the tiers they read at their entry. A pseudonymized
@@ -770,10 +789,7 @@ section above it for the next changes.
   `include_event` each not `"no"`, and under `include_event = "pseudo"` the findings carry the
   infectious-agent `pathogen_key` and `secondary_bsi` the infectious-agent figures need, so a
   pseudonymized dataset now computes them. A dataset below any of these tiers is refused with an error
-  of class `neoipcr_unmet_import_options`. A reference calculation on a pseudonymized import reads it
-  unvalidated: `import_dhis2()` refuses validation at the pseudonymized enrolment or event tier
-  (`neoipcr_validation_needs_facts`), which needs both tiers full, so such an import comes with
-  `include_invalid_patients = TRUE` and no validation pass.
+  of class `neoipcr_unmet_import_options`.
 * `calculate_department_data()` and `calculate_reference_data()` stamp each table of the dataset
   they return with the version of the definitions of its rates, in `metadata$rate_definitions`
   (`table`, `version`), beside the digests of what the table reads from the bundled infectious-agent

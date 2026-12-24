@@ -325,6 +325,16 @@ test_that("a pass that could not run a rule is refused where it must read as com
   expect_error(
     neoipcr:::.assert_no_rule_skipped(findings),
     "Rule 18 did not run: the dataset lacks what it reads")
+  # The one skip an option brings about names that option, and no other skip
+  # does. Neither sends the caller to the full tiers, which the import reads
+  # for its pass at every tier.
+  message_for <- function(skipped) {
+    attr(findings, "rules_skipped") <- skipped
+    conditionMessage(expect_error(neoipcr:::.assert_no_rule_skipped(findings)))
+  }
+  expect_match(message_for(43L), "`include_incomplete`", fixed = TRUE)
+  expect_no_match(message_for(18L), "include_incomplete", fixed = TRUE)
+  expect_no_match(message_for(c(18L, 43L)), "full", fixed = TRUE)
 })
 
 test_that("validate carries a rule's values as a one-row tibble in context", {
