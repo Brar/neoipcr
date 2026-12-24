@@ -279,8 +279,8 @@ section above it for the next changes.
    `get_ssi_rate_table()` prints what it holds: the dataset edition is
    unaffected.
 * Where the reference's §13.10.4 control blanks a row's stored effect, or fewer
-  than five departments contribute to the row or have one of its infections, the
-  department rows of
+  than five departments contribute to the row, or its infections, where it has
+  any, come from fewer than five, the department rows of
   `calculate_department_data()` no longer fall back to 1: a
   row whose own name, or the name of the group above it, a pooled row lists in
   `pooled_groups` takes that pooled row's effect — its counts went into the

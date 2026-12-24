@@ -221,6 +221,18 @@ test_that("stays without a department are no fifth department of a reference", {
   }
   contributing <- ref$table_contributors$n_departments
   expect_identical(max(contributing, na.rm = TRUE), 4L)
+
+  # A department enters the quartiles of the shares of patients with a substance
+  # from 5 patients with an antibiotic on. Each has 6 here, as those without a
+  # department have.
+  treated <- no_department(make_clustered_calc_test_ds(
+    tibble::tibble(patient_key = 1:30, department_key = rep(1:5, each = 6L),
+                   patient_days = 50L, ab_days = 5L),
+    substances = tibble::tibble(stay = 1:30, substance_code = "J01CA04",
+                                days = 5L)), 5L)
+  shares <- get_antibiotic_utilization_table(treated, use_cache = FALSE)
+  expect_gt(nrow(shares), 0L)
+  expect_identical(unique(shares$quartile_departments_share), 4L)
 })
 
 test_that("a department's own table never names its departments as a reason", {

@@ -77,7 +77,7 @@ test_that("no value an earlier build cached answers a builder", {
     get_incidence_density_rate_table, get_usage_density_rate_table,
     get_surgery_rate_table, get_ref_surgery_rate_table, get_ssi_rate_table,
     get_ref_ssi_rate_table, get_dev_ass_incidence_density_rate_table,
-    get_abr_infection_rate_table)
+    get_abr_infection_rate_table, neoipcr:::.table_contributors)
   fresh <- lapply(builders, \(build) build(ds))
   keys <- ls(ds$.cache)
   layout <- neoipcr:::.cache_key(ds, "")

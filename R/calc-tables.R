@@ -2069,9 +2069,10 @@ get_ssi_rate_table <- function(x, use_cache = TRUE) {
 # effect the reference stored below that, and the reference's effect outright
 # where its own is not estimable, falling back to 1 where the reference stores
 # none — except where the reference holds the row's effect back, by its
-# §13.10.4 control or because fewer than 5 departments contribute to the row or
-# have one of its SSIs: that row takes the effect of the pooled row its group went into or,
-# outside any pool, of its nearest standing ancestor, and 1 only where none of
+# §13.10.4 control, because fewer than 5 departments contribute to the row, or
+# because its SSIs, where it has any, come from fewer than 5: that row takes the
+# effect of the pooled row its group went into or, outside any pool, of its
+# nearest standing ancestor, and 1 only where none of
 # these stands. `.ssi_ref_fallback()` resolves that per row against the
 # reference's published table and its dataset's withheld index, on the public
 # triple, since the published table drops the internal key. A reference dataset
