@@ -45,6 +45,11 @@ test_that("no figure of a reference on 4 departments has an interval, and each n
     }
     expect_true(any(purrr::list_rbind(figures[[slot]])$few_departments),
                 label = slot)
+    # The flag on few degrees of freedom speaks of an interval, and 4
+    # departments always leave fewer than 8.
+    expect_false(any(unlist(dplyr::select(
+      tables[[slot]], tidyselect::contains("df_low"))), na.rm = TRUE),
+      label = slot)
   }
 })
 

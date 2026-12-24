@@ -133,6 +133,15 @@ test_that("a suppressed cell's row holds none of the engine's measure columns ei
                            "df_low", "few_patients")]))
   for (measure in measures)
     expect_true(all(is.na(tbl[[measure]][members])), info = measure)
+
+  # Fifteen procedures are one too few, while the 15 SSIs of one patient in each
+  # of 5 departments would give the row a design effect.
+  one_short <- get_ref_ssi_rate_table(make_ssi_min_ds(
+    rep("PAK.FC.AA", 15L), rep(1:5, each = 3L),
+    ssi_cases = rep(3L * (1:5), each = 3L)))
+  one_short <- one_short[one_short$row_kind == "overall", ]
+  for (measure in measures)
+    expect_true(is.na(one_short[[measure]]), info = measure)
 })
 
 test_that("the pooled row's interval rests on the departments contributing to its counts", {

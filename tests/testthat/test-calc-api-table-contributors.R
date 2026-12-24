@@ -2012,7 +2012,10 @@ test_that("a class report states contributors for the tables it holds and for no
     ref$table_contributors$table,
     c("usage_density_rate_table", "patients_exposed_table",
       "incidence_density_rate_table", "dev_ass_incidence_density_rate_table"))
-  # The overall report holds every table and states them all.
+  # The overall report holds every table and loses no entry.
   whole <- calculate_reference_data(ds, use_cache = FALSE)
+  keys <- c("table", "abr", "row")
+  expect_identical(whole$table_contributors[keys],
+                   neoipcr:::.table_contributors(ds, use_cache = FALSE)[keys])
   expect_true("secondary_bsi_rate_table" %in% whole$table_contributors$table)
 })

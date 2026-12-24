@@ -492,6 +492,15 @@ test_that("the SSI rate cache keys name the surgical tag and the rate-definition
     c("ssi_rate_table", "ssi_numerator_cells", "ref_ssi_rate_table.pair"),
     versions))
   expect_identical(sort(keys), sort(expected))
+
+  # A department's table made with a reference is a third edition, whose key
+  # names the reference after the versions.
+  own <- make_ssi_department_ds()
+  ref <- calculate_reference_data(make_ssi_network_ds(), use_cache = FALSE)
+  invisible(calculate_department_data(own, use_cache = TRUE, ref = ref))
+  key <- grep("^ssi_rate_table\\.dept", ls(own$.cache), value = TRUE)
+  expect_length(key, 1L)
+  expect_true(startsWith(key, paste0("ssi_rate_table.dept", versions, ".")))
 })
 
 test_that("a quartile-less table cached before the block is retired by the version", {
