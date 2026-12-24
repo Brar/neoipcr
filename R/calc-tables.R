@@ -663,9 +663,10 @@ usage_density_access_share_level <- "access_share"
 #'   departments behind these intervals and those of them at 0, with
 #'   `q1_zero_note` where they leave the first quartile's interval at 0; and
 #'   `quartile_departments`, the departments that enter the row's quartiles.
-#'   The quartiles are shown where at least 5 departments enter and their median
-#'   denominator exceeds the one in which the pooled figure gives 1 event, and
-#'   are `NA` otherwise; `quartile_departments` is given either way.
+#'   The quartiles and their limits stand at 1 decimal. They are shown where at
+#'   least 5 departments enter and their median denominator exceeds the one in
+#'   which the pooled figure gives 1 event, and are `NA` otherwise;
+#'   `quartile_departments` is given either way.
 #'
 #' A figure named by a prefix or a suffix, as `tested_pooled` or `pooled_share`
 #' is, gives it to each of these columns.
@@ -1273,26 +1274,8 @@ get_patients_exposed_table <- function(
     function(shown, events, exposure) {
       if (!isTRUE(shown))
         return(hidden)
-      q <- stats::quantile(events / exposure * 100, probs = quartile_probs,
-                           names = FALSE)
-      ci <- .order_statistic_quartile_ci(events, exposure, multiplier = 100)
-      tibble::tibble(
-        q1_share = q[1], q2_share = q[2], q3_share = q[3],
-        q1_ci_lower_share = ci$q1_ci_lower,
-        q1_ci_upper_share = ci$q1_ci_upper,
-        q2_ci_lower_share = ci$q2_ci_lower,
-        q2_ci_upper_share = ci$q2_ci_upper,
-        q3_ci_lower_share = ci$q3_ci_lower,
-        q3_ci_upper_share = ci$q3_ci_upper,
-        q1_ci_lower_open_share = ci$q1_ci_lower_open,
-        q1_ci_upper_open_share = ci$q1_ci_upper_open,
-        q2_ci_lower_open_share = ci$q2_ci_lower_open,
-        q2_ci_upper_open_share = ci$q2_ci_upper_open,
-        q3_ci_lower_open_share = ci$q3_ci_lower_open,
-        q3_ci_upper_open_share = ci$q3_ci_upper_open,
-        q1_zero_note_share = ci$q1_zero_note,
-        zero_departments_share = ci$zero_departments,
-        entering_departments_share = ci$entering_departments)
+      dplyr::rename_with(.stored_quartiles(events, exposure, 100),
+                         \(name) paste0(name, "_share"))[names(hidden)]
     }) |>
     purrr::list_rbind()
 
@@ -1712,11 +1695,6 @@ get_antibiotic_utilization_table <- function(
     q2_ci_lower_open = TRUE, q2_ci_upper_open = TRUE,
     q3_ci_lower_open = TRUE, q3_ci_upper_open = TRUE,
     q1_zero_note = FALSE)
-  stored <- c("q1_ci_lower", "q1_ci_upper", "q2_ci_lower", "q2_ci_upper",
-              "q3_ci_lower", "q3_ci_upper",
-              "q1_ci_lower_open", "q1_ci_upper_open", "q2_ci_lower_open",
-              "q2_ci_upper_open", "q3_ci_lower_open", "q3_ci_upper_open",
-              "q1_zero_note")
   cis <- purrr::pmap(
     list(
       shown = quartiles$q1,
@@ -1727,10 +1705,7 @@ get_antibiotic_utilization_table <- function(
       d <- entering_by_row[[pro_cat]]
       if (is.null(d) || nrow(d) == 0L)
         return(hidden)
-      ci <- .order_statistic_quartile_ci(
-        d$events, d$denominator, multiplier = multiplier)
-      hidden[stored] <- ci[stored]
-      hidden
+      .stored_quartiles(d$events, d$denominator, multiplier)[names(hidden)]
     })
   # The family token stands last in the point, interval and entering-count
   # names, ahead of a benchmark's `_own` or `_ref` suffix, so `q1` becomes
@@ -3648,7 +3623,8 @@ followup_share_quartiles <- function(dept_rates, event_type_keys)
     shares <- dept_rates$followup_rate[
       dept_rates$event_type_key == type & dept_rates$total_n >= 5L]
     q <- if (length(shares) < 5L) rep(NA_real_, 3L) else
-      stats::quantile(shares, probs = quartile_probs, names = FALSE)
+      .stored_reference_value(
+        stats::quantile(shares, probs = quartile_probs, names = FALSE))
     tibble::tibble(
       event_type_key = type,
       followup_q1 = q[1],

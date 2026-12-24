@@ -2182,6 +2182,19 @@ infectious_agent_residual_suffix <- "~n.o.s."
 # the kind of denominator: 5 of a count, 50 of a day denominator.
 quartile_minimum_denominator <- c(count = 5L, days = 50L)
 
+# The quartiles of the departments' rates `events / exposure * scale` and their
+# order-statistic intervals, as a reference stores them (§13.1.4 item 1).
+.stored_quartiles <- function(events, exposure, scale) {
+  q <- stats::quantile(events / exposure * scale, probs = quartile_probs,
+                       names = FALSE)
+  dplyr::bind_cols(
+    tibble::tibble(q1 = q[1], q2 = q[2], q3 = q[3]),
+    .order_statistic_quartile_ci(events, exposure, multiplier = scale)) |>
+    dplyr::mutate(dplyr::across(
+      tidyselect::matches("^q[123](_ci_(lower|upper))?$"),
+      .stored_reference_value))
+}
+
 # The departments' quartiles of each row of a table, with their
 # order-statistic intervals: `departments` holds one row per row key (the
 # columns `by`) and department (`department_key`), with the department's
@@ -2238,15 +2251,8 @@ quartile_minimum_denominator <- c(count = 5L, days = 50L)
     entering_departments = NA_integer_)
   quartiles <- purrr::pmap(
     list(r$shown, r$events, r$exposure),
-    function(shown, events, exposure) {
-      if (!shown)
-        return(hidden)
-      q <- stats::quantile(events / exposure * scale, probs = quartile_probs,
-                           names = FALSE)
-      dplyr::bind_cols(
-        tibble::tibble(q1 = q[1], q2 = q[2], q3 = q[3]),
-        .order_statistic_quartile_ci(events, exposure, multiplier = scale))
-    }) |>
+    function(shown, events, exposure)
+      if (shown) .stored_quartiles(events, exposure, scale) else hidden) |>
     purrr::list_rbind()
 
   dplyr::bind_cols(r[by], if (nrow(r) == 0L) hidden[0, ] else quartiles) |>

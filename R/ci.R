@@ -1342,8 +1342,8 @@ bootstrap_quantile_ci <- function(events, exposure,
     threshold = threshold)
   tibble::new_tibble(c(
     list(pooled = pooled,
-         ci_lower = if (own) lower else .stored_reference_limit(lower),
-         ci_upper = if (own) upper else .stored_reference_limit(upper)),
+         ci_lower = if (own) lower else .stored_reference_value(lower),
+         ci_upper = if (own) upper else .stored_reference_value(upper)),
     if (own) list(effective_value = as.numeric(effective), ci_df = df),
     list(no_interval = no_interval,
          few_departments = !own && .few_departments(pooled, n_contrib),
@@ -1377,13 +1377,16 @@ reference_interval_minimum_departments <- 5L
   !is.na(pooled) & n_departments < reference_interval_minimum_departments
 }
 
-#' The precision at which a reference stores a pooled interval's limits
+#' The precision at which a reference stores a pooled interval's limits, the
+#' departments' quartiles, and the quartiles' limits
 #'
-#' The 1 decimal the reports print: at a finer one, the limits single out how
-#' a row's counts split over the departments (§13.1.4, item 2).
+#' The 1 decimal the reports print: at a finer one, the pooled limits single
+#' out how a row's counts split over the departments, and a quartile or its
+#' limit, which is one department's own rate or lies between two, gives that
+#' department's counts (§13.1.4, items 1 and 2).
 #'
 #' @noRd
-.stored_reference_limit <- function(x) round(x, 1)
+.stored_reference_value <- function(x) round(x, 1)
 
 #' The precision at which a reference stores a design effect
 #'

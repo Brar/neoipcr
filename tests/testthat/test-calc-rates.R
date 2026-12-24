@@ -602,15 +602,16 @@ test_that("a day denominator enters the quartiles from 50 days", {
 
   expect_equal(r$quartile_departments, 5L)
   rates <- c(1 / 50, 2 / 60, 3 / 70, 4 / 80, 5 / 100) * 1000
-  expect_equal(c(r$q1, r$q2, r$q3),
-               stats::quantile(rates, c(0.25, 0.5, 0.75), names = FALSE))
+  # The quartiles are the 2nd to 4th of these rates, stored at 1 decimal as
+  # their limits are.
+  expect_equal(c(r$q1, r$q2, r$q3), round(rates[2:4], 1))
   # With these 5 departments, only the first quartile's upper and the third
   # quartile's lower limit rest on an inner rank; the other four sides open.
   expect_equal(
     r[c("q1_ci_upper", "q3_ci_lower")],
-    neoipcr:::.order_statistic_quartile_ci(
+    round(neoipcr:::.order_statistic_quartile_ci(
       1:5, c(50L, 60L, 70L, 80L, 100L), multiplier = 1000)[
-        c("q1_ci_upper", "q3_ci_lower")])
+        c("q1_ci_upper", "q3_ci_lower")], 1))
   expect_identical(
     r[c("q1_ci_lower", "q2_ci_lower", "q2_ci_upper", "q3_ci_upper")],
     tibble::tibble(q1_ci_lower = NA_real_, q2_ci_lower = NA_real_,
@@ -669,8 +670,8 @@ test_that("the display test takes the median of the entering departments' denomi
   expect_equal(r$quartile_departments, c(5L, 5L))
   expect_equal(
     c(r$q1[1], r$q2[1], r$q3[1]),
-    stats::quantile(c(0, 20, 1 / 12 * 100, 10, 10), c(0.25, 0.5, 0.75),
-                    names = FALSE))
+    round(stats::quantile(c(0, 20, 1 / 12 * 100, 10, 10), c(0.25, 0.5, 0.75),
+                          names = FALSE), 1))
   # The shown row a has 5 entering departments, among which the median has
   # no order-statistic rank: its lower side opens and stores no limit.
   expect_identical(r$q2_ci_lower[1], NA_real_)

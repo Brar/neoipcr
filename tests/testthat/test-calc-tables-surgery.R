@@ -255,9 +255,10 @@ test_that("the quartile points and their interval rank one set of
   hernia <- ref[ref$pro_cat == "inguinal_umbilical_hernia_repair", ]
   neuro <- ref[ref$pro_cat == "neurosurgery", ]
   expect_equal(hernia$quartile_departments_share, 7L)
-  # The three zero shares are the lowest ranks: they stand in the points.
-  q7 <- stats::quantile(c(0, 0, 0, 1, 2, 3, 3) / 6 * 100,
-                        probs = neoipcr:::quartile_probs, names = FALSE)
+  # The three zero shares are the lowest ranks: they stand in the points,
+  # stored at 1 decimal as their limits are.
+  q7 <- round(stats::quantile(c(0, 0, 0, 1, 2, 3, 3) / 6 * 100,
+                              probs = neoipcr:::quartile_probs, names = FALSE), 1)
   expect_equal(hernia$q1_share, q7[1])
   expect_equal(hernia$q2_share, q7[2])
   expect_equal(hernia$q3_share, q7[3])
@@ -271,7 +272,7 @@ test_that("the quartile points and their interval rank one set of
   ci7 <- neoipcr:::.order_statistic_quartile_ci(
     c(0L, 0L, 0L, 1L, 2L, 3L, 3L), rep(6L, 7L), multiplier = 100)
   expect_equal(hernia$q1_ci_lower_share, ci7$q1_ci_lower)
-  expect_equal(hernia$q1_ci_upper_share, ci7$q1_ci_upper)
+  expect_equal(hernia$q1_ci_upper_share, round(ci7$q1_ci_upper, 1))
   expect_equal(hernia$q2_ci_lower_share, ci7$q2_ci_lower)
   expect_equal(hernia$q2_ci_upper_share, ci7$q2_ci_upper)
   expect_equal(hernia$q3_ci_lower_share, ci7$q3_ci_lower)
@@ -290,8 +291,8 @@ test_that("the quartile points and their interval rank one set of
   hernia2 <- ref2[ref2$pro_cat == "inguinal_umbilical_hernia_repair", ]
   neuro2 <- ref2[ref2$pro_cat == "neurosurgery", ]
   expect_equal(hernia2$quartile_departments_share, 6L)
-  q6 <- stats::quantile(c(0, 0, 0, 1, 3, 3) / 6 * 100,
-                        probs = neoipcr:::quartile_probs, names = FALSE)
+  q6 <- round(stats::quantile(c(0, 0, 0, 1, 3, 3) / 6 * 100,
+                              probs = neoipcr:::quartile_probs, names = FALSE), 1)
   expect_equal(hernia2$q1_share, q6[1])
   expect_equal(hernia2$q2_share, q6[2])
   expect_equal(hernia2$q3_share, q6[3])
@@ -346,7 +347,7 @@ test_that("the quartiles' intervals are the order-statistic ones", {
   expect_equal(overall$quartile_departments_share, 20L)
   rates <- seq_len(20L)
   q <- stats::quantile(rates, probs = neoipcr:::quartile_probs, names = FALSE)
-  expect_equal(overall$q1_share, q[1])
+  expect_equal(overall$q1_share, round(q[1], 1))
   ci <- neoipcr:::.order_statistic_quartile_ci(
     seq_len(20L), rep(100L, 20L), multiplier = 100)
   expect_equal(overall$q1_ci_lower_share, ci$q1_ci_lower)

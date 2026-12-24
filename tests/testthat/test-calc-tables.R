@@ -3091,7 +3091,8 @@ test_that("the per-type table's share quartiles and their intervals do not depen
       r[r$inf == "hap", ]
     })
   expect_identical(hap[[1]]$quartile_departments, 6L)
-  expect_equal(quartiles(hap[[1]]), c(8.75, 32.5, 63.75))
+  # The quartiles are 8.75, 32.5, and 63.75, stored at 1 decimal.
+  expect_equal(quartiles(hap[[1]]), c(8.8, 32.5, 63.8))
   expect_equal(intervals(hap[[1]]),
                order_statistic_intervals(positive, tested))
   quartile_cols <- c(neoipcr:::department_quartile_cols,
@@ -5830,9 +5831,9 @@ test_that("the secondary-BSI quartiles take each row's followed-up infections as
   expect_equal(ssi$followup_n, 36L)
   expect_equal(ssi$pooled, 10 / 36 * 100)
   expect_equal(ssi$quartile_departments, 5L)
-  expect_equal(ssi$q1, 2 / 7 * 100)
-  expect_equal(ssi$q2, 2 / 7 * 100)
-  expect_equal(ssi$q3, 2 / 7 * 100)
+  expect_equal(ssi$q1, round(2 / 7 * 100, 1))
+  expect_equal(ssi$q2, round(2 / 7 * 100, 1))
+  expect_equal(ssi$q3, round(2 / 7 * 100, 1))
   # Five departments are too few to bound the lower quartile from below:
   # its lower limit prints open with its flag, as the order statistic has
   # no rank of a share to take there.

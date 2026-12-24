@@ -65,6 +65,64 @@ test_that("from 5 departments on a reference stores its limits at 1 decimal, and
   expect_false(is.na(ssi$design_effect[ssi$row_kind == "overall"]))
 })
 
+test_that("a reference stores its quartiles and their limits at 1 decimal, each the departments' own to that decimal", {
+  # Nine departments, from which on both limits of the median are closed: their
+  # patient-days and sepses, whose rates no 1 decimal gives.
+  days <- c(612L, 845L, 1130L, 407L, 968L, 733L, 519L, 1262L, 351L)
+  sepses <- c(5L, 12L, 9L, 2L, 16L, 4L, 7L, 11L, 1L)
+  ref <- calculate_reference_data(
+    make_clustered_calc_test_ds(
+      tibble::tibble(patient_key = 1:9, department_key = 1:9,
+                     patient_days = days),
+      forms = tibble::tibble(event_type_key = "bsi", stay = rep(1:9, sepses))),
+    use_cache = FALSE)
+  rates <- sort(sepses / days * 1000)
+  row <- ref$incidence_density_rate_table
+  row <- row[row$inf == "bsi", ]
+  expect_equal(unlist(row[c("q1", "q2", "q3")], use.names = FALSE),
+               round(rates[c(3, 5, 7)], 1))
+  # The median's interval runs between the 2nd and the 8th department.
+  expect_equal(c(row$q2_ci_lower, row$q2_ci_upper), round(rates[c(2, 8)], 1))
+
+  # The shares followed up for a secondary BSI have quartiles without limits: of
+  # 1 to 5 of 7 infections they are 2, 3, and 4 of 7.
+  followed_up <- neoipcr:::followup_share_quartiles(
+    tibble::tibble(event_type_key = "nec", total_n = 7L,
+                   followup_rate = 1:5 / 7 * 100), "nec")
+  expect_equal(
+    unlist(followed_up[c("followup_q1", "followup_q2", "followup_q3")],
+           use.names = FALSE), c(28.6, 42.9, 57.1))
+
+  # The shares of the patients with an antibiotic who received a substance: 1 to
+  # 6 of the 7 patients of each of 9 departments have amoxicillin, all of them
+  # sparfloxacin. In order they are 1, 1, 2, 3, 3, 4, 5, 5, and 6 of 7.
+  received <- c(1L, 2L, 3L, 4L, 5L, 6L, 1L, 3L, 5L)
+  first <- 7L * (rep(1:9, received) - 1L) + sequence(received)
+  ref <- calculate_reference_data(
+    make_clustered_calc_test_ds(
+      tibble::tibble(patient_key = 1:63, department_key = rep(1:9, each = 7L),
+                     patient_days = 50L, ab_days = 5L),
+      substances = tibble::tibble(
+        stay = c(1:63, first), days = 5L,
+        substance_code = rep(c("J01MA09", "J01CA04"), c(63L, length(first))))),
+    use_cache = FALSE)
+  row <- ref$antibiotic_utilization_table
+  row <- row[row$row_id %in% "J01CA04", ]
+  expect_equal(c(row$q1_share, row$q2_share, row$q3_share), c(28.6, 42.9, 71.4))
+  expect_equal(c(row$q2_ci_lower_share, row$q2_ci_upper_share), c(14.3, 71.4))
+
+  # Every quartile of every table, whatever prefix or suffix names it.
+  tables <- calculate_interval_tables(calculate_reference_data, 9L)
+  for (slot in names(tables)) {
+    columns <- grep("^(tested_|followup_)?q[123](_ci_(lower|upper))?(_|$)",
+                    names(tables[[slot]]), value = TRUE)
+    columns <- setdiff(columns, grep("_open", columns, value = TRUE))
+    expect_gt(length(columns), 0L, label = slot)
+    values <- unlist(tables[[slot]][columns])
+    expect_equal(values, round(values, 1), tolerance = 1e-12, label = slot)
+  }
+})
+
 test_that("stays without a department are no fifth department of a reference", {
   # The same 5 departments' records, the last one's without a department: they
   # count in the figures, and the 4 departments that are left give no figure an

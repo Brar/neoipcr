@@ -970,8 +970,10 @@ section above it for the next changes.
   reference stores its limits at one decimal and neither `effective_value` nor `ci_df`, since finer
   numbers can single out how the row's counts split over its departments; for the same reason, a
   pooled figure to which fewer than five departments contribute has no interval, and
-  `few_departments` names this reason. This protects the interval alone: quartiles are given from five
-  entering departments on, and from exactly five they are the figures of three of them. The
+  `few_departments` names this reason. It stores the departments' quartiles and the limits of their
+  intervals at one decimal as well, as the reports print them, since each is one department's own
+  figure or lies between two. This does not hide the departments of a small network: the quartiles of
+  a table's rows together can still tell their counts. The
   infectious-agent tables carry these columns for their per-type figures too, under
   the type's suffix, and for the tested shares, under their `tested_` prefix. A rate of counts
   per patients, patient-days, or device-days takes the exact Poisson (gamma) interval on the

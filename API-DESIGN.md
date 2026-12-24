@@ -1407,7 +1407,9 @@ department's figure, and a zero's upper limit (§13.1.3), while its quartiles ta
    counts them: "None recorded in {zeros} of {departments} departments." Every report keeps the note, which gives the
    number of the departments entering the quartiles that recorded the row's events where the quartile limits at 0 only
    bound it, since it names none and tells the reader that [0, 0] need not mean a majority; with few departments, as in
-   a per-class report, the interval [0, 0] itself says nearly as much.
+   a per-class report, the interval [0, 0] itself says nearly as much. A reference stores the quartiles and their limits
+   at 1 decimal, the precision at which the reports print them, since each limit is 1 department's own rate, and each
+   quartile 1 department's or a value between 2.
 2. **Pooled figures:** a reference dataset's pooled rate, ratio, or share takes the row's interval on effective counts,
    its events and denominator divided by a design effect: the bias-reduced cluster-robust (CR2) variance of the pooled
    figure, with the departments as clusters, over its Poisson or binomial variance, at least 1 and widened for the
@@ -1437,7 +1439,12 @@ department's figure, and a zero's upper limit (§13.1.3), while its quartiles ta
    own records.
 
    The 5 departments and the 1 decimal protect the interval alone, not the quartiles beside it: where exactly 5
-   departments enter, Q₁, Q₂, and Q₃ (§13.1.1) are the rates of 3 single departments.
+   departments enter, Q₁, Q₂, and Q₃ (§13.1.1) are the rates of 3 single departments, and the rows of a table tell more
+   together than each alone. For a reader who is one of the departments, a search was made in invented networks for other
+   numbers of patient-days and infections that give the same quartiles, limits, and pooled intervals at 1 decimal in 7
+   rows of §13.3. With 5 to 11 departments, it found none in which the largest or the middle one of the others has
+   patient-days more than 1% from the true ones, whether or not the overview's quartiles (§13.2) stand beside them; with
+   15, it found some 20% away.
 3. **Shares of days:** a share of patient-days (§13.6.1, §13.7) and the Access share of substance-days (§13.6.1) take
    Clopper-Pearson's interval on an effective number of days, the days divided by the design effect, so that their
    interval never passes 100%. Kish's effective number of patients, (Σmᵢ)²/Σmᵢ², mᵢ being patient i's patient-days, or
