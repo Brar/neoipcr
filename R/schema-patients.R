@@ -6,10 +6,23 @@ NULL
 # First fact-layer entity. Follows the three-mode `include_patient`
 # contract:
 #   "no"     — 0×0 (via the entity gate).
-#   "pseudo" — strictly `patient_key` only.
-#   "full"   — `patient_key`, `trackedEntity` (id-opt-in), every
-#              `patient_columns`-selected attribute + its per-TEA
-#              companion columns (`_storedBy`, `_createdAt`,
+#   "pseudo" — `patient_key` plus every `patient_columns`-selected
+#              attribute except `id` (which `dhis2_dataset_options()`
+#              refuses at this tier), the `department_key` link (gated by
+#              `include_department != "no"`, since it is a surrogate key of
+#              an organisation unit, not personal data), `isTest` where
+#              `include_test_data` is set (a unit's test status names no
+#              patient), and `patient_id`
+#              only while an exception list is resolved — `import_dhis2()`
+#              reads that id only to match the list to record keys and
+#              drops it before the dataset returns. An empty selection
+#              carries no attribute. None of the entity-level
+#              `trackedEntity`, user, timestamp, deletion, or inherited-
+#              hierarchy atoms, and no per-TEA companion
+#              column, rides on this tier.
+#   "full"   — the pseudonymized tier's columns plus `trackedEntity`
+#              (id-opt-in), every `patient_columns`-selected attribute +
+#              its per-TEA companion columns (`_storedBy`, `_createdAt`,
 #              `_updatedAt` — no `_createdBy` / `_updatedBy` per
 #              DHIS2's `Attribute.java`; no attribute value is
 #              attributed through its `_storedBy`, which holds what
@@ -28,8 +41,12 @@ NULL
 #              carry them under the current opts — and the `isTest`
 #              flag (gated by `include_test_data`).
 #
-# Every non-PK atom predicate ANDs against `include_patient == "full"`
-# so pseudo mode narrows strictly to `patient_key`. The entity gate
+# A patient attribute follows its selection at "pseudo" and "full", and
+# `department_key` follows `include_department` at both. The entity-level
+# `trackedEntity`, user, timestamp, `deleted` and inherited-hierarchy
+# atoms AND against `include_patient == "full"`, while `isTest` gates on
+# `include_test_data` alone and rides both tiers; the per-TEA
+# companion columns of every attribute stay "full"-only. The entity gate
 # closes "no" mode.
 
 # Patient-attribute wrapper.
@@ -66,7 +83,34 @@ patient_attribute_cols <- function(name, type,
   # pure `patient_columns`-gating behaviour. The predicate is forced only
   # when a schema is compiled, so it may name a function defined in a
   # file collated later; the Collate order keeps it earlier regardless.
-  base_when <- \(opts)
+  base_when <- \(opts) {
+    tier <- opts$include_patient
+    if (tier == "full") {
+      patient_columns_key %in% .selected_patient_columns(opts) ||
+        isTRUE(also_when(opts))
+    } else if (tier == "pseudo") {
+      # The pseudonymized tier admits an explicitly selected patient
+      # attribute, and `patient_id` when an exception list needs it (its
+      # `also_when` is `has_exception_list`); `import_dhis2()` reads the id
+      # only to resolve that list to record keys and drops it before the
+      # dataset returns, so no returned pseudonymized dataset holds it. An
+      # empty selection carries no attribute, and `dhis2_dataset_options()`
+      # refuses the explicit `"id"` token at "pseudo", so the exception-list
+      # resolution is the only route an id takes into a pseudonymized
+      # patient table; the `patient_columns_key != "id"` test is the second
+      # net behind that refusal.
+      isTRUE(also_when(opts)) ||
+        (patient_columns_key %in% opts$patient_columns &&
+         patient_columns_key != "id")
+    } else {
+      FALSE
+    }
+  }
+  # The per-TEA companion columns stay gated to "full" whatever the
+  # selection, so they carry the full-tier predicate: membership in the selected
+  # columns or the `also_when` escape hatch. They never ride on the
+  # pseudonymized attribute they accompany.
+  companion_when <- \(opts)
     opts$include_patient == "full" &&
     (patient_columns_key %in% .selected_patient_columns(opts) ||
      isTRUE(also_when(opts)))
@@ -74,15 +118,17 @@ patient_attribute_cols <- function(name, type,
     name, type, base_when,
     factor_levels = factor_levels,
     levels_source = levels_source)
-  if (trackable) tea_attribute_cols(base_col, base_when)
+  if (trackable) tea_attribute_cols(base_col, base_when, companion_when)
   else list(base_col)
 }
 
 # Inherited hierarchy key on patients — carried directly only when the
 # parent (`departments_cols`) doesn't carry it under the current opts.
 # Matches `col_inherited_from()` in schema-cols-shared.R but adds the
-# `include_patient == "full"` prefix so pseudo mode stays strictly
-# `patient_key`-only regardless of upstream hierarchy state.
+# `include_patient == "full"` prefix so a pseudonymized patient table
+# carries no inherited hierarchy key regardless of upstream hierarchy
+# state (its `patient_columns`-selected attributes, gated separately,
+# are unaffected — see the file header).
 patient_inherited_from <- function(col_name, opts_key, type = integer())
 {
   schema_col(
@@ -190,6 +236,8 @@ patients_cols <- with_entity_gate(
                              isTRUE(opts$include_timestamps)
     )),
 
+    # NEOIPC-PERMANENT(dataset-format): see the `deleted` schema_col in
+    # `R/schema-events.R` for why a persisted full-tier dataset keeps the column.
     # Deletion marker — only requested when the caller opts in.
     list(schema_col(
       "deleted", logical(),
@@ -197,12 +245,17 @@ patients_cols <- with_entity_gate(
                              isTRUE(opts$include_deleted)
     )),
 
-    # Link FK to departments — compound-gated so pseudo mode has no
-    # link column (strict 1-col shape). Under "full" it follows the
-    # departments gate.
+    # Link FK to departments. Carried under both "pseudo" and "full"
+    # whenever a department tier is present: a department key is a
+    # surrogate key of an organisation unit, not personal data, so it
+    # survives the pseudonymized tier and its own `include_department`
+    # gate decides. The exception-list resolution matches a
+    # multi-department list within its department on this key
+    # (`transform_user_exceptions()`); `include_department = "no"` leaves it
+    # out of every tier.
     list(schema_col(
       "department_key", integer(),
-      include_when = \(opts) opts$include_patient == "full" &&
+      include_when = \(opts) opts$include_patient %in% c("pseudo", "full") &&
                              opts$include_department != "no"
     )),
 
@@ -217,17 +270,13 @@ patients_cols <- with_entity_gate(
     list(patient_inherited_from("world_bank_class_key",
                                 "include_world_bank_class")),
 
-    # `isTest` — test-unit marker, populated by the reader from the
-    # departments fat-lookup under `include_test_data = TRUE`, same as on
-    # enrollments and events. Patients previously omitted it — an
-    # asymmetry with the other fact tibbles rather than a deliberate
-    # design — so downstream code had to detour through
-    # `metadata$departments` to test a patient's unit. Declared directly
-    # here to close that gap.
+    # `isTest` marks a record of a test unit under
+    # `include_test_data = TRUE`. The reader answers it from the record's
+    # own unit and the ids of the test units, so it is never missing. It
+    # rides every tier: a unit's test status names no patient.
     list(schema_col(
       "isTest", logical(),
-      include_when = \(opts) opts$include_patient == "full" &&
-                             isTRUE(opts$include_test_data)
+      include_when = \(opts) isTRUE(opts$include_test_data)
     ))
   ),
   gate = \(opts) opts$include_patient != "no"

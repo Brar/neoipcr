@@ -64,6 +64,156 @@ filter_dataset <- function(x, dataset_options, remove_orphans = TRUE)
   return(x)
 }
 
+#' Drop the records the calculations refuse so a dataset can be calculated
+#'
+#' A dataset imported with `include_cancelled_enrollments = TRUE`,
+#' `include_deleted = TRUE`, or `include_unenrolled_patients = TRUE` holds
+#' records its reports read but the epidemiological calculations refuse: a
+#' cancelled stay, a deleted patient, enrolment, or event stands in no numerator
+#' and no denominator, so a rate would divide a numerator that counts it by a
+#' denominator that leaves it out (§13.10.1), and a patient without a stay moves
+#' the birth-weight and gestational-age case-mix figures while standing in none
+#' of the stay-based ones. This removes
+#'   1. every deleted patient, with its enrolments, events, per-event-type forms,
+#'      notes, and SSI attributions;
+#'   2. every deleted or cancelled enrolment, with its events, forms, notes, and
+#'      SSI attributions;
+#'   3. every deleted event, with its forms and notes;
+#'   4. every patient with no stay — among them the patient that
+#'      `include_unenrolled_patients` kept for the Validation Report, and the
+#'      one a cancelled or deleted removal leaves without a stay — with what is
+#'      keyed to that patient alone.
+#'
+#' It also drops
+#' any patient and department the removal leaves with no record, leaving a dataset
+#' the calculations accept — as if those records had
+#' never been imported. It recounts `reconciliationSummary` from the
+#' `reconciliationLog` the import kept beside the public tables, so that slot
+#' counts only the records that remain; a dataset stored without that log keeps
+#' the summary as it came. It removes what a `status` or `deleted` column marks and
+#' what the enrolment link tells: the
+#' import options and those columns are carried unchanged, so a table that came
+#' with one of them keeps it as it was, one that came without it gains none, and
+#' no kept record names a cancelled or deleted one. An entity imported below the
+#' full tier carries no `deleted` column, so a record deleted there is neither seen
+#' nor dropped, and the calculation gate still refuses such a dataset — a
+#' pseudonymized import asked for with `include_deleted`. An enrolment tier
+#' without the patient link tells no patient without a stay, and the gate
+#' likewise refuses a dataset that asked for them with
+#' `include_unenrolled_patients`. A dataset that holds none of these is returned
+#' as it came.
+#'
+#' @param x A `neoipcr_ds` object, imported with `include_cancelled_enrollments`,
+#'   `include_deleted`, or `include_unenrolled_patients`.
+#' @returns A `neoipcr_ds` with every cancelled stay, every deleted record its
+#'   `deleted` column marks, every patient without a stay, and the records keyed
+#'   to them removed, on a fresh cache and, where the import left a
+#'   `reconciliationLog`, with `reconciliationSummary` recounted from it.
+#' @export
+filter_for_calculation <- function(x) {
+  check_neoipcr_ds(x)
+  x$patients <- .drop_deleted_rows(x$patients)
+  x$enrollments <- .drop_deleted_rows(x$enrollments)
+  if ("status" %in% names(x$enrollments))
+    x$enrollments <- dplyr::filter(
+      x$enrollments, is.na(.data$status) | .data$status != "CANCELLED")
+  x$events <- .drop_deleted_rows(x$events)
+  # The post-filter below spares a patient with no stay wherever
+  # `include_unenrolled_patients` asked for it, so these patients leave here,
+  # before that pass: the stay-based removals above can leave one too. The
+  # cascade then prunes what is keyed to the patient alone — its events under a
+  # link-privacy gate, and through them its forms and notes — as it prunes any
+  # orphan, and the spared-patient set the post-filter records is empty. An
+  # enrolment tier without the patient link cannot tell these patients, and the
+  # calculation gate refuses such a dataset; here it drops nothing it cannot
+  # see.
+  if ("patient_key" %in% names(x$patients) &&
+      "patient_key" %in% names(x$enrollments)) {
+    stay_patient_keys <- unique(x$enrollments$patient_key)
+    x$patients <- x$patients |>
+      dplyr::filter(.data$patient_key %in% .env$stay_patient_keys)
+  }
+  x <- apply_postfilter(x)
+  # The import counted the summary over the records it kept, so a repair that
+  # ran on a patient or stay the removals above took would stand counted on a
+  # dataset that no longer holds it. Recount from the log the import left
+  # beside the public tables: it counts only the repairs whose keys the
+  # remaining records still hold.
+  if (!is.null(x$reconciliationLog))
+    x$reconciliationSummary <- .reconciliation_summary(x$reconciliationLog, x)
+  new_cache(x)
+}
+
+# Keep the rows a `deleted` column does not flag; a table imported without
+# `include_deleted` carries no such column and is returned as it came.
+.drop_deleted_rows <- function(df) {
+  if (!("deleted" %in% names(df)))
+    return(df)
+  dplyr::filter(df, !(.data$deleted %in% TRUE))
+}
+
+# The keys of the rows a `deleted` column flags; an empty vector when the table
+# carries no such column, so an exclusion built from it drops nothing.
+.deleted_keys <- function(df, key) {
+  if (!("deleted" %in% names(df)) || !(key %in% names(df)))
+    return(character())
+  df[[key]][df[["deleted"]] %in% TRUE]
+}
+
+# Drop every deleted patient, enrolment, and event from a full-tier dataset,
+# with the records keyed to them: the stays of a deleted patient, the events of
+# a removed stay, the form data and notes of a removed event, and the unknown
+# names of a removed finding. The validation pass judges none of these. Unlike
+# `apply_postfilter()`, this removes no patient for losing every stay (the pass
+# still reports such a patient under rule 1) and narrows on nothing but the
+# `deleted` column — no eligibility, country, or department filter, no factor
+# levels dropped.
+.drop_deleted_records <- function(x) {
+  deleted_patients <- .deleted_keys(x$patients, "patient_key")
+  x$patients <- .drop_deleted_rows(x$patients)
+  x$enrollments <- .drop_deleted_rows(x$enrollments)
+  if (length(deleted_patients) && "patient_key" %in% names(x$enrollments))
+    x$enrollments <- x$enrollments |>
+      dplyr::filter(!(.data$patient_key %in% deleted_patients))
+  x$events <- .drop_deleted_rows(x$events)
+  if ("enrollment_key" %in% names(x$events))
+    x$events <- x$events |>
+      dplyr::semi_join(x$enrollments, dplyr::join_by("enrollment_key"))
+  for (slot in c("admissionData", "surveillanceEndData", "sepsisData",
+                 "necData", "pneumoniaData", "surgeryData", "ssiData",
+                 "infectiousAgentFindings", "substanceDays", "eventNotes"))
+    if (slot %in% names(x) && "event_key" %in% names(x[[slot]]) &&
+        "event_key" %in% names(x$events))
+      x[[slot]] <- x[[slot]] |>
+        dplyr::semi_join(x$events, dplyr::join_by("event_key"))
+  if ("agent_finding_key" %in% names(x$unknownPathogenNames) &&
+      "agent_finding_key" %in% names(x$infectiousAgentFindings))
+    x$unknownPathogenNames <- x$unknownPathogenNames |>
+      dplyr::semi_join(x$infectiousAgentFindings,
+                       dplyr::join_by("agent_finding_key"))
+  if ("enrollment_key" %in% names(x$enrollment_notes) &&
+      "enrollment_key" %in% names(x$enrollments))
+    x$enrollment_notes <- x$enrollment_notes |>
+      dplyr::semi_join(x$enrollments, dplyr::join_by("enrollment_key"))
+  # ssiAttribution ← events and patients, pruned exactly as `apply_postfilter()`
+  # prunes it: an attribution of a deleted procedure, patient, or SSI form leaves
+  # with the record it stood on, and one carried in from another period goes when
+  # its patient does. The guard is on the column, not the member: a slot the wide
+  # pass never filled is 0×0, which is a shape, not rows to cascade.
+  if ("attributed_key" %in% names(x$ssiAttribution) &&
+      "event_key" %in% names(x$events) &&
+      "patient_key" %in% names(x$patients)) {
+    outside <- x$ssiAttribution$attributed_outside_period
+    x$ssiAttribution <- x$ssiAttribution |>
+      dplyr::filter(
+        .data$attributed_key %in% x$events$event_key | .env$outside,
+        .data$patient_key %in% x$patients$patient_key,
+        .data$from_other_period |
+          .data$event_key %in% x$events$event_key)
+  }
+  x
+}
+
 # Narrow a dataset to its reporting period: the enrolments whose
 # surveillance ended in the window (`filter_enrollments_by_surveillance_end()`),
 # the events of those enrolments, and the patients they leave enrolled. A
@@ -71,11 +221,10 @@ filter_dataset <- function(x, dataset_options, remove_orphans = TRUE)
 # the validation pass reports it under rule 1 and the post-filter prunes it,
 # as without a period — so the patients narrowed are the ones that had an
 # enrolment and keep none. Which patients are enrolled is read off the
-# enrolments where they link to patients, else off the events (the pseudo
-# enrolment tier carries no patient link, the full event tier does). No
-# bound, or a tier without the enrolment link on the events, leaves all three
-# as they are: there is then nothing the period can select by. The form data
-# of the events left out is the caller's to prune.
+# enrolments where they link to patients, else off the events. No bound, or a
+# tier without the enrolment link on the events, leaves all three as they are:
+# there is then nothing the period can select by. The form data of the events
+# left out is the caller's to prune.
 narrow_to_surveillance_period <- function(
     patients,
     enrollments,
@@ -524,9 +673,11 @@ apply_postfilter <- function(x)
 #     `country_key` / `world_bank_class_key` comes from
 #     `metadata$departments`.
 #
-#   - Pseudo-event case: `events` is 1-column PK-only; per-event-type
-#     data tibbles materialize hierarchy keys via inheritance. Anchor
-#     for those keys comes from the per-event-type data tibbles.
+#   - Pseudo-event case: `events` materializes the hierarchy keys
+#     directly (each gated `include_event != "no"` with its level
+#     option), while the per-event-type data tibbles carry only their
+#     payload plus `event_key`. Anchor for those keys comes from
+#     `events`.
 #
 #   - Full-fact-chain case: hierarchy keys materialize on every fact
 #     level. Anchor is the union across every non-empty fact tibble

@@ -26,8 +26,9 @@
     items, dplyr::across(tidyselect::everything(), .as_client_flag))))
 
 # The completed events of `event_type` with the columns `items` of their
-# form, one row per event. An event without a form row, one whose only stored
-# values are infectious agents, reads every item as missing.
+# form, one row per event. An event without a form row, one that stores no
+# value or only infectious agents or antibiotic substances, which have slots of
+# their own, reads every item as missing.
 .completed_forms <- function(x, event_type, form, items)
   .with_status(x$events, .event_status_levels) |>
     dplyr::filter(.data$event_type_key == event_type &
@@ -82,7 +83,7 @@
 # - `findings`, an integer: the clinical signs present, each counted once,
 #   plus one when any laboratory finding is present;
 # - `clinical_sepsis`, a logical never missing: whether the form's items meet
-#   the definition, that is no positive culture, intravenous antibiotic
+#   the definition, that is no positive culture, systemic antibiotic
 #   therapy for five days or more initiated, and at least two findings.
 # Whether the form records an infectious agent is not read here; the
 # definition applies only to a form that records none, which the caller
@@ -129,7 +130,7 @@ validation_rule_59 <- function(x, exceptions)
     dplyr::filter(!.data$clinical_sepsis) |>
     dplyr::anti_join(
       .rule_exceptions(exceptions, 59L),
-      dplyr::join_by("event_key")) |>
+      dplyr::join_by("event_key"), na_matches = "never") |>
     dplyr::select("patient_key", "enrollment_key", "event_key", "findings") |>
     tidyr::nest(context = "findings") |>
     dplyr::mutate(
@@ -176,7 +177,7 @@ validation_rule_60 <- function(x, exceptions)
       .data$surgical_count < 1L) |>
     dplyr::anti_join(
       .rule_exceptions(exceptions, 60L),
-      dplyr::join_by("event_key")) |>
+      dplyr::join_by("event_key"), na_matches = "never") |>
     dplyr::select("patient_key", "enrollment_key", "event_key",
                   "imaging_count", "clinical_count", "surgical_count") |>
     tidyr::nest(context = c("imaging_count", "clinical_count", "surgical_count")) |>
@@ -256,7 +257,7 @@ validation_rule_61 <- function(x, exceptions)
       .default = FALSE)) |>
     dplyr::anti_join(
       .rule_exceptions(exceptions, 61L),
-      dplyr::join_by("event_key")) |>
+      dplyr::join_by("event_key"), na_matches = "never") |>
     dplyr::select("patient_key", "enrollment_key", "event_key",
                   "infection_type") |>
     tidyr::nest(context = "infection_type") |>

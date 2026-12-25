@@ -7,21 +7,23 @@
 get_ref_surgery_rate_table(ref, use_cache = TRUE)
 }
 \arguments{
-\item{ref}{The reference data set which can be either a neoipcr_ref_ds or a
-neoipcr_ds object}
+\item{ref}{The reference data set, either a \code{neoipcr_ref_ds} or a
+\code{neoipcr_ds} object. A \code{neoipcr_ds} is read as \code{\link[=get_surgery_rate_table]{get_surgery_rate_table()}}
+reads it: imported with \code{include_patient}, \code{include_enrollment},
+\code{include_event}, and \code{include_department} none \code{"no"}, and an import below
+the pseudonymized tier of any of these is refused at the entry with
+\code{neoipcr_unmet_import_options} naming the option.}
 
-\item{use_cache}{Use the cache. Ignored if ref is a neoipcr_ref_ds object}
+\item{use_cache}{Whether the builder may read the figures cached on \code{ref}.
+Either way it caches the figures it computes on \code{ref}, unlike
+\code{\link[=calculate_department_data]{calculate_department_data()}} and \code{\link[=calculate_reference_data]{calculate_reference_data()}}, which
+under \code{FALSE} compute on a cache private to the call. Ignored if \code{ref} is
+a \code{neoipcr_ref_ds} object.}
 }
 \value{
-A table containing the reference's surgery measures and, per
-measure, the departments' quartiles \code{q1_share} to \code{q3_share} and
-\code{q1_operations} to \code{q3_operations} with their intervals
-\code{q1_ci_lower_share} to \code{q3_ci_upper_share} and
-\code{q1_ci_lower_operations} to \code{q3_ci_upper_operations}, which stand
-empty where a row shows no quartiles, and the number of entering
-departments \code{quartile_departments_share} and
-\code{quartile_departments_operations}, which a row states whether its
-quartiles show or not.
+A table with the rows, counts, and figures of
+\code{\link[=get_surgery_rate_table]{get_surgery_rate_table()}}, \code{pooled_share} and \code{pooled_operations}, each with
+its interval, its flags, and the departments' quartiles under its suffix.
 }
 \description{
 The dataset table of \code{\link[=get_surgery_rate_table]{get_surgery_rate_table()}} with the reference's
@@ -35,9 +37,65 @@ infants elsewhere for surgery is not at risk of operations performed in
 it (§13.9.3); it enters a group's share quartiles at its 0 where it
 operated on none in the group. A department enters the share's quartiles
 with at least 5 patients and the operations' with at least 5 patients
-operated on in the group, the quartiles standing where at least 5
+operated on in the group, the quartiles standing where at least 15
 departments enter and the entering departments' median denominator
 exceeds the denominator in which the pooled figure gives 1 event; the
 quartiles' intervals are the order-statistic ones (§13.1.4 item 1), and
 no lower limit of the operations quartiles prints below one operation.
 }
+\section{The interval, its flags, and the quartiles}{
+
+Beside a figure \code{pooled} the table holds:
+\itemize{
+\item \code{ci_lower} and \code{ci_upper}, its 95\% interval, which corrects for the
+clustering within the patients of a department's own table and within the
+departments of a reference (API design §13.1.4). A reference stores the
+limits at 1 decimal, the lower one rounded down and the upper one up, and
+those of a share flagged sparse in whole percents. A share is a figure in
+percent whose flag tests its denominator, no share of patient-days.
+\item \code{no_interval}, \code{TRUE} where the figure has none: a row without a
+denominator, a share whose days exceed their denominator, and in a
+reference also a pooled 0, a share of 100\%, a figure to which fewer than 5
+departments contribute, and one whose clustering cannot be estimated.
+\item \code{few_departments}, \code{TRUE} where fewer than 5 contributing departments leave
+a reference's figure without an interval, which would give the departments'
+counts back; \code{FALSE} in a department's own table.
+\item \code{sparse_data}, \code{TRUE} below the dataset's sparse-data threshold and for a
+figure without an interval; \code{df_low}, \code{TRUE} below 8 degrees of freedom of
+the design effect; and \code{few_patients}, \code{TRUE} where fewer than 9 patients
+contribute to a department's figure, and \code{FALSE} in a reference and for a
+share whose denominator counts each patient once, which \code{sparse_data} alone
+marks (API design §13.1.2).
+\item \code{n_contributing_patients}, the patients that contribute a denominator to a
+department's figure, \code{NA} in a reference.
+\item In a department's own table alone, \code{effective_value}, the effective count or
+denominator that \code{sparse_data} tests, and \code{ci_df}, the degrees of freedom of
+the figure's own design effect, \code{NA} where it has none.
+\item In a reference with its quartiles alone, \code{q1}, \code{q2}, and \code{q3} of the
+departments' figures; their order-statistic intervals, \code{q1_ci_lower} to
+\code{q3_ci_upper}, an open side \code{NA} and flagged among \code{q1_ci_lower_open} to
+\code{q3_ci_upper_open}; \code{entering_departments} and \code{zero_departments}, the
+departments behind these intervals and those of them at 0, with
+\code{q1_zero_note} where they leave the first quartile's interval at 0; and
+\code{quartile_departments}, the departments that enter the row's quartiles.
+The quartiles and their limits stand at 1 decimal, the limits rounded
+outwards. They are shown where at least 15 departments enter and their
+median denominator exceeds the one in which the pooled figure gives 1
+event, and are \code{NA} otherwise; \code{quartile_departments} is given either way.
+\item In a whole-range reference with its quartiles alone, \code{design_effect}, how
+strongly the row's events or days cluster within patients over the whole
+reference, at 1 decimal, rounded up, which \code{\link[=calculate_department_data]{calculate_department_data()}}
+gives a small department's figure (API design §13.1.4, item 4). It is \code{NA}
+where the row has fewer than 12 events, or these lie in fewer than 5
+departments or more than half of them in 1, or, for a share, where the
+units without an event do, a patient with stays in several departments
+counting for none; where the denominator is below 16 infections,
+detections, or patients operated on or, over days, 16 patients; and where
+it cannot be estimated. A share that counts each patient once and the mean
+days per exposed patient have none.
+}
+
+A figure named by a prefix or a suffix, as \code{tested_pooled} or \code{pooled_share}
+is, gives it to each of these columns.
+}
+

@@ -4,12 +4,39 @@
 \alias{calculate_department_data}
 \title{Calculate a NeoIPC department report data set}
 \usage{
-calculate_department_data(x, use_cache = TRUE)
+calculate_department_data(
+  x,
+  use_cache = TRUE,
+  ref = NULL,
+  sparse_threshold = 16L
+)
 }
 \arguments{
 \item{x}{The neoipcr_ds object containing the data}
 
-\item{use_cache}{Use the cache}
+\item{use_cache}{Whether the calculation may read the figures cached on \code{x}
+and cache its own there. Under \code{FALSE} it computes on a cache private to
+the call, so \code{x}'s cache keeps its entries, none read and none written;
+either way each figure its tables share is computed once.}
+
+\item{ref}{A whole-range \code{neoipcr_ref_ds} whose tables supply the network's
+design effects (see "The design effects of a reference"). \code{NULL}, the
+default, leaves each figure on its own design effect or its fallback. A
+table of a reference stored before it held the effects supplies none. A
+reference dataset
+that predates the surgical site infection table is refused, naming it and its
+recalculation. A reference whose stored withheld index is malformed is
+refused (\code{neoipcr_malformed_withheld_index}), since an index that lost a
+coordinate could hide a withheld effect. A reference whose
+import bounds birth weight or gestational
+age is refused too, naming the bound, as §13.1.4 item 4 needs the design
+effect the reference stores over its whole range.}
+
+\item{sparse_threshold}{A whole number of at least 1, the effective count or
+denominator below which a row's figure is flagged sparse (API design
+§13.1.2); a lesser one is refused. Stored in the dataset's metadata, so
+every table this dataset builds and every \code{\link[=get_benchmark_data]{get_benchmark_data()}} over it
+test the same threshold; it defaults to 16.}
 }
 \value{
 A NeoIPC department report data set
@@ -29,18 +56,69 @@ value; a dataset as calculated carries it empty.
 }
 \details{
 The dataset must have been imported with \code{include_department},
-\code{include_patient}, and \code{include_enrollment} not \code{"no"} and with
-\code{include_event = "full"} (see \code{\link[=dhis2_dataset_options]{dhis2_dataset_options()}}): the
-infectious-agent figures read the findings' \code{pathogen_key}, which the
-\code{"pseudo"} tier leaves out. Another dataset is refused with an error of
-class \code{neoipcr_unmet_import_options}. Every run, on any tier, likewise
-aborts with that class when the patient table lacks \code{birth_weight} or
-\code{total_gestation_days}, which the department calculation reads for every
-dataset it builds; the patient table decides, not the options.
+\code{include_patient}, \code{include_enrollment}, and \code{include_event} each not
+\code{"no"} (see \code{\link[=dhis2_dataset_options]{dhis2_dataset_options()}}): the calculations group on the
+department, weight on the patients and enrolments, and read the events'
+dates, types, and links, and under the \code{"pseudo"} event tier the findings
+carry the infectious-agent \code{pathogen_key}. A dataset below any of these
+tiers is refused with an error of class \code{neoipcr_unmet_import_options}.
+Every run, on any tier, likewise aborts with that class when the patient
+table lacks \code{birth_weight} or \code{total_gestation_days}, which the department
+calculation reads for every dataset it builds; the patient table decides,
+not the options. A caller at the pseudonymized tier therefore selects
+\code{birth_weight} and \code{gestational_age} in \code{patient_columns} (see
+\code{\link[=dhis2_dataset_options]{dhis2_dataset_options()}}), since only a selected attribute arrives there.
+
+The department's \code{ssi_rate_table} adds no further demand on the enrolment tier
+beyond the four above: as the single-dataset table does, it reads the stay's
+department and the enrolment \code{status} the cancelled-stay exclusion needs, and
+both arrive at the pseudonymized tier (§13.10.1). As every calculation does,
+this one refuses an import whose dataset still holds a kept cancelled stay, a
+deleted record, or a patient without a stay with the same class, naming
+\code{calculate_department_data} and the \code{filter_for_calculation()} that drops
+them; the pseudonymized tier is not refused for its own sake. The shape an
+earlier build left is closed the same way: a dataset that stored no enrolment
+\code{status} under options that kept incomplete enrolments is refused on that
+option shape, since its cancelled stay carries no status for the check to
+read.
 
 Where the findings hold codes the NeoIPC infectious-agent list lacks, a
 warning of class \code{neoipcr_unknown_infectious_agent_code} is raised once,
 as \code{\link[=calculate_reference_data]{calculate_reference_data()}} raises it. The result carries the versions
 of its tables' rate definitions as \code{\link[=calculate_reference_data]{calculate_reference_data()}} describes
 them.
+
+The result carries \code{ssi_rate_table}: the department's own surgical site
+infection rate of API design §13.10.
 }
+\section{The design effects of a reference}{
+
+A figure's interval divides its counts by a design effect, which corrects for
+the clustering of events and days within patients. A small department cannot
+estimate it well, so where \code{ref} is given, every table takes that reference's
+(API design §13.1.4, item 4). A figure keeps its own design effect where it
+rests on 8 or more degrees of freedom. Any other, a 0 and a share of 100\%
+included, takes the first of these that stands:
+\enumerate{
+\item the reference's design effect for the row, over all its patients, whatever
+birth weights or gestational ages the import \code{x} is bounded to;
+\item where the reference holds it back, because the row's events are too few or
+lie in too few departments, its denominator is too small, or the
+row is withheld, and where it lacks the row, as that of an infectious agent
+which no other department found, that of the nearest row above it that has
+one, for the surgical site infection rate that of a pooled row naming the
+row's group first;
+\item what the figure takes without \code{ref}: the larger of its own design effect
+and a fallback, which is 1 but for a figure that counts days or operations.
+}
+
+A share that counts each patient once takes a design effect of 1 whatever its
+figure. The result names in \code{metadata$network_effects}, by a digest, the
+reference that offered its figures these design effects, whether or not any
+figure took one; \code{NA} stands without \code{ref}, and where that reference stores no
+effect but the surgical site infection rate's.
+\code{\link[=get_benchmark_data]{get_benchmark_data()}} gives a 0 that it fills in for the department the same,
+from that reference or from the only one over the whole range that it is
+given, and where it has neither, what a 0 takes without a reference.
+}
+

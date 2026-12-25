@@ -49,8 +49,10 @@ NULL
 # dataset the pass did not run carries the slot as 0×0 columns, and one
 # predating the slot carries no member at all — both read as today's
 # re-computed attribution, which is the read path a persisted format is owed.
-# The pass runs at full enrollment and event tiers alone, so every form field
-# below stands whenever the slot can hold a row.
+# The gate asks for the pass and no tier, since the slot is the same at both
+# tiers the pass runs at: every column below is a key, a date, a form item, an
+# infectious agent's code, or a verdict on them, all of which the
+# pseudonymized tiers return on their own tables.
 #
 # The slot stores no `enrollment_key` for a row: the SSI form's own stay is
 # outside the dataset exactly where the flag stands, so a stored link to it

@@ -10,11 +10,16 @@ test_that("events_cols: 'no' mode returns 0x0 via the entity gate", {
   expect_equal(nrow(schema), 0L)
 })
 
-test_that("events_cols: 'pseudo' mode is strictly event_key only", {
+test_that("events_cols: 'pseudo' mode carries the key plus what the calculations read", {
   opts <- dhis2_dataset_options(
     include_event            = "pseudo",
-    # Every orthogonal gate is open, yet pseudo stays 1-col because
-    # every non-PK atom compounds with `include_event == "full"`.
+    # Every identifying gate is open. The id, user, timestamps,
+    # followup, and deleted stay gated on `include_event == "full"`. `isTest`
+    # rides this tier under `include_test_data` — a unit's test status names
+    # no patient. `status`
+    # survives here because `include_incomplete = "events"` keeps open forms:
+    # the form's state is no identifier, and an open form must not be read as
+    # completed.
     include_enrollment       = "full",
     include_patient          = "full",
     include_dhis2_ids        = c("events", "enrollments", "patients"),
@@ -27,7 +32,16 @@ test_that("events_cols: 'pseudo' mode is strictly event_key only", {
     include_country          = "full",
     include_world_bank_class = "full")
   schema <- neoipcr:::compile_schema(neoipcr:::events_cols, opts)
-  expect_identical(names(schema), "event_key")
+  expect_identical(
+    names(schema),
+    c("event_key", "occurredAt", "infection_rank", "status",
+      "event_type_key",
+      "enrollment_key", "patient_key",
+      "event_department_key", "enrollment_department_key",
+      "event_hospital_key", "enrollment_hospital_key",
+      "event_country_key", "enrollment_country_key",
+      "event_world_bank_class_key", "enrollment_world_bank_class_key",
+      "isTest"))
 })
 
 test_that("events_cols: 'full' minimal — event_key + occurredAt + infection_rank + event_type_key + enrollment_key + patient_key + followup", {
@@ -180,11 +194,8 @@ test_that("direct materialization: hierarchy absent when its own option is 'no'"
 
 # ---- isTest (direct materialization) ------------------------------------
 #
-# Events carries `isTest` under `include_test_data = TRUE` via direct
-# materialization from the departments fat-lookup — same pattern as
-# enrollments. The legacy reader actively fetched `isTest` into the
-# pipeline; dropping it in the final `select()` was an accidental
-# omission. Schematizing with the atom declared fixes that bug.
+# Events declares `isTest` itself under `include_test_data = TRUE`, as patients
+# and enrollments do; the tables beneath events reach it through `event_key`.
 
 test_that("isTest on events gated on include_test_data", {
   opts_on <- dhis2_dataset_options(
@@ -200,12 +211,15 @@ test_that("isTest on events gated on include_test_data", {
     neoipcr:::compile_schema(neoipcr:::events_cols, opts_off)))
 })
 
-test_that("isTest absent under pseudo-event even with include_test_data = TRUE", {
+test_that("isTest survives under pseudo-event with include_test_data = TRUE", {
+  # A unit's test status names no patient, so the marker rides every tier
+  # that keeps the entity, the pseudonymized one included, so a consumer can
+  # tell test records apart and drop them wherever the dataset was cut.
   opts <- dhis2_dataset_options(
     include_event     = "pseudo",
     include_test_data = TRUE)
   schema <- neoipcr:::compile_schema(neoipcr:::events_cols, opts)
-  expect_false("isTest" %in% names(schema))
+  expect_true("isTest" %in% names(schema))
 })
 
 # ---- Entity-level companion atoms ---------------------------------------
@@ -267,9 +281,16 @@ test_that("events_cols: deleted gated by include_deleted × full", {
   s_on <- neoipcr:::compile_schema(
     neoipcr:::events_cols,
     dhis2_dataset_options(include_event = "full", include_deleted = TRUE))
-  s_pseudo <- neoipcr:::compile_schema(
-    neoipcr:::events_cols,
-    dhis2_dataset_options(include_event = "pseudo", include_deleted = TRUE))
+  # `dhis2_dataset_options()` refuses a pseudonymized entity combined with
+  # `include_deleted`. These options stand for one a dataset persisted before
+  # that refusal. NEOIPC-PERMANENT(dataset-format): see the marker on the
+  # `deleted` schema_col in `R/schema-events.R`, the path that keeps the column
+  # for a persisted full-tier dataset. The schema leaves the `deleted` column off
+  # below the full tier.
+  pseudo_opts <- dhis2_dataset_options(
+    include_event = "full", include_deleted = TRUE)
+  pseudo_opts$include_event <- "pseudo"
+  s_pseudo <- neoipcr:::compile_schema(neoipcr:::events_cols, pseudo_opts)
   expect_false("deleted" %in% names(s_off))
   expect_true ("deleted" %in% names(s_on))
   expect_false("deleted" %in% names(s_pseudo))
@@ -304,9 +325,28 @@ test_that("make_test_events output matches events_cols schema (full mode)", {
 })
 
 test_that("make_test_events output matches events_cols schema (pseudo mode)", {
-  opts <- dhis2_dataset_options(include_event = "pseudo")
+  # The same opts drive the schema and the fixture; a bare
+  # `include_event = "pseudo"` would default the link and hierarchy
+  # options to "no" and not match the fixture the generator builds.
+  fixture_opts <- list(
+    include_event            = "pseudo",
+    include_enrollment       = "full",
+    include_patient          = "full",
+    include_incomplete       = "events",
+    include_department       = "pseudo",
+    include_hospital         = "pseudo",
+    include_country          = "pseudo",
+    include_world_bank_class = "pseudo")
+  opts <- do.call(dhis2_dataset_options, fixture_opts)
   schema <- neoipcr:::compile_schema(neoipcr:::events_cols, opts)
-  fixture <- make_test_events(n = 2, include_event = "pseudo")
+  fixture <- do.call(make_test_events, c(list(n = 2), fixture_opts))
   expect_schema_matches(fixture, schema)
-  expect_identical(names(fixture), "event_key")
+  expect_identical(
+    names(fixture),
+    c("event_key", "occurredAt", "infection_rank", "status", "event_type_key",
+      "enrollment_key", "patient_key",
+      "event_department_key", "enrollment_department_key",
+      "event_hospital_key", "enrollment_hospital_key",
+      "event_country_key", "enrollment_country_key",
+      "event_world_bank_class_key", "enrollment_world_bank_class_key"))
 })

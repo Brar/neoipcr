@@ -39,22 +39,22 @@ NULL
 # slot's values.
 #
 # Entity gate: every per-event-type tibble is gated on
-# `include_event != "no"`. Under pseudo events (events has only
-# `event_key`), per-event-type data tibbles still carry their payload
-# plus `event_key` — matches the plan's "pseudo event enables group-
-# by-external-classification without individual-event traceability"
-# shape.
+# `include_event != "no"`. Under pseudo events, per-event-type data
+# tibbles still carry their payload plus `event_key`, and reach the
+# link and hierarchy keys through the one hop `event_key → events`,
+# which carries them even under "pseudo" (see `schema-events.R`) —
+# the "pseudo event enables group-by-external-classification without
+# individual-event traceability" shape.
 #
 # Hierarchy and link keys inherit strictly from `events_cols` via
-# `col_inherited_from()`: events already materializes every hierarchy
-# key, `patient_key`, `enrollment_key`, and `isTest` directly under
-# the fat-lookup design, so the child tibble carries them only when
-# the parent schema doesn't. In practice that means the per-event-
-# type tibbles do NOT materialize hierarchy / link keys directly
-# under normal options — they reach them via one-hop `event_key →
-# events`. Under pseudo events (events has only event_key), the
-# inheritance rule kicks in and the child tibble materializes the
-# hierarchy keys directly.
+# `col_inherited_from()`, which materializes a child column only when
+# the compiled parent schema lacks it. `events_cols` materializes every
+# hierarchy key, `patient_key`, `enrollment_key`, and `isTest` directly
+# under the fat-lookup design at both "full" and "pseudo" (each gated
+# `include_event != "no"` together with its own level option), so
+# within the child tibble's own gate the parent always carries them and
+# the child never materializes them directly — it reaches each, the
+# `isTest` marker included, through the one hop `event_key → events`.
 
 # ---- Internal helpers -----------------------------------------------------
 
@@ -102,8 +102,8 @@ event_data_col <- function(name, type,
 # for `substanceDays`.
 # Link FKs and hierarchy keys inherit strictly from events_cols — they
 # materialize here only when events's compiled schema doesn't already
-# carry them under the current opts; the pair and isTest come from the
-# shared child declaration.
+# carry them under the current opts; the pair and isTest ride the same
+# inherited declaration, so they appear here only when events lacks them.
 .event_data_link_cols <- function() {
   c(
     list(
@@ -404,9 +404,10 @@ event_data_cols_for <- function(event_type_key)
 # `split_unknown_pathogen_names()` before `finalize_to_schema()` drops it as
 # a scratch column.
 #
-# Link / hierarchy keys inherit strictly from `events_cols` (lean
-# children under fat-events, directly materialized under pseudo
-# events — same pattern as per-event-type data).
+# Link / hierarchy keys inherit strictly from `events_cols`, which
+# materializes them directly at both "full" and "pseudo"; the findings
+# tibble stays lean and reaches each via the one hop `event_key →
+# events` (same as the per-event-type data tibbles).
 
 findings_cols <- with_entity_gate(
   c(
@@ -420,10 +421,11 @@ findings_cols <- with_entity_gate(
       # Link FK to events.
       col_event_key,
 
-      # Inherited link FKs from events_cols, the hierarchy pair and
+      # Inherited link FKs from events_cols, plus the hierarchy pair and
       # isTest from the shared child declaration (same pattern as
-      # per-event-type data: under fat-events these are absent; under
-      # pseudo events they materialize directly).
+      # per-event-type data: the children omit the hierarchy pair and
+      # isTest because events carries them in every tier that has them,
+      # reaching each through the `event_key` join).
       col_inherited_from("enrollment_key",       "include_enrollment",
                          events_cols),
       col_inherited_from("patient_key",          "include_patient",
@@ -434,10 +436,10 @@ findings_cols <- with_entity_gate(
     # Finding-specific payload.
     list(schema_col(
       "secondary_bsi", logical(),
-      include_when = \(opts) opts$include_event == "full"),
+      include_when = \(opts) opts$include_event != "no"),
     schema_col(
       "pathogen_key", integer(),
-      include_when = \(opts) opts$include_event == "full"),
+      include_when = \(opts) opts$include_event != "no"),
     schema_col(
       "index", integer(),
       include_when = \(opts) opts$include_event == "full"),
@@ -456,32 +458,36 @@ findings_cols <- with_entity_gate(
       include_when = \(opts) opts$include_event == "full"),
 
     # Resistance markers — fixed 3-level factors remapped from the
-    # DHIS2 1/0/-1 codes.
+    # DHIS2 1/0/-1 codes. They survive the pseudonymized tier so the seven
+    # infectious-agent tables run on a pseudonymized import. A small cell of
+    # a rare infectious agent is the published figures' disclosure controls'
+    # concern, not the import tier's: the tier decides only what the dataset
+    # holds, as for the infectious-agent keys admitted beside these.
     schema_col(
       "3gcr", factor(),
       factor_levels = c("no", "yes", "not_tested"),
       levels_source = "fixed",
-      include_when = \(opts) opts$include_event == "full"),
+      include_when = \(opts) opts$include_event != "no"),
     schema_col(
       "car", factor(),
       factor_levels = c("no", "yes", "not_tested"),
       levels_source = "fixed",
-      include_when = \(opts) opts$include_event == "full"),
+      include_when = \(opts) opts$include_event != "no"),
     schema_col(
       "cor", factor(),
       factor_levels = c("no", "yes", "not_tested"),
       levels_source = "fixed",
-      include_when = \(opts) opts$include_event == "full"),
+      include_when = \(opts) opts$include_event != "no"),
     schema_col(
       "mrsa", factor(),
       factor_levels = c("no", "yes", "not_tested"),
       levels_source = "fixed",
-      include_when = \(opts) opts$include_event == "full"),
+      include_when = \(opts) opts$include_event != "no"),
       schema_col(
         "vre", factor(),
         factor_levels = c("no", "yes", "not_tested"),
         levels_source = "fixed",
-        include_when = \(opts) opts$include_event == "full"))
+        include_when = \(opts) opts$include_event != "no"))
   ),
   gate = \(opts) opts$include_event != "no"
 )
@@ -501,17 +507,23 @@ findings_cols <- with_entity_gate(
 # `days_updatedAt`, …), declared the same way as on the per-event-type
 # data tibbles.
 #
-# Gate: `include_event != "no"`. The payload and its companions need
+# Gate: `include_event != "no"`. The `index` and the audit companions need
 # `include_event == "full"`, so under pseudo events the tibble keeps
-# only `event_key` and what it inherits from `events_cols` (link and
-# hierarchy keys, and `isTest` under `include_test_data`), as
-# `findings_cols` does beside its own `agent_finding_key`; the
-# per-event-type data tibbles keep their payload under pseudo events.
+# `event_key`, the substance code and its days; the `isTest` marker and the
+# link and hierarchy keys are inherited from `events_cols`, absent here
+# because events carries them all in every tier that has them.
+# `substance_code`
+# and `days` survive the pseudonymized tier so `get_risk_time()` reaches the
+# exposure days on a pseudonymized import: the substance code is a public
+# reference code and the days a count, neither an identifier. `findings_cols`
+# beside it additionally keeps the infectious agent and the secondary-BSI
+# flag under pseudo.
 
 substance_days_col <- function(name, type)
 {
-  base_when <- \(opts) opts$include_event == "full"
-  event_data_attribute_cols(schema_col(name, type, base_when), base_when)
+  payload_when <- \(opts) opts$include_event != "no"
+  audit_when   <- \(opts) opts$include_event == "full"
+  event_data_attribute_cols(schema_col(name, type, payload_when), audit_when)
 }
 
 substanceDays_cols <- with_entity_gate(

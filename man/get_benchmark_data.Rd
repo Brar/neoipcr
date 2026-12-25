@@ -16,7 +16,10 @@ neoipcr_ref_ds to benchmark them against each other). Each name is appended
 to that dataset's column names in the resulting tables, so
 \code{get_benchmark_data(own = x, ref = y)} yields \code{n_own} and \code{n_ref}. At
 least one dataset is required; a call without any aborts with class
-\code{neoipcr_no_benchmark_datasets}.}
+\code{neoipcr_no_benchmark_datasets}. An unwithheld reference dataset — one
+bearing \code{metadata$edition_withholding} \code{"unwithheld"} — is refused
+(\code{neoipcr_unwithheld_reference}), since a benchmark joined against it would
+print the cells its published edition withholds.}
 }
 \value{
 A neoipcr_bnch_ds. Each dataset's \code{metadata},
@@ -30,9 +33,19 @@ a withheld cell is told from one the dataset lacks only by its standing in
 the index; a dataset that withholds nothing contributes no entry, so the
 slot serializes to \verb{[]} when no dataset suppresses a cell and to an object
 keyed by dataset name otherwise, as \code{validationSummary} and
-\code{reconciliationSummary} do. \code{not_comparable} holds one row per table and
-dataset not joined: \code{table}, the table's slot, and \code{dataset}, the dataset's
-name.
+\code{reconciliationSummary} do. \code{table_contributors} holds a dataset's
+contributors' entries (API design §13.1.6) under its name, carried
+unjoined and with their withholding marks, since §13.11.2 gives a Partner
+Report the reference's contributors without their patients where it
+withholds their number; only a reference dataset has the slot, so the
+others contribute no entry, and it serializes to \verb{[]} where no dataset
+contributes one. A dataset carrying either its marks or its contributors
+must be named: the call refuses an unnamed one, whose entry would ride
+under the empty name no reader can retrieve. \code{not_comparable} holds one
+row per table and dataset not joined: \code{table}, the table's slot, and
+\code{dataset}, the dataset's name. \code{sparse_threshold} is the one sparse-data
+threshold the merged figures' flags were tested against, the shared
+threshold of the datasets that took part.
 }
 \description{
 Creates a NeoIPC benchmark data set from department report datasets and a
@@ -55,6 +68,15 @@ counts as missing there, so that only the tables whose stamp in the other
 dataset has a value in it are not joined. A dataset calculated before the
 datasets carried these stamps counts, for every table, as calculated under
 other definitions.
+
+The department's \code{ssi_rate_table} joins the reference's to the department's
+on the row's public triple (\code{row_kind}, \code{level}, \code{parent_group}). Like the
+other tables it is compared for stamps, and it is carried for a single
+non-reference dataset: the table sets one department's surgical site
+infection rates beside the reference's. Where the call holds more than one
+non-reference dataset, the slot is left out of the result entirely, with no
+entry in \code{not_comparable} and no warning: with more than one department
+there is no single department's table to carry.
 
 The joined antibiotic utilization table holds each side's count of
 patients given any antibiotic in \code{n_any_antibiotic}, the same in every
@@ -129,9 +151,24 @@ row gives it 0 events, with their interval, over its own denominator of
 the row: its infections with an infectious agent in the tree (in total and
 of each type) for the infectious agents detected; its patient-days for the
 infections with resistant infectious agents; and none for the resistance
-rates, which have no rate there. A table calculated before its rows had
+rates, which have no rate there. A 0 that is filled in for a department, here
+or in the antibiotics' table, takes the network's design effect as its own
+figures do in \code{\link[=calculate_department_data]{calculate_department_data()}}, from the reference among the
+datasets that offered them theirs or from the only one over the whole range;
+without either, as where departments are compared without a reference, its
+interval can be narrower than that of the same 0 in a row that a department
+has. A table calculated before its rows had
 \code{node_id}, whose dataset is joined with no other, keeps its rows as they
 are; such a dataset holds its resistance rates per infectious agent as
 \code{organism_resistance_rate_table}, which counts as its
 \code{infectious_agent_resistance_rate_table}.
+
+The benchmark flags every figure against one sparse-data threshold, so each
+dataset whose rows reach a comparable table must be calculated at the same
+\code{sparse_threshold} (§13.1.2); \code{get_benchmark_data()} refuses datasets spanning
+more than one threshold, naming each in a \code{neoipcr_benchmark_thresholds_differ}
+error, and only a dataset that contributes no comparable row keeps its own. The
+join carries the one threshold it flagged against as its \code{sparse_threshold}
+member, so a reader tests the merged figures' flags against it without
+re-deriving which datasets took part.
 }

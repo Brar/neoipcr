@@ -14,6 +14,13 @@
 #' absent, or left empty throughout, when the list covers a single
 #' department. Dates are read in ISO 8601 form.
 #'
+#' A record exempts findings only of the dataset records it resolves to. An
+#' exception whose key is `NA` therefore exempts nothing: a record naming a
+#' patient, enrolment or event the dataset does not hold resolves to `NA`
+#' keys throughout and exempts no finding, not even one whose key is
+#' likewise missing, and [validation_exception_usage()] reports it as
+#' unmatched.
+#'
 #' @param path Path to the CSV file.
 #'
 #' @returns A tibble with one row per exception record: `RULE_ID` (integer),
@@ -131,11 +138,12 @@ read_validation_exceptions <- function(path)
 #' say tells them apart. [validate()] resolves a list itself; call this to
 #' see which records a list actually reaches.
 #'
-#' @param x A `neoipcr_ds` imported with the full patient, enrollment and
-#'  event tiers and with the patient id (`"id"` in `patient_columns`; an
-#'  import given the list as `include_invalid_patients` keeps it by itself),
-#'  since the records are matched by patient id and joined through the
-#'  enrollments' patient link and the events' type; and with a department
+#' @param x A `neoipcr_ds` that carries the patients' id — the full patient
+#'  tier keeps it, and an import given the list as `include_invalid_patients`
+#'  keeps it while it resolves and drops it from a pseudonymized dataset
+#'  before returning — since the records are matched by patient id and joined
+#'  through the enrollments' patient link and the events' type, which the
+#'  pseudonymized enrollment and event tiers carry; and with a department
 #'  tier: `"pseudo"` suffices for a single department, while more than one
 #'  department needs `include_department = "full"`, since the records are
 #'  then matched by department code as well. A list carrying
@@ -247,10 +255,16 @@ validation_exception_usage <- function(x, exceptions, findings)
   exceptions <- check_exception_list(
     exceptions, gettextf("%s must be a data frame of exception records.", "`exceptions`"))
   assert_options_for(x, required = list(
-    include_patient    = "full",
-    include_enrollment = "full",
-    include_event      = "full"
+    include_patient    = c("pseudo", "full"),
+    include_enrollment = c("pseudo", "full"),
+    include_event      = c("pseudo", "full")
   ), fn_name = fn_name)
+  # The patient id is what the records join on. A full-tier dataset keeps it
+  # on the returned patients; a pseudonymized one reads it only during the
+  # import's own resolution and drops it before returning, so a returned
+  # pseudonymized dataset carries no id and this check refuses it — the
+  # caller passes the list to `import_dhis2()` instead, which resolves it
+  # while the id is still in hand.
   if (!"patient_id" %in% names(x$patients))
     rlang::abort(c(
       gettext("An exception list is matched by patient id, which this dataset does not carry."),
@@ -309,9 +323,9 @@ validation_exception_usage <- function(x, exceptions, findings)
 .exception_event_types <- c("adm", "pro", "bsi", "nec", "ssi", "hap", "end")
 
 # Whether `include_invalid_patients` carries an exception list rather than a
-# switch. The full patient tier keeps `patient_id` whenever it does, whatever
-# `patient_columns` says, so the list can be matched; `import_dhis2()`
-# requires that tier for a list.
+# switch. The full patient tier keeps `patient_id` whatever `patient_columns`
+# says; the pseudonymized tier admits it only while a list is present, so the
+# import can match the list and drops it before the dataset returns.
 has_exception_list <- function(dataset_options)
   is.data.frame(dataset_options$include_invalid_patients)
 

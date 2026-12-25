@@ -24,14 +24,32 @@ removed what its errors flag: the pass judges rules 19 and 49, and the
 attribution warnings 70 to 72, by the patient's every stay the import's
 org units hold, another period's and still-open ones included, and
 reports neither those stays nor the infections on them, though the
-context of warnings 70 to 72 can name a procedure of such a stay.
-Without
-the attributes that describe its run (\code{rules_run}, \code{rules_skipped} and
-\code{findings_exempted}) and with \code{NA} for a context value the pass read
-from a patient attribute the returned \code{patients} does not carry (rule 56's
-\code{siblings} and rule 58's \code{gest_age}, see \code{patient_columns} on
-\code{\link[=dhis2_dataset_options]{dhis2_dataset_options()}}), and
-\code{validationSummary} counts them: one row per rule that flagged or
+context of warnings 70 to 72 can name a procedure of such a stay, with
+its free-text \code{procedure_description}, and that of rule 49 the date of an
+infection on one (\code{occurredAt_previous}).
+The slot lacks the attributes that describe its run (\code{rules_run},
+\code{rules_skipped} and \code{findings_exempted}), and a context value is \code{NA}
+where it comes from a column that the returned dataset leaves out: rule
+56's \code{siblings} and rule 58's \code{gest_age} where \code{patient_columns} leaves
+the attribute out, and under \code{include_event = "pseudo"} the slot of an
+infectious agent or a substance (\code{index} of rules 20 and 52 to 54, and
+\code{index_other} of rule 54) and the free-text name of an infectious agent
+(\code{name} of rule 20). The other context values stay at every tier, those
+of a record that the pass removed included, which no table holds any
+more.
+
+The pass judges the same records by the same rules at every tier: with
+\code{include_enrollment} or \code{include_event} at \code{"pseudo"} it reads the
+enrolments and events at the full tier for its own judgment, and the
+dataset returns only what the tier asked for carries (see
+\code{\link[=dhis2_dataset_options]{dhis2_dataset_options()}}). So a validated pseudonymized import gives
+every figure that the full import of the same records gives. Where the
+patients are pseudonymized too, \code{patient_columns} has to name
+\code{birth_weight} and \code{gestational_age}, which both calculations read:
+without them, \code{\link[=calculate_department_data]{calculate_department_data()}} and
+\code{\link[=calculate_reference_data]{calculate_reference_data()}} refuse the dataset.
+
+\code{validationSummary} counts the findings: one row per rule that flagged or
 exempted a record, with the rule's record kind — \code{patients},
 \code{enrollments} or \code{events}, the level it is recorded on; see the table on
 \code{\link[=validate]{validate()}} — \code{n_removed}, the distinct records an error rule flagged
@@ -81,6 +99,45 @@ so they count \code{NA} under \code{include_enrollment} or \code{include_event}
 \code{"no"}. The slot is 0×0 when the import reconciles nothing:
 under \code{reconcile = FALSE}, or without patients.
 \code{\link[=reconciliation_details]{reconciliation_details()}} lists the records themselves.
+
+Beside the public tables the dataset keeps what an edition's recount of
+the two summaries reads from: \code{validationExempted}, the findings the
+exception list exempted, trimmed to \code{rule_id} and the three key columns
+because a finding's context carries the malformed value the exception is
+taken on; \code{editionClassValues}, the birth weight, total gestation days,
+and gestational-age text of every patient a finding names — the patients
+the pass removed included, whom no public table holds — judged as the
+pass judged them, the text alone standing for a patient whose stored
+total is missing; and \code{reconciliationLog}, the per-record log the
+reconciliation summary counts from, trimmed to reconciliation, action,
+and keys, and to the records the returned dataset holds. The class values
+hold only the columns the returned patients table carries, shadowing the
+caller's selection rather than keeping an attribute the dataset dropped;
+\code{assert_data_protection()} guards all
+three slots against carrying more than these columns. Each is present
+exactly where the summary it feeds is populated; they ride on the raw
+dataset, and the reference- and department-report datasets, which carry
+the summaries, hold none of them.
+
+A tracked-entity read the server silently cut off at its ceiling on one
+unpaged read is refused, as \code{neoipcr_tracked_entity_limit_reached}, with
+the count the server holds for the import's scope beside the ceiling it
+stopped at; a read below the ceiling, one verified complete, one the
+server does not cap (a ceiling of zero or below), an empty read, and the
+read of an import that keeps no patients (\code{include_patient = "no"},
+which keeps nothing the read could change) are not. The import proceeds
+under a warning where an answer settles the check without verifying: the
+settings read is answered 403 — DHIS2 itself answers no 403 for this
+setting on the supported lines, so such an answer comes from a proxy in
+front of it or from a future build — or the verification is answered
+without a usable count. Both warn once
+(\code{neoipcr_tracked_entity_limit_unverified}) and
+import without the verification. Every other way the check cannot
+finish refuses the import (\code{neoipcr_tracked_entity_limit_check_failed})
+— the settings read fails or answers no whole number, the verification
+read fails or answers a body that is unreadable — since whether the
+read was cut off cannot then be established and a read that may be
+truncated is never imported; a retry settles these failures.
 
 Its \code{ssiAttribution} slot stores the wide read's attribution: one row
 per completed, dated SSI attributed to a procedure,

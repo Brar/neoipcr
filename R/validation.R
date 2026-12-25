@@ -14,6 +14,18 @@
 # localized, and the declared fields are the contract its sentences are
 # written against; `validate()` refuses a finding whose fields differ from
 # the declaration.
+#
+# `columns` stands on a rule with a context field whose name does not tell which
+# column it holds: a character vector of the columns, each as `table$column`
+# with the table's slot, named by their fields. The import's pass judges on the
+# full tier whatever tier it returns, and withholds from a pseudonymized dataset
+# each value whose column that dataset leaves out
+# (`.mask_unreturned_tier_context()`). It takes a field without a declaration
+# for every column of its name, whichever table has it, and withholds the value
+# where one of them is left out. So a field needs a declaration in two cases:
+# 1. it holds a column under another name, which nothing else would withhold;
+# 2. it holds a returned column whose name another table withholds, which would
+#    be withheld with it.
 .frame_fields <- function(type)
   c("enrolledAt", "admOccurredAt", "endOccurredAt", paste0(type, "OccurredAt"))
 
@@ -106,13 +118,84 @@
   findings
 }
 
+# The tables the import's validation pass reads at the full tier whatever tier
+# the caller asks for, by their slot, with the schema of each. The other form
+# tables hold the same items at every tier that has them.
+.pass_wide_tables <- function()
+  list(
+    enrollments             = enrollments_cols,
+    events                  = events_cols,
+    infectiousAgentFindings = findings_cols,
+    unknownPathogenNames    = unknownPathogenNames_cols,
+    substanceDays           = substanceDays_cols)
+
+# `opts` with the enrolments and events at the full tier: what the validation
+# pass reads and judges on. Every other option stays the caller's.
+.full_pass_options <- function(opts)
+{
+  opts$include_enrollment <- "full"
+  opts$include_event <- "full"
+  opts
+}
+
+# The columns the validation pass reads that a dataset imported under `opts`
+# does not return, each as `table$column`, since the tables carry columns of the
+# same name (their audit columns above all) that the tiers withhold each on its
+# own. None for an import at the full tiers, where the pass reads nothing beyond
+# what the dataset holds.
+.withheld_tier_columns <- function(opts)
+{
+  columns <- function(opts)
+    unlist(purrr::imap(.pass_wide_tables(), \(cols, table)
+      sprintf("%s$%s", table, schema_codes(cols, opts))), use.names = FALSE)
+  setdiff(columns(.full_pass_options(opts)), columns(opts))
+}
+
+# The fields of each rule's context that hold a column of
+# `.withheld_tier_columns()`: the column the rule's registry entry declares for
+# the field in `columns`, or, without a declaration, a column of the field's own
+# name in any of the tables. A list by rule id of the rules that have such a
+# field.
+.withheld_context_fields <- function(opts)
+{
+  withheld <- .withheld_tier_columns(opts)
+  tables <- names(.pass_wide_tables())
+  validation_rules |>
+    purrr::map(\(rule) purrr::keep(rule$context, \(field) {
+      held <- if (field %in% names(rule$columns)) rule$columns[[field]]
+        else sprintf("%s$%s", tables, field)
+      any(held %in% withheld)
+    })) |>
+    rlang::set_names(as.character(validation_rule_ids())) |>
+    purrr::keep(\(fields) length(fields) > 0L)
+}
+
+# `findings` with every context value set to missing that comes from a column
+# the pass read and a dataset imported under `opts` does not return. A context
+# keeps its fields and their types, so it still holds what the registry
+# declares; only the value goes.
+.mask_unreturned_tier_context <- function(findings, opts)
+{
+  masked <- .withheld_context_fields(opts)
+  findings$context <- purrr::map2(
+    findings$rule_id, findings$context, \(id, context) {
+      fields <- masked[[as.character(id)]]
+      if (is.null(fields))
+        return(context)
+      dplyr::mutate(context, dplyr::across(
+        tidyselect::all_of(fields), \(value) replace(value, seq_along(value), NA)))
+    })
+  findings
+}
+
 validation_rules <- list(
   list(id = 1L,  level = "patient",    context = character(),
        fun = validation_rule_1),
   list(id = 2L,  level = "enrollment", event_types = "end",
        context = character(), fun = validation_rule_2),
   list(id = 3L,  level = "enrollment", event_types = "adm",
-       context = c("enrolledAt", "occurredAt"), fun = validation_rule_3),
+       context = c("enrolledAt", "occurredAt"),
+       columns = c(occurredAt = "events$occurredAt"), fun = validation_rule_3),
   list(id = 4L,  level = "enrollment", event_types = "end",
        context = c("admOccurredAt", "endOccurredAt"), fun = validation_rule_4),
   list(id = 5L,  level = "enrollment", event_types = "adm", context = "status",
@@ -211,7 +294,7 @@ validation_rules <- list(
        context = c("enrolledAt", "death_date"), fun = validation_rule_48),
   list(id = 49L, level = "event", event_types = .infection_event_types,
        context = c("occurredAt", "occurredAt_previous", "days_between"),
-       fun = validation_rule_49),
+       columns = c(occurredAt = "events$occurredAt"), fun = validation_rule_49),
   list(id = 50L, level = "event", event_types = c("bsi", "hap"),
        context = c("device", "device_days"), fun = validation_rule_50),
   list(id = 51L, level = "enrollment", event_types = "end",
@@ -226,7 +309,7 @@ validation_rules <- list(
   list(id = 54L, level = "enrollment", event_types = "end", severity = "warning",
        context = c("substance_code", "substance", "index", "index_other",
                    "days", "days_other", "ab_days", "substance_days"),
-       fun = validation_rule_54),
+       columns = c(index_other = "substanceDays$index"), fun = validation_rule_54),
   list(id = 55L, level = "event", event_types = c("nec", "hap", "ssi"),
        context = c("sec_bsi", "organisms"), fun = validation_rule_55),
   list(id = 56L, level = "patient", context = "siblings",
@@ -279,7 +362,9 @@ validation_rules <- list(
        context = c("procedure_description", "procedure_code"),
        fun = validation_rule_72),
   list(id = 73L, level = "patient", severity = "warning", context = character(),
-       fun = validation_rule_73))
+       fun = validation_rule_73),
+  list(id = 74L, level = "enrollment", event_types = "end", severity = "warning",
+       context = "count", fun = validation_rule_74))
 
 # How long an enrolment may stay active after its enrolment date before
 # rules 43 and 44 question it. A neonatal stay past four months is
@@ -415,8 +500,10 @@ validation_rules <- list(
 
 # Refuse a validation result whose `rules_skipped` attribute names a rule,
 # for a caller that must not read a pass with a rule left out as complete —
-# the import, whose full tiers give every rule its columns, so a skip there
-# is a dataset that is not what the pass needs.
+# the import, which reads every rule's columns for its pass whatever tier it
+# returns, so a skip there is a dataset that is not what the pass needs. The
+# one option that brings a skip about is `include_incomplete` naming the
+# enrolments without the events, which rule 43 cannot judge.
 .assert_no_rule_skipped <- function(findings)
 {
   skipped <- attr(findings, "rules_skipped")
@@ -428,7 +515,9 @@ validation_rules <- list(
           else
             gettextf("Rules %s did not run: the dataset lacks what they read, which the log names for each.",
                      paste(skipped, collapse = ", ")),
-      i = gettext("The pass needs the full enrolment and event tiers with every column they declare, and the events that are not completed whenever the enrolments that are not completed are requested.")),
+      i = if (43L %in% skipped)
+            gettextf("Rule 43 reads the events that are not completed beside the enrolments that are not completed: name both in %s.",
+                     "`include_incomplete`")),
       class = "neoipcr_validation_rule_skipped")
   invisible(findings)
 }
@@ -442,12 +531,13 @@ validation_rules <- list(
 
 # The exception records addressed to one rule, in key form with every key
 # column present. A rule anti-joins its findings on its natural key — the
-# key of its level — so a record that is `NA` there exempts nothing. A
-# record in the user's form is written at its rule's level, which
-# `check_exception_list()` enforces, so once it has resolved it carries that
-# key — with the event's key too when it named the form an enrolment-level
-# finding is shown on, which the anti-join does not read; a key form built
-# by hand may name another level and then exempts nothing.
+# key of its level — with `na_matches = "never"`: an exception whose key is
+# `NA` exempts nothing, the contract the `read_validation_exceptions()`
+# documentation states. A record in the user's form is written at its rule's
+# level, which `check_exception_list()` enforces, so once it has resolved it
+# carries that key — with the event's key too when it named the form an
+# enrolment-level finding is shown on, which the anti-join does not read; a
+# key form built by hand may name another level and then exempts nothing.
 .rule_exceptions <- function(exceptions, rule_id)
 {
   if (is.null(exceptions))
@@ -551,12 +641,14 @@ validation_rule_context_fields <- function()
 #' procedure, which leaves it out of the surgical-site-infection rate while
 #' every other count of infections keeps it (rule 72) — warnings 70 and 71
 #' report an infection an eligible procedure received and leave the rate
-#' untouched — and a patient with no recorded birth weight beside a recorded
+#' untouched — a patient with no recorded birth weight beside a recorded
 #' gestational age, which leaves that patient out of the reports of a
 #' birth-weight class while the overall and gestational-age reports keep it
-#' (rule 73). The slots of one substance adding up to more days than the
-#' form's antibiotic or patient days prove a mistake, and are an error (rules
-#' 62 and 63).
+#' (rule 73), and a surveillance-end form with a blank day count, for which the
+#' usage and device-associated figures of that count cannot count the stay
+#' while the stay's other counts stand (rule 74). The slots of one substance adding up to more days
+#' than the form's antibiotic or patient days prove a mistake, and are an error
+#' (rules 62 and 63).
 #'
 #' @returns A character vector named by rule id, in the order of
 #'  [validation_rule_ids()], each element `"error"` or `"warning"`.
@@ -582,7 +674,7 @@ validation_rule_severities <- function()
 #' (`n_flagged`) and the exempted findings concern (`n_exempted`). A rule's
 #' record kind is the level the "Context fields" section of [validate()]
 #' names for it, so a rule that records several findings on one record, as
-#' rules 51 to 54 do, counts that record once. These are the counts
+#' rules 51 to 54 and 74 do, counts that record once. These are the counts
 #' [import_dhis2()] stores as `validationSummary`, which splits the flagged
 #' records by severity ([validation_rule_severities()]): those an error
 #' flagged and the pass removed (`n_removed`) — rules 19, 29, 30, 33, 34,
@@ -723,12 +815,19 @@ validation_summary <- function(findings)
 #' the consumer's, composed from the context fields listed below, so that it
 #' is written and translated where the document is rendered.
 #'
-#' @param x A `neoipcr_ds` object imported with `include_patient` set to
-#'  `"pseudo"` or `"full"` and `include_enrollment` and `include_event` set to
-#'  `"full"`: the rules read the enrollments' patient link and the events'
-#'  type, which the pseudonymized tiers do not carry. An exception list in
-#'  the form a user writes needs the patient id and a department tier on
-#'  top, as [resolve_validation_exceptions()] describes.
+#' @param x A `neoipcr_ds` object imported with `include_enrollment` and
+#'  `include_event` set to `"full"` and `include_patient` set to `"pseudo"` or
+#'  `"full"`. Rules 20, 52 to 54, 59, 62, and 63 read the slot of an infectious
+#'  agent or a substance, and rule 20 the free-text name of an infectious agent
+#'  as well, which the pseudonymized event tier leaves out. Both pseudonymized
+#'  tiers also leave out `deleted`, by which the rules pass over a deleted
+#'  enrolment or event. A pseudonymized patient tier stands, because the rules
+#'  reach the patient only through its key. A dataset that a validated import
+#'  returned at a pseudonymized enrolment or event tier is refused like any
+#'  other: the import's own pass read the full records, and its findings stand
+#'  in the dataset's `validationResults` (see [import_dhis2()]). An exception
+#'  list in the form a user writes needs the patient id and a department tier
+#'  on top, as [resolve_validation_exceptions()] describes.
 #' @param rules Integer vector of rule ids to run; `NULL` (the default) runs all
 #'  of them. An id outside [validation_rule_ids()] is an error. A rule's
 #'  findings are the same whatever else is selected, so rule 54, which
@@ -753,8 +852,8 @@ validation_summary <- function(findings)
 #'
 #' @returns A tibble with one row per finding — a flagged record, or one of
 #'  the several findings a rule records on one record: for rule 17 one of
-#'  the two enrolments of an overlapping pair, for rules 51 to 54, 62, and 63
-#'  one per count, slot, pair of slots, or substance: `rule_id`;
+#'  the two enrolments of an overlapping pair, for rules 51 to 54, 62, 63, and
+#'  74 one per count, slot, pair of slots, or substance: `rule_id`;
 #'  `patient_key`, `enrollment_key` and
 #'  `event_key`, each naming the record the finding refers to at that level
 #'  and `NA` where there is none (an enrolment-level rule that compared a
@@ -802,12 +901,19 @@ validation_summary <- function(findings)
 #' finding, so a document shows the finding on the form; a record for such a
 #' rule may name that form's type and date as well, or leave them empty, and
 #' is refused naming any other type (rules 3, 5, and 45–47 the admission form,
-#' 2, 4, 6, 18, 21, 44, 51–54, 62, and 63 the surveillance-end form; 17, 25,
-#' 26, 43, and 48 carry no event).
+#' 2, 4, 6, 18, 21, 44, 51–54, 62, 63, and 74 the surveillance-end form; 17,
+#' 25, 26, 43, and 48 carry no event).
 #' Dates are `Date`, statuses factors, counts integers. A dataset imported
 #' without incomplete enrolments or events (`include_incomplete`) carries no
 #' `status` column for them; the rules then treat every such record as
 #' completed, which is what the import's request filter made it.
+#'
+#' In the `validationResults` of an import at the pseudonymized event tier, the
+#' fields that hold what this tier leaves out are `NA`: `index` of rules 20 and
+#' 52 to 54, `index_other` of rule 54, and `name` of rule 20. The free text
+#' `procedure_description` of rules 22 to 24 and 69 to 72 stays, also where
+#' the procedure stands on no table of the dataset, its stay lying outside the
+#' reporting period or its patient having been removed.
 #'
 #' Rules 43 and 44 question an enrolment still active more than 120 days
 #' after its enrolment date, measured against `as_of`: 43 one without a
@@ -820,9 +926,12 @@ validation_summary <- function(findings)
 #' enrolment date to `as_of`.
 #' A dataset imported with the enrolments that are not completed but only
 #' the completed events holds no end form that is not completed, so on it a
-#' missing form and an open one look alike; rule 43 is skipped on that shape
-#' (named in `rules_skipped`), and an import of that shape with the
-#' validation pass on refuses. A dataset imported with a surveillance-end
+#' missing form and an open one look alike; where an active enrolment stands on
+#' that shape, rule 43 is skipped (named in `rules_skipped`), and an import
+#' with the validation pass on refuses. A cancelled stay alone, asked for
+#'  with `include_cancelled_enrollments` and no incomplete enrolment, is no such
+#'  shape — it holds no ACTIVE stay, so rule 43 runs and finds nothing and the
+#'  import completes. A dataset imported with a surveillance-end
 #' date filter holds no active enrolment without a surveillance-end form,
 #' such a stay having ended in no window, so rule 43 finds nothing on it,
 #' while an active enrolment whose surveillance-end form is dated in the
@@ -952,9 +1061,9 @@ validation_summary <- function(findings)
 #' fetches for its pass whatever `patient_columns` selects and drops again
 #' unless selected (see [dhis2_dataset_options()]); a dataset validated
 #' without them skips the rule. `siblings` is the number as stored; in the
-#' import's `validationResults` it is `NA` where the returned patients do not
-#' carry `siblings`, under the pseudonymized patient tier or with the
-#' attribute left out of `patient_columns`.
+#' import's `validationResults` it is `NA` wherever the attribute is left out of
+#' `patient_columns` and so the returned patients do not carry it: the
+#' selection decides, not the tier.
 #'
 #' Rule 57 flags a patient whose record holds neither a birth weight nor a
 #' gestational age in either of its forms, the total gestation days or the
@@ -981,9 +1090,9 @@ validation_summary <- function(findings)
 #' or after, as in `25+4`. The form refuses any other text, so one reaches
 #' the dataset around the form. An empty text is no text and not its
 #' concern. `gest_age` is the text as stored; in the import's
-#' `validationResults` it is `NA` where the returned patients do not carry
-#' the gestational age, under the pseudonymized patient tier or with
-#' `"gestational_age"` left out of `patient_columns`. It is not an
+#' `validationResults` it is `NA` wherever `"gestational_age"` is left out of
+#' `patient_columns` and so the returned patients do not carry it: the
+#' selection decides, not the tier. It is not an
 #' eligibility rule, and it reads `gest_age` as rule 57 does.
 #'
 #' Rule 73 flags a patient with no recorded birth weight beside a recorded
@@ -1003,6 +1112,19 @@ validation_summary <- function(findings)
 #' `patient_columns` selects; a dataset validated without them skips the
 #' rule.
 #'
+#' Rule 74 flags each day count a completed surveillance-end form leaves
+#' blank among the eight the usage tables read, one finding per count, `count`
+#' being the count's column name (`cvc_days`, `pvc_days`, `inv_days`,
+#' `niv_days`, `ab_days`, `human_milk_days`, `probiotic_days` or
+#' `kangaroo_care_days`). The form makes all eight compulsory, so a blank
+#' reached the dataset around it: imported through the API, or from a form
+#' completed before it asked for the count. A stated 0 is no blank, and
+#' missing patient days are rule 18's, an error. The rule is a warning, whose
+#' query lets the team complete the form: the pass keeps the patient, whose
+#' other counts stand, while the usage and device-associated figures of the
+#' blank count cannot count the stay, nor can those of any ventilatory support
+#' without the days of either ventilation.
+#'
 #' Rules 59 to 61 hold a completed infection form to the case definition the
 #' client checks when the form is completed and without which it refuses to
 #' complete it, so a form they flag reached the dataset around that check:
@@ -1012,7 +1134,7 @@ validation_summary <- function(findings)
 #' and a form of which only infectious agents are stored reads every item as
 #' empty. A form that is not completed is not judged. Rule 59 flags a sepsis
 #' form that records no infectious agent in its three agent slots and does
-#' not meet the clinical-sepsis definition: no positive culture, intravenous
+#' not meet the clinical-sepsis definition: no positive culture, systemic
 #' antibiotic therapy for five days or more initiated, and at least two
 #' features of generalized infection, `findings` being their number, each
 #' clinical sign present counting one and the laboratory findings one
@@ -1048,10 +1170,7 @@ validation_summary <- function(findings)
 #' looks like; a patient with no stay that is not cancelled or without a
 #' department of its own has nothing to compare. A period-limited import
 #' makes the comparison on the stays it read before the period narrowed the
-#' dataset, so a transfer within the network stays silent there too. Below
-#' the full patient tier
-#' the context holds the stays' departments with the record's own
-#' department masked, since the returned dataset does not carry it.
+#' dataset, so a transfer within the network stays silent there too.
 #'
 #' Rules 70 to 72 report what the attribution of the surgical site infections
 #' could not settle, and are warnings that remove nothing: the SSI form names
@@ -1131,20 +1250,49 @@ validation_summary <- function(findings)
 #' | 71 | `event_key` | `procedure_description`, `procedure_code` — one row per procedure of the most recent date holding the infection |
 #' | 72 | `event_key` | `procedure_description`, `procedure_code` — one row per procedure form whose window holds the infection |
 #' | 73 | `patient_key` | none |
+#' | 74 | `enrollment_key` | `count` — one finding per blank count |
 #'
 #' @family validation
 #' @export
 validate <- function(x, rules = NULL, exceptions = NULL, as_of = NULL)
 {
   check_neoipcr_ds(x)
-  # The rules read the enrollments' `patient_key` and the events'
-  # `event_type_key`, which only the "full" tiers carry; a narrower tier
-  # would fail inside a rule with a column-absent error.
+  # Rules 20, 52 to 54, 59, 62, and 63 read the slot of an infectious agent or
+  # a substance, rule 20 the free-text name as well, and the drop of deleted
+  # records below the `deleted` column of the enrolments and events; only the
+  # "full" event and enrolment tiers carry these. The patient tier may stand at
+  # "pseudo": the rules reach the patient through its key, and a patient-level
+  # rule skips where a pseudonymized read leaves out the attribute it reads.
   assert_options_for(x, required = list(
     include_patient    = c("pseudo", "full"),
     include_enrollment = "full",
     include_event      = "full"
   ), fn_name = "validate")
+
+  # The pass reads deletions from each entity's `deleted` column, which the
+  # pseudonymized patient tier does not carry: a patient read at "pseudo" hides a
+  # deleted patient from every rule, so the pass cannot promise it judges no
+  # deleted record. Refuse the shape it cannot clean rather than judge a deleted
+  # patient unseen; `assert_options_for()` allows "pseudo" for the other rules, so
+  # this is asked here, where the deletion is read. Enrolments and events are
+  # required full, so their `deleted` column is always present to drop by.
+  if (isTRUE(x$metadata$dataset_options$include_deleted) &&
+      !"deleted" %in% names(x$patients))
+    rlang::abort(
+      c(gettext(
+        "`validate()` reads deleted records from the patient table, which the pseudonymized patient tier does not carry."),
+        "i" = gettextf(
+          "Re-import via %s with %s at %s, or with %s unset.",
+          "`import_dhis2(dhis2_dataset_options(...))`",
+          "`include_patient`", "`\"full\"`", "`include_deleted`")),
+      class = "neoipcr_unmet_import_options")
+
+  # The pass judges no deleted record: every deleted patient, enrolment, and
+  # event, with the records keyed to them, leaves the working copy the rules
+  # run on. The import's wide and narrow passes drop them before this point; a
+  # direct call needs the same, so a dataset kept with `include_deleted`
+  # answers as one imported without it.
+  x <- .drop_deleted_records(x)
 
   ids <- validation_rule_ids()
   if (!is.null(rules)) {
