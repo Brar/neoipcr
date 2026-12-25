@@ -1008,7 +1008,8 @@ test_that("a benchmark reads a taken node's reference side through the join's fi
   # like the row of a node the reference never printed: the take removes a
   # row only once its counts of the other infection types all stand at 0, so
   # the zeros the join fills for a row the reference lacks are true of the
-  # taken row, and its bounds rest on those zeros. Only the SSI and the
+  # taken row, and like every 0 of a reference they have no interval
+  # (API-DESIGN.md §13.1.4, item 2). Beside those, only the SSI and the
   # all-types columns stand missing on the row, blanked by the cascade's
   # column marks on every row alike. What tells the taken row apart is the
   # withheld index alone — the keyless record of the cascade, standing on
@@ -1050,8 +1051,10 @@ test_that("a benchmark reads a taken node's reference side through the join's fi
                                   "reads the reference's zero, as a row the ",
                                   "reference never printed reads"))
     }
-    expect_false(is.na(merged[[slot]]$ci_upper_bsi_ref[i]),
-                 label = "the bound of the taken node's row rests on the fills")
+    expect_true(is.na(merged[[slot]]$ci_upper_bsi_ref[i]),
+                label = "the reference's zero on the taken node's row has no bound")
+    expect_true(merged[[slot]]$no_interval_bsi_ref[i],
+                label = "the taken node's row says that its zero has no interval")
     for (column in c("n_ssi_ref", "ci_lower_ssi_ref", "ci_upper_ssi_ref",
                      "n_ref", "ci_lower_ref", "ci_upper_ref"))
       expect_true(is.na(merged[[slot]][[column]][i]),
@@ -2253,9 +2256,12 @@ test_that("a benchmark reads a node the take removed and one the reference never
                                   "reference's zero on the rows the take ",
                                   "removed, as on a row the reference never ",
                                   "printed"))
-    expect_false(is.na(tbl$ci_upper_bsi_ref[i_taken[1]]),
-                 label = paste0("the bound of a taken row of `", slot, "` ",
-                                "rests on the fills"))
+    expect_true(is.na(tbl$ci_upper_bsi_ref[i_taken[1]]),
+                label = paste0("the reference's zero on a taken row of `", slot,
+                               "` has no bound"))
+    expect_true(tbl$no_interval_bsi_ref[i_taken[1]],
+                label = paste0("a taken row of `", slot, "` says that its ",
+                               "zero has no interval"))
     # Rows the department prints and the other edition never grew at all:
     # the ontology table's nodes of the second SSI's agent.
     never <- unique(setdiff(as.character(own[[slot]]$node_id),
@@ -2388,8 +2394,8 @@ test_that("editions whose withheld SSIs grew own agents, shared agents, or none 
                                   " and ", pair[2], " agents"))
   }
   # The benchmark row of an agent the withheld SSIs grew alone: the reference
-  # side reads with the zeros of the other infection types and their
-  # intervals, blank only where the withheld cell and its cascade take the
+  # side reads with the zeros of the other infection types, which have no
+  # interval, and is blank where the withheld cell and its cascade take the
   # SSI and all-types figures away — as the row of an agent the reference
   # never printed reads.
   merged <- get_benchmark_data(own = own, ref = editions$own)
@@ -2411,9 +2417,10 @@ test_that("editions whose withheld SSIs grew own agents, shared agents, or none 
                 label = paste0("`", ref_column, "` of the taken node's row ",
                                "stays blank behind the withheld cell"))
   }
-  expect_false(is.na(taken$ci_upper_bsi_ref[i]),
-               label = paste0("the taken node's reference side keeps an upper ",
-                              "bound over the reference's zero"))
+  expect_true(is.na(taken$ci_upper_bsi_ref[i]),
+              label = "the reference's zero on the taken node's row has no bound")
+  expect_true(taken$no_interval_bsi_ref[i],
+              label = "the taken node's row says that its zero has no interval")
 })
 
 test_that("the recorded take absorbs a mark of a row absent from a touched table, and the answer tells absent rows no more apart", {
