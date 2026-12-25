@@ -245,9 +245,11 @@
 #'  entity is kept, the pseudonymized one included -- so the caller can tell
 #'  the test-unit records apart and drop them. The marker rests on the test
 #'  units themselves: membership in the `TEST_UNITS` org-unit group of the
-#'  whole instance, or the `IsTestunit` attribute of a department the user
-#'  can read. The marker answers a record's own unit, and a unit in neither
-#'  source reads `FALSE`.
+#'  whole instance, or the `IsTestunit` attribute of a department within the
+#'  capture units of the DHIS2 account. The marker answers a record's own
+#'  unit, and a unit in neither source reads `FALSE`: also a department that
+#'  the attribute alone flags outside those capture units, which a record read
+#'  through the account's wider search scope can name.
 #' @param include_invalid_patients Include data from patient records that
 #'  could have validation errors: `FALSE` (the default) makes the validation
 #'  pass remove each patient an error flags a record of — an error of rules

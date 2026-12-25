@@ -257,9 +257,11 @@ When \code{TRUE}, the test-unit records stay in, and each kept table of
 entity is kept, the pseudonymized one included -- so the caller can tell
 the test-unit records apart and drop them. The marker rests on the test
 units themselves: membership in the \code{TEST_UNITS} org-unit group of the
-whole instance, or the \code{IsTestunit} attribute of a department the user
-can read. The marker answers a record's own unit, and a unit in neither
-source reads \code{FALSE}.}
+whole instance, or the \code{IsTestunit} attribute of a department within the
+capture units of the DHIS2 account. The marker answers a record's own
+unit, and a unit in neither source reads \code{FALSE}: also a department that
+the attribute alone flags outside those capture units, which a record read
+through the account's wider search scope can name.}
 
 \item{include_ineligible_patients}{Include data from patients that don't meet
 the NeoIPC core case eligibility criteria into the dataset. The validation

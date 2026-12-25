@@ -284,8 +284,8 @@ assemble_metadata <- function(metadata, user_info, dataset_options)
 
   # Test-unit detection draws on two sources, both reduced to org-unit ids by
   # `get_metadata()`: membership in the TEST_UNITS org-unit group of the whole
-  # instance and the `IsTestunit` attribute value of the departments the user
-  # can read.
+  # instance and the `IsTestunit` attribute value of the departments within the
+  # account's capture units.
   if(dataset_options$include_test_data)
     metadata$departments <- metadata$departments |>
       dplyr::mutate(isTest = .data$orgUnit %in% metadata$testUnitIds)

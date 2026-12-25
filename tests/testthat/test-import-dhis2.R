@@ -709,6 +709,35 @@ test_that("a patient registered in a test unit that is no department is marked",
   expect_false(marked[["PAT_2"]])
 })
 
+test_that("an instance whose TEST_UNITS group has no member imports, no record marked", {
+  # An instance may hold the group before it has a test unit, or flag its test
+  # units by the attribute alone. DHIS2 then answers the group with an empty
+  # list, or without the member; beside another group and as the only one.
+  other <- list(code = "COUNTRY",
+                organisationUnits = list(list(id = "OU_COUNTRY")))
+  for (empty in list(list(code = "TEST_UNITS", organisationUnits = list()),
+                     list(code = "TEST_UNITS"))) {
+    for (alone in c(FALSE, TRUE)) {
+      fx <- dept_filter_fixtures("2.40.12.0")
+      meta <- jsonlite::fromJSON(fx$metadata, simplifyVector = FALSE)
+      meta$organisationUnitGroups <- c(if (!alone) list(other), list(empty))
+      fx$metadata <- as.character(jsonlite::toJSON(
+        meta, auto_unbox = TRUE, null = "null"))
+      m <- new_dhis2_mock(fx)
+      httr2::local_mocked_responses(m$mock)
+      case <- sprintf("%s, %s", if (alone) "alone" else "beside another group",
+                      if ("organisationUnits" %in% names(empty)) "empty" else "without the member")
+
+      marked <- import_dhis2(test_conn(), import_test_opts(include_test_data = TRUE))
+      expect_gt(nrow(marked$patients), 0L)
+      expect_false(any(marked$patients$isTest), label = case)
+      expect_false(any(marked$events$isTest), label = case)
+      plain <- import_dhis2(test_conn(), import_test_opts())
+      expect_identical(nrow(plain$patients), nrow(marked$patients), label = case)
+    }
+  }
+})
+
 test_that("an enrolment in a test unit that is no department is marked", {
   # A stay stands in a department: with the department tier requested, the
   # post-filter narrows enrolments to the units the department metadata names
@@ -1354,6 +1383,14 @@ test_that("import_dhis2 marks a department flagged IsTestunit as isTest under in
   # DEPT_01 carries IsTestunit "false", and its hospital's "true" is not
   # consulted.
   expect_false(depts$isTest[depts$code == "DEPT_01"])
+  # The records of the flagged department carry the marker as those of a
+  # member of the group do, and no others.
+  for (table in c("patients", "enrollments", "events")) {
+    key <- if (table == "events") "event_department_key" else "department_key"
+    code <- depts$code[match(ds[[table]][[key]], depts$department_key)]
+    expect_true("DEPT_03" %in% code, label = table)
+    expect_identical(ds[[table]]$isTest, code == "DEPT_03", label = table)
+  }
   # Without the opt-in the values tables and the definitions stay 0x0.
   expect_equal(ncol(ds$metadata$departmentAttributeValues), 0L)
   expect_equal(ncol(ds$metadata$hospitalAttributeValues), 0L)

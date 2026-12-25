@@ -194,11 +194,8 @@ test_that("direct materialization: hierarchy absent when its own option is 'no'"
 
 # ---- isTest (direct materialization) ------------------------------------
 #
-# Events carries `isTest` under `include_test_data = TRUE` via direct
-# materialization from the departments fat-lookup — same pattern as
-# enrollments. The legacy reader actively fetched `isTest` into the
-# pipeline; dropping it in the final `select()` was an accidental
-# omission. Schematizing with the atom declared fixes that bug.
+# Events declares `isTest` itself under `include_test_data = TRUE`, as patients
+# and enrollments do; the tables beneath events reach it through `event_key`.
 
 test_that("isTest on events gated on include_test_data", {
   opts_on <- dhis2_dataset_options(

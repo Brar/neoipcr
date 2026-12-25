@@ -12,7 +12,8 @@ NULL
 #              to the enrolment and the patient, and the two
 #              organisation-unit hierarchy-key sets (both `event_*` and
 #              `enrollment_*` of the four levels). Each key is gated by
-#              its own `include_*` not being `"no"`.
+#              its own `include_*` not being `"no"`. `isTest` stands here
+#              where `include_test_data` is set, as it does at `"full"`.
 #   "full"   — `event_key`, `event` (id-opt-in via `"events" %in%
 #              include_dhis2_ids`), `occurredAt`, `infection_rank`,
 #              `status` (gated on

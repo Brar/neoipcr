@@ -40,10 +40,10 @@
 #'    such a column (`.withheld_context_fields()`) or an instant, which no
 #'    rule compares, since the import narrows both only after the pass.
 #' 8. **Test-unit marker** under `include_test_data` -- `patients`,
-#'    `enrollments`, and `events` must carry `isTest` on every tier that
-#'    keeps the entity, the pseudonymized one included: without the
-#'    marker no caller can tell test-unit records apart and drop them,
-#'    and test data stands among the real.
+#'    `enrollments`, and `events` must carry `isTest`, without an `NA` in
+#'    it, on every tier that keeps the entity, the pseudonymized one
+#'    included: without the marker no caller can tell test-unit records
+#'    apart and drop them, and test data stands among the real.
 #'
 #' Everything else (per-entity id / link / patient narrowing, factor
 #' levels, metadata-tibble nulling) is owned by the schemas + readers

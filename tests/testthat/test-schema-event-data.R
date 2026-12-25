@@ -26,7 +26,7 @@ test_that("every per-event-type tibble is 0x0 under include_event = 'no'", {
 test_that("pseudo events child inherits links/hierarchy/isTest from events (all absent direct)", {
   # events carries enrollment_key / patient_key and the hierarchy keys
   # under "pseudo", so a per-event-type child inherits them (absent
-  # directly) exactly as it does under "full". It now inherits isTest the
+  # directly) exactly as it does under "full". It inherits isTest the
   # same way: events carries it under "pseudo" once include_test_data is
   # set, so the child reaches the marker through its parent rather than
   # materializing it.
@@ -75,7 +75,7 @@ test_that("full events keeps per-event-type lean (hierarchy / links reached via 
 })
 
 test_that("pseudo events child rows reach the parent's isTest through event_key", {
-  # Under "pseudo" + include_test_data the parent events table now carries
+  # Under "pseudo" + include_test_data the parent events table carries
   # isTest and the per-event-type child does not, so a consumer reads the
   # marker by joining the child's event_key onto events. Pin the shapes that
   # make the join carry the marker: the parent holds the marker and the key,
@@ -310,7 +310,7 @@ test_that("findings_cols pseudo-mode keeps PK + event_key + the infectious agent
   for (marker in c("3gcr", "car", "cor", "mrsa", "vre"))
     expect_true(marker %in% names(schema), info = marker)
   # The link and hierarchy keys and isTest are inherited from events,
-  # which now carries them all under "pseudo"; the child reaches isTest
+  # which carries them all under "pseudo"; the child reaches isTest
   # through its parent, so it is absent directly.
   expect_false("enrollment_key"   %in% names(schema))
   expect_false("patient_key"      %in% names(schema))
