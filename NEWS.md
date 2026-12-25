@@ -41,9 +41,9 @@ section above it for the next changes.
   every tier, the pseudonymized one included, whenever `include_test_data` is set — a unit's test
   status names no patient — so a pseudonymized dataset can still tell test records apart and drop
   them. Tables that reach those parents through their key (the per-event-type data, the findings,
-  substance days, and the notes) inherit the marker there instead of carrying it directly;
+  substance days, and the notes) inherit the marker there instead of carrying it directly, so
   `enrollment_notes` of an import at the pseudonymized enrolment tier with `include_test_data =
-  TRUE` now says in `isTest` which notes belong to a test unit, where it held `NA` for every note.
+  TRUE` no longer has an `isTest` column of its own, which held `NA` for every note.
   The marker now rests on the test units themselves — membership in the `TEST_UNITS` org-unit
   group of the whole instance or the `IsTestunit` attribute of a department the user can read —
   and answers `TRUE` or `FALSE` for every kept record: a kept record that stands

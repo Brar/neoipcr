@@ -372,9 +372,8 @@ test_that("inheritance: country_key / world_bank_class_key follow the same rule"
 
 test_that("patients_cols: isTest gated on include_test_data at every tier", {
   # Present under include_test_data = TRUE on any tier that keeps the entity,
-  # populated by the reader from the departments fat-lookup — same pattern
-  # as enrollments/events. A unit's test status names no patient, so it is
-  # not withheld from the pseudonymized tier.
+  # as on the enrolments and the events. A unit's test status names no
+  # patient, so it is not withheld from the pseudonymized tier.
   opts_on <- dhis2_dataset_options(
     include_patient   = "full",
     include_test_data = TRUE)
