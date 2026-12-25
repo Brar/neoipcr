@@ -1863,6 +1863,9 @@ test_that("a whole-table mark blanks its entries even over a table the dataset l
   expect_gt(length(rows), 0L)
   expect_true(all(is.na(carried$n_patients[rows])))
   expect_true(all(is.na(carried$n_departments[rows])))
+  # The mark puts no slot into the dataset that it does not hold.
+  blanked <- neoipcr:::.withheld_blank_index(ds, ds$withheld)
+  expect_identical(names(blanked), names(ds))
 })
 
 test_that("the blanking pass refuses a damaged slot under a mark over a table the dataset lacks", {

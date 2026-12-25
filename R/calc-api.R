@@ -4229,6 +4229,10 @@ withheld_is_withheld <- function(index, table, part = "",
     ds[[table]] <- slot
     return(.withheld_carry_contributors_marks(ds, table, part, keys))
   }
+  # A slot the dataset lacks holds no figure to blank, and a value written here
+  # would stand in it as a slot of a shape no reader of a table expects.
+  if (is.null(slot))
+    return(.withheld_carry_contributors_marks(ds, table, part, keys))
   # A summary count: a named list blanks the named element or all of them, a
   # scalar blanks its one value. A count has no rows, so `keys` must be empty.
   if (length(keys) != 0L)
