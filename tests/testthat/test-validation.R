@@ -1,7 +1,7 @@
 # Tests for R/validation.R — validate() orchestrator and validation_rules registry.
 
 test_that("validation_rules registry gives every rule an id, a level and a function", {
-  expect_equal(length(neoipcr:::validation_rules), 72L)
+  expect_equal(length(neoipcr:::validation_rules), 73L)
   for (entry in neoipcr:::validation_rules) {
     expect_true(all(c("id", "level", "fun") %in% names(entry)))
     expect_true(is.integer(entry$id))
@@ -66,6 +66,9 @@ test_that("validation_rules registry gives every rule an id, a level and a funct
   expect_equal(neoipcr:::.rule_event_types(69L), "pro")
   expect_equal(unname(levels["73"]), "patient")
   expect_null(neoipcr:::.rule_event_types(73L))
+  # The blank day counts are the surveillance-end form's.
+  expect_equal(unname(levels["74"]), "enrollment")
+  expect_equal(neoipcr:::.rule_event_types(74L), "end")
   # Only the rules that measure an enrolment's age take the reference date.
   dated <- vapply(neoipcr:::validation_rules, \(r) isTRUE(r$dated), logical(1))
   expect_equal(neoipcr::validation_rule_ids()[dated], c(43L, 44L))
@@ -115,7 +118,7 @@ test_that("validation_rule_ids is exported and lists the registry in order", {
   namespace <- readLines(system.file("NAMESPACE", package = "neoipcr"))
   expect_true("export(validation_rule_ids)" %in% namespace)
   # Rule 16 is retired, and the ids skip those not in use.
-  expect_identical(neoipcr::validation_rule_ids(), c(1:15, 17:73L))
+  expect_identical(neoipcr::validation_rule_ids(), c(1:15, 17:74L))
   expect_true("export(validation_rule_context_fields)" %in% namespace)
   fields <- neoipcr::validation_rule_context_fields()
   expect_identical(names(fields), as.character(neoipcr::validation_rule_ids()))
@@ -136,6 +139,7 @@ test_that("validation_rule_ids is exported and lists the registry in order", {
   expect_setequal(fields[["69"]], c("procedure_description", "procedure_code"))
   # The birth-weight query names no field: the finding is the missing value.
   expect_identical(fields[["73"]], character())
+  expect_identical(fields[["74"]], "count")
   expect_setequal(fields[["3"]], c("enrolledAt", "occurredAt"))
   expect_setequal(fields[["20"]], c("index", "secondary_bsi", "name"))
 })
@@ -148,9 +152,10 @@ test_that("validation_rule_severities is exported and marks the warning rules", 
   expect_identical(names(severities), as.character(neoipcr::validation_rule_ids()))
   # Rule 73 queries a missing birth weight without removing the record: the
   # infants it finds stay in every report but those of a birth-weight class.
+  # Rule 74 asks for a blank day count, beside which the form's others stand.
   expect_identical(names(severities)[severities == "warning"],
                     c("43", "44", "54", "64", "65", "66", "67", "68", "69",
-                      "70", "71", "72", "73"))
+                      "70", "71", "72", "73", "74"))
   expect_true(all(severities[severities != "warning"] == "error"))
   # Rule 54's pairs that prove a mistake are rule 62's, an error.
   expect_identical(severities[["62"]], "error")
@@ -325,6 +330,16 @@ test_that("a pass that could not run a rule is refused where it must read as com
   expect_error(
     neoipcr:::.assert_no_rule_skipped(findings),
     "Rule 18 did not run: the dataset lacks what it reads")
+  # The one skip an option brings about names that option, and no other skip
+  # does. Neither sends the caller to the full tiers, which the import reads
+  # for its pass at every tier.
+  message_for <- function(skipped) {
+    attr(findings, "rules_skipped") <- skipped
+    conditionMessage(expect_error(neoipcr:::.assert_no_rule_skipped(findings)))
+  }
+  expect_match(message_for(43L), "`include_incomplete`", fixed = TRUE)
+  expect_no_match(message_for(18L), "include_incomplete", fixed = TRUE)
+  expect_no_match(message_for(c(18L, 43L)), "full", fixed = TRUE)
 })
 
 test_that("validate carries a rule's values as a one-row tibble in context", {
@@ -543,4 +558,48 @@ test_that("validate checks a key-form list as it checks the written form", {
   # Whole-number doubles are integers in disguise and are accepted.
   expect_equal(nrow(neoipcr::validate(
     ds, rules = 3L, exceptions = tibble::tibble(rule_id = 3, enrollment_key = 1))), 0L)
+})
+
+test_that("validate judges no deleted record", {
+  # An open enrolment is measured against the server date (rule 43), which the
+  # fixture metadata reads as 2024-11-08. A deleted record stands in no rule, so
+  # flagging the stay deleted leaves rule 43 nothing to measure. The first
+  # assertion is the positive control: the same stay, not deleted, does trip.
+  ds <- make_test_ds(
+    patients    = make_test_patients(1),
+    enrollments = make_test_enrollments(1,
+      patient_keys = 1L,
+      enrolledAt = as.Date("2024-01-01"),
+      status = factor("ACTIVE", levels = c("ACTIVE", "COMPLETED", "CANCELLED"))),
+    events = make_test_events(1,
+      enrollment_keys = 1L,
+      patient_keys    = 1L,
+      event_type_keys = "adm"))
+  expect_equal(nrow(neoipcr::validate(ds, rules = 43L)), 1L)
+
+  ds$enrollments$deleted <- TRUE
+  expect_equal(nrow(neoipcr::validate(ds, rules = 43L)), 0L)
+})
+
+test_that("validate refuses an import that asked for deleted records but read the patient at the pseudonymized tier", {
+  # The pass judges no deleted record, but a patient read at "pseudo" carries no
+  # `deleted` column, so a deleted patient the import kept would hide from every
+  # rule. `validate()` refuses that shape rather than judge a deleted patient
+  # unseen, and points at a re-import with the patient tier at full. An import may
+  # still ask for the combination — only the pass refuses it.
+  ds <- make_test_ds(
+    patients    = make_test_patients(2),
+    enrollments = make_test_enrollments(2, patient_keys = c(1L, 2L)),
+    events      = make_test_events(
+      n = 2, enrollment_keys = c(1L, 2L), patient_keys = c(1L, 2L),
+      event_type_keys = c("adm", "adm")))
+  ds$metadata$dataset_options$include_patient <- "pseudo"
+  ds$metadata$dataset_options$include_deleted <- TRUE
+  ds$patients$deleted <- NULL
+
+  cnd <- expect_error(neoipcr::validate(ds, rules = 43L),
+                      class = "neoipcr_unmet_import_options")
+  expect_match(conditionMessage(cnd), "include_patient", fixed = TRUE)
+  expect_match(conditionMessage(cnd), "full", fixed = TRUE)
+  expect_match(conditionMessage(cnd), "include_deleted", fixed = TRUE)
 })

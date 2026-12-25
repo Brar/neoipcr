@@ -61,6 +61,34 @@ import_test_opts <- function(...) {
   do.call(dhis2_dataset_options, utils::modifyList(defaults, list(...)))
 }
 
+# The data elements of the surveillance-end form's patient days and of its
+# eight day counts, the latter named by the dataset's columns.
+end_form_patient_days <- "Xn8q3giOGcB"
+end_form_day_counts <- c(
+  cvc_days = "Z3GQcwMosHH", pvc_days = "ZrBvuqbXY0I", inv_days = "mRAdPplmm5a",
+  niv_days = "nHIk8qJetwF", ab_days = "huoQuMzJwgw", human_milk_days = "vlFLj6rwVgf",
+  probiotic_days = "U4ys5n9dSRR", kangaroo_care_days = "gCZe3wijCy4")
+
+# The stored values of a complete surveillance-end form: its patient days and
+# a stated 0 for every day count, but for those `blank` names, which rule 74
+# warns of. `days = NULL` with every count blank leaves a form that stores no
+# value.
+end_form_values <- function(days, blank = character()) {
+  counts <- end_form_day_counts[setdiff(names(end_form_day_counts), blank)]
+  c(if (!is.null(days))
+      list(list(dataElement = end_form_patient_days, value = as.character(days))),
+    lapply(unname(counts), \(id) list(dataElement = id, value = "0")))
+}
+
+# A completed surveillance-end event of `day`, complete for a stay admitted on
+# `admitted`, for metadata served with the Surveillance-End stage's fixture.
+complete_end_event <- function(id, enrollment, entity, admitted, day,
+                               unit = "OU_DEPT_1") list(
+  event = id, programStage = "DDLi3OGC5Yh", enrollment = enrollment,
+  trackedEntity = entity, occurredAt = paste0(day, "T12:00:00.000"),
+  followup = FALSE, orgUnit = unit,
+  dataValues = end_form_values(1L + as.integer(as.Date(day) - as.Date(admitted))))
+
 # Fixture set for the default no-filter (ACCESSIBLE) path at a given version.
 # `org_unit_attributes` merges the custom-attribute definitions into the
 # metadata response and mocks the IsTestunit follow-up they trigger; without
@@ -70,11 +98,12 @@ import_test_opts <- function(...) {
 # patients have neither, which rule 57 flags wherever the pass runs.
 import_test_fixtures <- function(version = "2.40.12.0", me = "me-nested.json",
                                  org_unit_attributes = FALSE,
-                                 patient_eligibility = FALSE) {
+                                 patient_eligibility = FALSE, sex = FALSE) {
   fx <- list(
     me                = read_fixture_text(me),
     metadata          = build_metadata_response(
-      version, org_unit_attributes, patient_eligibility = patient_eligibility),
+      version, org_unit_attributes, patient_eligibility = patient_eligibility,
+      sex = sex),
     organisationUnits = read_fixture_text("orgunits-departments.json"),
     trackedEntities   = read_fixture_text(
       if (patient_eligibility) "tracker-trackedEntities-eligibility.json"
@@ -143,15 +172,14 @@ test_that("import_dhis2 makes no real HTTP call for an unmocked endpoint", {
   expect_error(import_dhis2(conn, import_test_opts()), "unmocked DHIS2 request")
 })
 
-test_that("import_dhis2 materializes the links and hierarchy keys pseudonymized events hand to the forms", {
-  # Under the pseudonymized event tier the per-event-type tibbles carry
-  # the links and hierarchy keys of their events directly, since the
-  # events tibble holds only the `event_key` to join by. The schema
-  # declares them; the reader must materialize them with the values of
-  # the event each form row belongs to. Keys are per-import pseudonyms,
-  # renumbered at every import, so the pseudo import is checked against
-  # itself: the pair must hold the department of the enrolment each
-  # form reaches through this import's own `enrollment_key`.
+test_that("import_dhis2 puts the links and hierarchy keys on pseudonymized events, which the forms reach by event_key", {
+  # Under the pseudonymized event tier the events table itself carries the
+  # links and hierarchy keys, and the per-event-type tibbles inherit them —
+  # they reach them through their `event_key` instead of materializing them.
+  # Keys are per-import pseudonyms, renumbered at every import, so the pseudo
+  # import is checked against itself: the stay's department is the department
+  # of the enrolment each form reaches through this import's own `event_key →
+  # events → enrollment_key`.
   m <- new_dhis2_mock(import_test_fixtures())
   httr2::local_mocked_responses(m$mock)
 
@@ -160,13 +188,26 @@ test_that("import_dhis2 materializes the links and hierarchy keys pseudonymized 
 
   pseudo <- import_dhis2(conn, import_test_opts(include_event = "pseudo"))
 
+  ev <- pseudo$events
+  key_cols <- c("enrollment_key", "patient_key",
+                "event_department_key", "enrollment_department_key")
+  expect_true(all(key_cols %in% names(ev)))
+  expect_gt(nrow(ev), 0L)
+  expect_false(anyNA(ev$enrollment_key))
+  expect_false(anyNA(ev$patient_key))
+  expect_false(anyNA(ev$event_department_key))
+  expect_false(anyNA(ev$enrollment_department_key))
+
   forms <- pseudo$admissionData
   expect_identical(nrow(forms), 2L)
-  expect_false(anyNA(forms$enrollment_key))
-  expect_false(anyNA(forms$patient_key))
-  expect_false(anyNA(forms$event_department_key))
-  expect_false(anyNA(forms$enrollment_department_key))
+  expect_false("enrollment_key"            %in% names(forms))
+  expect_false("enrollment_department_key" %in% names(forms))
+
   keyed <- forms |>
+    dplyr::left_join(
+      ev |>
+        dplyr::select("event_key", "enrollment_key", "enrollment_department_key"),
+      dplyr::join_by("event_key")) |>
     dplyr::left_join(
       pseudo$enrollments |>
         dplyr::select("enrollment_key", "department_key"),
@@ -246,7 +287,7 @@ test_that("import_dhis2 keeps an event recorded outside the imported departments
   expect_identical(nrow(drifted |> dplyr::filter(is.na(.data$department_key))), 0L)
 })
 
-test_that("import_dhis2 materializes the department pair on pseudonymized forms", {
+test_that("import_dhis2 puts the department pair on pseudonymized events, which the forms reach by event_key", {
   m <- new_dhis2_mock(import_drift_fixtures())
   httr2::local_mocked_responses(m$mock)
 
@@ -255,16 +296,25 @@ test_that("import_dhis2 materializes the department pair on pseudonymized forms"
 
   pseudo <- import_dhis2(conn, import_test_opts(include_event = "pseudo"))
 
-  # Keys are per-import pseudonyms, so this import is checked against
-  # itself, with the payload values as row anchors: the form of the
-  # drifted event (5 days) carries two different departments, the form
-  # of the recorded-at-home event (3 days) one and the same, and the
-  # stay's side always holds the department of the enrolment the form
-  # reaches through this import's own `enrollment_key`.
-  forms <- pseudo$admissionData
-  expect_false(anyNA(forms$event_department_key))
-  expect_false(anyNA(forms$enrollment_department_key))
-  keyed <- forms |>
+  # The events table carries the department pair under "pseudo"; the forms
+  # reach it through this import's own `event_key`, with the payload values as
+  # row anchors: the form of the drifted event (5 days) carries two different
+  # departments, the form of the recorded-at-home event (3 days) one and the
+  # same, and the stay's side always holds the department of the enrolment the
+  # form reaches through this import's own `enrollment_key`.
+  ev <- pseudo$events
+  pair_cols <- c("event_department_key", "enrollment_department_key")
+  expect_true(all(pair_cols %in% names(ev)))
+  expect_gt(nrow(ev), 0L)
+  expect_false(anyNA(ev$event_department_key))
+  expect_false(anyNA(ev$enrollment_department_key))
+
+  keyed <- pseudo$admissionData |>
+    dplyr::left_join(
+      ev |>
+        dplyr::select("event_key", "enrollment_key", "event_department_key",
+                      "enrollment_department_key"),
+      dplyr::join_by("event_key")) |>
     dplyr::left_join(
       pseudo$enrollments |>
         dplyr::select("enrollment_key", "department_key"),
@@ -1270,34 +1320,32 @@ test_that("import_dhis2 completes a metadata-only import under the public defaul
   expect_gt(nrow(ds$metadata$departments), 0L)
 })
 
-test_that("import_dhis2 refuses to validate patients without the full enrollments and events to check them against", {
+test_that("import_dhis2 refuses to validate patients without their enrolments and events", {
   m <- new_dhis2_mock(import_test_fixtures())
   httr2::local_mocked_responses(m$mock)
 
-  expect_error(
-    import_dhis2(test_conn(), import_test_opts(
-      include_enrollment       = "no",
-      include_event            = "no",
-      include_invalid_patients = FALSE)),
-    class = "neoipcr_validation_needs_facts")
-  # The pseudonymized tiers do not carry what the rules read either.
-  expect_error(
-    import_dhis2(test_conn(), import_test_opts(
-      include_enrollment       = "pseudo",
-      include_invalid_patients = FALSE)),
-    class = "neoipcr_validation_needs_facts")
-  expect_error(
-    import_dhis2(test_conn(), import_test_opts(
-      include_event            = "pseudo",
-      include_invalid_patients = FALSE)),
-    class = "neoipcr_validation_needs_facts")
+  # Either one left out leaves nothing to check the patients against.
+  for (tiers in list(c("no", "no"), c("no", "full"), c("pseudo", "no"))) {
+    error <- expect_error(
+      import_dhis2(test_conn(), import_test_opts(
+        include_enrollment       = tiers[[1L]],
+        include_event            = tiers[[2L]],
+        include_invalid_patients = FALSE)),
+      class = "neoipcr_validation_needs_facts")
+    expect_match(conditionMessage(error), "\"pseudo\" or \"full\"", fixed = TRUE)
+  }
   # The precondition reads the options alone, so it fails before any request.
   expect_length(m$urls(), 0L)
 
-  # With the full tiers the pass runs.
-  ds <- import_dhis2(test_conn(), import_test_opts(
-    include_invalid_patients = FALSE))
-  expect_true(is.data.frame(ds$validationResults))
+  # At every tier that holds them the pass runs, and its summary stands.
+  for (tiers in list(c("pseudo", "full"), c("full", "pseudo"),
+                     c("full", "full"))) {
+    ds <- import_dhis2(test_conn(), import_test_opts(
+      include_enrollment       = tiers[[1L]],
+      include_event            = tiers[[2L]],
+      include_invalid_patients = FALSE))
+    expect_gt(nrow(ds$validationSummary), 0L)
+  }
 
   # An exception list must be a data frame of exception records; anything
   # else is refused before the first request, since the list is mapped onto
@@ -1333,27 +1381,49 @@ test_that("import_dhis2 refuses to validate patients without the full enrollment
     class = "neoipcr_invalid_exception_list")
   expect_length(m$urls(), 0L)
 
-  # A well-formed list needs the full patient tier, which keeps `patient_id`
-  # for the matching whatever `patient_columns` says; a pseudonymized tier
-  # is refused before the first request.
+  # A well-formed list is matched by the patients' ids, and across
+  # departments by the department key. The full tier keeps the id on the
+  # returned patients; a pseudonymized tier reads it only to resolve the list
+  # to record keys and drops it before the dataset returns, so a
+  # pseudonymized import with a list succeeds and carries no id. A
+  # pseudonymized department tier satisfies the department matching.
   exceptions <- tibble::tibble(
     RULE_ID           = integer(),
     NEOIPC_PATIENT_ID = character(),
     ENROLMENT_DATE    = as.Date(character()),
     EVENT_TYPE        = character(),
     EVENT_DATE        = as.Date(character()))
-  expect_error(
-    import_dhis2(test_conn(), import_test_opts(
-      include_patient          = "pseudo",
-      include_invalid_patients = exceptions)),
-    class = "neoipcr_validation_needs_facts")
-  expect_length(m$urls(), 0L)
+  ds <- import_dhis2(test_conn(), import_test_opts(
+    include_patient          = "pseudo",
+    patient_columns          = character(),
+    include_invalid_patients = exceptions))
+  expect_true(is.data.frame(ds$validationResults))
+  expect_false("patient_id" %in% names(ds$patients))
+  # The pseudonymized options echo the marker, not the list: the ids it holds
+  # are exactly what this tier promises to return none of.
+  expect_identical(ds$metadata$dataset_options$include_invalid_patients,
+                   "exception_list_applied")
   ds <- import_dhis2(test_conn(), import_test_opts(
     include_patient          = "full",
     patient_columns          = character(),
     include_invalid_patients = exceptions))
   expect_true(is.data.frame(ds$validationResults))
   expect_true("patient_id" %in% names(ds$patients))
+  # The full tier keeps the list itself.
+  expect_true(is.data.frame(ds$metadata$dataset_options$include_invalid_patients))
+
+  # The no-patient tier echoes the marker too, not the list: the scrub that
+  # keeps the patient ids out of the echoed options covers every tier below the
+  # full one, because the no-patient tier promises to return no id just as the
+  # pseudonymized one does. A scrub keyed to "pseudo" alone leaks the list here.
+  ds <- import_dhis2(test_conn(), dhis2_dataset_options(
+    include_patient          = "no",
+    include_enrollment       = "no",
+    include_event            = "no",
+    include_department       = "pseudo",
+    include_invalid_patients = exceptions))
+  expect_identical(ds$metadata$dataset_options$include_invalid_patients,
+                   "exception_list_applied")
 
   # The list's columns must be of the types the records join on, and an
   # event type outside the stage vocabulary would silently match nothing.
@@ -1557,6 +1627,46 @@ test_that("import_dhis2 keeps the records an exception list names", {
   expect_equal(ncol(ds$validationSummary), 0L)
 })
 
+test_that("import_dhis2 resolves an exception list at the pseudonymized patient tier and returns no id", {
+  # The same two enrolment-level findings as the full-tier test, imported at
+  # the "pseudo" patient tier: the list is resolved to record keys while the
+  # id is in hand, both patients survive, and the returned dataset carries the
+  # department key the records matched within but never the `patient_id`.
+  flagged <- tibble::tibble(
+    RULE_ID           = c(3L, 3L, 25L, 25L),
+    NEOIPC_PATIENT_ID = c("PAT_1", "PAT_2", "PAT_1", "PAT_2"),
+    ENROLMENT_DATE    = as.Date(c("2024-01-01", "2024-01-05", "2024-01-01", "2024-01-05")),
+    EVENT_TYPE        = NA_character_,
+    EVENT_DATE        = as.Date(NA))
+
+  m <- new_dhis2_mock(import_test_fixtures(patient_eligibility = TRUE))
+  httr2::local_mocked_responses(m$mock)
+  kept <- import_dhis2(test_conn(), import_test_opts(
+    include_patient          = "pseudo",
+    patient_columns          = character(),
+    include_department       = "pseudo",
+    include_invalid_patients = flagged))
+  expect_equal(nrow(kept$validationResults), 0L)
+  expect_equal(nrow(kept$patients), 2L)
+  expect_false("patient_id" %in% names(kept$patients))
+  expect_true("department_key" %in% names(kept$patients))
+
+  # Across two departments the records match on the department code the list
+  # carries; the id is read for that matching and stays out of the result.
+  fx <- import_test_fixtures(patient_eligibility = TRUE)
+  fx$organisationUnits <- read_fixture_text("orgunits-departments-2.json")
+  m <- new_dhis2_mock(fx)
+  httr2::local_mocked_responses(m$mock)
+  kept <- import_dhis2(test_conn(), import_test_opts(
+    include_patient          = "pseudo",
+    patient_columns          = character(),
+    include_department       = "pseudo",
+    include_invalid_patients = flagged |> dplyr::mutate(DEPARTMENT_CODE = "DEPT_01")))
+  expect_equal(nrow(kept$validationResults), 0L)
+  expect_equal(nrow(kept$patients), 2L)
+  expect_false("patient_id" %in% names(kept$patients))
+})
+
 test_that("import_dhis2 runs the open-enrolment rules on the active enrolments it requests", {
   # The mock's first enrolment made active: dated 2024-01-01, it is 312 days
   # old on the fixture's server date and has no end form, which is rule 43's
@@ -1681,15 +1791,70 @@ test_that("import_dhis2 reads the multiple-birth flag and the number of infants 
   ds <- import_dhis2(test_conn(), import_test_opts(include_invalid_patients = TRUE))
   expect_false(any(c("multiple_birth", "siblings") %in% names(ds$patients)))
 
-  # The pseudonymized tier reads both for the pass and narrows to its key
-  # afterwards, the finding's number with it.
+  # The pseudonymized tier reads both for the pass and narrows to the key and
+  # the department key afterwards (a department tier is open), the finding's
+  # number with it.
   m <- new_dhis2_mock(with_multiple_birth(import_test_fixtures()))
   httr2::local_mocked_responses(m$mock)
   ds <- import_dhis2(test_conn(), import_test_opts(
     include_patient          = "pseudo",
+    patient_columns          = character(),
     include_invalid_patients = FALSE))
-  expect_named(ds$patients, "patient_key")
+  expect_named(ds$patients, c("patient_key", "department_key"))
   expect_identical(siblings_of(ds), NA_integer_)
+})
+
+test_that("import_dhis2 keeps a patient attribute the caller selected under the pseudonymized tier", {
+  # The validation pass widens the patient read to the full tier so its rules
+  # can run, whatever the caller selected (`R/import-dhis2.R`). That wide read
+  # must carry the caller's own selection too, so an attribute selected under
+  # the pseudonymized tier keeps its value; were it to carry only the pass's
+  # columns, the narrowing back to the requested shape would leave the selected
+  # attribute a schema column with every value missing.
+  #
+  # The sex the pass does not itself read is the one that proves this: a pass
+  # column is read for the pass regardless of the selection, so only a non-pass
+  # attribute shows whether the selection rode the wide read. Its option set and
+  # two options come through the metadata builder's `sex` flag and the values
+  # onto the tracked entities here, leaving every fixture file untouched; a real
+  # instance carries the option set and values, the baseline graph neither.
+  with_sex <- function(fx) {
+    te <- jsonlite::fromJSON(fx$trackedEntities, simplifyVector = FALSE)
+    te$trackedEntities <- lapply(seq_along(te$trackedEntities), function(i) {
+      te$trackedEntities[[i]]$attributes <- c(
+        te$trackedEntities[[i]]$attributes,
+        list(list(attribute = "E5OMg8BC8be",
+                  value = if (i == 1L) "M" else "F")))
+      te$trackedEntities[[i]]
+    })
+    fx$trackedEntities <- as.character(
+      jsonlite::toJSON(te, auto_unbox = TRUE, null = "null"))
+    fx
+  }
+
+  # The baseline patients trip rules 3 and 25, which the pass would remove them
+  # on; an exception list exempts both patients from both rules so they survive
+  # the pass, whose wide read is the thing that must carry the selected sex.
+  flagged <- tibble::tibble(
+    RULE_ID           = c(3L, 3L, 25L, 25L),
+    NEOIPC_PATIENT_ID = c("PAT_1", "PAT_2", "PAT_1", "PAT_2"),
+    ENROLMENT_DATE    = as.Date(c("2024-01-01", "2024-01-05", "2024-01-01", "2024-01-05")),
+    EVENT_TYPE        = NA_character_,
+    EVENT_DATE        = as.Date(NA))
+
+  m <- new_dhis2_mock(with_sex(
+    import_test_fixtures(patient_eligibility = TRUE, sex = TRUE)))
+  httr2::local_mocked_responses(m$mock)
+  ds <- import_dhis2(test_conn(), import_test_opts(
+    include_patient          = "pseudo",
+    patient_columns          = "sex",
+    include_department       = "pseudo",
+    include_invalid_patients = flagged))
+
+  expect_equal(nrow(ds$patients), 2L)
+  expect_true("sex" %in% names(ds$patients))
+  expect_false(anyNA(ds$patients$sex))
+  expect_setequal(as.character(ds$patients$sex), c("M", "F"))
 })
 
 test_that("import_dhis2 leaves the eligibility rule out of its pass when ineligible patients are requested", {
@@ -1901,7 +2066,8 @@ test_that("import_dhis2 validates pseudonymized patients none of which records a
   httr2::local_mocked_responses(m$mock)
 
   ds <- import_dhis2(test_conn(), import_test_opts(
-    include_patient = "pseudo", include_invalid_patients = FALSE))
+    include_patient = "pseudo", patient_columns = character(),
+    include_invalid_patients = FALSE))
 
   expect_equal(sum(ds$validationResults$rule_id == 57L), 2L)
 })
@@ -1914,7 +2080,8 @@ test_that("import_dhis2 reports a pseudonymized patient without birth weight or 
   httr2::local_mocked_responses(m$mock)
 
   ds <- import_dhis2(test_conn(), import_test_opts(
-    include_patient = "pseudo", include_invalid_patients = FALSE))
+    include_patient = "pseudo", patient_columns = character(),
+    include_invalid_patients = FALSE))
 
   expect_equal(sum(ds$validationResults$rule_id == 57L), 1L)
   per_rule <- ds$validationSummary[ds$validationSummary$rule_id %in% 57L, ]
@@ -1937,10 +2104,9 @@ test_that("import_dhis2 narrows a reporting period to the enrolments that ended 
     te$trackedEntities <- c(te$trackedEntities, list(unenrolled))
     fx$trackedEntities <- as.character(jsonlite::toJSON(te, auto_unbox = TRUE, null = "null"))
     md <- jsonlite::fromJSON(fx$metadata, simplifyVector = FALSE)
-    md$programs[[1L]]$programStages <- c(md$programs[[1L]]$programStages, list(list(
-      id = "SurvEndStg1", name = "Surveillance-End", displayName = "Surveillance-End",
-      displayFormName = "Surveillance-End", displayDescription = "",
-      programStageDataElements = list())))
+    md$programs[[1L]]$programStages <- c(md$programs[[1L]]$programStages, list(
+      jsonlite::fromJSON(read_fixture_text("program-stage-surveillance-end.json"),
+                         simplifyVector = FALSE)))
     fx$metadata <- as.character(jsonlite::toJSON(md, auto_unbox = TRUE, null = "null"))
     enr <- jsonlite::fromJSON(fx$enrollments, simplifyVector = FALSE)
     readmission <- enr$enrollments[[1L]]
@@ -1949,19 +2115,15 @@ test_that("import_dhis2 narrows a reporting period to the enrolments that ended 
     enr$enrollments <- c(enr$enrollments, list(readmission))
     fx$enrollments <- as.character(jsonlite::toJSON(enr, auto_unbox = TRUE, null = "null"))
     ev <- jsonlite::fromJSON(fx$events, simplifyVector = FALSE)
-    end_of <- function(id, enrollment, entity, day) list(
-      event = id, programStage = "SurvEndStg1", enrollment = enrollment,
-      trackedEntity = entity, occurredAt = paste0(day, "T12:00:00.000"),
-      followup = FALSE, orgUnit = "OU_DEPT_1", dataValues = list())
     readmission_adm <- ev$events[[1L]]
     readmission_adm$event <- "EVT_5"
     readmission_adm$enrollment <- "ENR_3"
     readmission_adm$occurredAt <- "2024-02-10T12:00:00.000"
     ev$events <- c(ev$events, list(
-      end_of("EVT_3", "ENR_1", "TE_1", "2024-01-20"),
-      end_of("EVT_4", "ENR_2", "TE_2", "2024-03-01"),
+      complete_end_event("EVT_3", "ENR_1", "TE_1", "2024-01-01", "2024-01-20"),
+      complete_end_event("EVT_4", "ENR_2", "TE_2", "2024-01-05", "2024-03-01"),
       readmission_adm,
-      end_of("EVT_6", "ENR_3", "TE_1", "2024-02-20")))
+      complete_end_event("EVT_6", "ENR_3", "TE_1", "2024-02-10", "2024-02-20")))
     fx$events <- as.character(jsonlite::toJSON(ev, auto_unbox = TRUE, null = "null"))
     fx
   }
@@ -2019,15 +2181,17 @@ test_that("import_dhis2 narrows a reporting period to the enrolments that ended 
   expect_equal(per_rule$n_removed, c(1L, 1L))
 
   # A tier without enrolments has nothing the period can select by and
-  # imports as without one; one whose enrolments carry no patient link reads
-  # the enrolled patients off the events.
+  # imports as without one. A "pseudo" tier carries the enrolments'
+  # patient link, so it narrows to the enrolled patients the same way the
+  # full tier does: a patient with no stay goes unless
+  # include_unenrolled_patients is set.
   ds <- import_dhis2(test_conn(), import_test_opts(
     include_enrollment = "no", surveillance_end_from = from_february))
   expect_equal(nrow(ds$patients), 3L)
   expect_equal(ncol(ds$enrollments), 0L)
   ds <- import_dhis2(test_conn(), import_test_opts(
     include_enrollment = "pseudo", surveillance_end_from = from_march))
-  expect_setequal(as.character(ds$patients$patient_id), c("PAT_2", "PAT_3"))
+  expect_setequal(as.character(ds$patients$patient_id), "PAT_2")
 })
 
 test_that("import_dhis2 keeps a within-network transfer silent under a reporting period", {
@@ -2041,10 +2205,9 @@ test_that("import_dhis2 keeps a within-network transfer silent under a reporting
   fx <- import_test_fixtures(patient_eligibility = TRUE)
   fx$organisationUnits <- read_fixture_text("orgunits-departments-2.json")
   md <- jsonlite::fromJSON(fx$metadata, simplifyVector = FALSE)
-  md$programs[[1L]]$programStages <- c(md$programs[[1L]]$programStages, list(list(
-    id = "SurvEndStg1", name = "Surveillance-End", displayName = "Surveillance-End",
-    displayFormName = "Surveillance-End", displayDescription = "",
-    programStageDataElements = list())))
+  md$programs[[1L]]$programStages <- c(md$programs[[1L]]$programStages, list(
+    jsonlite::fromJSON(read_fixture_text("program-stage-surveillance-end.json"),
+                       simplifyVector = FALSE)))
   fx$metadata <- as.character(jsonlite::toJSON(md, auto_unbox = TRUE, null = "null"))
   enr <- jsonlite::fromJSON(fx$enrollments, simplifyVector = FALSE)
   transfer <- enr$enrollments[[1L]]
@@ -2054,20 +2217,16 @@ test_that("import_dhis2 keeps a within-network transfer silent under a reporting
   enr$enrollments <- c(enr$enrollments, list(transfer))
   fx$enrollments <- as.character(jsonlite::toJSON(enr, auto_unbox = TRUE, null = "null"))
   ev <- jsonlite::fromJSON(fx$events, simplifyVector = FALSE)
-  end_of <- function(id, enrollment, entity, day, unit) list(
-    event = id, programStage = "SurvEndStg1", enrollment = enrollment,
-    trackedEntity = entity, occurredAt = paste0(day, "T12:00:00.000"),
-    followup = FALSE, orgUnit = unit, dataValues = list())
   transfer_adm <- ev$events[[1L]]
   transfer_adm$event <- "EVT_5"
   transfer_adm$enrollment <- "ENR_3"
   transfer_adm$occurredAt <- "2024-02-10T12:00:00.000"
   transfer_adm$orgUnit <- "OU_DEPT_2"
   ev$events <- c(ev$events, list(
-    end_of("EVT_3", "ENR_1", "TE_1", "2024-01-20", "OU_DEPT_1"),
-    end_of("EVT_4", "ENR_2", "TE_2", "2024-03-01", "OU_DEPT_1"),
+    complete_end_event("EVT_3", "ENR_1", "TE_1", "2024-01-01", "2024-01-20"),
+    complete_end_event("EVT_4", "ENR_2", "TE_2", "2024-01-05", "2024-03-01"),
     transfer_adm,
-    end_of("EVT_6", "ENR_3", "TE_1", "2024-02-20", "OU_DEPT_2")))
+    complete_end_event("EVT_6", "ENR_3", "TE_1", "2024-02-10", "2024-02-20", "OU_DEPT_2")))
   fx$events <- as.character(jsonlite::toJSON(ev, auto_unbox = TRUE, null = "null"))
 
   m <- new_dhis2_mock(fx)
@@ -2107,10 +2266,9 @@ test_that("import_dhis2 keeps the department metadata a warning context names", 
     ' {"id": "OU_DEPT_4", "code": "DEPT_04",',
     ' "path": "/haxLFU9equr/OU_DEPT_1/OU_DEPT_4"}]}')
   md <- jsonlite::fromJSON(fx$metadata, simplifyVector = FALSE)
-  md$programs[[1L]]$programStages <- c(md$programs[[1L]]$programStages, list(list(
-    id = "SurvEndStg1", name = "Surveillance-End", displayName = "Surveillance-End",
-    displayFormName = "Surveillance-End", displayDescription = "",
-    programStageDataElements = list())))
+  md$programs[[1L]]$programStages <- c(md$programs[[1L]]$programStages, list(
+    jsonlite::fromJSON(read_fixture_text("program-stage-surveillance-end.json"),
+                       simplifyVector = FALSE)))
   fx$metadata <- as.character(jsonlite::toJSON(md, auto_unbox = TRUE, null = "null"))
   enr <- jsonlite::fromJSON(fx$enrollments, simplifyVector = FALSE)
   enr$enrollments[[1L]]$orgUnit <- "OU_DEPT_2"
@@ -2122,20 +2280,16 @@ test_that("import_dhis2 keeps the department metadata a warning context names", 
   fx$enrollments <- as.character(jsonlite::toJSON(enr, auto_unbox = TRUE, null = "null"))
   ev <- jsonlite::fromJSON(fx$events, simplifyVector = FALSE)
   ev$events[[1L]]$orgUnit <- "OU_DEPT_2"
-  end_of <- function(id, enrollment, entity, day, unit) list(
-    event = id, programStage = "SurvEndStg1", enrollment = enrollment,
-    trackedEntity = entity, occurredAt = paste0(day, "T12:00:00.000"),
-    followup = FALSE, orgUnit = unit, dataValues = list())
   transfer_adm <- ev$events[[1L]]
   transfer_adm$event <- "EVT_5"
   transfer_adm$enrollment <- "ENR_3"
   transfer_adm$occurredAt <- "2024-02-10T12:00:00.000"
   transfer_adm$orgUnit <- "OU_DEPT_3"
   ev$events <- c(ev$events, list(
-    end_of("EVT_3", "ENR_1", "TE_1", "2024-01-20", "OU_DEPT_2"),
-    end_of("EVT_4", "ENR_2", "TE_2", "2024-03-01", "OU_DEPT_1"),
+    complete_end_event("EVT_3", "ENR_1", "TE_1", "2024-01-01", "2024-01-20", "OU_DEPT_2"),
+    complete_end_event("EVT_4", "ENR_2", "TE_2", "2024-01-05", "2024-03-01"),
     transfer_adm,
-    end_of("EVT_6", "ENR_3", "TE_1", "2024-02-20", "OU_DEPT_3")))
+    complete_end_event("EVT_6", "ENR_3", "TE_1", "2024-02-10", "2024-02-20", "OU_DEPT_3")))
   fx$events <- as.character(jsonlite::toJSON(ev, auto_unbox = TRUE, null = "null"))
 
   m <- new_dhis2_mock(fx)
@@ -3077,7 +3231,8 @@ test_that("import_dhis2 records rule 58's text only where the returned patients 
                   c("19+6", "25+7", "25 +4"))
   # The pass read the text for the rule, but the dataset does not return it.
   expect_identical(texts(patient_columns = "id"), rep(NA_character_, 3L))
-  expect_identical(texts(include_patient = "pseudo"), rep(NA_character_, 3L))
+  expect_identical(texts(include_patient = "pseudo",
+                         patient_columns = character()), rep(NA_character_, 3L))
 })
 
 test_that("import_dhis2 counts the reconciled records the reporting period keeps", {
@@ -3184,6 +3339,7 @@ test_that("import_dhis2 reconciles the same records under the pseudonymized tier
 
   pseudo <- import_dhis2(test_conn(), import_test_opts(
     include_patient    = "pseudo",
+    patient_columns    = character(),
     include_enrollment = "pseudo",
     include_event      = "pseudo"))
 
@@ -3279,7 +3435,7 @@ pass_des <- list(
   bsi_finding_wbc           = "si9TqVvY3ZS",
   nec_finding_imaging    = "nIqZE9xCVJ8",
   nec_finding_clinical   = "JUwWBsov9Gr",
-  end_days     = "Xn8q3giOGcB")
+  end_days     = end_form_patient_days)
 
 pass_enrolment <- function(id, te, at, status = "COMPLETED")
   list(enrollment = id, trackedEntity = te,
@@ -3332,10 +3488,8 @@ pass_bsi <- function(id, enrolment, te, at, agent = TRUE,
   pass_event(id, pass_stages$bsi, enrolment, te, at, dv, status, created_at)
 }
 
-pass_end <- function(id, enrolment, te, at, days = 10L)
-  pass_event(id, pass_stages$end, enrolment, te, at,
-             list(list(dataElement = pass_des$end_days,
-                       value = as.character(days))))
+pass_end <- function(id, enrolment, te, at, days = 10L, blank = character())
+  pass_event(id, pass_stages$end, enrolment, te, at, end_form_values(days, blank))
 
 # A form with no stored value gets no row in its slot, and rule 19 judges an
 # SSI only where the SSI and the procedure carry one. The SSI records its
@@ -3521,6 +3675,44 @@ expect_only_period_stay <- function(ds, patient_id = "PAT_1") {
   expect_equal(nrow(ds$enrollments), 1L)
   expect_equal(sum(ds$events$event_type_key == "end"), 1L)
 }
+
+test_that("import_dhis2 warns of each blank day count and keeps the patient", {
+  m <- new_dhis2_mock(pass_fixtures(
+    list(pass_enrolment("ENR_1", "TE_1", "2024-01-01")),
+    list(
+      pass_admission("EVT_A1", "ENR_1", "TE_1", "2024-01-01", 1),
+      pass_end("EVT_E1", "ENR_1", "TE_1", "2024-01-10", 10,
+               blank = c("pvc_days", "probiotic_days")))))
+  httr2::local_mocked_responses(m$mock)
+
+  ds <- import_dhis2(test_conn(), pass_opts())
+
+  expect_only_period_stay(ds)
+  expect_equal(ds$validationResults$rule_id, c(74L, 74L))
+  expect_setequal(vapply(ds$validationResults$context, \(ctx) ctx$count, character(1)),
+                  c("pvc_days", "probiotic_days"))
+  per_rule <- ds$validationSummary[!is.na(ds$validationSummary$rule_id), ]
+  expect_equal(per_rule$rule_id, 74L)
+  expect_equal(as.character(per_rule$record_kind), "enrollments")
+  # Two findings on one stay count the stay once.
+  expect_equal(per_rule$n_warned, 1L)
+  expect_equal(per_rule$n_removed, 0L)
+})
+
+test_that("import_dhis2 removes the patient whose completed surveillance-end form stores no value", {
+  m <- new_dhis2_mock(pass_fixtures(
+    list(pass_enrolment("ENR_1", "TE_1", "2024-01-01")),
+    list(
+      pass_admission("EVT_A1", "ENR_1", "TE_1", "2024-01-01", 1),
+      pass_end("EVT_E1", "ENR_1", "TE_1", "2024-01-10", days = NULL,
+               blank = names(end_form_day_counts)))))
+  httr2::local_mocked_responses(m$mock)
+
+  ds <- import_dhis2(test_conn(), pass_opts())
+
+  expect_equal(nrow(ds$patients), 0L)
+  expect_true(18L %in% ds$validationResults$rule_id)
+})
 
 test_that("import_dhis2 judges rule 49 by an infection of a stay outside the period and removes the repeat alone", {
   record <- two_stay_record()
@@ -4783,6 +4975,7 @@ test_that("import_dhis2 judges no cancelled stay in its narrow pass", {
 
   ds <- import_dhis2(test_conn(), pass_opts(
     include_incomplete = c("enrollments", "events"),
+    include_cancelled_enrollments = TRUE,
     surveillance_end_from = NULL))
 
   # Both records of the cancelled stay return, as the options ask, and no
@@ -4805,6 +4998,7 @@ test_that("import_dhis2 neither flags nor removes a patient whose only stay is c
 
   ds <- import_dhis2(test_conn(), pass_opts(
     include_incomplete = c("enrollments", "events"),
+    include_cancelled_enrollments = TRUE,
     surveillance_end_from = NULL))
 
   # The cancelled stay and its open form return as records the options
@@ -4813,6 +5007,173 @@ test_that("import_dhis2 neither flags nor removes a patient whose only stay is c
   expect_equal(nrow(ds$validationResults), 0L)
   expect_equal(as.character(ds$patients$patient_id), "PAT_1")
   expect_equal(nrow(ds$enrollments), 1L)
+})
+
+# A cancelled stay stands on its own under include_cancelled_enrollments
+# and never rides in with include_incomplete "enrollments". These two
+# lock that split: absent by default, present on request.
+test_that("a cancelled stay stays out of the returned dataset unless include_cancelled_enrollments asks", {
+  record <- list(
+    enrolments = list(
+      pass_enrolment("ENR_1", "TE_1", "2024-01-01"),
+      pass_enrolment("ENR_0", "TE_1", "2023-12-15", status = "CANCELLED")),
+    events = list(
+      pass_admission("EVT_A1", "ENR_1", "TE_1", "2024-01-01", 1),
+      pass_bsi("EVT_B1", "ENR_1", "TE_1", "2024-01-05"),
+      pass_end("EVT_E1", "ENR_1", "TE_1", "2024-01-10"),
+      pass_admission("EVT_A0", "ENR_0", "TE_1", "2023-12-15", 1,
+                     status = "ACTIVE")))
+  m <- new_dhis2_mock(pass_fixtures(record$enrolments, record$events))
+  httr2::local_mocked_responses(m$mock)
+
+  ds <- import_dhis2(test_conn(), pass_opts(
+    include_incomplete = c("enrollments", "events"),
+    surveillance_end_from = NULL))
+
+  expect_equal(nrow(ds$enrollments), 1L)
+  expect_false(any(as.character(ds$enrollments$status) == "CANCELLED"))
+})
+
+test_that("include_cancelled_enrollments = TRUE returns a cancelled stay and its open form", {
+  record <- list(
+    enrolments = list(
+      pass_enrolment("ENR_1", "TE_1", "2024-01-01"),
+      pass_enrolment("ENR_0", "TE_1", "2023-12-15", status = "CANCELLED")),
+    events = list(
+      pass_admission("EVT_A1", "ENR_1", "TE_1", "2024-01-01", 1),
+      pass_bsi("EVT_B1", "ENR_1", "TE_1", "2024-01-05"),
+      pass_end("EVT_E1", "ENR_1", "TE_1", "2024-01-10"),
+      pass_admission("EVT_A0", "ENR_0", "TE_1", "2023-12-15", 1,
+                     status = "ACTIVE")))
+  m <- new_dhis2_mock(pass_fixtures(record$enrolments, record$events))
+  httr2::local_mocked_responses(m$mock)
+
+  ds <- import_dhis2(test_conn(), pass_opts(
+    include_incomplete = c("enrollments", "events"),
+    include_cancelled_enrollments = TRUE,
+    surveillance_end_from = NULL))
+
+  expect_equal(nrow(ds$enrollments), 2L)
+  expect_true(any(as.character(ds$enrollments$status) == "CANCELLED"))
+})
+
+test_that("import_dhis2 runs its pass with include_cancelled_enrollments = TRUE alone", {
+  # A cancelled stay is its own ask, so asking for it with the validation pass
+  # on — and no `include_incomplete` — must complete, not abort. That shape
+  # leaves the events completed-only with no status column, but no ACTIVE stay
+  # stands among the completed and cancelled ones, so rule 43 has nothing to
+  # misjudge: it runs and finds nothing rather than skipping, and the import's
+  # check for a skipped rule stays silent.
+  record <- list(
+    enrolments = list(
+      pass_enrolment("ENR_1", "TE_1", "2024-01-01"),
+      pass_enrolment("ENR_0", "TE_1", "2023-12-15", status = "CANCELLED")),
+    events = list(
+      pass_admission("EVT_A1", "ENR_1", "TE_1", "2024-01-01", 1),
+      pass_bsi("EVT_B1", "ENR_1", "TE_1", "2024-01-05"),
+      pass_end("EVT_E1", "ENR_1", "TE_1", "2024-01-10"),
+      pass_admission("EVT_A0", "ENR_0", "TE_1", "2023-12-15", 1)))
+  m <- new_dhis2_mock(pass_fixtures(record$enrolments, record$events))
+  httr2::local_mocked_responses(m$mock)
+
+  ds <- import_dhis2(test_conn(), pass_opts(
+    include_cancelled_enrollments = TRUE,
+    surveillance_end_from = NULL))
+
+  expect_equal(nrow(ds$enrollments), 2L)
+  expect_true(any(as.character(ds$enrollments$status) == "CANCELLED"))
+})
+
+test_that("import_dhis2 without its pass returns no open stay when only cancelled ones are asked", {
+  # The enrolment read fetches every program status whenever an open or a
+  # cancelled stay is asked for, and the dataset drops what the caller did not
+  # name on return. Under the pass that drop is the return-side filter; with
+  # `include_invalid_patients = TRUE` it runs no pass, and without the same
+  # drop on that path the open stay the read fetched would reach the caller
+  # though only cancelled stays were asked. The URL-faithful mock serves every
+  # enrolment here, as no program status is requested, so the dataset's shape
+  # rests on the drop alone.
+  record <- list(
+    enrolments = list(
+      pass_enrolment("ENR_1", "TE_1", "2024-01-01"),
+      pass_enrolment("ENR_2", "TE_1", "2024-01-02", status = "ACTIVE"),
+      pass_enrolment("ENR_0", "TE_1", "2023-12-15", status = "CANCELLED")),
+    events = list(
+      pass_admission("EVT_A1", "ENR_1", "TE_1", "2024-01-01", 1),
+      pass_end("EVT_E1", "ENR_1", "TE_1", "2024-01-10"),
+      pass_admission("EVT_A2", "ENR_2", "TE_1", "2024-01-02", 1,
+                     status = "ACTIVE"),
+      pass_admission("EVT_A0", "ENR_0", "TE_1", "2023-12-15", 1,
+                     status = "ACTIVE")))
+  m <- new_dhis2_mock(pass_fixtures(record$enrolments, record$events))
+  httr2::local_mocked_responses(m$mock)
+
+  ds <- import_dhis2(test_conn(), pass_opts(
+    include_invalid_patients    = TRUE,
+    include_cancelled_enrollments = TRUE,
+    surveillance_end_from = NULL))
+
+  expect_setequal(as.character(ds$enrollments$status),
+                  c("COMPLETED", "CANCELLED"))
+  expect_false(any(as.character(ds$enrollments$status) == "ACTIVE"))
+})
+
+test_that("import_dhis2 fetches a patient whose only stay is cancelled when cancelled stays are asked", {
+  # The patient request narrows to a completed program status only where the
+  # caller asked for no open and no cancelled stay. A cancelled stay is its own
+  # ask, so asking for one must widen the patient request: a patient held by a
+  # cancelled stay alone carries no completed stay, a completed-only query
+  # answers with nothing for it, and the patient the options ask for never
+  # reaches the dataset. The URL-faithful mock serves this patient only when no
+  # completed program status is requested, so both the observed request and the
+  # returned row show the widening; neither reads nor alters what the import
+  # built.
+  record <- list(
+    enrolments = list(
+      pass_enrolment("ENR_0", "TE_1", "2023-12-15", status = "CANCELLED")),
+    events = list(
+      pass_admission("EVT_A0", "ENR_0", "TE_1", "2023-12-15", 1,
+                     status = "ACTIVE")))
+  m <- new_dhis2_mock(pass_fixtures(record$enrolments, record$events))
+  httr2::local_mocked_responses(m$mock)
+
+  ds <- import_dhis2(test_conn(), pass_opts(
+    include_invalid_patients    = TRUE,
+    include_cancelled_enrollments = TRUE,
+    surveillance_end_from = NULL))
+
+  request <- tracked_entity_request(m$urls())
+  expect_false("programStatus" %in% names(request$query))
+  expect_equal(as.character(ds$patients$patient_id), "PAT_1")
+})
+
+test_that("import_dhis2 fetches a cancelled stay's events when cancelled stays are asked", {
+  # The events endpoint filters an event by its ENROLMENT's program status, so
+  # a cancelled stay's forms are only served when the events request carries no
+  # completed-program-status pin. Asking for cancelled stays must widen the
+  # events request the same way it widens the enrolment request, or the stay
+  # returns with no events, forms, or notes while the option promises them. The
+  # admission event is itself COMPLETED, so the completed-event filter still
+  # serves it; only the enrolment-status pin can be what leaves it out. The
+  # URL-faithful mock applies that pin as the server does (it keeps an event
+  # only when its enrolment is COMPLETED), so the returned event and form show
+  # the widening; nothing here reads or alters what the import built.
+  record <- list(
+    enrolments = list(
+      pass_enrolment("ENR_0", "TE_1", "2023-12-15", status = "CANCELLED")),
+    events = list(
+      pass_admission("EVT_A0", "ENR_0", "TE_1", "2023-12-15", 1,
+                     status = "COMPLETED")))
+  m <- new_dhis2_mock(pass_fixtures(record$enrolments, record$events))
+  httr2::local_mocked_responses(m$mock)
+
+  ds <- import_dhis2(test_conn(), pass_opts(
+    include_invalid_patients      = TRUE,
+    include_cancelled_enrollments = TRUE,
+    surveillance_end_from = NULL))
+
+  expect_equal(nrow(ds$events), 1L)
+  expect_equal(nrow(ds$admissionData), 1L)
 })
 
 # The pass fixtures with a second department: the organisation-unit
@@ -4920,6 +5281,7 @@ test_that("validate() on a returned dataset that holds a cancelled stay reports 
 
   ds <- import_dhis2(test_conn(), pass_opts(
     include_incomplete = c("enrollments", "events"),
+    include_cancelled_enrollments = TRUE,
     surveillance_end_from = NULL))
 
   # The premises: both stays stand in the dataset, and the pass reported

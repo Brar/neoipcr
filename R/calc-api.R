@@ -15,8 +15,18 @@
 #' index of the cells its report withholds — the rows, counts, figures, and
 #' numbers of patients it does not print — named by coordinate and never by
 #' value; a reference dataset as calculated already carries the cells its
-#' reference SSI rate table suppressed (§13.10.4). `table_contributors`
-#' counts who fed the pooled tables' figures (API design §13.1.6), keyed
+#' reference SSI rate table suppressed (§13.10.4), and, of a row of the usage
+#' table that lacks stays of fewer than 5 departments because their forms leave
+#' its days blank, the contributors, and the figure too where it would tell
+#' these stays' patient-days; a figure that hides them stands at 1 decimal, over
+#' all of the table's patient-days, by which it can be a few tenths too low, and
+#' a 0 as it is (§13.1.6). The days of any
+#' ventilatory support, in the device-associated table as well, can be among
+#' these cells.
+#' `table_contributors`
+#' counts who fed the figures of the pooled tables that the dataset holds (API
+#' design §13.1.6), without the patients where the report of a class or range
+#' withholds their number, keyed
 #' `table`, the table's slot: a table's own entry leaves `abr` and `row`
 #' `NA`, every data row of a table carries its own `row`, and a row of the
 #' density tables of §13.8.5, the resistance-rate tables of §13.8.6, and the
@@ -24,14 +34,17 @@
 #' the completeness table's `row` holding the test condition; the measures are
 #' `n_departments` and `n_patients`, and no entry names a department.
 #'
-#' The dataset must have been imported with `include_department` and
-#' `include_enrollment` not `"no"`, with `include_patient = "full"`, and with
-#' `include_event = "full"` (see [dhis2_dataset_options()]): the
-#' infectious-agent figures read the findings' `pathogen_key`, which the
-#' `"pseudo"` tier leaves out, and the reference calculation reads the patient
-#' table's `birth_weight` and `total_gestation_days`, which only the `"full"`
-#' patient tier carries. Another dataset is refused with an error of
-#' class `neoipcr_unmet_import_options`.
+#' The dataset must have been imported with `include_department`,
+#' `include_patient`, `include_enrollment`, and `include_event` each not
+#' `"no"` (see [dhis2_dataset_options()]): the calculations group on the
+#' department, weight on the patients and enrolments, and read the events'
+#' dates, types, and links, and under the `"pseudo"` event tier the findings
+#' carry the infectious-agent `pathogen_key`. The reference calculation also
+#' reads the patient table's `birth_weight` and `total_gestation_days`, which
+#' the patient table carries at the `"pseudo"` and the `"full"` tier alike when
+#' `patient_columns` selects `birth_weight` and `gestational_age`. A dataset
+#' below any of these tiers, or missing either column, is refused with an error
+#' of class `neoipcr_unmet_import_options`.
 #'
 #' Where the findings hold codes the NeoIPC infectious-agent list lacks, a
 #' warning of class `neoipcr_unknown_infectious_agent_code` is raised once,
@@ -96,26 +109,117 @@
 #'   summary recounts from, or keeping it in a shape this version's import does
 #'   not write, aborts with class `neoipcr_edition_needs_kept_slots` — import
 #'   it again at the whole range. An edition that bounds nothing runs the plain
-#'   calculation over `x` whatever bounds `x` carries. Of these, only the
+#'   calculation over `x`. Of these, only the
 #'   bounds of the four published reports — a name's, or a list matching one
 #'   of them, whichever order it names its options in — are a part of their
 #'   division as API-DESIGN.md §13.11.2 names it, the part the joint
 #'   withholding rules of that section judge; any other bounds name no such
 #'   part. The narrowing itself applies to every bounds, published or not, and
-#'   this calculation stores no withholding either way: the joint rules of
-#'   §13.11.2 stand beside it, in code that judges the part a published
-#'   edition names. Every run, `edition` or none, aborts with class
+#'   a published edition's part then carries the joint rules of §13.11.2, which
+#'   mark and blank the cells its report withholds; any other bounds name no
+#'   such part and store none. Every run, `edition` or none, aborts with class
 #'   `neoipcr_unmet_import_options` when the patient table lacks `birth_weight`
 #'   or `total_gestation_days`, which the reference calculation reads for every
 #'   dataset it builds.
+#'   A run that bounds nothing — no `edition`, or a list whose named bounds all
+#'   stand `NULL` — is the overall report. [calculate_reference_data()] takes a
+#'   whole-range import for it: over an import that carries a range bound of its
+#'   own it aborts with the same class, since the bound such an import carries
+#'   and the marks an unwithheld edition leaves off cannot be told apart by a
+#'   reader. [calculate_unwithheld_reference_data()], the route of a published
+#'   edition's audit, takes such an import and builds the range it holds.
 #' @param use_cache Whether the calculation may read the figures cached on `x`
 #'   and cache its own there. Under `FALSE` it computes on a cache private to
 #'   the call, so `x`'s cache keeps its entries, none read and none written;
 #'   either way each figure its tables share is computed once.
+#' @param sparse_threshold A whole number of at least 1, the effective count or
+#'   denominator below which a row's figure is flagged sparse (API design
+#'   §13.1.2); a lesser one is refused. Stored in the dataset's metadata, so
+#'   every table this dataset builds and every [get_benchmark_data()] over it
+#'   test the same threshold; it defaults to 16.
 #'
-#' @returns A NeoIPC reference data set
+#' @returns A NeoIPC reference data set, its report's withheld cells marked.
 #' @export
-calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
+calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE,
+                                     sparse_threshold = 16L) {
+  ds <- .build_reference_data(x, edition = edition, use_cache = use_cache,
+                              sparse_threshold = sparse_threshold)
+  ds <- .withhold_usage_row_stays(ds, x, edition)
+  .apply_reference_withholding(x, edition, ds)
+}
+
+#' Calculate a NeoIPC reference data set before its edition withholding
+#'
+#' This runs the same reference calculation as [calculate_reference_data()] and
+#' returns it before that route applies a published edition's §13.11.2 joint
+#' withholding and, with an edition or without, that of the usage rows that
+#' stays with a blank day count leave (§13.1.6): each count, figure, and row a
+#' published dataset would mark by these carries its own figures here. It does
+#' not undo the §13.10.4
+#' minimum-cell disclosure control, which belongs to the reference SSI rate table
+#' and cascades over the SSI figures that leave with the withheld overall cell —
+#' its counts, detection, resistance, and secondary-BSI figures, and its
+#' contributors: over a dataset that stores the table, its suppressed cells and
+#' every figure the cascade reaches stand blanked here and their coordinates
+#' stand recorded in `withheld` (see [calculate_reference_data()]). It exists
+#' for the audit of the reference report's edition withholding, which compares a
+#' published, withheld dataset against what the same data would have printed
+#' before that withholding; a blanked SSI cell stands blank on both sides of
+#' that comparison. Nothing published reads this result: no report renders it,
+#' no benchmark joins it, and it is never uploaded, since a Partner Report
+#' benchmarked against it would print the very figures the edition withholds.
+#' [calculate_reference_data()] is the route to a dataset a report or a
+#' benchmark reads. It takes the same arguments as
+#' [calculate_reference_data()] and returns the same dataset before that one
+#' marks these cells. The dataset bears
+#' `metadata$edition_withholding` `"unwithheld"`; [write_json()] writes such a
+#' file, since the audit works from it, while the routes that read a reference
+#' for published output — the `get_*_table()` accessors that take a reference,
+#' [calculate_department_data()] reading it as its `ref`, and
+#' [get_benchmark_data()] — refuse it (`neoipcr_unwithheld_reference`); the
+#' `get_*_table()` accessors that take a dataset alone run
+#' `check_neoipcr_ds()` first and refuse every reference dataset with a plain
+#' type error, so the mark never reaches their published output.
+#'
+#' @inheritParams calculate_reference_data
+#' @returns A NeoIPC reference data set with the cells of its edition's
+#'   withholding and those of the usage rows of §13.1.6 restored and, where it
+#'   stores the reference SSI rate table, its §13.10.4 cells and the cascade's
+#'   SSI figures still blanked and recorded.
+#' @export
+calculate_unwithheld_reference_data <- function(x, edition = NULL,
+                                                use_cache = TRUE,
+                                                sparse_threshold = 16L) {
+  ds <- .build_reference_data(x, edition = edition, use_cache = use_cache,
+                              sparse_threshold = sparse_threshold,
+                              fn_name = "calculate_unwithheld_reference_data",
+                              published = FALSE)
+  # The mark tells an audit file from a published one wherever the dataset
+  # stands, and `write_json()` writes it: the audit works from these files.
+  # The publishing routes refuse a marked dataset — see
+  # `.assert_publishable_reference()`.
+  ds$metadata$edition_withholding <- "unwithheld"
+  ds
+}
+
+# The reference build both `calculate_reference_data()` and
+# `calculate_unwithheld_reference_data()` share. It applies the §13.10.4
+# minimum-cell blanking of the reference SSI rate table and the cascade's
+# withholding of the SSI figures that leave with its withheld overall cell, and
+# returns the dataset before the withholding of §13.1.6 on the usage rows and
+# the §13.11.2 edition withholding.
+# `calculate_reference_data()` applies both on top of what this returns;
+# `calculate_unwithheld_reference_data()` returns it without either,
+# its §13.10.4 blanking standing as this build left it. `published` tells the
+# two routes apart: only the published one refuses a run that bounds nothing
+# over an import that carries a range bound. `call` reaches the refusals from
+# the entry the caller used, so their banners name `calculate_reference_data()`
+# or `calculate_unwithheld_reference_data()`, never this function.
+.build_reference_data <- function(x, edition = NULL, use_cache = TRUE,
+                                  sparse_threshold = 16L,
+                                  fn_name = "calculate_reference_data",
+                                  published = TRUE,
+                                  call = rlang::caller_env()) {
   check_neoipcr_ds(x)
   # From here on the calculation reads its own cache: `x`'s, or one private to
   # the call under `use_cache = FALSE`.
@@ -124,42 +228,54 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
   # Three-valued gates all need to be non-"no" for the reference
   # pipeline: department grouping, per-patient / per-enrollment / per-
   # event denominators, and hierarchy metadata for the country-level
-  # joins all feed into the computed reference data. The events need the
-  # full tier, whose findings carry the infectious agents.
+  # joins all feed into the computed reference data. The `"pseudo"` event
+  # tier supplies the dates, types, and links these read, and the findings'
+  # infectious-agent keys. The reference route additionally reads
+  # `birth_weight` and `total_gestation_days` from the patient records on
+  # every run, so `include_patient` cannot be `"no"`; the pseudonymized
+  # tier carries both through `patient_columns` (reference-withholding.R).
   assert_options_for(x, required = list(
     include_department = c("pseudo", "full"),
-    include_patient    = "full",
+    include_patient    = c("pseudo", "full"),
     include_enrollment = c("pseudo", "full"),
-    include_event      = "full"
-  ), reasons = c(
-    calculation_option_reasons(),
-    include_patient = gettextf(
-      "The reference calculation reads %s and %s from the patient table of every dataset it builds, which the pseudonymized tiers do not carry.",
-      "`birth_weight`", "`total_gestation_days`")
-  ),
-  fn_name = "calculate_reference_data")
-  assert_validation_summary(x, fn_name = "calculate_reference_data")
-  assert_reconciliation_summary(x, fn_name = "calculate_reference_data")
-  assert_hierarchy_pair(x, fn_name = "calculate_reference_data")
+    include_event      = c("pseudo", "full")
+  ), fn_name = fn_name, reasons = list(
+    include_patient = gettext(
+      "The reference calculation reads `birth_weight` and `total_gestation_days` from the patient records on every run.")
+  ))
+  assert_validation_summary(x, fn_name = fn_name)
+  assert_reconciliation_summary(x, fn_name = fn_name)
+  assert_hierarchy_pair(x, fn_name = fn_name)
   # A class or range edition runs the whole calculation over the import narrowed
   # to its bounds, on a fresh cache so the builders recompute the denominators
   # over the part rather than reuse the whole range's. The reference calculation
   # reads the birth-weight and gestational-age columns of the patient table on
   # every run, edition or no edition (reference-withholding.R).
-  edition_bounds <- .edition_to_bounds(edition)
-  .assert_reference_import_columns(x)
+  edition_bounds <- .edition_to_bounds(edition, call = call)
+  .assert_reference_import_columns(x, fn_name = fn_name, call = call)
+  .assert_fit_for_calculation(x, fn_name = fn_name, call = call)
   # The effective analysis period is the whole-range import's: the few
   # surveillance-end dates a small part holds must not shrink the period the
   # dataset states, so it is computed before the narrowing.
   effective_analysis_period <- get_effective_analysis_period(x)
   if (!is.null(edition_bounds)) {
-    .assert_whole_range_import(x)
+    .assert_whole_range_import(x, fn_name = fn_name, call = call)
     x <- .narrow_edition_import(x, edition_bounds)
+  } else if (published) {
+    .assert_whole_range_import(x, fn_name = fn_name, edition_bounded = FALSE,
+                               call = call)
   }
   # The unknown-code warning reads the findings the run answers for, so it
   # follows the narrowing: an edition answers for its part, not for codes the
   # whole import holds beside it.
   .warn_unknown_infectious_agent_codes(x)
+  check_number_whole(sparse_threshold, min = 1, call = call)
+  # The threshold every row's sparse-data flag of this dataset tests against
+  # (§13.1.2), set before the first table is built so every builder reads it
+  # from the dataset rather than its own argument. The cache keys the builders
+  # write compose this threshold in (`cache.R`), so entries an earlier
+  # calculation warmed under another cut answer nothing here.
+  x$metadata$sparse_threshold <- sparse_threshold
 
   # `metadata$countries` is always a tibble under the three-mode schema
   # contract; gate on the key column instead of null-ness. Under "no" the
@@ -169,185 +285,86 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
       "Data is missing country metadata; the resulting dataset cannot be used to create reference reports.",
       namespace = "neoipcr")
 
-  # The dataset's range decides what it stores (§13.2, at the overview slots):
-  # a dataset narrowed to a class or range stores no distribution of the counts
-  # over the departments, so its per-department risk population and the
-  # quantiles of the counts are computed for the whole range only. The slot
-  # `n_infections` is the departments' distribution of the infection counts
-  # itself, so a dataset with a range stores none of it.
+  # The dataset's range decides which tables it stores (§13.11.2, at
+  # `unprinted()` below).
   range_bound <- .import_has_range_bound(x)
 
+  # The overview gives the totals of its counts alone: over the departments,
+  # they would tell single departments' sizes (§13.2). A stay whose
+  # surveillance-end form records no patient-days adds none, and leaves the
+  # tables whose rates divide patient-days whole in their own builders
+  # (§13.1.4 item 5).
   pd <- get_risk_time(x, use_cache = use_cache)$patient_days
-  # A stay without a department counts in the totals that are not per
-  # department, as it counts in `n`, and stands as no department of its own
-  # (§13.10.4, §13.11.1): the per-department reads below drop its blank key,
-  # and the infection distributions leave it out already in
-  # `get_infection_counts()`.
-  # The departments with a known patient-day total stand under
-  # quartile_departments whatever the range; their quantile and pooled mean
-  # only for the whole range.
+  # The departments that enter the quartiles of a row over all patient-days. A
+  # stay without a department counts in the totals and stands as no department
+  # of its own (§13.10.4, §13.11.1), and a department whose stays record no
+  # patient-days carries a missing total.
   pd_dept <- get_risk_time(
     x,
     group_cols = "enrollment_department_key",
     use_cache = use_cache) |>
     dplyr::filter(!is.na(.data$enrollment_department_key)) |>
     dplyr::pull("patient_days")
-  # A department whose stays record no patient days carries a missing
-  # total: it enters neither the quartiles nor the pooled mean, standing
-  # out of them rather than coalescing to 0 (§13.2).
-  pd_kept <- pd_dept[!is.na(pd_dept)]
-  pd_q <- NULL
 
   rp <- x |>
     get_risk_population(use_cache = use_cache)
-  rp_dept <- NULL
-  pat_q <- NULL
-  enr_q <- NULL
-  if (!range_bound) {
-    pd_q <- pd_kept |>
-      stats::quantile(probs = quartile_probs) |>
-      as.integer()
-    rp_dept <- x |>
-      get_risk_population(group_cols = "enrollment_department_key", use_cache = use_cache) |>
-      dplyr::filter(!is.na(.data$enrollment_department_key))
-    pat_q <- rp_dept$n_patients |>
-      stats::quantile(probs = quartile_probs) |>
-      as.integer()
-    enr_q <- rp_dept$n_enrollments |>
-      stats::quantile(probs = quartile_probs) |>
-      as.integer()
-  }
 
-  # The dataset's surgical counts stand on the surgery table's denominator:
-  # their totals are the overall row's of the table, and §13.9.4 takes every
-  # department, one that does not operate at 0, for their per-department mean
-  # and quartiles — which a range dataset does not store (§13.2, at the
-  # overview slots below).
+  # The dataset's surgical counts are those of the surgery table's overall row
+  # (§13.9.4).
   surgery_counts <- x |>
     get_surgery_counts(use_cache = use_cache)
   # The grouped counts stand keyed by the stay leg's department, so a stay
-  # recorded under none contributes a row the blank key alone identifies;
-  # every per-department count here leaves the blank key out, as in the
-  # patient-day and enrolment counts above. The totals above keep such a
-  # stay's procedures: §13.9 counts them apart from the departments'
-  # distribution.
+  # recorded under none contributes a row the blank key alone identifies,
+  # which is no department. The totals above keep such a stay's procedures.
   surgery_counts_by_dept <- x |>
     get_surgery_counts(
       group_cols = "enrollment_department_key",
       use_cache = use_cache) |>
     dplyr::filter(!is.na(.data$enrollment_department_key))
-  surgery_by_dept <- NULL
-  sur_pat_q <- NULL
-  sur_proc_q <- NULL
-  if (!range_bound) {
-    surgery_by_dept <- surgery_counts_by_dept |>
-      dplyr::full_join(
-        x$enrollments |>
-          dplyr::filter(!is.na(.data$department_key)) |>
-          dplyr::select(enrollment_department_key = "department_key") |>
-          dplyr::distinct(),
-        dplyr::join_by("enrollment_department_key")) |>
-      dplyr::mutate(
-        n_patients_operated = tidyr::replace_na(.data$n_patients_operated, 0L),
-        n_operations = tidyr::replace_na(.data$n_operations, 0L))
-    sur_pat_q <- surgery_by_dept$n_patients_operated |>
-      stats::quantile(probs = quartile_probs) |>
-      as.integer()
-    sur_proc_q <- surgery_by_dept$n_operations |>
-      stats::quantile(probs = quartile_probs) |>
-      as.integer()
-  }
 
   ds_opts <- serializable_dataset_options(
     x$metadata$dataset_options, keep_department_filter = FALSE)
   assert_serializable_dataset_options(ds_opts, allow_department_filter = FALSE)
 
-  # §13.2: a reference dataset with a birth-weight or gestational-age range
-  # stores the totals of its counts alone. With the few departments that
-  # survive a narrowing, the pooled mean and the quartiles give the
-  # departments' sizes back; only a whole-range dataset carries the
-  # distribution. `quartile_departments` is a department count, not a
-  # distribution over the departments, and stands whatever the range. The
-  # surgical counts store their totals alone as well (§13.9.4 beside §13.2).
-  distribution_fields <- function(counts, quartiles) {
-    if (range_bound)
-      return(list())
-    list(
-      pooled_mean = counts |> mean() |> round() |> as.integer(),
-      q1 = quartiles[1],
-      q2 = quartiles[2],
-      q3 = quartiles[3])
-  }
-
-  # A dataset with a range stores no `n_infections`: the slot's quartiles and
-  # pooled mean are the departments' distribution of the counts per infection
-  # type, and with the few departments a narrowing leaves they give those
-  # departments' infection counts back.
-  infection_fields <- if (range_bound) {
-    list()
-  } else {
-    list(n_infections = dplyr::bind_rows(
-      dplyr::bind_cols(
-        tibble::tibble(event_type_key = "overall"),
-        x |>
-          get_infection_counts() |>
-          dplyr::bind_cols(
-            x |>
-              get_infection_counts(group_cols = "enrollment_department_key") |>
-              dplyr::summarise(
-                pooled_mean = as.integer(round(mean(.data$n))),
-                q = list(
-                  stats::quantile(.data$n, quartile_probs, names = FALSE))) |>
-              tidyr::unnest_wider(q, names_sep = "", transform = as.integer) |>
-              ensure_quartile_cols())),
-      x |>
-        get_infection_counts(group_cols = c("event_type_key")) |>
-        dplyr::inner_join(
-          x |>
-            get_infection_counts(
-              group_cols = c("enrollment_department_key", "event_type_key")) |>
-            dplyr::group_by(.data$event_type_key) |>
-            dplyr::summarise(
-              pooled_mean = as.integer(round(mean(.data$n))),
-              q = list(
-                stats::quantile(.data$n, quartile_probs, names = FALSE))) |>
-            tidyr::unnest_wider(q, names_sep = "", transform = as.integer) |>
-            ensure_quartile_cols(),
-          dplyr::join_by("event_type_key"))) |>
-      dplyr::rename(inf_type = "event_type_key", total = "n"))
-  }
+  # A class or range report prints the overview's counts (§13.2), the case-mix
+  # figures (§13.11.1), and the tables of
+  # §13.3, §13.4, and §13.6, so its reference dataset stores none of the tables
+  # it leaves out (§13.11.2): each such slot stands as
+  # `NULL`, which the benchmark reads as a table the reference lacks and leaves
+  # the department's own table standing (§13.1.3). The whole-range reference builds
+  # all of them. The gate is the import's own range bound, so it covers a
+  # published edition and a bound import alike; a bound import run without a published edition (`edition =
+  # NULL`) names no published part, so §13.11.2 stores no withheld marks for it
+  # and the figures it keeps stand unmarked.
+  unprinted <- function(build) if (range_bound) NULL else build()
 
   # The reference SSI rate table stands blanked of its suppressed cells when
   # it is built (§13.10.4); its withheld coordinates are recorded once the
   # dataset exists, so the index and the stored table agree from the first
-  # serialization.
-  ssi_rate_pair <- .ref_ssi_rate_pair(x, use_cache)
+  # serialization. A class or range dataset stores no SSI table (§13.11.2),
+  # so the pair is computed only where that table stands, and nothing is
+  # recorded for a dataset that stores none.
+  ssi_rate_pair <- unprinted(function() .ref_ssi_rate_pair(x, use_cache))
 
   tables <- rlang::list2(
       birth_weight_figure = x|> get_birthweight_figure_data(reference = TRUE),
       gestational_age_figure = x|> get_gestational_age_figure_data(reference = TRUE),
       n_departments = x$enrollments$department_key[
         !is.na(x$enrollments$department_key)] |> unique() |> length(),
-      n_patients = tibble::tibble(
-        total = rp$n_patients,
-        !!!distribution_fields(rp_dept$n_patients, pat_q)),
-      n_enrollments = tibble::tibble(
-        total = rp$n_enrollments,
-        !!!distribution_fields(rp_dept$n_enrollments, enr_q)),
+      n_patients = tibble::tibble(total = rp$n_patients),
+      n_enrollments = tibble::tibble(total = rp$n_enrollments),
       n_patient_days = tibble::tibble(
         total = pd,
-        !!!distribution_fields(pd_kept, pd_q),
         quartile_departments = sum(
-          pd_kept >= quartile_minimum_denominator[["days"]])),
+          pd_dept >= quartile_minimum_denominator[["days"]], na.rm = TRUE)),
       n_surgical_departments = nrow(surgery_counts_by_dept),
-      n_surgical_patients = tibble::tibble(
-        total = surgery_counts$n_patients_operated,
-        !!!distribution_fields(
-          surgery_by_dept$n_patients_operated, sur_pat_q)),
-      n_surgical_procedures = tibble::tibble(
-        total = surgery_counts$n_operations,
-        !!!distribution_fields(surgery_by_dept$n_operations, sur_proc_q)),
-      !!!infection_fields,
+      n_surgical_patients =
+        tibble::tibble(total = surgery_counts$n_patients_operated),
+      n_surgical_procedures =
+        tibble::tibble(total = surgery_counts$n_operations),
+      # A class or range report prints none of these counts and withholds some of
+      # the rows that hold them (§13.11.2), so its dataset has no such slot.
+      !!!if (!range_bound) list(n_infections = .infection_totals(x, use_cache)),
       n_patients_with_severe_infection =
         .get_severe_infection_patient_count(x, use_cache),
       validationSummary = x$validationSummary,
@@ -362,43 +379,60 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
       patients_exposed_table =
         get_patients_exposed_table(x, use_cache),
       antibiotic_utilization_table =
-        get_antibiotic_utilization_table(x, use_cache),
+        unprinted(function()
+          get_antibiotic_utilization_table(x, use_cache)),
       surgery_rate_table =
-        get_ref_surgery_rate_table(x, use_cache),
+        unprinted(function()
+          get_ref_surgery_rate_table(x, use_cache)),
       ssi_rate_table =
-        ssi_rate_pair$table,
+        unprinted(function() ssi_rate_pair$table),
       incidence_density_rate_table =
         get_incidence_density_rate_table(x, use_cache),
       dev_ass_incidence_density_rate_table =
         get_dev_ass_incidence_density_rate_table(x, use_cache),
       infectious_agent_detection_rate_per_agent_table =
-        get_infectious_agent_detection_rate_per_agent_table(x, use_cache),
+        unprinted(function()
+          get_infectious_agent_detection_rate_per_agent_table(x, use_cache)),
       infectious_agent_detection_rate_per_agent_ontology_table =
-        get_infectious_agent_detection_rate_per_agent_table(
-          x, use_cache, rows = "ontology"),
+        unprinted(function()
+          get_infectious_agent_detection_rate_per_agent_table(
+            x, use_cache, rows = "ontology")),
       abr_infection_rate_table =
-        get_abr_infection_rate_table(x, use_cache),
+        unprinted(function()
+          get_abr_infection_rate_table(x, use_cache)),
       abr_infection_rate_ontology_table =
-        get_abr_infection_rate_table(x, use_cache, rows = "ontology"),
+        unprinted(function()
+          get_abr_infection_rate_table(x, use_cache, rows = "ontology")),
       infectious_agent_resistance_rate_table =
-        get_infectious_agent_resistance_rate_table(x, use_cache),
+        unprinted(function()
+          get_infectious_agent_resistance_rate_table(x, use_cache)),
       infectious_agent_resistance_rate_ontology_table =
-        get_infectious_agent_resistance_rate_table(
-          x, use_cache, rows = "ontology"),
+        unprinted(function()
+          get_infectious_agent_resistance_rate_table(
+            x, use_cache, rows = "ontology")),
       secondary_bsi_rate_table =
-        get_secondary_bsi_rate_table(x, use_cache),
+        unprinted(function()
+          get_secondary_bsi_rate_table(x, use_cache)),
       infectious_agent_detection_rate_per_inf_type_table =
-        get_infectious_agent_detection_rate_per_inf_type_table(x, use_cache),
+        unprinted(function()
+          get_infectious_agent_detection_rate_per_inf_type_table(x, use_cache)),
       resistance_test_rate_table =
-        get_resistance_test_rate_table(x, use_cache),
+        unprinted(function()
+          get_resistance_test_rate_table(x, use_cache)),
       table_contributors = .table_contributors(x, use_cache)
   )
+  # The slot keeps no entry of a table the dataset leaves out, which would state
+  # the departments and patients behind figures the report does not print.
+  stored <- names(purrr::discard(tables, is.null))
+  tables$table_contributors <- dplyr::filter(
+    tables$table_contributors, .data$table %in% stored)
   # The stamping stamps each table the result carries (see the "Versions of
-  # the rate definitions" section); a table this calculation function does not
-  # carry — the infections table of a range-bound dataset — is stamped
-  # nowhere, and `.carried_tables()` lists the result's tables so the stamping
-  # covers exactly them. The metadata stands first in the result, ahead of the
-  # tables it describes.
+  # the rate definitions" section); `.carried_tables()` lists the tables a result
+  # stores except those it stores as `NULL` (§13.11.2), and a table this
+  # calculation does not store at all — the infections table of a range-bound
+  # dataset — is stamped nowhere, so the stamping covers exactly the tables a
+  # reader finds. The metadata stands first in the result, ahead of the tables
+  # it describes.
   ref <- structure(
     c(
       list(
@@ -420,15 +454,19 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
           # dataset without the record states its own span.
           if (!is.null(edition_bounds))
             list(effective_analysis_period_is_whole_range_import = TRUE),
-          list(countries = get_countries_with_wb_class(x)))),
+          list(countries = get_countries_with_wb_class(x),
+               sparse_threshold = sparse_threshold))),
       tables),
     class = c("neoipcr_ref_ds", "neoipcr_rep_ds", "list"))
   # The cells the reference SSI rate table suppressed are recorded and blanked
   # on the stored dataset here (§13.10.4): `withhold_cells` records the
   # coordinate before it blanks the cell's measures, and a dataset whose index
   # marks a cell still holding a value is refused wherever a calculated
-  # dataset is checked and where it is serialized.
-  for (i in seq_len(nrow(ssi_rate_pair$withheld)))
+  # dataset is checked and where it is serialized. A class or range dataset
+  # stores no SSI table (§13.11.2), so its pair is `NULL` and nothing is
+  # recorded on it.
+  if (!is.null(ssi_rate_pair))
+    for (i in seq_len(nrow(ssi_rate_pair$withheld)))
     ref <- withhold_cells(
       ref, "ssi_rate_table",
       keys = c(row_kind = ssi_rate_pair$withheld$row_kind[[i]],
@@ -452,22 +490,31 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
 #' value; a dataset as calculated carries it empty.
 #'
 #' The dataset must have been imported with `include_department`,
-#' `include_patient`, and `include_enrollment` not `"no"` and with
-#' `include_event = "full"` (see [dhis2_dataset_options()]): the
-#' infectious-agent figures read the findings' `pathogen_key`, which the
-#' `"pseudo"` tier leaves out. Another dataset is refused with an error of
-#' class `neoipcr_unmet_import_options`. Every run, on any tier, likewise
-#' aborts with that class when the patient table lacks `birth_weight` or
-#' `total_gestation_days`, which the department calculation reads for every
-#' dataset it builds; the patient table decides, not the options.
+#' `include_patient`, `include_enrollment`, and `include_event` each not
+#' `"no"` (see [dhis2_dataset_options()]): the calculations group on the
+#' department, weight on the patients and enrolments, and read the events'
+#' dates, types, and links, and under the `"pseudo"` event tier the findings
+#' carry the infectious-agent `pathogen_key`. A dataset below any of these
+#' tiers is refused with an error of class `neoipcr_unmet_import_options`.
+#' Every run, on any tier, likewise aborts with that class when the patient
+#' table lacks `birth_weight` or `total_gestation_days`, which the department
+#' calculation reads for every dataset it builds; the patient table decides,
+#' not the options. A caller at the pseudonymized tier therefore selects
+#' `birth_weight` and `gestational_age` in `patient_columns` (see
+#' [dhis2_dataset_options()]), since only a selected attribute arrives there.
 #'
-#' The department's `ssi_rate_table` asks more of the enrolment tier: it needs
-#' `include_enrollment = "full"` wherever `include_incomplete` names
-#' `"enrollments"`. Only the full tier's `status` column lets a cancelled stay
-#' leave the denominator; below it an import that kept incomplete enrolments
-#' reads a cancelled stay as completed and counts its procedures in. A dataset
-#' imported below that tier is refused with the same class, naming
-#' `calculate_department_data`.
+#' The department's `ssi_rate_table` adds no further demand on the enrolment tier
+#' beyond the four above: as the single-dataset table does, it reads the stay's
+#' department and the enrolment `status` the cancelled-stay exclusion needs, and
+#' both arrive at the pseudonymized tier (§13.10.1). As every calculation does,
+#' this one refuses an import whose dataset still holds a kept cancelled stay, a
+#' deleted record, or a patient without a stay with the same class, naming
+#' `calculate_department_data` and the `filter_for_calculation()` that drops
+#' them; the pseudonymized tier is not refused for its own sake. The shape an
+#' earlier build left is closed the same way: a dataset that stored no enrolment
+#' `status` under options that kept incomplete enrolments is refused on that
+#' option shape, since its cancelled stay carries no status for the check to
+#' read.
 #'
 #' Where the findings hold codes the NeoIPC infectious-agent list lacks, a
 #' warning of class `neoipcr_unknown_infectious_agent_code` is raised once,
@@ -476,37 +523,61 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE) {
 #' them.
 #'
 #' The result carries `ssi_rate_table`: the department's own surgical site
-#' infection rate of API design §13.10. Where `ref` is given, each row's interval
-#' follows §13.1.4 item 4's ladder: a row keeps its own design effect where it
-#' rests on 8 or more degrees of freedom; below that it widens its interval to at
-#' least the design effect the reference's `ssi_rate_table` stored for the row,
-#' or takes that effect outright where its own cannot be estimated; where that
-#' effect is withheld in the reference, by its §13.10.4 control or a
-#' `withhold_cells()` mark on the effect, the effect item 4 stands in
-#' its place (that of a pooled row naming the row's own name or the group above
-#' it, else of the nearest standing ancestor); and 1 where none of these stands.
-#' Without `ref` the table keeps each row's own design effect or 1, as
-#' [get_ssi_rate_table()] does.
+#' infection rate of API design §13.10.
+#'
+#' @section The design effects of a reference:
+#' A figure's interval divides its counts by a design effect, which corrects for
+#' the clustering of events and days within patients. A small department cannot
+#' estimate it well, so where `ref` is given, every table takes that reference's
+#' (API design §13.1.4, item 4). A figure keeps its own design effect where it
+#' rests on 8 or more degrees of freedom. Any other, a 0 and a share of 100%
+#' included, takes the first of these that stands:
+#'
+#' 1. the reference's design effect for the row, over all its patients, whatever
+#'    birth weights or gestational ages the import `x` is bounded to;
+#' 2. where the reference holds it back, because the row's events are too few or
+#'    lie in too few departments, its denominator is too small, or the
+#'    row is withheld, and where it lacks the row, as that of an infectious agent
+#'    which no other department found, that of the nearest row above it that has
+#'    one, for the surgical site infection rate that of a pooled row naming the
+#'    row's group first;
+#' 3. what the figure takes without `ref`: the larger of its own design effect
+#'    and a fallback, which is 1 but for a figure that counts days or operations.
+#'
+#' A share that counts each patient once takes a design effect of 1 whatever its
+#' figure. The result names in `metadata$network_effects`, by a digest, the
+#' reference whose design effects its figures took, `NA` where they took none.
+#' [get_benchmark_data()] gives a 0 that it fills in for the department the same,
+#' from that reference or from the only one over the whole range that it is
+#' given, and where it has neither, what a 0 takes without a reference.
 #'
 #' @param x The neoipcr_ds object containing the data
 #' @param use_cache Whether the calculation may read the figures cached on `x`
 #'   and cache its own there. Under `FALSE` it computes on a cache private to
 #'   the call, so `x`'s cache keeps its entries, none read and none written;
 #'   either way each figure its tables share is computed once.
-#' @param ref A whole-range `neoipcr_ref_ds` whose `ssi_rate_table` supplies the
-#'  network design effect each row falls back to (§13.1.4 item 4). `NULL`, the
-#'  default, leaves each row on its own design effect or 1. A reference dataset
+#' @param ref A whole-range `neoipcr_ref_ds` whose tables supply the network's
+#'  design effects (see "The design effects of a reference"). `NULL`, the
+#'  default, leaves each figure on its own design effect or its fallback. A
+#'  table of a reference stored before it held the effects supplies none. A
+#'  reference dataset
 #'  that predates the surgical site infection table is refused, naming it and its
 #'  recalculation. A reference whose stored withheld index is malformed is
 #'  refused (`neoipcr_malformed_withheld_index`), since an index that lost a
-#'  coordinate could hide a withheld effect from the ladder. A reference whose
+#'  coordinate could hide a withheld effect. A reference whose
 #'  import bounds birth weight or gestational
 #'  age is refused too, naming the bound, as §13.1.4 item 4 needs the design
 #'  effect the reference stores over its whole range.
+#' @param sparse_threshold A whole number of at least 1, the effective count or
+#'   denominator below which a row's figure is flagged sparse (API design
+#'   §13.1.2); a lesser one is refused. Stored in the dataset's metadata, so
+#'   every table this dataset builds and every [get_benchmark_data()] over it
+#'   test the same threshold; it defaults to 16.
 #'
 #' @returns A NeoIPC department report data set
 #' @export
-calculate_department_data <- function(x, use_cache = TRUE, ref = NULL) {
+calculate_department_data <- function(x, use_cache = TRUE, ref = NULL,
+                                      sparse_threshold = 16L) {
   check_neoipcr_ds(x)
   # From here on the calculation reads its own cache: `x`'s, or one private to
   # the call under `use_cache = FALSE`.
@@ -516,15 +587,14 @@ calculate_department_data <- function(x, use_cache = TRUE, ref = NULL) {
   assert_whole_range_reference(ref, fn_name = "calculate_department_data")
   # Three-valued gates all need to be non-"no" for the department
   # pipeline: department grouping, per-patient / per-enrollment / per-
-  # event denominators. The events need the full tier, whose findings carry
-  # the infectious agents.
+  # event denominators. The `"pseudo"` event tier supplies the dates, types,
+  # and links these read, and the findings' infectious-agent keys.
   assert_options_for(x, required = list(
     include_department = c("pseudo", "full"),
     include_patient    = c("pseudo", "full"),
     include_enrollment = c("pseudo", "full"),
-    include_event      = "full"
-  ), reasons = calculation_option_reasons(),
-  fn_name = "calculate_department_data")
+    include_event      = c("pseudo", "full")
+  ), fn_name = "calculate_department_data")
   assert_validation_summary(x, fn_name = "calculate_department_data")
   assert_reconciliation_summary(x, fn_name = "calculate_department_data")
   assert_hierarchy_pair(x, fn_name = "calculate_department_data")
@@ -532,7 +602,19 @@ calculate_department_data <- function(x, use_cache = TRUE, ref = NULL) {
   # columns of the patient table on every run, as the reference calculation
   # does (reference-withholding.R).
   .assert_reference_import_columns(x, fn_name = "calculate_department_data")
+  .assert_fit_for_calculation(x, fn_name = "calculate_department_data")
   .warn_unknown_infectious_agent_codes(x)
+  check_number_whole(sparse_threshold, min = 1)
+  # The threshold every row's sparse-data flag of this dataset tests against
+  # (§13.1.2), set before the first table is built so every builder reads it
+  # from the dataset rather than its own argument. The cache keys the builders
+  # write compose this threshold in (`cache.R`), so entries an earlier
+  # calculation warmed under another cut answer nothing here.
+  x$metadata$sparse_threshold <- sparse_threshold
+  # The reference's design effects, which every table's rows take by §13.1.4
+  # item 4, reach the builders the same way (`R/network-effect.R`).
+  if (!is.null(ref))
+    x$metadata$network <- .network_reference(ref)
 
   rt <- x |>
     get_risk_time(use_cache = use_cache)
@@ -545,96 +627,25 @@ calculate_department_data <- function(x, use_cache = TRUE, ref = NULL) {
       group_cols = "enrollment_department_key",
       use_cache = use_cache)
 
-  usage_density_rate_table <- rt |>
-    dplyr::select(!"patient_days" & tidyselect::ends_with("_days")) |>
-    tidyr::pivot_longer(
-      cols = tidyselect::ends_with("_days"),
-      names_to = "factor",
-      values_to = "days") |>
-    dplyr::mutate(
-      factor = stringr::str_remove(.data$factor, "_days$"),
-      .before = 1) |>
-    dplyr::full_join(
-      rt |>
-        dplyr::select(!"patient_days" & tidyselect::ends_with("_rate")) |>
-        tidyr::pivot_longer(
-          cols = tidyselect::ends_with("_rate"),
-          names_to = "factor",
-          values_to = "rate") |>
-        dplyr::mutate(
-          factor = stringr::str_remove(.data$factor, "_rate$")),
-      dplyr::join_by("factor")) |>
-    dplyr::mutate(
-      # The display levels in the table's order, then any factor the risk
-      # time adds beyond them.
-      factor = factor(
-        .data$factor,
-        levels = union(
-          usage_density_display_levels,
-          setdiff(unique(.data$factor), usage_density_display_levels)))
-    ) |>
-    dplyr::filter(!is.na(.data$factor)) |>
-    (\(d) dplyr::bind_cols(d, poisson_ci_cols(d$days, rt$patient_days, multiplier = 100)))() |>
-    (\(r) {
-      # A level of the factor the data left out still stands in the table, at
-      # 0 days: the factor's levels are what the table holds.
-      missing <- setdiff(levels(r$factor), as.character(r$factor))
-      if (length(missing) > 0)
-        r <- r |>
-          dplyr::bind_rows(
-            tibble::tibble(
-              factor = factor(missing, levels = levels(r$factor)),
-              days = 0L,
-              rate = NA_real_,
-              ci_lower = NA_real_,
-              ci_upper = NA_real_))
-      r
-    })() |>
+  # The department's own usage table: the wired builder's, whose rows carry
+  # their own intervals over the department's patients; the report's shape
+  # of it names the columns `days` and `rate` and keeps its own factor
+  # order, so the builder's table is renamed and releveled onto it.
+  usage_density_rate_table <-
+    get_usage_density_rate_table(x, use_cache, include_quartiles = FALSE) |>
+    dplyr::rename(days = "n", rate = "pooled") |>
     dplyr::arrange(.data$factor)
-
-  # The Access share's row: the department's Access substance-days over
-  # its substance-days, Not classified included, as a per cent - the row
-  # §13.6.1 gives in the reference and the department tables alike. The
-  # reference table's helper computes it and its interval; the dataset
-  # holds one department, which leaves no design effect to estimate, so
-  # the department's figure stands on Kish's effective number of the
-  # department's patients (§13.1.4 item 3), so the row keeps its interval
-  # even at a share of 0 or 100 per cent (§13.1.3); one over no
-  # substance-day stands without a rate. The
-  # row carries the department's Access days in `days` as the rows beside
-  # it carry theirs, and the per cent in `rate`.
-  dept_udr_levels <- append(
-    levels(usage_density_rate_table$factor),
-    usage_density_access_share_level,
-    after = match("nc", levels(usage_density_rate_table$factor)))
-  usage_density_rate_table <- dplyr::bind_rows(
-    usage_density_rate_table |>
-      dplyr::mutate(factor = as.character(.data$factor)),
-    .usage_access_share_row(x, rt, use_cache,
-                            reference = FALSE) |>
-      dplyr::rename(days = "n", rate = "pooled")) |>
-    dplyr::mutate(factor = factor(.data$factor, levels = dept_udr_levels)) |>
-    dplyr::arrange(.data$factor)
-
-  # Extract infection counts for metadata
-  n_infections <- dplyr::bind_rows(
-    dplyr::bind_cols(
-      tibble::tibble(inf_type = "overall"),
-      x |>
-        get_infection_counts(use_cache = use_cache) |>
-        dplyr::rename(total = "n")),
-    x |>
-      get_infection_counts(group_cols = c("event_type_key"), use_cache = use_cache) |>
-      dplyr::rename(inf_type = "event_type_key", total = "n"))
 
   ds_opts <- serializable_dataset_options(
     x$metadata$dataset_options, keep_department_filter = TRUE)
   # Kish's effective number of the department's patients over their
-  # patient-days, which a backfilled 0 of the antibiotic table's rows
-  # takes as the dataset's own 0 does (§13.1.3, API design §13.1.4
-  # item 3); the benchmark reads it from the metadata. Without a known
-  # patient-day total, whether recorded or left blank, there is no number
-  # to estimate.
+  # patient-days (API design §13.1.4 item 3), stored in the metadata so a
+  # department's own rate row that falls to the Kish fallback can use it
+  # (item 4), and so the benchmark's backfilled antibiotic zero of a department
+  # side reads the same bound that row's own zero does (§13.1.3). A department
+  # serialized before this member existed carries no number; its backfilled
+  # zero keeps the raw-day Poisson (item 3). Without a known patient-day
+  # total, whether recorded or left blank, there is no number to estimate.
   kish_effective_patients <- if (!is.na(rt$patient_days) && rt$patient_days > 0)
     .kish_effective_number(.known_day_totals(get_risk_time(
       x, group_cols = "patient_key", use_cache = use_cache)$patient_days))
@@ -654,7 +665,7 @@ calculate_department_data <- function(x, use_cache = TRUE, ref = NULL) {
       n_patients = list(total = rp$n_patients),
       n_enrollments = list(total = rp$n_enrollments),
       n_patient_days = list(total = rt$patient_days),
-      n_infections = n_infections,
+      n_infections = .infection_totals(x, use_cache),
       n_patients_with_severe_infection =
         .get_severe_infection_patient_count(x, use_cache),
       n_surgical_departments = nrow(surgery_counts_by_dept),
@@ -727,7 +738,18 @@ calculate_department_data <- function(x, use_cache = TRUE, ref = NULL) {
           hospitals = x$metadata$hospitals,
           departments = x$metadata$departments,
           countries = get_countries_with_wb_class(x),
-          kish_effective_patients = kish_effective_patients)),
+          kish_effective_patients = kish_effective_patients,
+          sparse_threshold = sparse_threshold,
+          # Whose design effects the figures took, so that a 0 the benchmark
+          # fills in takes them as well (§13.1.4 item 4). The surgical site
+          # infection rate, which the benchmark fills with none, says nothing of
+          # the other tables: a reference stored before these held effects has
+          # its alone.
+          network_effects = if (length(setdiff(
+            names(x$metadata$network$tables), "ssi_rate_table")) > 0L)
+            x$metadata$network$id
+          else
+            NA_character_)),
       tables),
     class = c("neoipcr_rep_ds", "list"))
 }
@@ -743,7 +765,10 @@ calculate_department_data <- function(x, use_cache = TRUE, ref = NULL) {
 #'  to that dataset's column names in the resulting tables, so
 #'  `get_benchmark_data(own = x, ref = y)` yields `n_own` and `n_ref`. At
 #'  least one dataset is required; a call without any aborts with class
-#'  `neoipcr_no_benchmark_datasets`.
+#'  `neoipcr_no_benchmark_datasets`. An unwithheld reference dataset — one
+#'  bearing `metadata$edition_withholding` `"unwithheld"` — is refused
+#'  (`neoipcr_unwithheld_reference`), since a benchmark joined against it would
+#'  print the cells its published edition withholds.
 #' @details
 #' A table is joined only across datasets whose stamps of it match: the
 #' version of its rate definitions, the digests of what it reads from the
@@ -847,7 +872,21 @@ calculate_department_data <- function(x, use_cache = TRUE, ref = NULL) {
 #' `node_id`, whose dataset is joined with no other, keeps its rows as they
 #' are; such a dataset holds its resistance rates per infectious agent as
 #' `organism_resistance_rate_table`, which counts as its
-#' `infectious_agent_resistance_rate_table`.
+#' `infectious_agent_resistance_rate_table`. Such a 0 of a department takes the
+#' design effect that [calculate_department_data()] gave its own figures, from
+#' the reference among the datasets whose effects these took or from the only
+#' one over the whole range; without either, as where departments are compared
+#' without a reference, its interval can be narrower than that of the same 0 in
+#' a row that a department has.
+#'
+#' The benchmark flags every figure against one sparse-data threshold, so each
+#' dataset whose rows reach a comparable table must be calculated at the same
+#' `sparse_threshold` (§13.1.2); `get_benchmark_data()` refuses datasets spanning
+#' more than one threshold, naming each in a `neoipcr_benchmark_thresholds_differ`
+#' error, and only a dataset that contributes no comparable row keeps its own. The
+#' join carries the one threshold it flagged against as its `sparse_threshold`
+#' member, so a reader tests the merged figures' flags against it without
+#' re-deriving which datasets took part.
 #'
 #' @returns A neoipcr_bnch_ds. Each dataset's `metadata`,
 #'  `validationSummary`, `reconciliationSummary`, and `withheld` index are
@@ -870,7 +909,9 @@ calculate_department_data <- function(x, use_cache = TRUE, ref = NULL) {
 #'  must be named: the call refuses an unnamed one, whose entry would ride
 #'  under the empty name no reader can retrieve. `not_comparable` holds one
 #'  row per table and dataset not joined: `table`, the table's slot, and
-#'  `dataset`, the dataset's name.
+#'  `dataset`, the dataset's name. `sparse_threshold` is the one sparse-data
+#'  threshold the merged figures' flags were tested against, the shared
+#'  threshold of the datasets that took part.
 #' @export
 get_benchmark_data <- function(...) {
   x <- list(...)
@@ -878,6 +919,8 @@ get_benchmark_data <- function(...) {
     rlang::abort(
       gettext("No dataset to benchmark: pass at least one calculated dataset."),
       class = "neoipcr_no_benchmark_datasets")
+  for (ds in x)
+    .assert_publishable_reference(ds)
   ds_names = rlang::names2(x)
   # Which of the datasets are reference datasets: a backfilled 0 on one of
   # their sides takes no interval (API design §13.1.4 item 2), and the surgical
@@ -892,8 +935,41 @@ get_benchmark_data <- function(...) {
   if (sum(!is_reference) != 1L)
     joined_slots <- setdiff(joined_slots, "ssi_rate_table")
   comparable <- .benchmark_comparability(x, joined_slots)
+  # The threshold every merged row's sparse flag tests against. Datasets merge
+  # into one set of tables, so their flags must ride one threshold: a benchmark
+  # of datasets calculated at different thresholds is refused rather than
+  # merged into a table whose flags disagree about what is sparse (§13.1.2).
+  # Only the datasets whose rows stand in a joined table can clash: the counts
+  # and the figures of the overview carry no flag (§13.2, §13.11.1). A dataset
+  # calculated
+  # before metadata carried the member takes the flag function's default.
+  # NEOIPC-PERMANENT(sparse-threshold-from-metadata): a stored dataset predates
+  # the member, so a benchmark reading its figures - flagged at the default when
+  # it was calculated - must keep the default, not a threshold from a partner.
+  ds_thresholds <- vapply(x, .dataset_threshold, numeric(1))
+  flagged_slots <- names(comparable)[endsWith(names(comparable), "_table")]
+  participates <- vapply(
+    seq_along(x),
+    \(i) any(vapply(comparable[flagged_slots], \(j) isTRUE(j[[i]]),
+                    logical(1))),
+    logical(1))
+  threshold_values <- unique(ds_thresholds[participates])
+  if (length(threshold_values) > 1L) {
+    label <- function(name)
+      ifelse(name == "", gettext("an unnamed dataset"), paste0("`", name, "`"))
+    rlang::abort(
+      c(gettextf(
+        "The datasets given to `get_benchmark_data()` were calculated at different sparse-data thresholds (%s).",
+        paste(label(ds_names[participates]), "=",
+              ds_thresholds[participates], collapse = ", ")),
+        i = gettext(
+          "Give it datasets calculated at one `sparse_threshold`, so every figure is flagged against the same one.")),
+      class = "neoipcr_benchmark_thresholds_differ")
+  }
+  sparse_threshold <- if (length(threshold_values)) threshold_values[1L] else 16
   output <- list(
     dataset_names = ds_names,
+    sparse_threshold = sparse_threshold,
     metadata = list(),
     validationSummary = list(),
     reconciliationSummary = list(),
@@ -902,18 +978,27 @@ get_benchmark_data <- function(...) {
     not_comparable = .benchmark_not_comparable(comparable, ds_names))
   suffixes = ds_names |>
     sapply(\(x)ifelse(x=="",x,paste0("_",x)), USE.NAMES = FALSE)
-  # Each dataset's Kish effective number of its patients, which the fill
-  # of a department side's antibiotic rows reads so that its backfilled 0
-  # takes its row's own method on it, as the department's own 0 does
-  # (§13.1.3). A reference dataset carries no such number, and a
-  # department dataset serialized before the slot existed gives no way to
-  # derive it: NEOIPC-PERMANENT(kish-from-metadata), see
-  # fix_zero_event_ci().
+  # The suffixes whose columns hold a reference dataset's figures: the
+  # backfills below must tell the two sides of every merged table apart by
+  # the class of the dataset each suffix came from.
+  ref_suffixes <- suffixes[is_reference]
+  # Each dataset's Kish effective number of its patients, which the repair of
+  # a department side's antibiotic rows reads so a backfilled 0 takes the same
+  # bound its own 0-event row of the column does (§13.1.3). A reference dataset
+  # carries no such number; a department serialized before the member existed
+  # gives no way to derive it, and its backfilled 0 keeps the exact Poisson over
+  # the raw patient-days (NEOIPC-PERMANENT(kish-from-metadata), see
+  # fix_zero_event_ci()).
   kish_patients <- vapply(
     x, \(d) {
       k <- d[["metadata"]][["kish_effective_patients"]]
       if (is.null(k)) NA_real_ else as.numeric(k)
     }, numeric(1))
+  # What a 0 filled in for a dataset takes from the benchmark's references over
+  # the whole range, as the dataset's own figures did where it was calculated
+  # with one (§13.1.4 item 4).
+  whole_range <- is_reference & !vapply(x, .import_has_range_bound, logical(1))
+  networks <- lapply(x, .network_of_benchmark, references = x[whole_range])
 
   # The columns that each table holds of the datasets not joined into it,
   # which stay empty whatever a later dataset's join fills in.
@@ -927,11 +1012,13 @@ get_benchmark_data <- function(...) {
   agent_suffixes <- list()
   agent_order <- list()
   # Each dataset's own patients and patient-days, which a table joined
-  # repairs its rows at 0 events over, whether or not the counts are joined.
+  # repairs its rows at 0 events over, whether or not the counts are joined,
+  # and who contributes to its patient-days (`.patient_day_contributors()`).
   denominators <- list()
+  day_contributors <- list()
 
   for (i in seq_along(x)) {
-    ds <- x[[i]]
+    ds <- .without_network_effects(x[[i]])
     suffix <- suffixes[i]
     ds_name <- ds_names[i]
     elements <- names(ds)
@@ -986,6 +1073,7 @@ get_benchmark_data <- function(...) {
     # are blanked here, so they join as missing and stay missing rather than
     # turning into a measure the dataset never reported.
     ds <- .withheld_blank_index(ds, ds[["withheld"]])
+    day_contributors[[i]] <- .patient_day_contributors(ds)
 
     # The contributors' counts (§13.1.6) ride under the dataset's name too,
     # after the blanking so their marks ride with them: §13.11.2 gives the
@@ -1015,6 +1103,7 @@ get_benchmark_data <- function(...) {
       if (!is.data.frame(tbl))
         tbl <- tibble::as_tibble(if (is.list(tbl)) tbl else list(n = tbl))
       tbl <- tbl |>
+        dplyr::select(!tidyselect::any_of(overview_distribution_columns)) |>
         dplyr::rename_with(~ paste0(.x, suffix))
 
       if (joins[[slot]])
@@ -1053,19 +1142,23 @@ get_benchmark_data <- function(...) {
       } else if (!joins[["usage_density_rate_table"]]) {
         leave_empty("usage_density_rate_table", tbl, "factor")
       } else {
-        output$usage_density_rate_table <- output$usage_density_rate_table |>
-          dplyr::full_join(tbl, dplyr::join_by("factor")) |>
+        prev <- output$usage_density_rate_table
+        joined <- dplyr::full_join(prev, tbl, dplyr::join_by("factor"))
+        # A row that a side lacks reads 0 days there. A row that it holds
+        # without a count, since every stay left it (§13.1.6), keeps its days
+        # unknown. The contributing patients follow with the row's repair.
+        for (side in list(prev, tbl)) {
+          lacking <- !joined$factor %in% side$factor
+          for (column in grep("^(days|n)(_|$)", names(side), value = TRUE))
+            if (!startsWith(column, "n_contributing_patients"))
+              joined[[column]][lacking] <- 0L
+        }
+        output$usage_density_rate_table <- joined |>
           dplyr::mutate(
             dplyr::across(
-              dplyr::starts_with("days_"),
-              ~tidyr::replace_na(.x, 0L)),
-            dplyr::across(
-              dplyr::starts_with("n_"),
-              ~tidyr::replace_na(.x, 0L)),
-            dplyr::across(
-              c(dplyr::starts_with("rate_"), dplyr::starts_with("pooled_"),
+              c(tidyselect::matches("^rate$|^rate_"), tidyselect::matches("^pooled$|^pooled_"),
                 dplyr::starts_with("q"),
-                dplyr::starts_with("ci_lower_"), dplyr::starts_with("ci_upper_")),
+                tidyselect::matches("^ci_lower$|^ci_lower_"), tidyselect::matches("^ci_upper$|^ci_upper_")),
               ~tidyr::replace_na(.x, NA_real_))
           )
 
@@ -1076,10 +1169,20 @@ get_benchmark_data <- function(...) {
         udr <- output$usage_density_rate_table
         share_row <- as.character(udr$factor) %in%
           usage_density_access_share_level
+        # The care rows share the patient-days' whole, take Clopper-Pearson,
+        # and answer to its 100 as their cap; the rows tallying substance-days
+        # - the AWaRe categories and the not-classified one - aggregate days
+        # that a shared day stands in more than once, take the gamma interval,
+        # and can pass 100 per 100 (§13.1.4 item 3).
+        udr_factors <- as.character(udr$factor[!share_row])
+        day_count_row <- udr_factors %in% c("a", "w", "r", "nc")
         filled <- fix_zero_event_ci(
           udr[!share_row, ], suffixes,
           denominator_tbl = denominators$n_patient_days,
-          multiplier = 100, reference = is_reference,
+          family = ifelse(day_count_row, "rate", "share"),
+          multiplier = 100,
+          cap = ifelse(day_count_row, NA_real_, 100),
+          reference = is_reference, contributors = day_contributors,
           withheld_columns = paste0(neoipcr_withheld_measure_column, suffixes))
         udr[!share_row, ] <- filled
         output$usage_density_rate_table <- udr
@@ -1130,15 +1233,19 @@ get_benchmark_data <- function(...) {
               .data$aware, .data$aware.y)) |>
           dplyr::select(!tidyselect::ends_with(".y")) |>
           dplyr::mutate(
+            # A row that joined from one side keeps the other side's absent
+            # contributing-patient count absent: a reference's pooled figure
+            # stores none, and a department's comes with the row's repair.
             dplyr::across(
-              dplyr::starts_with("n_") &
-                !tidyselect::starts_with("n_any_antibiotic"),
+              c(tidyselect::matches("^n$|^n_"),
+                -tidyselect::matches("^n_contributing_patients$|^n_contributing_patients_"),
+                -tidyselect::starts_with("n_any_antibiotic")),
               ~ tidyr::replace_na(.x, 0L)),
             dplyr::across(
-              c(dplyr::starts_with("pooled_"),
+              c(tidyselect::matches("^pooled$|^pooled_"),
                 dplyr::starts_with("q"),
-                dplyr::starts_with("ci_lower_"),
-                dplyr::starts_with("ci_upper_")),
+                tidyselect::matches("^ci_lower$|^ci_lower_"),
+                tidyselect::matches("^ci_upper$|^ci_upper_")),
               ~ tidyr::replace_na(.x, NA_real_)))
 
         # The patients given any antibiotic are the dataset's own count,
@@ -1168,8 +1275,9 @@ get_benchmark_data <- function(...) {
         # patients given any antibiotic, which reads a share of 0 per
         # cent, not an empty share (§13.1.3). The department's side
         # takes Clopper-Pearson's interval on 0 of that count; a
-        # reference's stands without bounds, as its pooled 0 leaves no
-        # design effect to estimate (§13.1.4 item 2).
+        # reference's stores the 0 without bounds and flags itself, as
+        # its pooled 0 leaves no design effect to estimate
+        # (§13.1.4 item 2).
         for (i in seq_along(suffixes)) {
           sfx <- suffixes[[i]]
           n_col <- paste0("n_receiving", sfx)
@@ -1192,24 +1300,145 @@ get_benchmark_data <- function(...) {
           # fill the side's own table never carried.
           if (marker %in% names(tbl))
             zero <- zero & !(!is.na(tbl[[marker]]) & tbl[[marker]])
+          flag_col <- paste0("no_interval_share", sfx)
+          if (flag_col %in% names(tbl))
+            zero <- zero & !(tbl[[flag_col]] %in% TRUE)
           if (!any(zero))
             next
           tbl[[share_col]][zero] <- 0
+          # The repaired row's share columns take what the share builder gives a
+          # zero over the side's patients given any antibiotic, so the row's
+          # figure, its degrees of freedom, and its flags read as a genuine zero
+          # share on that side does (§13.1.2, §13.1.4 items 2 and 4).
+          ev_col <- paste0("effective_value_share", sfx)
+          if (ev_col %in% names(tbl))
+            tbl[[ev_col]][zero] <- tbl[[any_col]][zero]
+          df_share_col <- paste0("ci_df_share", sfx)
+          if (df_share_col %in% names(tbl))
+            tbl[[df_share_col]][zero] <- NA_real_
+          sparse_col <- paste0("sparse_data_share", sfx)
+          df_low_share_col <- paste0("df_low_share", sfx)
+          if (df_low_share_col %in% names(tbl))
+            tbl[[df_low_share_col]][zero] <- FALSE
+          few_share_col <- paste0("few_patients_share", sfx)
+          n_contrib_share_col <- paste0("n_contributing_patients_share", sfx)
+          # The side's own rows divide the same patients, so they say whether
+          # too few departments contribute to them (§13.1.4 item 2).
+          departments_col <- paste0("few_departments_share", sfx)
+          if (departments_col %in% names(tbl))
+            tbl[[departments_col]][zero] <- any(
+              tbl[[departments_col]] %in% TRUE)
           if (!is_reference[[i]]) {
             tbl[[lo_col]][zero] <- 0
             tbl[[hi_col]][zero] <- vapply(
               tbl[[any_col]][zero],
               \(n) .clopper_pearson_ci(0L, n, scale = 100)$upper,
               numeric(1))
+            if (flag_col %in% names(tbl))
+              tbl[[flag_col]][zero] <- FALSE
+            # The repaired row reads as the genuine zero share on its own side:
+            # its effective value and contributing count are the patients given
+            # any antibiotic that already bound the upper limit above, a share
+            # counts each patient once at an effect of 1, so it takes the sparse
+            # flag from `.figure_flags()` on that effective denominator, exactly
+            # as the engine's own rows do, never a second literal that would
+            # drift when the threshold is set; the few-patients flag stands aside
+            # for it (§13.1.2). `.figure_flags()` is scalar, so each backfilled
+            # row of the side is flagged in turn.
+            if (sparse_col %in% names(tbl))
+              tbl[[sparse_col]][zero] <- vapply(
+                tbl[[any_col]][zero],
+              \(n) .figure_flags(
+                effective_value = n, counts_patients_once = TRUE,
+                threshold = sparse_threshold)$sparse_data,
+                logical(1))
+            if (few_share_col %in% names(tbl))
+              tbl[[few_share_col]][zero] <- FALSE
+            if (n_contrib_share_col %in% names(tbl))
+              tbl[[n_contrib_share_col]][zero] <- tbl[[any_col]][zero]
+          } else {
+            if (flag_col %in% names(tbl))
+              tbl[[flag_col]][zero] <- TRUE
+            # A reference's backfilled share has no design effect to estimate, so
+            # it stands without an interval and is flagged sparse (§13.1.2).
+            if (sparse_col %in% names(tbl))
+              tbl[[sparse_col]][zero] <- TRUE
+            if (few_share_col %in% names(tbl))
+              tbl[[few_share_col]][zero] <- FALSE
+            if (n_contrib_share_col %in% names(tbl))
+              tbl[[n_contrib_share_col]][zero] <- NA_integer_
           }
           output$antibiotic_utilization_table <- tbl
         }
 
+        # A row the join backfills onto a side that gave no patient any
+        # antibiotic takes the no-denominator row the share builder gives it
+        # (§13.1.4): with the patients given any antibiotic at 0, nothing
+        # divides the count, so the row's share figure and its bounds stay
+        # empty above and the row flags itself - no interval, sparse, no low
+        # degrees of freedom, never few patients, which a share that counts
+        # each patient once leaves to its effective denominator (§13.1.2) -
+        # while a department's side takes a contributing count of 0 and a
+        # reference's stores none. A row whose share the side withholds reads an
+        # empty count, never a 0, so the marker keeps it out of this row.
+        for (i in seq_along(suffixes)) {
+          sfx <- suffixes[[i]]
+          n_col <- paste0("n_receiving", sfx)
+          any_col <- paste0("n_any_antibiotic", sfx)
+          share_col <- paste0("pooled_share", sfx)
+          flag_col <- paste0("no_interval_share", sfx)
+          sparse_col <- paste0("sparse_data_share", sfx)
+          df_low_col <- paste0("df_low_share", sfx)
+          few_col <- paste0("few_patients_share", sfx)
+          contrib_col <- paste0("n_contributing_patients_share", sfx)
+          tbl <- output$antibiotic_utilization_table
+          if (!all(c(n_col, any_col, share_col) %in% names(tbl)))
+            next
+          no_denom <- !is.na(tbl[[n_col]]) & tbl[[n_col]] == 0L &
+            !is.na(tbl[[any_col]]) & tbl[[any_col]] == 0L &
+            is.na(tbl[[share_col]])
+          marker <- paste0(neoipcr_withheld_measure_column, sfx)
+          if (marker %in% names(tbl))
+            no_denom <- no_denom & !(!is.na(tbl[[marker]]) & tbl[[marker]])
+          if (!any(no_denom))
+            next
+          if (flag_col %in% names(tbl))
+            tbl[[flag_col]][no_denom] <- TRUE
+          if (sparse_col %in% names(tbl))
+            tbl[[sparse_col]][no_denom] <- TRUE
+          if (df_low_col %in% names(tbl))
+            tbl[[df_low_col]][no_denom] <- FALSE
+          if (few_col %in% names(tbl))
+            tbl[[few_col]][no_denom] <- FALSE
+          departments_col <- paste0("few_departments_share", sfx)
+          if (departments_col %in% names(tbl))
+            tbl[[departments_col]][no_denom] <- FALSE
+          if (contrib_col %in% names(tbl))
+            tbl[[contrib_col]][no_denom] <-
+              if (is_reference[[i]]) NA_integer_ else 0L
+          output$antibiotic_utilization_table <- tbl
+        }
+
+        # A substance's rate shares the patient-days' whole and takes
+        # Clopper-Pearson on it, capped at its 1000 per 1000 patient-days;
+        # an ATC5 header sums substance-days into a ratio over them, takes
+        # the gamma interval, and can pass the whole (§13.7, §13.1.4
+        # item 4).
+        substances <-
+          output$antibiotic_utilization_table$row_type == "substance"
         output$antibiotic_utilization_table <- fix_zero_event_ci(
           output$antibiotic_utilization_table, suffixes,
           denominator_tbl = denominators$n_patient_days,
-          multiplier = 1000, reference = is_reference,
+          family = ifelse(substances, "share", "rate"),
+          multiplier = 1000,
+          cap = ifelse(substances, 1000, NA_real_),
+          reference = is_reference, contributors = day_contributors,
           kish = kish_patients, row_type = "row_type",
+          effects = lapply(networks, \(network) if (!is.null(network)) {
+            take <- .network_row_effect(network, "antibiotic_utilization_table")
+            vapply(output$antibiotic_utilization_table$row_id,
+                   \(id) take(list(row_id = id)), numeric(1))
+          }),
           withheld_columns = paste0(neoipcr_withheld_measure_column, suffixes))
 
         # Re-sort after merge: ATC5 group, then header before substances
@@ -1237,13 +1466,18 @@ get_benchmark_data <- function(...) {
           # reaches every side's backfilled rows, named or not, wherever
           # that side has patients of its own.
           dplyr::mutate(
+            # A row that joined from one side keeps the other side's absent
+            # contributing-patient count absent: a reference's pooled figure
+            # stores none, and a department's comes with the row's repair.
             dplyr::across(
-              !tidyselect::matches("^q|^ci_|^pooled", ignore.case = FALSE) &
-                !tidyselect::starts_with(neoipcr_withheld_measure_column),
-              ~ tidyr::replace_na(.x, 0)),
+              c(tidyselect::matches("^n$|^n_"),
+                -tidyselect::matches("^n_contributing_patients$|^n_contributing_patients_")),
+              ~ tidyr::replace_na(.x, 0L)),
             dplyr::across(
-              c(dplyr::starts_with("ci_lower_"), dplyr::starts_with("ci_upper_")),
-              ~tidyr::replace_na(.x, NA_real_)))
+              c(tidyselect::matches("^pooled$|^pooled_"), dplyr::starts_with("q"),
+                tidyselect::matches("^ci_lower$|^ci_lower_"),
+                tidyselect::matches("^ci_upper$|^ci_upper_")),
+              ~ tidyr::replace_na(.x, NA_real_)))
 
         # The backfilled share rows: a row one side lacks is a share of 0
         # of no infant operated on over that side's patients, whose number
@@ -1294,10 +1528,93 @@ get_benchmark_data <- function(...) {
           tbl[[share_col]][zero] <- 0
           if (n_pat_col %in% names(tbl))
             tbl[[n_pat_col]][zero] <- denominators$n_patients[[d_col]]
+          # The repaired row takes the §13.1.2 columns of both measures that
+          # every other wired table's repair writes, as the builders give them
+          # for a 0 over the side's patients. The share counts each patient
+          # once at an effect of 1, so its effective value is its patients, its
+          # degrees of freedom stand empty, it is never few_patients, and a
+          # department's side contributes its patients while a reference stores
+          # none. The ratio rests on no infant operated on, a figure over no
+          # denominator: it prints no interval, its effective value stands
+          # empty, it is sparse, and its contributing count is the 0 operations
+          # on a department and unknown on a reference. Its quartiles, where the
+          # reference edition carries them, are open on every side with the
+          # zero-note off (§13.1.2, §13.1.4 items 2 and 4).
+          pat_val <- if (n_pat_col %in% names(tbl))
+            denominators$n_patients[[d_col]] else NA_real_
+          if (paste0("effective_value_share", sfx) %in% names(tbl))
+            tbl[[paste0("effective_value_share", sfx)]][zero] <- pat_val
+          if (paste0("ci_df_share", sfx) %in% names(tbl))
+            tbl[[paste0("ci_df_share", sfx)]][zero] <- NA_real_
+          if (paste0("df_low_share", sfx) %in% names(tbl))
+            tbl[[paste0("df_low_share", sfx)]][zero] <- FALSE
+          if (paste0("few_patients_share", sfx) %in% names(tbl))
+            tbl[[paste0("few_patients_share", sfx)]][zero] <- FALSE
+          if (paste0("effective_value_operations", sfx) %in% names(tbl))
+            tbl[[paste0("effective_value_operations", sfx)]][zero] <- NA_real_
+          if (paste0("ci_df_operations", sfx) %in% names(tbl))
+            tbl[[paste0("ci_df_operations", sfx)]][zero] <- NA_real_
+          if (paste0("no_interval_operations", sfx) %in% names(tbl))
+            tbl[[paste0("no_interval_operations", sfx)]][zero] <- TRUE
+          if (paste0("sparse_data_operations", sfx) %in% names(tbl))
+            tbl[[paste0("sparse_data_operations", sfx)]][zero] <- TRUE
+          if (paste0("df_low_operations", sfx) %in% names(tbl))
+            tbl[[paste0("df_low_operations", sfx)]][zero] <- FALSE
+          if (paste0("few_patients_operations", sfx) %in% names(tbl))
+            tbl[[paste0("few_patients_operations", sfx)]][zero] <-
+              !is_reference[[j]]
+          # The side's own rows divide the same patients, so they say whether
+          # too few departments contribute to the share; the ratio is no figure
+          # (§13.1.4 item 2).
+          departments_col <- paste0("few_departments_share", sfx)
+          if (departments_col %in% names(tbl))
+            tbl[[departments_col]][zero] <- any(
+              tbl[[departments_col]] %in% TRUE)
+          departments_col <- paste0("few_departments_operations", sfx)
+          if (departments_col %in% names(tbl))
+            tbl[[departments_col]][zero] <- FALSE
+          if (paste0("n_contributing_patients_operations", sfx) %in% names(tbl))
+            tbl[[paste0("n_contributing_patients_operations", sfx)]][zero] <-
+              if (is_reference[[j]]) NA_integer_ else 0L
+          for (open_base in c("q1_ci_lower_open", "q1_ci_upper_open",
+                              "q2_ci_lower_open", "q2_ci_upper_open",
+                              "q3_ci_lower_open", "q3_ci_upper_open"))
+            for (measure in c("_share", "_operations")) {
+              open_col <- paste0(open_base, measure, sfx)
+              if (open_col %in% names(tbl))
+                tbl[[open_col]][zero] <- TRUE
+            }
+          for (measure in c("_share", "_operations")) {
+            note_col <- paste0("q1_zero_note", measure, sfx)
+            if (note_col %in% names(tbl))
+              tbl[[note_col]][zero] <- FALSE
+          }
           if (!is_reference[[j]]) {
             tbl[[lo_col]][zero] <- 0
             tbl[[hi_col]][zero] <- .clopper_pearson_ci(
               0L, denominators$n_patients[[d_col]], scale = 100)$upper
+            if (paste0("no_interval_share", sfx) %in% names(tbl))
+              tbl[[paste0("no_interval_share", sfx)]][zero] <- FALSE
+            if (paste0("sparse_data_share", sfx) %in% names(tbl))
+              # The sparse flag rides the same configurable threshold the
+              # engine's own rows take (.figure_flags()), never a second
+              # literal that would drift when that threshold is set. The
+              # share counts each patient once, so it is never few_patients.
+              tbl[[paste0("sparse_data_share", sfx)]][zero] <- .figure_flags(
+                effective_value = pat_val,
+                counts_patients_once = TRUE,
+                threshold = sparse_threshold)$sparse_data
+            if (paste0("n_contributing_patients_share", sfx) %in% names(tbl))
+              tbl[[paste0("n_contributing_patients_share", sfx)]][zero] <-
+                as.integer(pat_val)
+          } else {
+            if (paste0("no_interval_share", sfx) %in% names(tbl))
+              tbl[[paste0("no_interval_share", sfx)]][zero] <- TRUE
+            if (paste0("sparse_data_share", sfx) %in% names(tbl))
+              tbl[[paste0("sparse_data_share", sfx)]][zero] <- TRUE
+            if (paste0("n_contributing_patients_share", sfx) %in% names(tbl))
+              tbl[[paste0("n_contributing_patients_share", sfx)]][zero] <-
+                NA_integer_
           }
           output$surgery_rate_table <- tbl
         }
@@ -1319,22 +1636,27 @@ get_benchmark_data <- function(...) {
           output$incidence_density_rate_table |>
           dplyr::full_join(tbl, dplyr::join_by("inf")) |>
           dplyr::mutate(
-            # `n_agent_unclassified` stands out: its `NA` on the rows other
+            # A row that joined from one side keeps the other side's absent
+            # contributing-patient count absent: a reference's pooled figure
+            # stores none, and a department's comes with the row's repair.
+            # `n_agent_unclassified` stands out too: its `NA` on the rows other
             # than the sepsis is documented, so the zero fill skips it.
             dplyr::across(
-              c(dplyr::starts_with("n_"),
-                -dplyr::starts_with("n_agent_unclassified")),
+              c(tidyselect::matches("^n$|^n_"),
+                -tidyselect::matches("^n_contributing_patients$|^n_contributing_patients_"),
+                -tidyselect::matches("^n_agent_unclassified$|^n_agent_unclassified_")),
               ~tidyr::replace_na(.x, 0)),
             dplyr::across(
-              c(dplyr::starts_with("pooled_"), dplyr::starts_with("q"),
-                dplyr::starts_with("ci_lower_"), dplyr::starts_with("ci_upper_")),
+              c(tidyselect::matches("^pooled$|^pooled_"), dplyr::starts_with("q"),
+                tidyselect::matches("^ci_lower$|^ci_lower_"), tidyselect::matches("^ci_upper$|^ci_upper_")),
               ~tidyr::replace_na(.x, NA_real_))
           )
 
         output$incidence_density_rate_table <- fix_zero_event_ci(
           output$incidence_density_rate_table, suffixes,
           denominator_tbl = denominators$n_patient_days,
-          multiplier = 1000, reference = is_reference,
+          multiplier = 1000, family = "rate",
+          reference = is_reference, contributors = day_contributors,
           withheld_columns = paste0(neoipcr_withheld_measure_column, suffixes))
       }
     }
@@ -1352,12 +1674,16 @@ get_benchmark_data <- function(...) {
           output$dev_ass_incidence_density_rate_table |>
           dplyr::full_join(tbl, dplyr::join_by("dev")) |>
           dplyr::mutate(
+            # A row that joined from one side keeps the other side's absent
+            # contributing-patient count absent: a reference's pooled figure
+            # stores none, and a department's comes with the row's repair.
             dplyr::across(
-              dplyr::starts_with("n_"),
+              c(tidyselect::matches("^n$|^n_"),
+                -tidyselect::matches("^n_contributing_patients$|^n_contributing_patients_")),
               ~tidyr::replace_na(.x, 0)),
             dplyr::across(
-              c(dplyr::starts_with("pooled_"), dplyr::starts_with("q"),
-                dplyr::starts_with("ci_lower_"), dplyr::starts_with("ci_upper_")),
+              c(tidyselect::matches("^pooled$|^pooled_"), dplyr::starts_with("q"),
+                tidyselect::matches("^ci_lower$|^ci_lower_"), tidyselect::matches("^ci_upper$|^ci_upper_")),
               ~tidyr::replace_na(.x, NA_real_))
           )
       }
@@ -1390,8 +1716,8 @@ get_benchmark_data <- function(...) {
       }
     }
     if (!is.na(joins[["n_infections"]])) {
-      tbl <- ds$n_infections
-      tbl <- tbl |>
+      tbl <- ds$n_infections |>
+        dplyr::select(!tidyselect::any_of(overview_distribution_columns)) |>
         dplyr::rename_with(~ paste0(.x, suffix), !"inf_type")
 
       if (is.null(output$n_infections)) {
@@ -1460,13 +1786,17 @@ get_benchmark_data <- function(...) {
         output$secondary_bsi_rate_table <- output$secondary_bsi_rate_table |>
           dplyr::full_join(tbl, dplyr::join_by("event_type_key")) |>
           dplyr::mutate(
+            # A row that joined from one side keeps the other side's absent
+            # contributing-patient count absent: a reference's pooled figure
+            # stores none, and a department's comes with the row's repair.
             dplyr::across(
-              dplyr::starts_with("n_"),
+              c(tidyselect::matches("^n$|^n_"),
+                -tidyselect::matches("^n_contributing_patients$|^n_contributing_patients_")),
               ~tidyr::replace_na(.x, 0)),
             dplyr::across(
-              c(dplyr::starts_with("pooled_"), dplyr::starts_with("q"),
-                dplyr::starts_with("ci_lower_"),
-                dplyr::starts_with("ci_upper_")),
+              c(tidyselect::matches("^pooled$|^pooled_"), dplyr::starts_with("q"),
+                tidyselect::matches("^ci_lower$|^ci_lower_"),
+                tidyselect::matches("^ci_upper$|^ci_upper_")),
               ~tidyr::replace_na(.x, NA_real_))
           )
       }
@@ -1487,13 +1817,17 @@ get_benchmark_data <- function(...) {
           output$infectious_agent_detection_rate_per_inf_type_table |>
           dplyr::full_join(tbl, dplyr::join_by("inf")) |>
           dplyr::mutate(
+            # A row that joined from one side keeps the other side's absent
+            # contributing-patient count absent: a reference's pooled figure
+            # stores none, and a department's comes with the row's repair.
             dplyr::across(
-              dplyr::starts_with("n_"),
+              c(tidyselect::matches("^n$|^n_"),
+                -tidyselect::matches("^n_contributing_patients$|^n_contributing_patients_")),
               ~tidyr::replace_na(.x, 0)),
             dplyr::across(
-              c(dplyr::starts_with("pooled_"), dplyr::starts_with("q"),
-                dplyr::starts_with("ci_lower_"),
-                dplyr::starts_with("ci_upper_")),
+              c(tidyselect::matches("^pooled$|^pooled_"), dplyr::starts_with("q"),
+                tidyselect::matches("^ci_lower$|^ci_lower_"),
+                tidyselect::matches("^ci_upper$|^ci_upper_")),
               ~tidyr::replace_na(.x, NA_real_))
           )
       }
@@ -1514,13 +1848,17 @@ get_benchmark_data <- function(...) {
           output$resistance_test_rate_table |>
           dplyr::full_join(tbl, dplyr::join_by("abr", "cond")) |>
           dplyr::mutate(
+            # A row that joined from one side keeps the other side's absent
+            # contributing-patient count absent: a reference's pooled figure
+            # stores none, and a department's comes with the row's repair.
             dplyr::across(
-              dplyr::starts_with("n_"),
+              c(tidyselect::matches("^n$|^n_"),
+                -tidyselect::matches("^n_contributing_patients$|^n_contributing_patients_")),
               ~tidyr::replace_na(.x, 0)),
             dplyr::across(
-              c(dplyr::starts_with("pooled_"), dplyr::starts_with("q"),
-                dplyr::starts_with("ci_lower_"),
-                dplyr::starts_with("ci_upper_")),
+              c(tidyselect::matches("^pooled$|^pooled_"), dplyr::starts_with("q"),
+                tidyselect::matches("^ci_lower$|^ci_lower_"),
+                tidyselect::matches("^ci_upper$|^ci_upper_")),
               ~tidyr::replace_na(.x, NA_real_))
           )
       }
@@ -1537,7 +1875,10 @@ get_benchmark_data <- function(...) {
     if ("node_id" %in% names(output[[tbl_name]]))
       output[[tbl_name]] <- .complete_infectious_agent_table(
         output[[tbl_name]], tbl_name, agent_suffixes[[tbl_name]],
-        agent_order[[tbl_name]]$rows, denominators$n_patient_days)
+        agent_order[[tbl_name]]$rows, denominators$n_patient_days,
+        ref_suffixes = ref_suffixes, threshold = sparse_threshold,
+        contributors = rlang::set_names(day_contributors, suffixes),
+        networks = rlang::set_names(networks, suffixes))
   # A later join may have filled in a column left empty, such as a count
   # set to 0 where a row lacked it.
   for (tbl_name in names(left_empty))
@@ -1603,7 +1944,12 @@ get_benchmark_data <- function(...) {
   for (cell in .withheld_index_cells(index)) {
     if (!identical(cell$table, table))
       next
-    if (!(cell$part == "" || cell$part %in% marked_parts))
+    if (!.withheld_mark_is_row_wide(cell$part) &&
+        !(cell$part %in% marked_parts))
+      next
+    # Keys naming a column this table lacks match with a zero-length
+    # logical, which would clear every mark accumulated into the marker.
+    if (length(cell$keys) > 0L && !all(names(cell$keys) %in% names(tbl)))
       next
     marker <- marker | .withheld_row_matches(tbl, cell$keys)
   }
@@ -1706,13 +2052,17 @@ get_benchmark_data <- function(...) {
     slot_keys <- .withheld_slot_keys(cell$table)
     base_cols <- .withheld_benchmark_columns(tbl, slot_columns, suffix)
     is_measure <- .withheld_mask_measure_columns(base_cols, suffix, slot_keys)
-    blanked <- if (cell$part == "") {
+    blanked <- if (.withheld_mark_is_row_wide(cell$part)) {
       base_cols[is_measure]
     } else {
       base_cols[is_measure &
         .withheld_base_names(base_cols, suffix) == cell$part]
     }
     if (length(blanked) == 0L)
+      next
+    # Keys naming a column the merged table lacks match with a zero-length
+    # logical, blanking no row and hiding a standing value from the check.
+    if (length(cell$keys) > 0L && !all(names(cell$keys) %in% names(tbl)))
       next
     rows <- if (length(cell$keys) == 0L)
       rep(TRUE, nrow(tbl))
@@ -1767,13 +2117,17 @@ get_benchmark_data <- function(...) {
     slot_keys <- .withheld_slot_keys(cell$table)
     base_cols <- .withheld_benchmark_columns(tbl, slot_columns, suffix)
     must_be_blank <- .withheld_benchmark_must_be_blank(base_cols, suffix, slot_keys)
-    held <- if (cell$part == "") {
+    held <- if (.withheld_mark_is_row_wide(cell$part)) {
       base_cols[must_be_blank]
     } else {
       base_cols[must_be_blank &
         .withheld_base_names(base_cols, suffix) == cell$part]
     }
     if (length(held) == 0L)
+      next
+    # Keys naming a column the merged table lacks match with a zero-length
+    # logical, reading no value and so refusing nothing.
+    if (length(cell$keys) > 0L && !all(names(cell$keys) %in% names(tbl)))
       next
     rows <- if (length(cell$keys) == 0L)
       rep(TRUE, nrow(tbl))
@@ -1862,8 +2216,9 @@ pretty_names.neoipcr_tbl_sr_ref <- function(x, ...) {
 #' through a stored or serialized dataset. A whole-table coordinate (empty
 #' `part` and empty `keys`) blanks the slot's every measure; a whole-row
 #' coordinate (empty `part`) blanks the named row's every measure; a part
-#' coordinate blanks the one measure it names. A figure keeps its x column: the
-#' report draws the axes under the withheld curve. A mark blanks exactly the
+#' coordinate blanks the one measure it names. A figure's density and frequency
+#' lose their rows, whose x values and number would tell between which values the
+#' records lie. A mark blanks exactly the
 #' coordinate it is given and widens nothing to the wider row that would hide it,
 #' except that a whole-row or whole-table mark of a pooled table reaches that
 #' table's contributors entries in `table_contributors` too (§13.1.6): its
@@ -1886,6 +2241,59 @@ pretty_names.neoipcr_tbl_sr_ref <- function(x, ...) {
 #' keeps a withheld reference row figureless, so its count is never read as the zero
 #' of a row the reference lacks.
 #'
+#' A mark of the SSI rate table's overall row, or of the whole table, carries
+#' the edition's other SSI figures with it (§13.10.4): the SSI rows of the
+#' tables of microbiological testing, secondary BSI, and infection counts, and
+#' the infection counts' row over all infection types, are marked and blanked
+#' beside it, as are the SSI columns and the columns over all infection types
+#' of both tables of the infectious agents detected — their measures, the
+#' quartiles with the intervals and the number of departments entering them,
+#' and the infectious agents counted in the Total only. A node of the
+#' infectious-agent tables whose other infection types' counts all stand
+#' recorded at 0 stands on its SSI detections alone and is taken out of its
+#' detection table and recorded as removed, a coordinate told from the row-wide
+#' mark of a standing blanked row by its `part`. Whenever the overall cell
+#' stands withheld, the two resistance-rate tables, the two
+#' antibiotic-resistance infection tables, and the table of the completeness
+#' of antimicrobial susceptibility testing go whole: every row leaves each of
+#' them, recorded as the removal of the whole table under no keys, which leaves
+#' the taken nodes unnamed in them — the resistant counts beside the printed
+#' detections of the other infection types state the SSI the withheld cell
+#' hides, taken node or not. A mark of another
+#' row of the table, or of one measure of the overall cell, starts no
+#' cascade. The take reads the detection tables' counts and the cascade
+#' removes the four paired tables whole, so any mark of the
+#' six infectious-agent tables the caller placed before the overall cell
+#' would exempt a node the take reaches or stand on a row the edition no
+#' longer has: marking the overall cell, or the whole table, is refused with
+#' `neoipcr_withheld_order` over an earlier mark of those tables, row-wide,
+#' of a part, or whole-table alike. Withhold the overall cell first and
+#' place the marks of those tables after it. A mark of the completeness
+#' table placed before the overall cell is allowed: its blanking covers no
+#' removal, and the cascade removes that table over it all the same. A mark
+#' of one of that table's rows by its keys, placed before the overall cell, is
+#' allowed as well: it records its own coordinate, which the whole-table removal
+#' leaves standing beside it, since the whole-table removal never retracts a
+#' coordinate the dataset already recorded; it only covers a later mark of that
+#' table. A slot or
+#' column the dataset
+#' lacks gains no coordinate; a mark of a coordinate the index already covers
+#' — a row the take removed, a table the cascade removed whole, or the whole
+#' table under an earlier whole-table mark — is absorbed and records nothing;
+#' and once the cascade has run a repeated mark of the overall cell by its
+#' full key records its coordinate and starts no second cascade.
+#'
+#' The rows of both tables of the infectious agents detected stand in the order
+#' their figures give: the build ordered them by the rate over every infection
+#' type, and a mark that blanks that rate — or the SSI cascade, which blanks it
+#' everywhere — re-reads them in the order the standing figures give, the
+#' standing rate first and the label where none stands, each row's children
+#' with it; no other mark moves a row. A blanked rate therefore leaves no bound
+#' on its row's position; `get_benchmark_data()` reads the reference's stored
+#' order, so its rows follow the same order. The order of
+#' the summary block follows the classification's order of its attributes and
+#' their values, which no mark touches.
+#'
 #' @param ds A calculated dataset, a report or a reference dataset.
 #' @param table A single string naming the slot: a result table, a figure, or a
 #'   summary count. `validationSummary` and `reconciliationSummary` are refused.
@@ -1897,7 +2305,11 @@ pretty_names.neoipcr_tbl_sr_ref <- function(x, ...) {
 #'   all blanked; the full set narrows it to one row. A key's value may be `NA`,
 #'   which names the row whose key is unrecorded. A factor is taken by its label.
 #' @returns `ds` with the coordinate recorded in `ds$withheld` and the cell's
-#'   figures blanked.
+#'   figures blanked, together with the coordinates and figures a mark of the
+#'   SSI rate table's overall row, or of the whole table, carries with it
+#'   (§13.10.4) — the rows such a mark takes whole removed from their tables
+#'   and the resistance and completeness tables removed whole on every such
+#'   mark.
 #' @export
 withhold_cells <- function(ds, table, part = "", keys = character()) {
   check_neoipcr_rep_ds(ds)
@@ -1921,11 +2333,13 @@ withhold_cells <- function(ds, table, part = "", keys = character()) {
       class = "neoipcr_withheld_table")
   slot <- ds[[table]]
   if (is.data.frame(slot)) {
-    # A table's part names a measure the coordinate can blank: a numeric column
-    # that is not part of the row's identity. A key or row-layout column names
-    # the row and is never blanked, so it is not a withholdable part.
+    # A table's part names a measure the coordinate can blank: a numeric or
+    # logical column that is not part of the row's identity. A key or
+    # row-layout column names the row and is never blanked, so it is not a
+    # withholdable part.
     if (part != "" &&
-        !(part %in% names(slot) && is.numeric(slot[[part]]) &&
+        !(part %in% names(slot) &&
+          (is.numeric(slot[[part]]) || is.logical(slot[[part]])) &&
           !(part %in% .withheld_row_layout_columns)))
       rlang::abort(
         gettextf("%s has no measure %s.", paste0("`", table, "`"),
@@ -1939,12 +2353,30 @@ withhold_cells <- function(ds, table, part = "", keys = character()) {
                  paste0("`", paste(slot_keys, collapse = "`, `"), "`")),
         class = "neoipcr_withheld_keys")
     # A key that names no row records a mark that blanks nothing, so the row
-    # meant keeps its figures while the index claims a cell is withheld.
-    if (length(keys) > 0L && !any(.withheld_row_matches(slot, keys)))
-      rlang::abort(
-        gettextf("The withheld coordinate of %s names no row of that slot.",
-                 paste0("`", table, "`")),
-        class = "neoipcr_withheld_no_row")
+    # meant keeps its figures while the index claims a cell is withheld. The
+    # index's own coverage is read where the coordinate names no row: a row
+    # the cascade took out is recorded as removed there, and a mark of its
+    # coordinate asks for no figure the edition does not already withhold and
+    # stands nowhere to blank — it is absorbed and records nothing. A keyless
+    # mark meets the same coverage in its own branch: only a keyless
+    # coordinate of the same slot answers a keyless query, so a mark of a row
+    # never absorbs a whole-table mark, while a whole-table removal or
+    # blanking absorbs the keyless marks of that table. A keyed mark of a
+    # standing row is recorded afresh each time.
+    if (length(keys) > 0L) {
+      if (!any(.withheld_row_matches(slot, keys))) {
+        if (withheld_is_withheld(ds$withheld, table, part = part,
+                                 keys = keys))
+          return(ds)
+        rlang::abort(
+          gettextf("The withheld coordinate of %s names no row of that slot.",
+                   paste0("`", table, "`")),
+          class = "neoipcr_withheld_no_row")
+      }
+    } else if (withheld_is_withheld(ds$withheld, table, part = part,
+                                    keys = keys)) {
+      return(ds)
+    }
   } else if (is.list(slot)) {
     if (part != "" && !part %in% names(slot))
       rlang::abort(
@@ -1958,13 +2390,23 @@ withhold_cells <- function(ds, table, part = "", keys = character()) {
                  paste0("`", table, "`"),
                  paste0("`", paste(slot_keys, collapse = "`, `"), "`")),
         class = "neoipcr_withheld_keys")
-    if (length(keys) > 0L && !any(vapply(slot, function(piece)
-      all(names(keys) %in% names(piece)) && any(.withheld_row_matches(piece, keys)),
-      logical(1))))
-      rlang::abort(
-        gettextf("The withheld coordinate of %s names no row of that figure.",
-                 paste0("`", table, "`")),
-        class = "neoipcr_withheld_no_row")
+    if (length(keys) > 0L) {
+      if (!any(vapply(slot, function(piece)
+        all(names(keys) %in% names(piece)) &&
+          any(.withheld_row_matches(piece, keys)),
+        logical(1)))) {
+        if (withheld_is_withheld(ds$withheld, table, part = part,
+                                 keys = keys))
+          return(ds)
+        rlang::abort(
+          gettextf("The withheld coordinate of %s names no row of that figure.",
+                   paste0("`", table, "`")),
+          class = "neoipcr_withheld_no_row")
+      }
+    } else if (withheld_is_withheld(ds$withheld, table, part = part,
+                                    keys = keys)) {
+      return(ds)
+    }
   } else {
     if (length(keys) > 0L)
       rlang::abort(
@@ -1976,43 +2418,167 @@ withhold_cells <- function(ds, table, part = "", keys = character()) {
         gettextf("%s holds a single count; it has no part %s.",
                  paste0("`", table, "`"), paste0("`", part, "`")),
         class = "neoipcr_withheld_part")
+    if (withheld_is_withheld(ds$withheld, table, part = part,
+                             keys = keys))
+      return(ds)
   }
+  # The take reads the detection tables' counts and the cascade removes the
+  # two resistance-rate tables, the two antibiotic-resistance infection
+  # tables, and the completeness table whole. A mark of the two detection
+  # tables before this cell would exempt a node the take reaches, its counts
+  # blanked; a mark of the other four tables would stand on a row of a table
+  # the cascade removes whole. An earlier mark of the completeness table is
+  # allowed: a blanking covers no removal, so the cascade removes that table
+  # all the same and its whole-table cell then covers the coordinate the
+  # caller marked first when that mark was a whole-table one. An earlier keyed
+  # mark of one of the table's rows records its own coordinate, which the
+  # whole-table cell leaves standing beside it rather than retracting; that cell
+  # covers any later mark of the table, keyed or keyless, so such a later mark
+  # records no new cell. The refusal
+  # covers every earlier mark of those tables — row-wide, of a part, keyed
+  # or unkeyed — over the full-key call of this cell and the whole-table
+  # call alike. The legal order withholds this cell first and marks those
+  # tables after it. The refusal guards the cascade's first run only: the
+  # take records this cell before it marks anywhere else, so once it has
+  # run, a repeated mark of this cell by its full key records its own fresh
+  # cell and starts no second cascade, and a repeated whole-table mark is
+  # absorbed by the whole-table cell the earlier whole-table mark recorded.
+  if (identical(table, "ssi_rate_table") && part == "" &&
+      .withheld_ssi_trigger_hit(ds[["ssi_rate_table"]], keys) &&
+      !.withheld_ssi_overall_marked(ds[["ssi_rate_table"]], ds$withheld) &&
+      .withheld_mark_on_agent_tables(ds$withheld))
+    rlang::abort(
+      c(gettext("The withheld overall SSI cell cannot follow a mark of the infectious-agent tables."),
+        "i" = gettext("Withhold the overall cell first and place the marks of those tables after it.")),
+      class = "neoipcr_withheld_order")
   ds <- .withheld_blank_mark(ds, table, part = part, keys = keys)
+  # The detection tables' rows re-read only on a mark that can move the rate
+  # over every infection type they were ordered by: a `pooled` or whole-table
+  # mark of one of the two tables, or the SSI cascade, which blanks that rate
+  # everywhere. The build shares the re-read's comparator with the layout, so
+  # a table built here already stands in the order its printed figures give,
+  # and a mark leaving the rate standing re-reads rows that would not move —
+  # on a dataset saved by an older build it would, and it would rest the
+  # stored order for a mark of another table.
+  blanked_rate <- table %in% unname(infectious_agent_detection_table_names) &&
+    (identical(part, "") || identical(part, "pooled"))
+  triggered_cascade <- identical(table, "ssi_rate_table") &&
+    identical(part, "") &&
+    .withheld_ssi_trigger_hit(ds[["ssi_rate_table"]], keys)
+  if (blanked_rate || triggered_cascade)
+    ds <- .withheld_reorder_agent_tables(ds)
   .assert_withheld_cells_blank(ds)
   ds
 }
 
 quartile_probs <- c(0.25,0.5,0.75)
 
-ensure_quartile_cols <- function(df) {
-  for (col in c("q1", "q2", "q3")) {
-    if (!col %in% names(df))
-      df[[col]] <- NA_real_
+# The slot `n_infections` of a calculated dataset: the infections of all types
+# together ("overall") and of each type.
+.infection_totals <- function(x, use_cache = TRUE)
+  dplyr::bind_rows(
+    dplyr::mutate(get_infection_counts(x, use_cache = use_cache),
+                  event_type_key = "overall"),
+    get_infection_counts(x, group_cols = "event_type_key",
+                         use_cache = use_cache)) |>
+    dplyr::select(inf_type = "event_type_key", total = "n")
+
+# The columns by which an overview count can hold its distribution over the
+# departments, which would tell single departments' sizes (§13.2), so that the
+# benchmark leaves them behind.
+# NEOIPC-PERMANENT(dataset-format): never drop them from the benchmark's reading.
+# A reference dataset stored before its overview gave totals alone holds them
+# and outlives every deployment.
+overview_distribution_columns <- c("pooled_mean", "q1", "q2", "q3")
+
+# Who contributes to the patient-days of the calculated dataset `ds`, which a
+# row the benchmark repairs over them takes as the dataset's own rows over them
+# do (§13.1.2, §13.1.4 item 2): `n_patients`, the patients of a department's
+# dataset, and `few_departments`, whether a reference's departments are too few
+# for an interval. Read from the incidence densities, whose every row divides
+# all the patient-days; the number is `NA` where the dataset holds none.
+.patient_day_contributors <- function(ds) {
+  rows <- ds[["incidence_density_rate_table"]]
+  n_patients <- stats::na.omit(rows[["n_contributing_patients"]])
+  list(
+    n_patients = if (length(n_patients) > 0L) n_patients[[1L]] else NA_integer_,
+    few_departments = any(rows[["few_departments"]] %in% TRUE))
+}
+
+# Store the open-row state on a row a benchmark join repaired: its quartile
+# bounds stand unknown, which the open-side flags say for its rate and, where
+# the table carries them, for its share quartiles, with no zero-department note
+# and no degrees-of-freedom flag. A department's row (`n_patients`, `NULL` for
+# a reference's) takes its number of contributing patients and the few-patients
+# flag on it, both `NA` where the number is unknown; a reference's row takes
+# `few_departments`.
+mark_repaired_row_flags <- function(tbl, sfx, rows, n_patients = NULL,
+                                    few_departments = FALSE) {
+  for (open_base in c("q1_ci_lower_open", "q1_ci_upper_open",
+                      "q2_ci_lower_open", "q2_ci_upper_open",
+                      "q3_ci_lower_open", "q3_ci_upper_open"))
+    for (col in paste0(open_base, c("", "_share"), sfx))
+      if (col %in% names(tbl))
+        tbl[[col]][rows] <- TRUE
+  for (note_base in paste0("q1_zero_note", c("", "_share"))) {
+    note_col <- paste0(note_base, sfx)
+    if (note_col %in% names(tbl))
+      tbl[[note_col]][rows] <- FALSE
   }
-  df
+  df_col <- paste0("df_low", sfx)
+  if (df_col %in% names(tbl))
+    tbl[[df_col]][rows] <- FALSE
+  few_col <- paste0("few_patients", sfx)
+  if (few_col %in% names(tbl))
+    tbl[[few_col]][rows] <- !is.null(n_patients) &&
+      .few_patients(n_patients)
+  contributing_col <- paste0("n_contributing_patients", sfx)
+  if (contributing_col %in% names(tbl))
+    tbl[[contributing_col]][rows] <-
+      if (is.null(n_patients)) NA_integer_ else as.integer(n_patients)
+  departments_col <- paste0("few_departments", sfx)
+  if (departments_col %in% names(tbl))
+    tbl[[departments_col]][rows] <- few_departments
+  tbl
 }
 
 # Repair a row a benchmark backfills: `full_join` or an upstream missing-level
-# fill leaves a row one dataset holds with a count of 0 and no rate or
-# interval on the other's side. Where that side's own denominator is known
-# and above 0, the row is a rate of 0 over those patient-days, not an empty
-# cell; which interval it takes is the edition's and the row's. A department
-# dataset's backfilled 0 takes its row's own method on the department's Kish
-# effective number of its patients (§13.1.3): Clopper-Pearson for a
-# substance, a share of the patient-days, and the gamma interval for a
-# group, a ratio of days of therapy over them (§13.1.4 item 4). The `kish`
-# number of the side's dataset and the `row_type` column naming each row's
-# kind give it both; where the number is absent or the table names no row
-# kinds, the exact Poisson over the denominator stands, and a reference
-# dataset's backfilled 0 stands without an interval, as the reference table
-# gives no interval where no design effect is estimable (§13.1.4 item 2).
-# `reference` says per suffix which side is a reference dataset's, a side it
-# leaves out counting as a department's. Where the denominator is 0 or
-# absent, the rate and its bounds stay empty: a 0 rate would claim an
-# exposure not there. NEOIPC-PERMANENT(kish-from-metadata): a department
-# dataset serialized before its metadata carried the Kish number gives no
-# way to derive it afterwards, and such collected datasets outlive every
-# deployment, so the exact Poisson stands for them and nothing removes it.
+# fill leaves a row one dataset holds with no count on the other's side.
+# Where that side's own denominator of the row is known and above 0, the row
+# is a rate or share of 0 over it, not an empty cell, on either side's
+# (§13.1.3, API design §13.1.4 item 2), and the fill stores that 0 in the
+# row's `pooled`. Which interval a repaired row prints is the row's family
+# and the side's role. The `family`, per row as a scalar or a vector standing
+# to the table's rows: the exact Clopper-Pearson bounds for a share of the
+# denominator, the exact gamma bounds for a rate over it, and the exact
+# Poisson ones for the count tables that use it. A department's 0 takes its
+# family's exact bounds over the denominator that its own 0-event row stands on:
+# the raw one divided by the design effect of a reference where `effects` gives
+# one, else the side's Kish effective number of its patients for an antibiotic
+# row and the raw denominator for every other table, with the exact Poisson over
+# it standing where no Kish number was stored (§13.1.3); a reference's
+# pooled 0 has no interval, since it leaves no design effect to estimate
+# (§13.1.4 item 2), and keeps its limits `NA` while it flags itself
+# `no_interval` and `sparse_data`. `cap` is the measure's whole, which a
+# share's upper cannot pass, given per row likewise; an `NA` whole leaves the
+# upper free for a row that is no share - an AWaRe or ATC5 aggregate of
+# substance-days, which count a shared day once per substance. `reference`
+# says per suffix which side is a reference dataset's, a side it leaves out
+# counting as a department's; an unnamed dataset's side carries the empty
+# suffix and joins under its bare column names, standing by its role like a
+# named side. A denominator left empty, where the dataset's counts were not
+# joined, gives no figure at all: a 0 rate would claim an exposure not there,
+# and the row flags itself `no_interval` instead, on either side. A row whose
+# table already decided it prints no interval keeps that: the flag says the
+# row has no interval on purpose, and a recomputed bound here would
+# contradict it. A department's repaired row that stands over a known
+# denominator stores its effective value too: a 0 over any design effect, with
+# no degrees of freedom. Every repaired row states its quartiles, and who
+# contributes to it, with mark_repaired_row_flags(), `contributors` holding
+# the `.patient_day_contributors()` of each suffix's dataset. `effects` holds,
+# per suffix, the design effect each row of `tbl` takes from a reference
+# (`.network_row_effect()`), `NA` where it takes none, or `NULL` for a dataset
+# calculated without one.
 #
 # `withheld_columns` are the withheld markers, one per suffix, marking the rows
 # whose count, bounds, receiving count, share, or share bounds that dataset's
@@ -2026,13 +2592,25 @@ ensure_quartile_cols <- function(df) {
 fix_zero_event_ci <- function(tbl, suffixes, denominator_tbl,
                               denom_prefix = "total",
                               n_prefix = "n",
+                              family = c("poisson", "rate", "share"),
                               multiplier = 100,
+                              cap = NULL,
                               reference = NULL,
-                              row_type = NULL, kish = NULL,
+                              contributors = NULL,
+                              row_type = NULL, kish = NULL, effects = NULL,
                               withheld_columns = NULL) {
+  # A table of no rows holds no zero-event row to repair; the per-row
+  # arguments a caller derives from its columns are empty with it.
+  if (nrow(tbl) == 0L)
+    return(tbl)
+  family <- rep_len(rlang::arg_match(family, multiple = TRUE), nrow(tbl))
+  multiplier <- rep_len(multiplier, nrow(tbl))
+  if (!is.null(cap) && length(cap) > 1L && length(cap) != nrow(tbl))
+    rlang::abort("`cap` must be a single whole or one whole per row of `tbl`.",
+                 .internal = TRUE)
   if (is.null(reference))
     reference <- rep_len(FALSE, length(suffixes))
-  for (i in which(suffixes != "")) {
+  for (i in seq_along(suffixes)) {
     sfx <- suffixes[i]
     n_col  <- paste0(n_prefix, sfx)
     pooled_col <- paste0("pooled", sfx)
@@ -2042,45 +2620,122 @@ fix_zero_event_ci <- function(tbl, suffixes, denominator_tbl,
     if (all(c(n_col, ci_lo) %in% names(tbl)) &&
         d_col %in% names(denominator_tbl)) {
       zero <- !is.na(tbl[[n_col]]) & tbl[[n_col]] == 0 & is.na(tbl[[ci_lo]])
+      flag_col <- paste0("no_interval", sfx)
+      if (flag_col %in% names(tbl)) {
+        zero <- zero & !(tbl[[flag_col]] %in% TRUE)
+      }
+      # A row a coordinate withholds reads as a zero-event row once the join
+      # zero-fills it; its real upper bound must not be overwritten.
       if (!is.null(withheld_columns)) {
         marker <- withheld_columns[suffixes == sfx]
         if (length(marker) == 1L && marker %in% names(tbl))
           zero <- zero & !(!is.na(tbl[[marker]]) & tbl[[marker]])
       }
-      if (any(zero) && isTRUE(denominator_tbl[[d_col]] > 0)) {
-        if (pooled_col %in% names(tbl))
-          tbl[[pooled_col]][zero] <- 0
-        if (!reference[i]) {
-          side_kish <- if (!is.null(row_type) && !is.null(kish) &&
-                           row_type %in% names(tbl) && i <= length(kish))
-            kish[[i]]
-          else
-            NA_real_
-          if (isTRUE(side_kish > 0)) {
-            # The row's own method on the department's Kish effective
-            # number of its patients, so that the same 0 in the same
-            # column reads one bound, as the department's own 0 does.
-            kinds <- as.character(tbl[[row_type]])
-            rows_substance <- zero & !is.na(kinds) & kinds == "substance"
-            rows_group <- zero & !is.na(kinds) & kinds == "atc5"
-            if (any(rows_substance)) {
-              ci <- .clopper_pearson_ci(0, side_kish, scale = multiplier)
-              tbl[[ci_lo]][rows_substance] <- ci$lower
-              tbl[[ci_hi]][rows_substance] <- ci$upper
-            }
-            if (any(rows_group)) {
-              ci <- .gamma_rate_ci(0, side_kish, multiplier = multiplier)
-              tbl[[ci_lo]][rows_group] <- ci$lower
-              tbl[[ci_hi]][rows_group] <- ci$upper
-            }
-          } else {
-            ci <- neoipc_poisson_ci(0, denominator_tbl[[d_col]],
-                                    multiplier = multiplier)
-            tbl[[ci_lo]][zero] <- ci$lower
-            tbl[[ci_hi]][zero] <- ci$upper
-          }
-        }
+      if (!any(zero))
+        next
+      denom <- denominator_tbl[[d_col]]
+      # The rows of the side's own tables over this denominator say how many
+      # patients contribute to it, or whether too few departments do.
+      side <- if (i <= length(contributors)) contributors[[i]] else
+        list(n_patients = NA_integer_, few_departments = FALSE)
+      n_patients <- if (!reference[[i]])
+        if (isTRUE(denom == 0)) 0L else side$n_patients
+      if (!isTRUE(denom > 0)) {
+        # No positive denominator to figure over: neither figure nor
+        # interval stands - a 0 rate would claim an exposure not there -
+        # and the row flags itself so on either side.
+        if (flag_col %in% names(tbl))
+          tbl[[flag_col]][zero] <- TRUE
+        sparse_col <- paste0("sparse_data", sfx)
+        if (sparse_col %in% names(tbl))
+          tbl[[sparse_col]][zero] <- TRUE
+        tbl <- mark_repaired_row_flags(tbl, sfx, zero, n_patients = n_patients)
+        next
       }
+      if (pooled_col %in% names(tbl))
+        tbl[[pooled_col]][zero] <- 0
+      if (reference[[i]]) {
+        # The reference's pooled 0 leaves no design effect to estimate
+        # from: its limits stay `NA` and the row says it prints no
+        # interval (§13.1.4, item 2).
+        if (flag_col %in% names(tbl))
+          tbl[[flag_col]][zero] <- TRUE
+        sparse_col <- paste0("sparse_data", sfx)
+        if (sparse_col %in% names(tbl))
+          tbl[[sparse_col]][zero] <- TRUE
+        tbl <- mark_repaired_row_flags(
+          tbl, sfx, zero, few_departments = side$few_departments)
+        next
+      }
+      # The department's repaired row prints its family's exact bounds. Where
+      # the caller names the row kinds and gives the side's Kish effective
+      # number of its patients (the antibiotic table), a 0 prints those bounds
+      # over that number - the denominator its own 0-event row of the column
+      # rests on - so the backfilled 0 reads the one bound its own 0 does
+      # (§13.1.3). A department serialized before its metadata carried that
+      # member gives no way to derive it, and its repaired rows keep the exact
+      # Poisson over the raw denominator: collected datasets outlive every
+      # deployment, so nothing removes that branch
+      # (NEOIPC-PERMANENT(kish-from-metadata)). Every other table, which names
+      # no row kinds,
+      # keeps its row's own family over the raw denominator.
+      side_kish <- if (!is.null(row_type) && !is.null(kish) &&
+                        row_type %in% names(tbl) && i <= length(kish))
+        kish[[i]]
+      else
+        NA_real_
+      if (isTRUE(side_kish > 0)) {
+        den <- side_kish
+        poisson_only <- FALSE
+      } else if (!is.null(row_type) && !is.null(kish)) {
+        den <- denom
+        poisson_only <- TRUE
+      } else {
+        den <- denom
+        poisson_only <- FALSE
+      }
+      rows <- which(zero)
+      effect <- if (i <= length(effects)) effects[[i]]
+      bounds <- vapply(rows, \(row) {
+        # The network's effect of the row stands before every fallback, as in
+        # the side's own rows (§13.1.4 item 4).
+        if (!is.null(effect) && !is.na(effect[[row]])) {
+          den <- denom / effect[[row]]
+          poisson_only <- FALSE
+        }
+        fam <- if (poisson_only) "poisson" else family[[row]]
+        ci <- switch(
+          fam,
+          share = .clopper_pearson_ci(0, den, scale = multiplier[[row]]),
+          rate = .gamma_rate_ci(0, den, multiplier = multiplier[[row]]),
+          neoipc_poisson_ci(0, den, multiplier = multiplier[[row]]))
+        upper <- ci$upper
+        if (!is.null(cap)) {
+          # `cap` stands per row: an `NA` row whole leaves the upper free,
+          # for a row - an AWaRe or ATC5 aggregate of substance-days, which
+          # count a shared day once per substance - that answers to no whole.
+          whole <- rep_len(cap, nrow(tbl))[[row]]
+          if (!is.na(whole))
+            upper <- min(upper, whole)
+        }
+        c(ci$lower, upper)
+      }, numeric(2))
+      tbl[[ci_lo]][zero] <- bounds[1, ]
+      tbl[[ci_hi]][zero] <- bounds[2, ]
+      if (flag_col %in% names(tbl))
+        tbl[[flag_col]][zero] <- FALSE
+      # A 0 is an effective count of 0 over any design effect, and leaves no
+      # degrees of freedom to store.
+      ev_col <- paste0("effective_value", sfx)
+      if (ev_col %in% names(tbl))
+        tbl[[ev_col]][zero] <- 0
+      df_col <- paste0("ci_df", sfx)
+      if (df_col %in% names(tbl))
+        tbl[[df_col]][zero] <- NA_real_
+      sparse_col <- paste0("sparse_data", sfx)
+      if (sparse_col %in% names(tbl))
+        tbl[[sparse_col]][zero] <- TRUE
+      tbl <- mark_repaired_row_flags(tbl, sfx, zero, n_patients = n_patients)
     }
   }
   tbl
@@ -2321,10 +2976,13 @@ rate_definition_columns <- c(
                            "reconciliationSummary", "withheld",
                            "table_contributors")
 
-# The tables a calculated dataset carries: every slot but the names in
-# `.calc_non_table_slots`. The stamping stamps exactly these tables.
+# The tables a calculated dataset carries: its stored table slots, every slot
+# except the names in `.calc_non_table_slots` and except those it stores as
+# `NULL` (§13.11.2 leaves a class or range report's unprinted tables absent, and
+# an absent table is stamped nowhere). The stamping stamps exactly these tables.
 .carried_tables <- function(result)
-  setdiff(names(result), .calc_non_table_slots)
+  setdiff(names(result)[!vapply(result, is.null, logical(1))],
+          .calc_non_table_slots)
 
 # The release of the bundled infectious-agent list a calculated dataset was
 # built from, and the layout of its tables whose rows are infectious agents,
@@ -2431,18 +3089,32 @@ rate_definition_columns <- c(
 }
 
 # Whether the dataset `ds` holds the table `slot` that get_benchmark_data()
-# joins (`.benchmark_table()`): a table without rows of the secondary-BSI
-# rates, the testing by infection type, or the completeness of antimicrobial
-# susceptibility testing, and a table without columns whose rows are
-# infectious agents, count as none.
+# joins (`.benchmark_table()`): a table of the secondary-BSI rates, the testing
+# by infection type, or the completeness of antimicrobial susceptibility testing
+# counts as none without rows, and a table whose rows are infectious agents
+# counts as none without columns. The empty completeness table is the one
+# exception: where the edition removed it whole under the SSI cascade, the
+# dataset's withheld index records that removal, and the benchmark reads the
+# table as carried, so its reference columns join as missing rather than the
+# table vanishing from the output.
 .benchmark_carries <- function(ds, slot) {
   value <- .benchmark_table(ds, slot)
   if (is.null(value))
     return(FALSE)
   if (slot %in% c("secondary_bsi_rate_table",
                   "infectious_agent_detection_rate_per_inf_type_table",
-                  "resistance_test_rate_table"))
-    return(nrow(value) > 0L)
+                  "resistance_test_rate_table")) {
+    if (nrow(value) > 0L)
+      return(TRUE)
+    # An empty completeness table is a table the edition removed whole, not a
+    # dataset that carries none, only where its whole removal stands in the
+    # dataset's withheld index as the keyless removal the cascade writes. A
+    # table of secondary-BSI rates or of testing by infection type without
+    # rows, and a completeness table empty for any other reason, keep the
+    # empty-means-absent rule.
+    return(slot == "resistance_test_rate_table" &&
+             .withheld_removal_recorded(ds$withheld, slot, character()))
+  }
   if (slot %in% .infectious_agent_table_slots())
     return(ncol(value) > 0L)
   TRUE
@@ -2622,6 +3294,15 @@ rate_definition_columns <- c(
 #      share, and no department enters its quartiles.
 # The quartiles of a row a dataset lacks stay empty, its pooled rate being 0
 # or missing. The Totals are in every dataset.
+#
+# A backfilled 0 stands by its side's role (§13.1.4 item 2): a reference's
+# zero row over a positive denominator prints no limits and says so with
+# `no_interval` and `sparse_data`, while a department's zero keeps its
+# interval; a row without a denominator stores neither figure nor limits
+# either way. `ref_suffixes` names, among `suffixes`, the datasets of the
+# reference's side. A row a dataset lacks likewise leaves its quartiles
+# unknown, which the open-bound columns state rather than bare `NA`.
+#
 # A column each dataset's infectious-agent table carries into the benchmark join,
 # suffixed like its measures, marking every row that dataset reports. Completion
 # reads it to tell a row a dataset holds but has withheld from one it does not
@@ -2643,10 +3324,19 @@ neoipcr_row_present_column <- "neoipcr_withheld_row_present"
 neoipcr_withheld_measure_column <- "neoipcr_withheld_measure_row"
 
 .complete_infectious_agent_table <- function(tbl, slot, suffixes, reference,
-                                             patient_days) {
+                                             patient_days,
+                                             ref_suffixes = character(),
+                                             threshold = 16,
+                                             contributors = list(),
+                                             networks = list()) {
   tbl <- tbl[.benchmark_row_order(tbl, reference), ]
   for (suffix in suffixes) {
     col <- function(name) paste0(name, suffix)
+    # By position: an unnamed dataset's suffix is empty, which no name lookup
+    # finds.
+    of_suffix <- function(values)
+      if (!is.na(at <- match(suffix, names(values)))) values[[at]]
+    reference_side <- suffix %in% ref_suffixes
     # A row the dataset reports, whether or not its measures survive a withhold;
     # `shared()` draws a lacking row's denominator from these. A withheld row is
     # held, so it keeps its rate rather than being rewritten as a zero-event one.
@@ -2666,20 +3356,47 @@ neoipcr_withheld_measure_column <- "neoipcr_withheld_measure_row"
       values <- values[!is.na(values)]
       if (length(values) > 0L) values[[1]] else default
     }
+    # Who contributes to the denominator the dataset's rows share, over all
+    # infection types or of the type `suffix` names.
+    row_contributors <- function(suffix = "") {
+      few <- tbl[[col(paste0("few_departments", suffix))]]
+      list(
+        n_patients = shared(paste0("n_contributing_patients", suffix),
+                            default = NA_integer_),
+        few_departments = any(few[held & !is.na(tbl$node_id)] %in% TRUE))
+    }
+    # The design effects the dataset's filled rows take from the reference, over
+    # all infection types or of the type `type` names.
+    network <- of_suffix(networks)
+    row_effects <- function(type = "") {
+      if (is.null(network))
+        return(rep(NA_real_, sum(lacking)))
+      take <- .network_row_effect(network, slot)
+      keys <- tbl[lacking, intersect(c("abr", "node_id"), names(tbl))]
+      vapply(seq_len(nrow(keys)), \(row) take(as.list(keys[row, ]),
+                                              suffix = type), numeric(1))
+    }
     quartile_departments <- col("quartile_departments")
     if (slot %in% infectious_agent_detection_table_names) {
       tbl <- .zero_event_measures(tbl, lacking, col, shared("total"),
-                                  100, "wilson")
+                                  100, "share", reference_side,
+                                  threshold = threshold,
+                                  contributors = row_contributors(),
+                                  effects = row_effects())
       for (type in infectious_agent_infection_types)
         tbl <- .zero_event_measures(
           tbl, lacking, \(name) col(paste0(name, "_", type)),
-          shared(paste0("total_", type)), 100, "wilson")
+          shared(paste0("total_", type)), 100, "share", reference_side,
+          threshold = threshold,
+          contributors = row_contributors(paste0("_", type)),
+          effects = row_effects(paste0("_", type)))
       if (quartile_departments %in% names(tbl))
         tbl[[quartile_departments]][lacking] <- shared("quartile_departments")
     } else if (slot %in% abr_infection_rate_table_names) {
       tbl <- .zero_event_measures(
         tbl, lacking, col, as.integer(patient_days[[col("total")]]), 1000,
-        "poisson")
+        "rate", reference_side, contributors = of_suffix(contributors),
+        effects = row_effects())
       if (quartile_departments %in% names(tbl)) {
         # NEOIPC-PERMANENT(dataset-format): never remove the `NULL` branch. A
         # reference dataset serialized before its patient-days counted the
@@ -2691,12 +3408,37 @@ neoipcr_withheld_measure_column <- "neoipcr_withheld_measure_row"
           if (is.null(departments)) NA_integer_ else as.integer(departments)
       }
     } else {
-      tbl <- .zero_event_measures(tbl, lacking, col, 0L, 100, "wilson")
+      tbl <- .zero_event_measures(tbl, lacking, col, 0L, 100, "share",
+                                  reference_side, threshold = threshold)
       tbl <- .zero_event_measures(
         tbl, lacking, \(name) col(paste0("tested_", name)), 0L, 100,
-        "wilson")
+        "share", reference_side, threshold = threshold)
       if (quartile_departments %in% names(tbl))
         tbl[[quartile_departments]][lacking] <- 0L
+    }
+    # The quartiles of the lacking rows stay unknown: open bounds, no
+    # zero-note, and no department counts.
+    if (col("q1") %in% names(tbl)) {
+      open <- intersect(
+        col(paste0("q", rep(1:3, each = 2L), "_ci_",
+                   rep(c("lower", "upper"), 3L), "_open")),
+        names(tbl))
+      limits <- intersect(
+        col(paste0("q", rep(1:3, each = 2L), "_ci_",
+                   rep(c("lower", "upper"), 3L))),
+        names(tbl))
+      for (name in open)
+        tbl[[name]][lacking] <- TRUE
+      for (name in limits)
+        tbl[[name]][lacking] <- NA_real_
+      for (name in intersect(col(c("q1", "q2", "q3")), names(tbl)))
+        tbl[[name]][lacking] <- NA_real_
+      if (col("q1_zero_note") %in% names(tbl))
+        tbl[[col("q1_zero_note")]][lacking] <- FALSE
+      for (name in intersect(
+                 col(c("zero_departments", "entering_departments")),
+                 names(tbl)))
+        tbl[[name]][lacking] <- NA_integer_
     }
   }
   # The presence marker is left on the table for the caller to strip once from
@@ -2708,24 +3450,78 @@ neoipcr_withheld_measure_column <- "neoipcr_withheld_measure_row"
 
 # `tbl` with the measures named by `name` (a function of the measure: `n`,
 # `total`, `pooled`, `ci_lower`, or `ci_upper`) set, on the rows `rows`, to 0
-# events over `denominator` on the scale `scale`, with the `interval` of 0
-# events, and no rate without a denominator.
+# events over `denominator` on the scale `scale`, with the interval of 0
+# events in the row's own `family`, and no rate without a denominator: the
+# exact Clopper-Pearson bounds for a share and the exact gamma ones for a
+# rate over the effective denominator, `denominator` divided by the design
+# effect the row takes, as the wired table gives its own 0 in the row (§13.1.3).
+# `effects` gives that of a department's side per row of `rows`, a reference's
+# or `NA` for the 1 a 0 takes without one. Where `reference` marks the side of a
+# reference, the zero row
+# instead stores no limits at all and flags itself with `no_interval` and
+# `sparse_data`, as §13.1.4 item 2 gives a reference's pooled 0;
+# `effective_value` of a share's 0 is the effective denominator, so the
+# department's own side flags sparse only where that is below the threshold; a
+# rate's 0 has the effective value 0 over any design
+# effect. A 0 holds no degrees of freedom, so `df_low` is FALSE.
+# `contributors` says who contributes to the denominator, as
+# `.patient_day_contributors()` returns it, `NULL` for a denominator nobody
+# holds: a department's side takes its number of patients and the few-patients
+# flag on it, a reference's its `few_departments`, as their own rows over the
+# denominator do.
 .zero_event_measures <- function(tbl, rows, name, denominator, scale,
-                                 interval = c("wilson", "poisson")) {
-  interval <- rlang::arg_match(interval)
+                                 family = c("share", "rate"),
+                                 reference = FALSE, threshold = 16,
+                                 contributors = NULL,
+                                 effects = rep(NA_real_, sum(rows))) {
+  family <- rlang::arg_match(family)
   if (!name("n") %in% names(tbl))
     return(tbl)
-  events <- rep(0L, sum(rows))
-  exposure <- rep(denominator, sum(rows))
-  ci <- if (interval == "wilson")
-    wilson_ci_cols(events, exposure, scale = scale)
-  else
-    poisson_ci_cols(events, exposure, multiplier = scale)
+  keeps_interval <- !reference && isTRUE(denominator > 0)
+  effective_denominator <- denominator / dplyr::coalesce(effects, 1)
+  limit <- function(side)
+    vapply(effective_denominator, \(d)
+      if (!keeps_interval) NA_real_
+      else if (family == "share") .clopper_pearson_ci(0, d, scale = scale)[[side]]
+      else .gamma_rate_ci(0, d, multiplier = scale)[[side]], numeric(1))
   tbl[[name("n")]][rows] <- 0L
   tbl[[name("total")]][rows] <- denominator
   tbl[[name("pooled")]][rows] <- if (isTRUE(denominator > 0)) 0 else NA_real_
-  tbl[[name("ci_lower")]][rows] <- ci$ci_lower
-  tbl[[name("ci_upper")]][rows] <- ci$ci_upper
+  tbl[[name("ci_lower")]][rows] <- limit("lower")
+  tbl[[name("ci_upper")]][rows] <- limit("upper")
+  if (name("no_interval") %in% names(tbl))
+    tbl[[name("no_interval")]][rows] <- !keeps_interval
+  share <- family == "share"
+  # A backfilled 0 of a share stands over the denominator its rows share: the
+  # engine flags a detection table's own share on its effective denominator
+  # (basis `denominator`), so a 0 over a denominator at or above the threshold
+  # is not sparse, and a share backfilled to match it must not disagree. A
+  # rate's 0 keeps the effective value of a 0, 0 over any design effect. The
+  # department side of a share takes its sparse flag from `.figure_flags()` on
+  # that denominator; a reference's pooled 0 is sparse on its own (§13.1.4
+  # item 2), so its flag stays set whatever the denominator.
+  effective_value <- if (!isTRUE(denominator > 0)) NA_real_ else
+    if (share) effective_denominator else 0
+  if (name("sparse_data") %in% names(tbl))
+    tbl[[name("sparse_data")]][rows] <-
+      if (share && !reference)
+        vapply(effective_value, \(value)
+          .figure_flags(effective_value = value,
+                        threshold = threshold)$sparse_data, logical(1))
+      else TRUE
+  if (name("df_low") %in% names(tbl))
+    tbl[[name("df_low")]][rows] <- FALSE
+  n_patients <- if (!isTRUE(denominator > 0)) 0L else contributors$n_patients
+  if (name("few_patients") %in% names(tbl))
+    tbl[[name("few_patients")]][rows] <- !reference && .few_patients(n_patients)
+  if (name("n_contributing_patients") %in% names(tbl))
+    tbl[[name("n_contributing_patients")]][rows] <-
+      if (reference) NA_integer_ else as.integer(n_patients)
+  if (name("few_departments") %in% names(tbl))
+    tbl[[name("few_departments")]][rows] <- reference &&
+      isTRUE(denominator > 0) && contributors$few_departments
+  if (name("effective_value") %in% names(tbl))
+    tbl[[name("effective_value")]][rows] <- effective_value
   tbl
 }
 
@@ -2971,6 +3767,11 @@ neoipcr_withheld_measure_column <- "neoipcr_withheld_measure_row"
 # row, and a keyless one every row of that part; and a part mark answers that part
 # in each row its keys match. A mark on a subset of the key columns thus answers
 # a fuller key of any row it matched.
+# Two whole-row takes are told apart by `part`. The empty one leaves the row in
+# its table, blanked. The token of `.withheld_removed_row_part` records a row
+# taken out of the table entirely — which only the SSI cascade (§13.10.4) does —
+# and reaches every query under its keys like the empty one, since the row's
+# figures are gone with the row.
 # `withheld_is_withheld()` applies that coverage, so no reader hears "not
 # withheld" about a figure inside a withheld row. A cell the dataset withholds
 # and a cell it lacks are told apart only by whether the index holds the
@@ -3055,9 +3856,12 @@ withheld_is_withheld <- function(index, table, part = "",
     # and answers no query.
     if (is.na(mark_part))
       next
-    # A whole-row mark (empty part) reaches every part of its row; a part mark
-    # reaches only its own part.
-    if (identical(mark_part, "") || mark_part == part) {
+    # A whole-row mark reaches every part of its row; a part mark reaches only
+    # its own part. A removed-row mark reaches every part like a whole-row mark,
+    # because the row's figures are gone with the row: the token is never a
+    # column of a table, so only a whole-row query could name it.
+    if (identical(mark_part, "") ||
+        identical(mark_part, .withheld_removed_row_part) || mark_part == part) {
       # The mark reaches the queried row when it constrains no key the query
       # leaves open: its key pairs are a subset of the query's. A mark on a
       # whole column (empty keys) reaches every row, and one on a subset of the
@@ -3152,12 +3956,90 @@ withheld_is_withheld <- function(index, table, part = "",
 }
 
 # The columns a withheld row keeps because they place or name the row: its
-# identity columns and its layout columns, none of which a `part` withholds. A
-# figure tibble's first column is its x values, the axis the report draws under
-# the withheld curve, and `part` never names it.
+# identity columns and its layout columns, none of which a `part` withholds.
 .withheld_row_layout_columns <- c(
   "abr", "level", "rank", "node_id", "parent_id", "group",
   "row_id", "aware", "atc5_group", "row_type", "display_name")
+
+# The `part` of a whole-row mark whose row is taken out of its table and
+# recorded withheld by the SSI cascade (§13.10.4), told apart from the empty
+# whole-row part of a row that stands blanked. It is no column of any table,
+# which `withhold_cells()` requires of every part of a table, so no caller can
+# place such a mark; only the cascade mints it. A dataset slot of this name is
+# refused as an unknown slot by the same check, so the token cannot collide
+# with a slot either.
+.withheld_removed_row_part <- "row_removed"
+
+# Whether a mark's `part` is a whole-row one, covering every measure of its
+# row: the empty part of a row left standing blanked, or `.withheld_removed_row_part`
+# of a row taken out. A benchmark mask, its check, and the fill marker treat the
+# two alike, since the row's measures are gone under either; what differs is
+# whether the row itself stays, which only `.assert_withheld_cells_blank()` weighs.
+.withheld_mark_is_row_wide <- function(part) {
+  identical(part, "") || identical(part, .withheld_removed_row_part)
+}
+
+# Whether the withheld coordinate `keys` over the SSI rate table `ssi` marks
+# its overall row, the cascade's trigger (§13.10.4): the whole table, the
+# overall row by its full key, or any key that selects that row. A part mark
+# of one measure and a mark of another row set the cascade off nowhere.
+.withheld_ssi_trigger_hit <- function(ssi, keys) {
+  if (is.null(ssi) || !is.data.frame(ssi))
+    return(FALSE)
+  hit <- if (length(keys) == 0L) rep(TRUE, nrow(ssi))
+         else .withheld_row_matches(ssi, keys)
+  # An unrecorded row_kind of a damaged stored table reads NA; the cascade
+  # and the refusal below run on FALSE rather than error under `if`.
+  isTRUE(any(hit & as.character(ssi$row_kind) == "overall"))
+}
+
+# The tables whose earlier marks the whole-row take's order refusal guards:
+# the two versions of the table of infectious agents detected and, for each
+# version, the resistance-rate and antibiotic-resistance infection tables
+# its detection table is paired with. The completeness table is not in the
+# set: a mark of it blanks no count the take reads, and a blanking covers no
+# removal, so the cascade removes that table over an earlier mark all the same.
+.withheld_agent_take_slots <- function()
+  c("infectious_agent_detection_rate_per_agent_table",
+    "infectious_agent_detection_rate_per_agent_ontology_table",
+    "infectious_agent_resistance_rate_table",
+    "infectious_agent_resistance_rate_ontology_table",
+    "abr_infection_rate_table",
+    "abr_infection_rate_ontology_table")
+
+# Whether `index` records any mark — row-wide, of a part, keyed or unkeyed —
+# on one of the six infectious-agent tables the whole-row take reads and the
+# cascade removes or blanks. `withhold_cells()` refuses the withheld overall
+# SSI cell over such
+# a mark: on the detection tables it blanks the counts the take reads, and on
+# the other four tables it would stand on a row of a table the cascade removes
+# whole; the order of the calls would
+# show in the edition either way.
+.withheld_mark_on_agent_tables <- function(index) {
+  if (is.null(index) || !is.data.frame(index) || nrow(index) == 0L)
+    return(FALSE)
+  any(!is.na(index$part) & index$table %in% .withheld_agent_take_slots())
+}
+
+# Whether `index` records the whole-row mark of an overall row of the SSI
+# rate table `ssi`. The take records this cell before it marks anything
+# else, so such a mark means the take has run; a whole-table key reaches the
+# overall row, and so does any key that hits it.
+.withheld_ssi_overall_marked <- function(ssi, index) {
+  if (is.null(ssi) || !is.data.frame(ssi) || is.null(index) ||
+      !is.data.frame(index) || nrow(index) == 0L)
+    return(FALSE)
+  rows <- !is.na(index$table) & index$table == "ssi_rate_table" &
+    !is.na(index$part) & index$part == ""
+  for (cell in unique(index$cell[rows])) {
+    held <- index$cell == cell
+    sel <- held & !is.na(index$key_column)
+    keys <- stats::setNames(index$key_value[sel], index$key_column[sel])
+    if (.withheld_ssi_trigger_hit(ssi, keys))
+      return(TRUE)
+  }
+  FALSE
+}
 
 # The key columns of each table slot, named rather than read off the columns'
 # types. The tables whose rows are infectious agents, resistance categories, or
@@ -3254,33 +4136,30 @@ withheld_is_withheld <- function(index, table, part = "",
   if (is.null(keys)) character() else keys
 }
 
-# The figure pieces the report draws as a curve or bars over the x variable. The
-# first column of each is that x axis, which a withheld figure keeps; the other
-# pieces (location_parameters, scale) hold only measures and withhold whole.
-.withheld_figure_axis_pieces <- c("density", "frequency")
+# The figure pieces with a row per grid point of a curve or per bar. Withheld,
+# such a piece loses its rows: its x values would tell between which values the
+# records lie, and the number of its rows in how many bins. The other pieces
+# (location_parameters, scale) have one row of measures, which stands blanked.
+.withheld_figure_point_pieces <- c("density", "frequency")
 
 # The measure columns a whole-row or whole-table coordinate of the tibble `tbl`
-# blanks, for the dataset slot `table`: every column that is not a key, not part
-# of the row's layout, and not the x axis of a density or frequency piece,
-# whatever its type. Only an axis piece keeps a column — `piece` names the figure
-# piece, and only the density and frequency pieces carry the x axis a withheld
-# figure keeps; a table, a summary count, and the parameter pieces of a figure
-# (`location_parameters`, `scale`) have no axis. A key column is excluded by name
+# blanks, for the dataset slot `table`: every column that is not a key and not
+# part of the row's layout, whatever its type. A key column is excluded by name
 # so a logical key is never blanked; the key columns come from the same list the
-# withheld-value check reads. A part coordinate blanks its one named measure.
-.withheld_blankable_columns <- function(tbl, part = "", piece = "", table = NULL) {
+# withheld-value check reads. A part coordinate blanks its one named measure,
+# numeric or logical, the logical flags (the sparse, degrees-of-freedom, and
+# no-interval marks) no less than the figures they qualify.
+.withheld_blankable_columns <- function(tbl, part = "", table = NULL) {
   if (part != "")
-    return(vapply(tbl, is.numeric, logical(1)) & names(tbl) == part)
-  drop <- (names(tbl) %in% .withheld_row_layout_columns) |
-    (names(tbl) %in% .withheld_slot_keys(table))
-  if (piece %in% .withheld_figure_axis_pieces && ncol(tbl) > 0L)
-    drop[[1]] <- TRUE
-  !drop
+    return((vapply(tbl, is.numeric, logical(1)) |
+            vapply(tbl, is.logical, logical(1))) & names(tbl) == part)
+  !(names(tbl) %in% .withheld_row_layout_columns |
+      names(tbl) %in% .withheld_slot_keys(table))
 }
 
 # The columns a whole-row or whole-slot withheld mark of the tibble `tbl` requires
 # to be missing: every column that is neither a key (`keys`) nor part of the row's
-# reported layout nor the x axis of a density or frequency piece, whatever its
+# reported layout, whatever its
 # type. The build-time check selects its columns with THIS rule, not with
 # `.withheld_blankable_columns()`, so it stays an independent statement of the
 # invariant: the blanking blanks the same columns now, but a regression in either
@@ -3288,13 +4167,8 @@ withheld_is_withheld <- function(index, table, part = "",
 # It is defined apart from the blanking on purpose — the two agreeing only by
 # sharing a call site is what let a withheld figure keep its first quartile and
 # minimum unnoticed.
-.withheld_must_be_blank_columns <- function(tbl, keys = character(), piece = "") {
-  keep <- (names(tbl) %in% .withheld_row_layout_columns) |
-    (names(tbl) %in% keys)
-  if (piece %in% .withheld_figure_axis_pieces && ncol(tbl) > 0L)
-    keep[[1]] <- TRUE
-  !keep
-}
+.withheld_must_be_blank_columns <- function(tbl, keys = character())
+  !(names(tbl) %in% .withheld_row_layout_columns | names(tbl) %in% keys)
 
 # Blank the `table_contributors` entries the mark at `table`, `part` and `keys`
 # covers (§13.1.6): a whole-row or whole-table mark carries across to
@@ -3316,24 +4190,23 @@ withheld_is_withheld <- function(index, table, part = "",
 }
 
 # `ds`, a calculated dataset, with the figures of the cell at `table`, `part`,
-# and the named character `keys` blanked to `NA`: the coordinate must already
-# stand in `ds$withheld`. A figure blanks its parts' measures and keeps the x
-# axis; a table blanks the named rows' measures; a count blanks its value or
-# its named element. Every path but the figure's then blanks the covered
-# `table_contributors` entries through `.withheld_carry_contributors_marks()`.
+# and the named character `keys` taken out: the coordinate must already
+# stand in `ds$withheld`. A figure loses the rows of its curve and its bars and
+# blanks its other parts' measures to `NA`; a table blanks the named rows'
+# measures; a count blanks its value or its named element. Every path but the
+# figure's then blanks the covered `table_contributors` entries through
+# `.withheld_carry_contributors_marks()`.
 .withheld_blank_cell <- function(ds, table, part, keys) {
   slot <- ds[[table]]
   if (.withheld_is_figure_slot(slot)) {
     pieces <- if (part == "") names(slot) else intersect(part, names(slot))
     for (piece_name in pieces) {
       piece <- slot[[piece_name]]
-      # A withheld density or frequency subplot keeps its x column, whatever
-      # names it: the report draws the axes under the withheld curve. The
-      # parameter pieces hold no axis and blank whole.
-      blank <- .withheld_blankable_columns(piece, "", piece_name, table)
       rows <- .withheld_piece_rows(piece, keys)
-      if (any(blank))
-        piece[rows, blank] <- NA
+      if (piece_name %in% .withheld_figure_point_pieces)
+        piece <- piece[!rows, ]
+      else
+        piece[rows, .withheld_blankable_columns(piece, "", table)] <- NA
       slot[[piece_name]] <- piece
     }
     ds[[table]] <- slot
@@ -3350,7 +4223,7 @@ withheld_is_withheld <- function(index, table, part = "",
       .contributors_slot(slot)
     rows <- if (length(keys) == 0L) rep(TRUE, nrow(slot)) else
       .withheld_row_matches(slot, keys)
-    blank <- .withheld_blankable_columns(slot, part, "", table)
+    blank <- .withheld_blankable_columns(slot, part, table)
     if (any(blank))
       slot[rows, blank] <- NA
     ds[[table]] <- slot
@@ -3369,6 +4242,253 @@ withheld_is_withheld <- function(index, table, part = "",
     ds[[table]] <- NA_integer_
   }
   .withheld_carry_contributors_marks(ds, table, part, keys)
+}
+
+# `ds`, with the rows of the two detection tables of infectious agents re-read
+# in the order their standing figures give. The build ordered those rows by the
+# rate over every infection type; a withheld mark that blanks a row's rate, the
+# SSI cascade's first of them, leaves the row in the place that rate won, so a
+# sibling's position still bounds the figure the edition withheld. The rows of
+# each sibling set therefore stand again by the comparator the build used — by
+# the rate as it prints now, the label where none prints — through the one
+# comparator the build shares (`.infectious_agent_sibling_order()`); a table
+# with no blanked rate is already in that order, and the re-read changes
+# nothing. The summary block stands by the classification's order of its
+# attributes, which no rate touches, and keeps its place. A dataset serialized
+# before this re-read may hold a marked table still in the build's order; the
+# next mark re-reads it, and a serialized edition is written by a
+# `withhold_cells()` call carrying the re-read.
+.withheld_reorder_agent_tables <- function(ds) {
+  for (slot in c("infectious_agent_detection_rate_per_agent_table",
+                 "infectious_agent_detection_rate_per_agent_ontology_table")) {
+    tbl <- ds[[slot]]
+    if (is.null(tbl) || !is.data.frame(tbl) || nrow(tbl) == 0L ||
+        !all(c("node_id", "parent_id", "group", "rank", "pooled") %in%
+             names(tbl)))
+      next
+    # The Total row holds its place, and so does the reporting groups' summary
+    # block, which the build lays out before the tree under the keys
+    # `<attribute>|<value>`; only the tree block re-reads. The ontology table
+    # holds no summary block — its keys all carry a catalogue prefix — so every
+    # row but the Total's is tree.
+    tree_rows <- which(!is.na(tbl$node_id))
+    if (slot == "infectious_agent_detection_rate_per_agent_table")
+      tree_rows <- tree_rows[!tbl$node_id[tree_rows] %in%
+        paste0(internal_infectious_agent_attribute_values$attribute, "|",
+               internal_infectious_agent_attribute_values$key)]
+    tree <- tbl[tree_rows, , drop = FALSE]
+    # The preorder below walks a well-formed tree: a damaged stored table
+    # whose tree rows carry a duplicated node_id loops the walk forever, and
+    # rows caught in a parent cycle fall out of it. Such a table stands as
+    # stored rather than reorders from a walk over an incomplete permutation.
+    if (anyDuplicated(as.character(tree$node_id)) > 0L)
+      next
+    ordered <- .infectious_agent_tree_preorder(
+      tibble::tibble(
+        node_id = as.character(tree$node_id),
+        parent_id = as.character(tree$parent_id),
+        group = as.character(tree$group),
+        residual = endsWith(as.character(tree$node_id),
+                            infectious_agent_residual_suffix),
+        value = tree$pooled))
+    if (length(ordered) != nrow(tree))
+      next
+    reordered <- tbl
+    reordered[tree_rows, ] <- tree[ordered, , drop = FALSE]
+    ds[[slot]] <- reordered
+  }
+  ds
+}
+
+# `ds`, with the figures the withholding of the SSI rate table's overall cell
+# carries with it (§13.10.4) marked and blanked beside that mark: the SSI rows
+# of the tables of microbiological testing, secondary BSI, and infection
+# counts, that last table's row over all infection types, the SSI columns and
+# the columns over all infection types of the tables of the infectious agents
+# detected — their measures, the quartiles with their intervals and the number
+# of departments entering them, and the infectious agents counted in the Total
+# only — and any row of those tables standing on SSI detections alone. The
+# all-types figures hold the SSIs themselves, and the other types' columns,
+# which keep printing, give the SSIs back through them. A node of the
+# infectious-agent tables whose every other type's count stands at 0 states an
+# SSI with that infectious agent by standing at all, and its row leaves the
+# detection table under the removed-row mark — blanked columns would still say
+# the node was counted. The two resistance-rate tables, the two
+# antibiotic-resistance infection tables, and the table of the completeness of
+# antimicrobial susceptibility testing go whole on every withholding of the
+# overall cell, each recorded under the removed-row mark with no keys: the
+# resistant counts of the taken nodes stand on the rows above them with no
+# other agent they can belong to, and where no node is taken a category's
+# counts state an SSI beside the agent's printed detections of the other
+# infection types, exceeding what those account for. All of these would else
+# leave the suppressed cell readable. Called after the mark that triggered
+# it, so it only adds.
+# NEOIPC-PERMANENT(dataset-format): a dataset serialized before a table or a
+# column joined the edition holds no slot or column for it, and serialized
+# datasets outlive every deployment. A row is marked only where the dataset
+# holds one the keys name, a column only where its table holds the column, a
+# row target is sought only where the table holds the columns it reads, and a
+# whole table only where the dataset holds the slot. Without the skips a mark
+# would name figures the dataset holds nowhere, which consumers read as
+# suppression, and a row target whose key column the table lacks would collapse
+# to the group alone and remove that group's whole rows;
+# a coordinate the index already covers is left single, so marking the overall
+# cell twice leaves one set of cascade marks. A part mark of the SSI table
+# withholds one measure, not a cell, and sets the cascade off nowhere.
+.withheld_ssi_cascade <- function(ds, table, part, keys) {
+  if (!identical(table, "ssi_rate_table") || part != "")
+    return(ds)
+  if (!.withheld_ssi_trigger_hit(ds[["ssi_rate_table"]], keys))
+    return(ds)
+  # A row of the infectious-agent tables whose other types' counts all stand
+  # recorded at 0 exists through its SSI detections alone: printed, it states
+  # that at least one SSI grew this infectious agent, the very disclosure the
+  # withheld overall cell exists to prevent. Such a node's row leaves the
+  # detection table with its own take — no column mark does this, and blanked
+  # columns of a standing row would still state that the node was tested at
+  # all. A node beside a detection of another type stands: the other types'
+  # columns print, and its rows state nothing of the SSI part the withheld
+  # cell hides. These rows are read as the tables stand here, before this
+  # pass marks or removes anything.
+  take_targets <- list()
+  for (slot in c("infectious_agent_detection_rate_per_agent_table",
+                 "infectious_agent_detection_rate_per_agent_ontology_table")) {
+    agents <- ds[[slot]]
+    if (is.null(agents) || !is.data.frame(agents))
+      next
+    if (!all(c("n_ssi", "n_bsi", "n_hap", "n_nec", "node_id", "group") %in%
+             names(agents)))
+      next
+    only_ssi <- !is.na(agents$n_ssi) & agents$n_ssi > 0L &
+      !is.na(agents$n_bsi) & agents$n_bsi == 0L &
+      !is.na(agents$n_hap) & agents$n_hap == 0L &
+      !is.na(agents$n_nec) & agents$n_nec == 0L
+    for (i in which(only_ssi)) {
+      keys <- c(node_id = as.character(agents$node_id[i]),
+                group = as.character(agents$group[i]))
+      take_targets[[length(take_targets) + 1L]] <- list(
+        table = slot, part = .withheld_removed_row_part, keys = keys,
+        remove = TRUE)
+    }
+  }
+  # Whenever the overall cell is withheld, the two resistance-rate tables, the
+  # two antibiotic-resistance infection tables, and the table of the
+  # completeness of antimicrobial susceptibility testing state nothing and
+  # leave the edition whole. Where the take ran, the resistant counts of the
+  # nodes it took stand on the rows above them and the standing detection rows
+  # hold no other agent those counts can belong to. Where the take took no
+  # node, a category's counts still stand beside the agent's printed
+  # detections of the other infection types: MRSA detections more than those
+  # account for state an SSI with MRSA, and every figure of the completeness
+  # table counts detections of every infection type. Every row therefore
+  # leaves each of the five tables, recorded as the removal of the whole table
+  # under no keys — which also leaves the taken nodes unnamed in them. The
+  # marks that follow are for the tables the edition keeps.
+  targets <- list()
+  for (slot in c("infectious_agent_resistance_rate_table",
+                 "infectious_agent_resistance_rate_ontology_table",
+                 "abr_infection_rate_table",
+                 "abr_infection_rate_ontology_table",
+                 "resistance_test_rate_table"))
+    targets[[length(targets) + 1L]] <-
+      list(table = slot, part = .withheld_removed_row_part,
+           keys = character(), remove = TRUE)
+  targets[[length(targets) + 1L]] <-
+    list(table = "infectious_agent_detection_rate_per_inf_type_table",
+         part = "", keys = c(inf = "ssi"))
+  targets[[length(targets) + 1L]] <-
+    list(table = "secondary_bsi_rate_table",
+         part = "", keys = c(event_type_key = "ssi"))
+  targets[[length(targets) + 1L]] <-
+    list(table = "n_infections", part = "", keys = c(inf_type = "ssi"))
+  targets[[length(targets) + 1L]] <-
+    list(table = "n_infections", part = "", keys = c(inf_type = "overall"))
+  # Every contributors entry of the two infectious-agent detection tables
+  # leaves with the withheld overall cell: the whole-table and Total entries
+  # count the edition's confirmed infections table-wide, and a keyed entry of
+  # a standing detection row counts the departments and patients contributing
+  # to that row's detections, whose SSI part the cascade hides. Left standing,
+  # any of them gives back a figure the withheld cell takes away — the
+  # difference from an edition without the SSI. An entry of a standing
+  # detection row therefore leaves with the table's withheld denominator, not
+  # because its row is withheld; the keyed entries of the per-infection-type
+  # and secondary-BSI tables read per row and stand, while their whole-table
+  # entries count over every infection type and go below. Each detection
+  # table's mark is keyed by that table's name alone, which covers every entry
+  # of it: the index names no node, so two editions whose withheld SSIs grew
+  # different agents index alike; entries keyed by rows the take removes leave
+  # through the removal's own carry. A department dataset carries no
+  # contributors frame, and the marks of a slot the dataset lacks are absorbed.
+  for (slot in c("infectious_agent_detection_rate_per_agent_table",
+                 "infectious_agent_detection_rate_per_agent_ontology_table"))
+    targets[[length(targets) + 1L]] <-
+      list(table = "table_contributors", part = "", keys = c(table = slot))
+  for (entry in list(c(table =
+                         "infectious_agent_detection_rate_per_inf_type_table",
+                       abr = NA, row = NA),
+                     c(table = "secondary_bsi_rate_table",
+                       abr = NA, row = NA)))
+    targets[[length(targets) + 1L]] <-
+      list(table = "table_contributors", part = "", keys = entry)
+  # The withheld columns of the two detection tables are read from the table as
+  # it stands rather than named from a list: every numeric or logical column of
+  # the SSI block, told by the `_ssi` suffix, and every numeric or logical
+  # column of the all-types block — none of the keys, none of the row's
+  # layout, none carrying any infection type's suffix. A measure or flag that
+  # joins either block joins the withheld set with it, and a stored table
+  # without a column is marked without it.
+  for (slot in c("infectious_agent_detection_rate_per_agent_table",
+                 "infectious_agent_detection_rate_per_agent_ontology_table")) {
+    tbl <- ds[[slot]]
+    if (is.null(tbl) || !is.data.frame(tbl))
+      next
+    blankable <- (vapply(tbl, is.numeric, logical(1)) |
+                    vapply(tbl, is.logical, logical(1))) &
+      !names(tbl) %in% c(.withheld_slot_keys(slot),
+                         .withheld_row_layout_columns)
+    is_type <- rep(FALSE, ncol(tbl))
+    for (type in infectious_agent_infection_types)
+      is_type <- is_type | endsWith(names(tbl), paste0("_", type))
+    for (column in names(tbl)[blankable &
+                               (endsWith(names(tbl), "_ssi") | !is_type)])
+      targets[[length(targets) + 1L]] <-
+        list(table = slot, part = column, keys = character())
+  }
+  # The taken rows leave their detection tables last: the column marks above
+  # blank the standing rows first, and the removed rows carry no figure for
+  # those marks to reach.
+  targets <- c(targets, take_targets)
+  for (target in targets) {
+    slot <- ds[[target$table]]
+    if (is.null(slot) || !is.data.frame(slot))
+      next
+    if (length(target$keys) > 0L) {
+      if (!all(names(target$keys) %in% names(slot)) ||
+          !any(.withheld_row_matches(slot, target$keys)))
+        next
+    } else if (!isTRUE(target$remove) && target$part != "" &&
+               (!target$part %in% names(slot) ||
+                !(is.numeric(slot[[target$part]]) ||
+                  is.logical(slot[[target$part]]))))
+      next
+    if (isTRUE(target$remove)) {
+      # A second pass finds the removal already recorded and mints no
+      # duplicate cell. A blanking stands over no removal — a blanked row
+      # still states the agent the edition hides — so only a recorded
+      # removal answers a removal target.
+      if (.withheld_removal_recorded(ds$withheld, target$table,
+                                     target$keys))
+        next
+      ds <- .withheld_remove_rows(ds, target$table, target$keys)
+    } else {
+      if (withheld_is_withheld(ds$withheld, target$table,
+                               part = target$part, keys = target$keys))
+        next
+      ds <- .withheld_blank_mark(ds, target$table, part = target$part,
+                                 keys = target$keys)
+    }
+  }
+  ds
 }
 
 # Whether a `table_contributors` key column (`row` or `abr`), which the slot stores
@@ -3467,11 +4587,75 @@ withheld_is_withheld <- function(index, table, part = "",
 }
 
 # `index`, with the coordinate `table`, `part`, `keys` marked and, in `ds`, its
-# figures blanked: the operation behind `withhold_cells()`, usable on a
-# dataset-like list in the tests without the checks.
+# figures blanked and, where the coordinate matches an overall row of the SSI
+# rate table — by its full key, by any key that selects the overall row, or by
+# the empty key of the whole table —,
+# the figures the minimum cell carries with it: the
+# operation behind `withhold_cells()`, usable on a dataset-like list in the
+# tests without the checks.
 .withheld_blank_mark <- function(ds, table, part = "", keys = character()) {
   ds$withheld <- withheld_mark(ds$withheld, table, part = part, keys = keys)
-  .withheld_blank_cell(ds, table, part, keys)
+  ds <- .withheld_blank_cell(ds, table, part, keys)
+  .withheld_ssi_cascade(ds, table, part, keys)
+}
+
+# `ds` with the rows `keys` names in `table` recorded withheld as removed and
+# taken out of the table. A whole-row take removes rather than blanks: a row
+# standing with its every measure blanked still states that the node was
+# counted at all, which is the disclosure §13.10.4 withholds the row for. The
+# mark carries `.withheld_removed_row_part`, told apart from the empty whole-row
+# part of a row that stands blanked; the check before serializing refuses a
+# table that holds a row back under such a mark, so the row cannot return
+# through a later recalculation of a stored index.
+.withheld_remove_rows <- function(ds, table, keys) {
+  # The cascade's loop already refuses such a target; the test stands here
+  # too, because a key column the table lacks collapses the match below to
+  # a zero-length logical and empties the whole table, a state the absent
+  # row this mark records cannot show.
+  stopifnot(length(keys) == 0L || all(names(keys) %in% names(ds[[table]])))
+  # §13.1.6, read as the whole-row take applies it: a row removed from its
+  # table leaves no contributors entry standing for it. The keyed entries
+  # partition the rows a table still prints, so an entry for a row taken out
+  # would count a contribution no printed figure rests on; the whole-table
+  # entry states a denominator the removed table no longer divides. The set
+  # is the one a blanking of the same rows carries, resolved through
+  # `.contributors_rows_marked` at the empty part (a removal covers whole
+  # rows, whatever part records it), so a taken row and a blanked one carry
+  # the very same entries, and the benchmark joins none of them. It is read
+  # before the rows go, since a keyed entry is named by a data row that the
+  # removal is about to take away.
+  marked <- .contributors_rows_marked(ds, table, "", keys)
+  if (length(marked))
+    ds[["table_contributors"]] <-
+      ds[["table_contributors"]][-marked, , drop = FALSE]
+  ds$withheld <- withheld_mark(ds$withheld, table,
+                               part = .withheld_removed_row_part, keys = keys)
+  slot <- ds[[table]]
+  ds[[table]] <- slot[!.withheld_row_matches(slot, keys), , drop = FALSE]
+  ds
+}
+
+# Whether `index` already records the removal of the rows `keys` names in
+# `table`: a removed-row cell of that table whose key pairs are a subset of
+# `keys`, so the whole-table cell covers every removal of its table and a
+# repeated cascade pass records the removal nowhere twice. A blanking marks
+# no removal and answers no query here.
+.withheld_removal_recorded <- function(index, table, keys) {
+  if (is.null(index) || nrow(index) == 0L)
+    return(FALSE)
+  rows <- !is.na(index$table) & index$table == table &
+    !is.na(index$part) & index$part == .withheld_removed_row_part
+  if (!any(rows))
+    return(FALSE)
+  wanted <- .withheld_signature(names(keys), unname(keys))
+  for (cell in unique(index$cell[rows])) {
+    held <- index$cell == cell
+    mark_keys <- .withheld_signature(index$key_column[held],
+                                     index$key_value[held])
+    if (all(mark_keys %in% wanted))
+      return(TRUE)
+  }
+  FALSE
 }
 
 # The cells `index` marks in `ds`, as the coordinate triples a blanking pass
@@ -3603,19 +4787,38 @@ withheld_is_withheld <- function(index, table, part = "",
         intersect(cell$part, names(slot))
       for (piece_name in pieces) {
         piece <- slot[[piece_name]]
-        # Every measure of the reached piece must be missing, only its axis kept.
-        blank <- .withheld_must_be_blank_columns(piece, key_cols, piece_name)
         rows <- .withheld_piece_rows(piece, cell$keys)
-        values <- c(values, unlist(
-          piece[rows, blank, drop = FALSE], use.names = FALSE))
+        # Of a curve and of bars every row must be gone, a blanked one still
+        # counting among the points; of another piece every measure be missing.
+        values <- c(
+          values,
+          if (piece_name %in% c("density", "frequency"))
+            rows[rows]
+          else
+            unlist(piece[rows, .withheld_must_be_blank_columns(piece, key_cols),
+                         drop = FALSE], use.names = FALSE))
       }
     } else if (is.data.frame(slot)) {
       rows <- if (length(cell$keys) == 0L)
         rep(TRUE, nrow(slot))
       else
         .withheld_row_matches(slot, cell$keys)
+      # A removed-row mark holds no column: its invariant is that the table
+      # carries no row under the keys any more. A recalculation or a join that
+      # brings such a row back leaves the figures the edition took out, so a
+      # standing row is the leaked value.
+      if (identical(cell$part, .withheld_removed_row_part)) {
+        if (all(names(cell$keys) %in% names(slot)) && any(rows))
+          rlang::abort(
+            c(gettextf(
+                "The calculated dataset still holds a row removed under the withheld coordinate %s.",
+                paste0("`", cell$table, "`")),
+              "i" = gettext("Drop the rows the withheld index records as removed from the dataset's tables, or recalculate the dataset with `withhold_cells()`.")),
+            class = "neoipcr_withheld_value", call = call)
+        next
+      }
       blank <- if (cell$part == "")
-        .withheld_must_be_blank_columns(slot, key_cols, "")
+        .withheld_must_be_blank_columns(slot, key_cols)
       else
         names(slot) == cell$part
       kept <- slot[rows, blank, drop = FALSE]

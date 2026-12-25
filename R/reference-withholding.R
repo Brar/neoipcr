@@ -141,27 +141,40 @@
 
 # Whether the import's own options carry any range bound. The reference dataset
 # reads its range from this: a dataset narrowed to a part must describe that
-# part, and `calculate_reference_data()` gates what its overview stores on it.
+# part, `calculate_reference_data()` gates what its overview stores on it, and
+# the reference table accessors name a class or range edition as the reason they
+# store none of the tables its report leaves out.
 .import_has_range_bound <- function(x) {
   length(.range_bound_columns(x$metadata$dataset_options)) > 0L
 }
 
-# An edition that bounds at least one side runs the engine over a whole-range
-# import and narrows inside, so an import that already carries a birth-weight
-# or gestational-age bound would narrow twice; it is refused with the reason
-# named. An edition that bounds nothing runs the plain calculation over the
-# import as it stands, whatever bounds that import carries.
+# The published route takes a whole-range import whatever the edition: one that
+# bounds at least one side runs the engine over the whole import and narrows
+# inside, so an import that already carries a birth-weight or gestational-age
+# bound would narrow twice; a run that bounds nothing marks nothing, and a
+# reader cannot tell the bound the import carries from the marks an unwithheld
+# edition leaves off, so it refuses one too. `calculate_unwithheld_reference_data()`
+# keeps accepting the bounded import: the audit reads the range it states. Both
+# refusals name the entry they were reached from, which the build hands down.
 .assert_whole_range_import <- function(x, fn_name = "calculate_reference_data",
+                                       edition_bounded = TRUE,
                                        call = rlang::caller_env()) {
   bound <- .range_bound_columns(x$metadata$dataset_options)
-  if (length(bound))
+  if (!length(bound))
+    return(invisible(TRUE))
+  if (edition_bounded)
     rlang::abort(
       c(gettextf("%s cannot run a class or range report over an import already bound by %s.",
                   paste0("`", fn_name, "()`"),
                   paste0("`", paste(bound, collapse = "`, `"), "`")),
         "i" = gettext("Pass a whole-range import; the engine narrows it to the part the edition names.")),
       class = "neoipcr_invalid_edition", call = call)
-  invisible(TRUE)
+  rlang::abort(
+    c(gettextf("%s takes a whole-range import; this import carries a range bound of its own by %s.",
+                paste0("`", fn_name, "()`"),
+                paste0("`", paste(bound, collapse = "`, `"), "`")),
+      "i" = gettext("A run that bounds nothing marks none of its edition's cells, and a reader cannot tell the bound the import carries from marks left off. Take a whole-range import and pass an `edition` bounding at least one side, or build this import's own range with `calculate_unwithheld_reference_data()`.")),
+    class = "neoipcr_invalid_edition", call = call)
 }
 
 # Every reference calculation reads `birth_weight` and `total_gestation_days`
@@ -172,10 +185,10 @@
 # `filter_patients()` reads both as well (its `gest_age` text only completes the
 # stored total where it stands beside it). Both columns are
 # therefore needed for every run, with an edition or without one. An import that
-# left one out is refused here, naming the column and the option and attribute
-# that bring it, rather than crashing unclassed on the missing column inside the
-# calculation. The patient table decides, not the attached options, which a
-# dataset persisted by an earlier build can misdescribe.
+# left one out is refused here, naming the column and the `patient_columns`
+# attribute that brings it, rather than crashing unclassed on the missing
+# column inside the calculation. The patient table decides, not the attached
+# options, which a dataset persisted by an earlier build can misdescribe.
 .assert_reference_import_columns <- function(x,
                                              fn_name = "calculate_reference_data",
                                              call = rlang::caller_env()) {
@@ -193,8 +206,8 @@
       c(gettextf("%s needs %s, which the import does not carry.",
                   paste0("`", fn_name, "()`"),
                   paste0("`", paste(missing, collapse = "`, `"), "`")),
-        "i" = gettextf("Re-import with %s and %s in %s.",
-                       "`include_patient = \"full\"`", shown, "`patient_columns`")),
+        "i" = gettextf("Re-import with %s in %s.",
+                       shown, "`patient_columns`")),
       class = "neoipcr_unmet_import_options", call = call)
   }
   invisible(TRUE)
@@ -394,15 +407,16 @@ day_denominator_columns <- c("patient_days", "vs_days",
 # withholding protects: a department whose every stay stands open at the
 # cut-off has no risk-time row, and its stay days read as 0 as
 # `get_incidence_density_rates()` joins them, while the device, support, and
-# factor days stand as they are — `get_dev_ass_incidence_density_rates()`
-# and `get_usage_density_rate_table()` keep a missing or blank day as none,
-# which prints no figure while the device-associated counts, read apart
-# from the days, stay in the table beside the absent rate; only the
-# exposed-patients table reads known days over blanks, and it reads them
-# from `get_patient_exposure_days()`, not here.
+# factor days are the totals of the stays that answered them: a stay whose
+# form left a unit's count blank leaves that unit's total with its days
+# (§13.1.6), and only a department whose stays all left stands missing. A stay
+# of unknown patient-days leaves every total, as it leaves every row over days
+# (§13.1.4 item 5). Only the exposed-patients table reads known days over
+# blanks, and it reads them from `get_patient_exposure_days()`, not here.
 .denominators_by_department <- function(x) {
   pop <- get_risk_population(x, group_cols = "enrollment_department_key")
-  rt <- get_risk_time(x, group_cols = "enrollment_department_key")
+  rt <- get_risk_time(.without_unmeasurable_stays(x),
+                      group_cols = "enrollment_department_key")
   dplyr::left_join(
     pop,
     rt[, c("enrollment_department_key", day_denominator_columns)],
@@ -666,7 +680,7 @@ day_denominator_columns <- c("patient_days", "vs_days",
 # withholds every figure of the unit where its departments with days of it,
 # or its departments with patients exposed to it, fall short of the pooled
 # rule — the days as the usage-density and device-associated tables read
-# them, a blank leaving the department out, and the exposed patients as the
+# them, over the stays whose form states them, and the exposed patients as the
 # exposed-patients table reads them, over known days. Two answers come of it.
 # `whole` covers the unit's figures beside its §13.6 rows, its own test among
 # the seeds. `exposure` covers the §13.6 block of the unit as one — the
@@ -1132,4 +1146,317 @@ day_denominator_columns <- c("patient_days", "vs_days",
   if (unit %in% aware_levels)
     return(.aware_family_withheld_decisions(x, division, counts_withheld)[[unit]])
   .unit_withheld_core(x, division, unit, counts_withheld)
+}
+
+# The division and published part a reference edition reports as, or `NULL` when
+# the edition names no per-class report — the overall report, or a range no
+# report is published for. Only the published per-class reports of the
+# API-DESIGN.md §13.11.2 table run a joint rule; such an edition withholds
+# nothing here.
+.edition_withholding_target <- function(bounds) {
+  part <- .published_part_of_bounds(bounds)
+  if (is.null(part))
+    return(NULL)
+  division <- Filter(function(division) part %in% .division_names(division),
+                     c("birth_weight", "gestational_age"))[[1]]
+  list(division = division, part = part)
+}
+
+# The stays behind the rows of the usage table that a blank day count leaves
+# out (API-DESIGN.md §13.1.6): of each stay with patient-days its key, its
+# department, and its patient-days, and its days of every factor whose count a
+# surveillance-end form can leave blank, a column per factor.
+.usage_row_stays <- function(x) {
+  stays <- .stay_day_counts(new_cache(x)) |>
+    dplyr::filter(.data$patient_days > 0)
+  days <- as.matrix(stays[c("vs_days", exposure_factor_day_columns)])
+  colnames(days) <- stringr::str_remove(colnames(days), "_days$")
+  list(stay = stays$enrollment_key, department = stays$enrollment_department_key,
+       patient_days = as.numeric(stays$patient_days), days = days)
+}
+
+# The stays `of` those of .usage_row_stays().
+.usage_row_stays_of <- function(stays, of)
+  list(stay = stays$stay[of], department = stays$department[of],
+       patient_days = stays$patient_days[of],
+       days = stays$days[of, , drop = FALSE])
+
+# The number of patient-days that a usage figure at 1 decimal has to hide, and
+# that no department's stays left out of its row may reach, about 2 infants'
+# stays (API-DESIGN.md §13.1.6). It is one number for every row, report, and
+# department: a line of each row's or table's own would let the figures that
+# stand and those that are withheld bracket the patient-days of the same stays
+# between them, and one for all departments' stays together would do so for a
+# department that knows its own among them, which differ from row to row.
+.usage_row_open_days <- 100L
+
+# The fewest patient-days of a table in which such a figure stands: the stays
+# that 4 departments left out, each with fewer than `.usage_row_open_days`, are
+# then at most 5 in 100 of them, by which the figure lies below the row's own.
+.usage_row_least_table_days <- 8000L
+
+# How a reference may store the usage figure of each factor, so that nobody can
+# work out the patient-days of stays that too few departments left blank
+# (API-DESIGN.md §13.1.6). A row's days over its figure are the patient-days of
+# the stays that answered it, so the table's patient-days, or those of another
+# row, less these are the patient-days of the stays that only one of the two
+# counts. Where the stays that a row leaves out come from fewer than 5
+# departments, its figure stands at 1 decimal, over all of the table's
+# patient-days, if these are at least `.usage_row_least_table_days`, 1 decimal
+# hides `.usage_row_open_days` of them, and each department left out fewer, and
+# else not at all. It then reads the same over the row's own patient-days where 1
+# department left stays out, and at most 0.4 lower where 4 did. The first 2
+# conditions rest on numbers that every reader has. The third one tells whether a
+# department's patient-days left out reach that number, and no more, since every
+# row and report draws the same line for each. Stays without a department count
+# together as those of 1 more.
+#
+# The rows are taken in the order of the patient-days they leave out, each
+# compared with the table and with the rows before it whose patient-days stand
+# exactly. Three rows tell more than their pairs: the row of any ventilatory
+# support leaves out the stays that lack either kind of days, so that it and the
+# rows of the 2 kinds together give the patient-days of the stays that lack 1
+# kind alone and of those that lack both, which are compared with the other rows
+# as well.
+#
+# Returns a row per factor: `figure`, "calculated", "rounded", or "withheld";
+# `contributors`, whether the row's number of contributing departments and
+# patients stays; and `counts`, whether its days do: those of any ventilatory
+# support go where its 2 kinds' days together less these give days that fewer
+# than 5 departments' stays state of 1 kind beside a blank of the other.
+.usage_row_storage <- function(stays) {
+  of_few <- function(of)
+    any(of) && length(unique(stats::na.omit(stays$department[of]))) <
+      reference_interval_minimum_departments
+  table_days <- sum(stays$patient_days)
+  factors <- colnames(stays$days)
+  out <- is.na(stays$days)
+  days <- colSums(stays$days, na.rm = TRUE)
+  department <- addNA(factor(stays$department))
+  stands_at_1_decimal <- function(row) {
+    stored <- .stored_reference_value(days[[row]] / table_days * 100)
+    fewest <- max(days[[row]], days[[row]] / (stored + 0.05) * 100)
+    left_out <- tapply(stays$patient_days * out[, row], department, sum,
+                       default = 0)
+    table_days >= .usage_row_least_table_days &&
+      table_days - fewest >= .usage_row_open_days &&
+      all(left_out < .usage_row_open_days)
+  }
+  figure <- rlang::rep_named(factors, "calculated")
+  contributors <- rlang::rep_named(factors, TRUE)
+  exact <- character()
+  for (row in factors[order(colSums(out * stays$patient_days))]) {
+    beside_table <- of_few(out[, row])
+    beside_row <- any(vapply(
+      exact, \(other) of_few(xor(out[, row], out[, other])), logical(1)))
+    contributors[[row]] <- !beside_table && !beside_row
+    if (contributors[[row]])
+      # A row that leaves nothing out is the table over again.
+      exact <- c(exact, if (any(out[, row])) row)
+    else if (days[[row]] > 0)
+      # A 0 tells nothing of the patient-days.
+      figure[[row]] <-
+        if (!beside_row && stands_at_1_decimal(row)) "rounded" else "withheld"
+  }
+  kinds <- c("inv", "niv")
+  one_kind <- xor(out[, "inv"], out[, "niv"]) &
+    rowSums(stays$days[, kinds, drop = FALSE], na.rm = TRUE) > 0
+  counts <- rlang::rep_named(factors, TRUE)
+  counts[["vs"]] <- !of_few(one_kind)
+  lacking <- list(both = out[, "inv"] & out[, "niv"],
+                  inv = out[, "inv"] & !out[, "niv"],
+                  niv = !out[, "inv"] & out[, "niv"])
+  told_beside_others <- all(contributors[c("vs", kinds)]) &&
+    any(vapply(
+      setdiff(exact, c("vs", kinds)),
+      \(other) any(vapply(
+        lacking, \(group) any(group) && of_few(xor(group, out[, other])), NA)),
+      NA))
+  if (!counts[["vs"]] || told_beside_others ||
+      (of_few(lacking$both) && any(contributors[c("vs", kinds)]))) {
+    contributors[["vs"]] <- FALSE
+    if (!counts[["vs"]] || days[["vs"]] > 0)
+      figure[["vs"]] <- "withheld"
+  }
+  tibble::tibble(factor = factors, figure = unname(figure),
+                 contributors = unname(contributors), counts = unname(counts))
+}
+
+# Apply .usage_row_storage() to the reference dataset `ds` that ran over the
+# import `x`: over the stays it covers and, for a published class or range, over
+# those the overall report counts beside them, with the division's other part
+# and without it, since a report's figures less another's give the rest's. A
+# figure that would tell of these is withheld and never rounded, unless it is a
+# 0, which tells nothing.
+.withhold_usage_row_stays <- function(ds, x, edition) {
+  bounds <- .edition_to_bounds(edition)
+  covered <- .usage_row_stays(
+    if (is.null(bounds)) x else .narrow_edition_import(x, bounds))
+  rows <- .usage_row_storage(covered)
+  target <- .edition_withholding_target(bounds)
+  if (!is.null(target)) {
+    whole <- .usage_row_stays(.whole_range_import(x))
+    other <- .usage_row_stays(.narrow_edition_import(x, .reference_editions[[
+      setdiff(.division_names(target$division), target$part)]]))
+    outside <- !whole$stay %in% covered$stay
+    for (of in list(outside, outside & !whole$stay %in% other$stay)) {
+      beside <- .usage_row_storage(.usage_row_stays_of(whole, of))
+      rows$figure[!beside$contributors &
+                    colSums(covered$days, na.rm = TRUE) > 0] <- "withheld"
+      rows$contributors <- rows$contributors & beside$contributors
+      rows$counts <- rows$counts & beside$counts
+    }
+  }
+
+  withhold <- function(ds, table, key, parts)
+    purrr::reduce(
+      parts, \(ds, part) withhold_cells(ds, table, part = part, keys = key),
+      .init = ds)
+  figure <- c("pooled", "ci_lower", "ci_upper", "no_interval",
+              "few_departments", "sparse_data", "df_low")
+  usage <- "usage_density_rate_table"
+  devices <- "dev_ass_incidence_density_rate_table"
+  for (i in seq_len(nrow(rows))) {
+    row <- rows$factor[[i]]
+    at <- which(ds[[usage]]$factor == row)
+    if (length(at) == 0L)
+      next
+    if (rows$figure[[i]] == "rounded")
+      ds[[usage]][at, figure] <- .rounded_usage_figure(
+        covered, row, .dataset_threshold(ds))[figure]
+    if (rows$figure[[i]] == "withheld" || !rows$counts[[i]])
+      ds <- withhold(ds, usage, c(factor = row),
+                     c(if (!rows$counts[[i]]) "n", figure))
+    if (!rows$counts[[i]])
+      ds <- withhold(ds, devices, c(dev = row), c("n", figure))
+    without <- c(if (!rows$contributors[[i]] || !rows$counts[[i]]) usage,
+                 if (!rows$counts[[i]]) devices)
+    for (table in without)
+      ds <- withhold_cells(ds, "table_contributors",
+                           keys = c(table = table, row = row))
+  }
+  ds
+}
+
+# The usage figure of one factor at 1 decimal with its interval and flags, over
+# all of the table's patient-days, over which it reads the same: its limits then
+# tell no more of the row's own than the figure does.
+.rounded_usage_figure <- function(stays, row, threshold) {
+  answered <- !is.na(stays$days[, row])
+  days <- stays$days[answered, row]
+  by_department <- function(v)
+    as.numeric(tapply(v, stays$department[answered], sum))
+  .wired_rate_figure(
+    by_department(days), by_department(stays$patient_days[answered]),
+    multiplier = 100, role = "reference", family = "binomial", basis = "count",
+    threshold = threshold, totals = c(sum(days), sum(stays$patient_days))) |>
+    dplyr::mutate(pooled = .stored_reference_value(.data$pooled))
+}
+
+# Apply API-DESIGN.md §13.11.2 to a per-class reference dataset: its own
+# division's joint rule, read over the whole-range import `x` the edition ran on
+# before the build narrowed it, decides what the report prints — its overview's
+# counts, its two case-mix figures, the rows over patient-days, and each device,
+# the ventilatory support, each exposure factor, and each AWaRe category — and
+# this function blanks and records in `ds` what that division withholds from
+# this edition's part. A report that withholds its overview's counts withholds
+# both case-mix figures, its §13.9.4 surgical totals, and every row over
+# patient-days with them; a figure
+# stands withheld wherever fewer than 3 departments contribute records carrying
+# its variable, and the report asks its own division for both figures — a
+# figure's variable need not be its division's, which is how a birth-weight
+# class's gestational-age figure is judged. The device-associated rates of §13.4
+# keep their own test over device-days and fall to no counts' cascade, while the
+# §13.6 block of a unit is a rate over patient-days and follows the counts, and
+# the Access share follows the whole AWaRe family; the count of patients with a
+# severe infection leaves with the §13.3 severe-infection row it counts. The
+# numbers of patients in `table_contributors` leave wherever they would state a
+# withheld one, and the departments stay (§13.1.6). Each
+# decision marks only the rows the dataset holds, so a mark never names a row of
+# a table the report does not print.
+.apply_reference_withholding <- function(x, edition, ds) {
+  target <- .edition_withholding_target(.edition_to_bounds(edition))
+  if (is.null(target))
+    return(ds)
+  division <- target$division
+  part <- target$part
+  counts <- .counts_withheld_decisions(x, division)
+  # The surgical totals head the same overview the counts do (§13.9.4): the
+  # surgery paragraph quotes the counts the withheld overview leaves out, so an
+  # unmarked total would publish what the report omits.
+  if (isTRUE(counts[[part]]))
+    for (slot in c("n_patients", "n_enrollments", "n_patient_days",
+                   "n_surgical_patients", "n_surgical_procedures",
+                   "n_surgical_departments"))
+      ds <- withhold_cells(ds, slot)
+  # The contributors of most tables are all of the report's patients, those of
+  # the device-associated table a device's exposed ones, and those of the Access
+  # share the patients exposed to an antibiotic.
+  without_patients <-
+    if (isTRUE(counts[[part]])) unique(ds$table_contributors$table)
+  usage <- "usage_density_rate_table"
+  without_treated <- FALSE
+  for (figure in c("birth_weight", "gestational_age"))
+    if (isTRUE(.figure_withheld_decisions(x, division, figure, counts)[[part]]))
+      ds <- withhold_cells(ds, paste0(figure, "_figure"))
+  # §13.3's rows share the part's patient-days denominator, so the row rule
+  # takes one decision for the whole incidence-density table. The count of
+  # patients with a severe infection is an overview record the report prints
+  # only where it prints the severe-infection row §13.3 counts, so it leaves with
+  # that whole table on the same decision; an unmarked count would publish a
+  # patient figure the edition's report omits.
+  if (isTRUE(.row_withheld_decisions(
+    x, division, "patient_days", counts)[[part]])) {
+    ds <- withhold_cells(ds, "incidence_density_rate_table")
+    ds <- withhold_cells(ds, "n_patients_with_severe_infection")
+  }
+  # Each unit's `whole` falls to its own test over device-days and withholds its
+  # §13.4 figure; its `exposure` withholds the §13.6 block — the exposure rate
+  # over patient-days and the exposed-patients rows — as one. A mark names a row
+  # only where that table holds the unit: a non-device has no §13.4 row, and the
+  # exposed-patients table holds neither the support's aggregate row nor a
+  # category's.
+  densities <- as.character(ds$usage_density_rate_table$factor)
+  exposed_factors <- as.character(ds$patients_exposed_table$factor)
+  devices <- as.character(ds$dev_ass_incidence_density_rate_table$dev)
+  units <- sub("_days$", "", setdiff(day_denominator_columns, "patient_days"))
+  for (u in units) {
+    unit <- .unit_withheld_decisions(x, division, u, counts)
+    if (isTRUE(unit$whole[[part]]) && u %in% devices)
+      ds <- withhold_cells(
+        ds, "dev_ass_incidence_density_rate_table", keys = c(dev = u))
+    if (isTRUE(unit$exposure[[part]])) {
+      if (u %in% densities)
+        ds <- withhold_cells(
+          ds, "usage_density_rate_table", keys = c(factor = u))
+      if (u %in% exposed_factors)
+        ds <- withhold_cells(
+          ds, "patients_exposed_table", keys = c(factor = u))
+      # The §13.4 row of a device counts as its contributors the patients
+      # exposed to it, and the table's other entries bound them.
+      if (u %in% devices)
+        without_patients <- union(
+          without_patients, "dev_ass_incidence_density_rate_table")
+      # The usage table's other entries count all patients of the report and
+      # say nothing of those with an antibiotic.
+      if (u == "ab")
+        without_treated <- usage_density_access_share_level %in% densities
+    }
+  }
+  for (table in without_patients)
+    ds <- withhold_cells(ds, "table_contributors", part = "n_patients",
+                         keys = c(table = table))
+  if (without_treated && !usage %in% without_patients)
+    ds <- withhold_cells(
+      ds, "table_contributors", part = "n_patients",
+      keys = c(table = usage, row = usage_density_access_share_level))
+  # The Access share follows the whole family, whose categories carry one shared
+  # decision alike; the Access category's is taken once for the share's row.
+  if (isTRUE(.unit_withheld_decisions(
+    x, division, aware_levels[1], counts)$access_share[[part]]) &&
+    usage_density_access_share_level %in% densities)
+    ds <- withhold_cells(
+      ds, "usage_density_rate_table",
+      keys = c(factor = usage_density_access_share_level))
+  ds
 }

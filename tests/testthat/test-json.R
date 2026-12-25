@@ -164,21 +164,19 @@ test_that("a withheld dataset serializes the coordinates and never the blanked f
   expect_true(any(!is.na(unlist(idrt[-bi, c("n", "pooled", "ci_lower", "ci_upper")]))))
 })
 
-test_that("a withheld figure serializes every piece's measures as null and keeps its axes", {
+test_that("a withheld figure serializes its parameters as null and its curve and bars as empty arrays", {
   # The reporting service must see a withheld figure's parameters and scale as
-  # null too, and only the two subplots keep the x axis they would draw.
+  # null too, and nothing of the two subplots.
   ds <- withhold_cells(
     calculate_department_data(make_calc_test_ds(), use_cache = FALSE),
     "birth_weight_figure")
-  fig <- jsonlite::fromJSON(write_json(ds))$birth_weight_figure
+  fig <- jsonlite::fromJSON(write_json(ds), simplifyVector = FALSE)
+  fig <- fig$birth_weight_figure
   # location_parameters (q1, q2, q3, mean) and scale (min, max) are all measures.
-  expect_false(any(!is.na(unlist(fig$location_parameters))))
-  expect_false(any(!is.na(unlist(fig$scale))))
-  # The density and frequency pieces keep their x column; their measures are null.
-  expect_true(all(!is.na(fig$density$birth_weight)))
-  expect_false(any(!is.na(fig$density$density)))
-  expect_true(all(!is.na(fig$frequency$birth_weight_cat)))
-  expect_false(any(!is.na(fig$frequency$n)))
+  expect_length(unlist(fig$location_parameters), 0L)
+  expect_length(unlist(fig$scale), 0L)
+  expect_identical(fig$density, list())
+  expect_identical(fig$frequency, list())
 })
 
 test_that("write_json refuses a dataset that marks a cell it still holds a value for", {

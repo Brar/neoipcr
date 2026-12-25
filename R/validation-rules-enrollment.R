@@ -147,20 +147,27 @@ validation_rule_26 <- function(x, exceptions)
 
 # Find enrolments still active more than `.open_enrolment_max_days` after
 # their enrolment date, measured against `as_of`, that have no
-# surveillance-end event. Skips itself on a dataset that carries the
-# enrolments' status but not the events', where an end form that is not
-# completed is absent like a missing one.
+# surveillance-end event. Skips itself only where an ACTIVE stay can stand
+# without its events' status — the enrolments asked for as incomplete but the
+# events not — where an end form that is not completed is absent like a missing
+# one; a cancelled stay is no ACTIVE stay, so a cancelled-only import runs the
+# rule and finds nothing rather than skipping.
 validation_rule_43 <- function(x, exceptions, as_of)
 {
   check_neoipcr_ds(x)
 
-  # An import that requested active enrolments but only completed events
-  # left out an end form that is not completed, so on such a dataset the
-  # form is absent whether it is missing or merely open — this rule's
-  # finding or rule 44's, which the dataset cannot tell apart. The status
-  # columns say what was requested: the enrolments carrying one and the
-  # events none is that shape.
-  if ("status" %in% names(x$enrollments) && !("status" %in% names(x$events)))
+  # An ACTIVE stay imported without its events' status — a dataset that
+  # questions this rule or rule 44 — is indistinguishable whether its end form
+  # is missing or merely open, so the rule cannot judge it. The two shapes are
+  # read from the data itself: an enrolment table holding an ACTIVE row is the
+  # one an incomplete read filled, and an event table with no `status` column
+  # is the completed-events-only one that cannot tell an open end form from a
+  # missing one. A cancelled stay is no ACTIVE stay, for the pass judges none;
+  # with no ACTIVE row the rule runs and finds nothing rather than skipping.
+  has_active <- any(.with_status(x$enrollments, .enrollment_status_levels) |>
+                      dplyr::pull("status") == "ACTIVE",
+                    na.rm = TRUE)
+  if (has_active && !"status" %in% names(x$events))
     return(.rule_skipped(
       43L, "the events' status column, so an end form that is not completed is absent from it like a missing one"))
 

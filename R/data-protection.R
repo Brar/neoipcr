@@ -5,7 +5,7 @@
 #' the readers own every tibble's shape, so this function's job is to
 #' **assert invariants** -- not to scrub columns.
 #'
-#' Scope is currently narrow: six invariant families are asserted here
+#' Scope is currently narrow: seven invariant families are asserted here
 #' as a final net.
 #'
 #' 1. **Hierarchy keys** under `include_<level> == "no"` -- the key
@@ -34,6 +34,11 @@
 #' 6. **SSI attribution columns** -- `ssiAttribution` must carry no column
 #'    its compiled schema lacks, since a carried row stands on no stay the
 #'    dataset holds and no other table's guard reaches it.
+#' 7. **What the validation pass read** -- the tables the pass reads at the
+#'    full tier (`.pass_wide_tables()`) must carry no column their compiled
+#'    schema lacks, and no finding's context a value in a field that holds
+#'    such a column (`.withheld_context_fields()`) or an instant, which no
+#'    rule compares, since the import narrows both only after the pass.
 #'
 #' Everything else (per-entity id / link / patient narrowing, factor
 #' levels, metadata-tibble nulling) is owned by the schemas + readers
@@ -59,9 +64,10 @@ assert_data_protection <- function(x, dataset_options)
   # from every fact tibble and from adjacent metadata tibbles that carry
   # it as a pre-join. A reader regression that leaks the key surfaces
   # here. Every fact tibble is watched: patients and enrollments carry
-  # the plain key, while the events table and its children carry the
-  # pair -- and the pseudonymized tier populates the pair on the
-  # children directly, so a child leak is a reader regression too.
+  # the plain key, while the events table and its children carry the pair.
+  # A child holds a leg only where the events schema omits it, so the pair
+  # travels on the events table at every tier that keeps it -- and a
+  # populated child under a closed level is a reader regression too.
   fact_tables <- .hierarchy_fact_tables
 
   .assert_hierarchy_key_absent(x, dataset_options,
@@ -124,6 +130,18 @@ assert_data_protection <- function(x, dataset_options)
 
   # The stored SSI attribution's columns.
   .assert_ssi_attribution_cols(x, dataset_options)
+
+  # The validation pass judges on the full enrolment and event tiers whatever
+  # tiers the caller asked for, so an import that failed to narrow what it
+  # read would return a pseudonymized dataset with ids, users, instants, or
+  # free text in it.
+  .assert_pass_read_narrowed(x, dataset_options)
+
+  # `patient_id` is the patient's DHIS2 tracked-entity id, personal data a
+  # pseudonymized dataset must never return; the import drops it from the
+  # returned dataset and the options refuse selecting it there, and this is
+  # the final net for a reader that re-attaches it at the pseudonymized tier.
+  .assert_patient_id_absent(x, dataset_options)
 
   x
 }
@@ -228,6 +246,33 @@ assert_serializable_dataset_options <- function(opts, allow_department_filter)
                    "them -- this guardian asserts, it does not scrub.")
     ), .internal = TRUE)
   }
+}
+
+
+#' Assert that the pseudonymized patient tier returns no `patient_id`.
+#'
+#' `patient_id` is the patient's DHIS2 tracked-entity id, personal data a
+#' pseudonymized dataset must never return. The import drops it from the
+#' returned dataset and the options refuse selecting it at the pseudonymized
+#' tier; this is the final net so a reader regression that re-attaches it
+#' cannot slip past. Only the pseudonymized tier is checked: the full tier
+#' carries the id by contract, and the excluded tier's empty patients table is
+#' the schema's, one of the broader id invariants this guardian defers.
+#'
+#' @noRd
+.assert_patient_id_absent <- function(x, opts) {
+  if (opts$include_patient != "pseudo")
+    return(invisible(NULL))
+  if (is.null(x$patients) || !("patient_id" %in% names(x$patients)))
+    return(invisible(NULL))
+
+  rlang::abort(c(
+    "Data-protection violation: `x$patients` carries `patient_id` at the pseudonymized patient tier.",
+    "x" = sprintf("`include_patient` = \"%s\".", opts$include_patient),
+    "i" = paste0("`patient_id` is the patient's DHIS2 tracked-entity id. ",
+                 "Fix the reader that emits it -- this guardian asserts, it ",
+                 "does not scrub.")
+  ), .internal = TRUE)
 }
 
 
@@ -415,5 +460,68 @@ assert_serializable_dataset_options <- function(opts, allow_department_filter)
     "i" = paste0("The slot stores what `finalize_to_schema()` selected ",
                  "under the requested options; a column beyond its schema ",
                  "was added to the rows and names no figure.")
+  ), .internal = TRUE)
+}
+
+#' Assert that a dataset holds nothing the validation pass read beyond the
+#' tiers the caller asked for.
+#'
+#' The pass reads the tables of `.pass_wide_tables()` at the full tier and
+#' records values of theirs in its findings' context. Below that tier the
+#' import takes the columns out of the tables and the values out of the
+#' contexts once the pass has run; a column or a value that is still there was
+#' left standing. The fields to look at in a context are the ones the import
+#' blanks (`.withheld_context_fields()`), so a field that this list misses is
+#' missed here too, but for one kind of value that the check knows by itself: an
+#' instant. The rules compare dates and never instants, so an instant in a
+#' context comes from a column of the audit trail, whatever the field is called
+#' and whatever its rule declares. The test of every rule's context fields holds
+#' the list itself.
+#'
+#' Only a dataset that can have been read wider than it returns is checked: one
+#' of a pass, which needs both the enrolments and the events, with either of
+#' them at the pseudonymized tier. The refusal names the table and the column,
+#' or the rule and the field, and never a value.
+#'
+#' @noRd
+.assert_pass_read_narrowed <- function(x, opts)
+{
+  tiers <- c(opts$include_enrollment, opts$include_event)
+  if (!.validation_pass_runs(opts) || "no" %in% tiers || !"pseudo" %in% tiers)
+    return(invisible(NULL))
+
+  leaks <- character()
+  tables <- .pass_wide_tables()
+  for (slot in names(tables)) {
+    extra <- setdiff(names(x[[slot]]), schema_codes(tables[[slot]], opts))
+    if (length(extra) > 0L)
+      leaks <- c(leaks, sprintf("`x$%s` (`%s`)", slot,
+                                paste(extra, collapse = "`, `")))
+  }
+
+  withheld <- .withheld_context_fields(opts)
+  rule_ids <- x$validationResults[["rule_id"]]
+  for (id in unique(rule_ids)) {
+    contexts <- x$validationResults[["context"]][rule_ids == id]
+    beyond <- lapply(contexts, \(context) purrr::keep(names(context), \(field) {
+      value <- context[[field]]
+      (field %in% withheld[[as.character(id)]] || inherits(value, "POSIXct")) &&
+        !all(is.na(value))
+    }))
+    held <- unique(unlist(beyond))
+    if (length(held) > 0L)
+      leaks <- c(leaks, sprintf("the context of rule %s (`%s`)", id,
+                                paste(held, collapse = "`, `")))
+  }
+
+  if (length(leaks) == 0L)
+    return(invisible(NULL))
+  rlang::abort(c(
+    "Data-protection violation: the dataset holds what the validation pass read beyond the tiers asked for.",
+    "x" = paste(leaks, collapse = ", "),
+    "x" = sprintf("`include_enrollment` = \"%s\"; `include_event` = \"%s\".",
+                  opts$include_enrollment, opts$include_event),
+    "i" = paste0("Fix the narrowing after the pass in `import_dhis2()` -- this ",
+                 "guardian asserts, it does not scrub.")
   ), .internal = TRUE)
 }

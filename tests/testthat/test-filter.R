@@ -382,6 +382,21 @@ test_that("filter_dataset(opts) with a period leaves out the stays outside it an
   expect_equal(nrow(neoipcr::validate(result, rules = 1L)), 0L)
 })
 
+test_that("filter_dataset() keeps every enrolment of the interval golden fixture", {
+  # The golden fixture carries one country per department, so every enrolment's
+  # country lies in `metadata$countries`. Nothing in the default options
+  # narrows this fixture: an admission form stands on every stay, every stay's
+  # department is in `metadata$departments`, and no admission exceeds the age
+  # the eligibility filter takes out, so the country-filter propagation is the
+  # only piece of the post-filter that could reach these enrolments.
+  ds <- make_cluster_interval_test_ds()
+  result <- neoipcr:::filter_dataset(ds, dhis2_dataset_options(),
+                                     remove_orphans = TRUE)
+  expect_equal(nrow(result$enrollments), nrow(ds$enrollments))
+  expect_setequal(result$enrollments$enrollment_key,
+                  ds$enrollments$enrollment_key)
+})
+
 test_that("a set period leaves no open stay standing, and every surviving stay keeps its risk time", {
   # With both bounds set, an enrolment without a surveillance-end event
   # holds no date that falls in the window: the stay whose end event and
@@ -454,7 +469,8 @@ test_that("filter_dataset clears the reader cache so a narrowed read recomputes"
   expect_identical(cached, honest)
   # The narrowed dataset re-caches on its own environment: the cached read left
   # its figure behind rather than recomputing on every call.
-  expect_true("risk_time" %in% ls(narrowed$.cache))
+  expect_true(neoipcr:::.cache_key(narrowed, "risk_time") %in%
+                ls(narrowed$.cache))
   # Isolation: the narrowed dataset does not share the original's cache, so the
   # recompute above cannot disturb it. A fresh environment leaves two distinct
   # environments; `clean_cache()` would have left them the same one.
@@ -688,26 +704,25 @@ test_that("apply_postfilter: droplevels leaves protocol-fixed factor levels unto
       c("adm", "pro", "bsi", "nec", "ssi", "hap", "end"))
 })
 
-test_that("apply_postfilter: dynamic anchor handles pseudo-event (hierarchy keys on per-event-type data)", {
-  # Under `include_event = "pseudo"` events is PK-only (no hierarchy
-  # keys). If per-event-type data carries hierarchy keys via
-  # inheritance, the dynamic anchor should pick those up for the
-  # metadata cascade.
+test_that("apply_postfilter: dynamic anchor cascades off the metadata pre-join when the facts carry no hierarchy keys", {
+  # When neither the fact tibbles nor enrollments materialize the
+  # hospital, country, or world-bank-class keys, the dynamic anchor
+  # falls back to `metadata$departments`, whose pre-join carries all
+  # four levels. The cascade must keep the other three metadata tables
+  # non-empty off that anchor.
   ds <- make_populated_test_ds()
 
-  # Strip hierarchy keys from events (simulate pseudo mode).
+  # Strip every hierarchy key from events, so the facts carry none.
   ds$events <- ds$events |>
     dplyr::select(!tidyselect::any_of(as.vector(outer(
       c("event_", "enrollment_"),
       c("department_key", "hospital_key", "country_key",
         "world_bank_class_key"), paste0))))
 
-  # Strip hierarchy keys from enrollments too (simulate that the
-  # anchor has shifted deeper than the legacy enrollments-only code
-  # could handle). Admissions don't carry hierarchy keys in the fixture,
-  # but departments still does via the metadata pre-join — so the
-  # cascade uses `metadata$departments` as the anchor for the other
-  # three keys.
+  # Strip the same keys from enrollments, leaving `metadata$departments`
+  # as the only carrier. Admissions don't carry hierarchy keys in the
+  # fixture, so the cascade anchors the other three keys off the
+  # departments metadata pre-join.
   ds$enrollments <- ds$enrollments |>
     dplyr::select(!tidyselect::any_of(c(
       "hospital_key", "country_key", "world_bank_class_key")))
@@ -752,6 +767,21 @@ test_that("apply_postfilter: a value row alone does not keep its org unit alive"
 
   expect_false(99L %in% result$metadata$departments$department_key)
   expect_setequal(result$metadata$departmentAttributeValues$department_key, 1L)
+})
+
+test_that("apply_postfilter drops a stay whose org unit is not imported at the pseudonymized enrolment tier", {
+  # The stay is read through the pseudonymized tiers, so its enrolment carries
+  # `department_key` only because the tier admits it -- the precondition that
+  # makes the post-filter's department step drop a foreign stay here exactly as
+  # it does at the full tier, so both tiers count the same stays. Stay 3 stands
+  # in an organisation unit the departments metadata never imported.
+  ds <- make_pseudo_foreign_stay_ds()
+  expect_true("department_key" %in% names(ds$enrollments))
+
+  result <- neoipcr:::apply_postfilter(ds)
+
+  expect_setequal(result$enrollments$enrollment_key, c(1L, 2L))
+  expect_false(3L %in% result$enrollments$enrollment_key)
 })
 
 test_that("apply_postfilter tolerates absent or 0x0 attribute-value tables", {
@@ -821,4 +851,289 @@ test_that("apply_postfilter keeps an enrolment without an admission form only wh
   kept <- neoipcr:::apply_postfilter(ds)
   expect_true(1L %in% kept$enrollments$enrollment_key)
   expect_true(1L %in% kept$patients$patient_key)
+})
+
+# --- filter_for_calculation (exported) ---
+#
+# A cancelled stay and a deleted record stand in no numerator and no
+# denominator alike, so filter_for_calculation() removes them and every
+# record keyed to them, leaving a dataset the calculations accept. The
+# fixture is two stays across the two imported departments, so the cascade
+# that the post-filter runs is the one these flags start and not the
+# removal of a stay whose department the metadata never carried.
+
+test_that("filter_for_calculation removes a deleted patient and the records keyed to it", {
+  ds <- make_populated_test_ds(
+    n_patients = 2L, n_enrollments = 2L, n_adm_events = 2L, n_end_events = 2L)
+  ds$patients$deleted <- c(TRUE, FALSE)   # patient 1 is deleted
+
+  res <- filter_for_calculation(ds)
+
+  expect_equal(as.integer(res$patients$patient_key), 2L)
+  expect_false(1L %in% res$enrollments$patient_key)
+  # The stay's admission form (event 1) and surveillance-end form (event 3)
+  # leave with it.
+  expect_false(1L %in% res$admissionData$event_key)
+  expect_false(3L %in% res$surveillanceEndData$event_key)
+  expect_no_error(
+    neoipcr:::.assert_fit_for_calculation(res, "get_ssi_rate_table"))
+})
+
+test_that("filter_for_calculation removes a cancelled stay and the patient it leaves unenrolled", {
+  ds <- make_populated_test_ds(
+    n_patients = 2L, n_enrollments = 2L, n_adm_events = 2L, n_end_events = 2L)
+  ds$enrollments$status <- factor(
+    c("CANCELLED", "COMPLETED"), levels = c("ACTIVE", "COMPLETED", "CANCELLED"))
+
+  res <- neoipcr:::filter_for_calculation(ds)
+
+  expect_false(1L %in% res$enrollments$enrollment_key)
+  # The stay's own events leave with it, and their forms with them: the
+  # cascade carries a removed stay into its admission (event 1) and
+  # surveillance-end (event 3) events and the forms keyed to them, so a
+  # cancelled stay's procedure reaches no calculation. The gate refuses such
+  # a dataset outright when the filter has not run, so this is where the
+  # removal, and not the refusal, is pinned.
+  expect_false(1L %in% res$events$event_key)
+  expect_false(3L %in% res$events$event_key)
+  expect_false(1L %in% res$admissionData$event_key)
+  expect_false(3L %in% res$surveillanceEndData$event_key)
+  # Patient 1 had no stay but this one, so it goes too: the dataset asks for
+  # no unenrolled patient by default.
+  expect_equal(as.integer(res$patients$patient_key), 2L)
+  expect_no_error(
+    neoipcr:::.assert_fit_for_calculation(res, "get_ssi_rate_table"))
+})
+
+test_that("filter_for_calculation removes a deleted event and its form, keeping the stay", {
+  ds <- make_populated_test_ds(
+    n_patients = 2L, n_enrollments = 2L, n_adm_events = 2L, n_end_events = 2L)
+  ds$events$deleted <- FALSE
+  ds$events$deleted[ds$events$event_key == 3L] <- TRUE   # the end form of stay 1
+
+  res <- neoipcr:::filter_for_calculation(ds)
+
+  expect_false(3L %in% res$events$event_key)
+  expect_false(3L %in% res$surveillanceEndData$event_key)
+  # The stay keeps its admission event and form, so it and its patient stay.
+  expect_true(1L %in% res$enrollments$enrollment_key)
+  expect_true(1L %in% res$patients$patient_key)
+  expect_true(1L %in% res$admissionData$event_key)
+})
+
+test_that("filter_for_calculation returns a clean dataset as it came, gate and all", {
+  ds <- make_populated_test_ds(
+    n_patients = 2L, n_enrollments = 2L, n_adm_events = 2L, n_end_events = 2L)
+
+  res <- neoipcr:::filter_for_calculation(ds)
+
+  expect_equal(nrow(res$patients), 2L)
+  expect_equal(nrow(res$enrollments), 2L)
+  expect_equal(nrow(res$events), 4L)
+  expect_no_error(
+    neoipcr:::.assert_fit_for_calculation(res, "get_ssi_rate_table"))
+})
+
+test_that("filter_for_calculation leaves a status-less enrolment table status-less, so the gate still refuses it", {
+  # A dataset an earlier build stored asked for the open stays and carried no
+  # `status` column, so it cannot tell a cancelled stay from a completed one. The
+  # function must not add a `status` the import never carried — that would clear
+  # the gate's cannot-tell branch and let the dataset through as though it held no
+  # cancelled stay. It stays refused, at a re-import, as the NEOIPC-PERMANENT note
+  # requires.
+  ds <- make_populated_test_ds(
+    n_patients = 2L, n_enrollments = 2L, n_adm_events = 2L, n_end_events = 2L)
+  ds$metadata$dataset_options$include_incomplete <- "enrollments"
+  ds$metadata$dataset_options$include_cancelled_enrollments <- NULL
+  ds$enrollments$status <- NULL
+
+  res <- neoipcr:::filter_for_calculation(ds)
+
+  expect_false("status" %in% names(res$enrollments))
+  cnd <- expect_error(
+    neoipcr:::.assert_fit_for_calculation(res, "get_ssi_rate_table"),
+    class = "neoipcr_unmet_import_options")
+  expect_match(conditionMessage(cnd), "import_dhis2", fixed = TRUE)
+  expect_match(conditionMessage(cnd),
+               "tells a cancelled stay from a completed one", fixed = TRUE)
+})
+
+test_that("filter_for_calculation removes the patients without a stay a kept import holds, and nothing else", {
+  # `include_unenrolled_patients` keeps a patient that arrives with no stay
+  # for the Validation Report, and `apply_postfilter()` spares it. The
+  # calculations refuse such a patient, so the filter that fits a dataset for
+  # them drops it: patient 3 of three stays with two.
+  ds <- make_populated_test_ds(
+    n_patients = 3L, n_enrollments = 2L, n_adm_events = 2L, n_end_events = 2L)
+  ds$metadata$dataset_options$include_unenrolled_patients <- TRUE
+  expect_true(3L %in% neoipcr:::apply_postfilter(ds)$patients$patient_key)
+
+  res <- filter_for_calculation(ds)
+
+  expect_equal(as.integer(res$patients$patient_key), c(1L, 2L))
+  # Nothing else leaves: both stays, their four events, and their forms stand
+  # as they did.
+  expect_equal(nrow(res$enrollments), 2L)
+  expect_equal(nrow(res$events), 4L)
+  expect_equal(nrow(res$admissionData), 2L)
+  expect_equal(nrow(res$surveillanceEndData), 2L)
+  expect_no_error(
+    neoipcr:::.assert_fit_for_calculation(res, "get_ssi_rate_table"))
+})
+
+test_that("filter_for_calculation removes a cancelled stay's patient that the kept option would spare", {
+  # The stay-based removal can leave a patient with no stay, and the kept
+  # option would spare it just as it spares one that arrived that way: with
+  # the option set, patient 1 of the cancelled stay leaves too, and the
+  # result reaches the gate.
+  ds <- make_populated_test_ds(
+    n_patients = 2L, n_enrollments = 2L, n_adm_events = 2L, n_end_events = 2L)
+  ds$metadata$dataset_options$include_unenrolled_patients <- TRUE
+  ds$enrollments$status <- factor(
+    c("CANCELLED", "COMPLETED"), levels = c("ACTIVE", "COMPLETED", "CANCELLED"))
+
+  res <- filter_for_calculation(ds)
+
+  expect_equal(as.integer(res$patients$patient_key), 2L)
+  expect_no_error(
+    neoipcr:::.assert_fit_for_calculation(res, "get_ssi_rate_table"))
+})
+
+test_that(".drop_deleted_records prunes a deleted event's SSI attribution row, keeping the live one", {
+  # The wide read stores one ssiAttribution row per attributed SSI. When the SSI
+  # form's event is deleted, that row leaves with the event, exactly as
+  # `apply_postfilter()` prunes it; a live event's row stays. The wide pass fills
+  # this slot only after the SSI attribution runs, so the prune is driven on a
+  # minimal record set here.
+  ds <- structure(list(
+    patients = tibble::tibble(patient_key = 1L, deleted = FALSE),
+    enrollments = tibble::tibble(
+      enrollment_key = 1L, patient_key = 1L, deleted = FALSE),
+    events = tibble::tibble(
+      event_key = c(1L, 2L), enrollment_key = c(1L, 1L),
+      patient_key = c(1L, 1L), deleted = c(FALSE, TRUE)),
+    ssiAttribution = tibble::tibble(
+      attributed_key = c(1L, 2L), event_key = c(1L, 2L), patient_key = c(1L, 1L),
+      attributed_outside_period = c(FALSE, FALSE),
+      from_other_period = c(FALSE, FALSE))
+  ), class = "neoipcr_ds")
+
+  res <- neoipcr:::.drop_deleted_records(ds)
+
+  expect_false(2L %in% res$ssiAttribution$event_key)
+  expect_true(1L %in% res$ssiAttribution$event_key)
+})
+
+test_that("filter_for_calculation drops patients without a stay before the post-filter, so a department they fill alone leaves too", {
+  # The post-filter spares a patient without a stay wherever the option asked
+  # for it, so the drop must run before that pass: after it, the spared
+  # patient keeps its department standing in the metadata, while the function
+  # promises to drop the patients and departments the removal leaves with no
+  # record. Department 3 holds nothing but patient 3, which the option kept
+  # and the drop takes. The metadata chain grows to three so department 3
+  # stands with its own hospital, country and World Bank class.
+  ds <- make_populated_test_ds(
+    n_patients = 3L, n_enrollments = 2L, n_adm_events = 2L, n_end_events = 2L)
+  ds$metadata$dataset_options$include_unenrolled_patients <- TRUE
+  ds$metadata$departments      <- make_test_metadata_departments(3L)
+  ds$metadata$hospitals        <- make_test_metadata_hospitals(3L)
+  ds$metadata$countries        <- make_test_metadata_countries(3L)
+  ds$metadata$worldBankClasses <- make_test_metadata_wb_classes(3L)
+
+  res <- filter_for_calculation(ds)
+
+  expect_equal(as.integer(res$patients$patient_key), c(1L, 2L))
+  expect_equal(
+    as.integer(res$metadata$departments$department_key), c(1L, 2L))
+})
+
+test_that("filter_for_calculation recounts the reconciliation summary after dropping a patient without a stay", {
+  # The summary counts the repairs on the records the dataset holds, and the
+  # function promises the result reads as if the dropped records had never
+  # been imported, so it recounts the slot from the log the import kept, the
+  # way an edition recount does. The repair below ran on patient 3, which the
+  # option kept and the drop takes.
+  ds <- make_populated_test_ds(
+    n_patients = 3L, n_enrollments = 2L, n_adm_events = 2L, n_end_events = 2L)
+  ds$metadata$dataset_options$include_unenrolled_patients <- TRUE
+  ds$metadata$dataset_options$reconcile <- TRUE
+  ds$reconciliationLog <- tibble::tibble(
+    reconciliation_id = 3L,
+    action            = "repair",
+    patient_key       = 3L,
+    enrollment_key    = NA_integer_,
+    event_key         = NA_integer_)
+  ds$reconciliationSummary <- neoipcr:::.reconciliation_summary(
+    ds$reconciliationLog, ds)
+  # Non-vacuity: the incoming summary counts the repair on the patient about
+  # to leave.
+  expect_equal(
+    ds$reconciliationSummary$n_repaired[
+      ds$reconciliationSummary$reconciliation_id == 3L],
+    1L)
+
+  res <- filter_for_calculation(ds)
+
+  expect_equal(
+    res$reconciliationSummary$n_repaired[
+      res$reconciliationSummary$reconciliation_id == 3L],
+    0L)
+})
+
+test_that("filter_for_calculation recounts the reconciliation summary after dropping a cancelled stay", {
+  # The removal this function always ran shares the gap: a repair on the
+  # cancelled stay's enrolment stands counted while the stay is gone, so the
+  # recount covers it too. The repair below ran on enrolment 1, which the
+  # cancelled stay's removal takes.
+  ds <- make_populated_test_ds(
+    n_patients = 2L, n_enrollments = 2L, n_adm_events = 2L, n_end_events = 2L)
+  ds$metadata$dataset_options$reconcile <- TRUE
+  ds$enrollments$status <- attrib_enrollment_status(c("CANCELLED", "COMPLETED"))
+  ds$reconciliationLog <- tibble::tibble(
+    reconciliation_id = 1L,
+    action            = "repair",
+    patient_key       = NA_integer_,
+    enrollment_key    = 1L,
+    event_key         = NA_integer_)
+  ds$reconciliationSummary <- neoipcr:::.reconciliation_summary(
+    ds$reconciliationLog, ds)
+  expect_equal(
+    ds$reconciliationSummary$n_repaired[
+      ds$reconciliationSummary$reconciliation_id == 1L],
+    1L)
+
+  res <- filter_for_calculation(ds)
+
+  expect_equal(
+    res$reconciliationSummary$n_repaired[
+      res$reconciliationSummary$reconciliation_id == 1L],
+    0L)
+})
+
+test_that("filter_for_calculation returns a fresh cache, so the filtered dataset answers from its own rows", {
+  # A reader caches its figure on the dataset's `.cache` environment, keyed on
+  # the figure and its grouping, never on the rows. The removal leaves the
+  # tibbles but not that environment, and the result still shares it with
+  # the caller's dataset, so a later read with the cache on could answer with
+  # the figure computed before the removal.
+  ds <- make_populated_test_ds(
+    n_patients = 2L, n_enrollments = 2L, n_adm_events = 2L, n_end_events = 2L)
+  ds$enrollments$status <- attrib_enrollment_status(c("CANCELLED", "COMPLETED"))
+  wide <- neoipcr:::get_risk_time(ds, use_cache = TRUE)
+
+  res <- filter_for_calculation(ds)
+
+  # The read under test, taken before the honest recompute so a cache write
+  # cannot refill the entry first, and the figure the filtered rows support.
+  cached <- neoipcr:::get_risk_time(res, use_cache = TRUE)
+  honest <- neoipcr:::get_risk_time(res, use_cache = FALSE)
+
+  # Non-vacuity: the removal moves the figure, so the equality below is about
+  # the cache, not about two reads that could not differ.
+  expect_false(identical(wide, honest))
+  expect_identical(cached, honest)
+  # A fresh environment, not an emptied shared one: the original keeps its
+  # cache and the figure computed over its rows.
+  expect_false(identical(ds$.cache, res$.cache))
+  expect_identical(neoipcr:::get_risk_time(ds, use_cache = TRUE), wide)
 })

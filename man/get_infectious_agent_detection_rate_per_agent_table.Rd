@@ -22,8 +22,14 @@ Either way it caches the figures it computes on \code{x}, unlike
 under \code{FALSE} compute on a cache private to the call. Ignored if \code{x} is a
 \code{neoipcr_rep_ds} object.}
 
-\item{include_quartiles}{Include quartile columns (q1, q2, q3) in the output.
-Set to FALSE for department-level reports to simplify output.}
+\item{include_quartiles}{Whose table to build from a \code{neoipcr_ds}: TRUE
+builds the reference's, whose figures are pooled over the departments and
+correct for the clustering within them, with the departments' quartiles;
+FALSE builds a department's own, whose figures correct for the clustering
+within its patients, without quartiles, which is what a department-level
+report asks for. A \code{neoipcr_rep_ds} answers with the table it stores,
+whichever it is: FALSE only leaves the quartile and design-effect columns out
+of a reference's table, whose figures stay pooled over the departments.}
 
 \item{rows}{The rows of the table: \code{"groups"}, the default, over the
 reporting groups, or \code{"ontology"}, over the full ontology. A calculated
@@ -38,13 +44,14 @@ for the Total, which stays the same for a node across releases of the list
 that keep it; \code{parent_id}, the \code{node_id} of the row's parent, \code{NA} for a
 top-level row; \code{group}, the row's label; \code{n}, the infectious agents (the
 Total) or the infections (every other row) counted; \code{total}, the
-denominator; \code{pooled}, the rate per 100, \code{NA} without a denominator;
-\code{ci_lower} and \code{ci_upper}, its interval; with \code{include_quartiles}, the
-departments' quartiles \code{q1}, \code{q2}, and \code{q3}, their bootstrap intervals
-\code{q1_ci_lower} to \code{q3_ci_upper}, and \code{quartile_departments}, the number of
-departments that enter them; \code{n_total_only}, on the Total only; and, for
-each infection type (\code{bsi}, \code{hap}, \code{nec}, and \code{ssi}), \verb{n_<type>},
-\verb{total_<type>}, \verb{pooled_<type>}, \verb{ci_lower_<type>}, and \verb{ci_upper_<type>}.
+denominator; \code{pooled}, the rate per 100, \code{NA} without a denominator, with
+its interval, the gamma interval for the Total and Clopper-Pearson's for the
+others; \code{n_total_only}, on the Total only; and, for each infection type
+(\code{bsi}, \code{hap}, \code{nec}, and \code{ssi}), the same measures under a \verb{_<type>} suffix
+\itemize{
+\item \verb{n_<type>}, \verb{total_<type>}, \verb{pooled_<type>}, \verb{ci_lower_<type>}, and the
+rest - without quartiles.
+}
 }
 \description{
 Counts the infectious agents that the slots of the infection forms record,
@@ -60,15 +67,20 @@ stands for, count as one infectious agent.
 \details{
 The first row, the Total, gives the infectious agents per 100 confirmed
 infections, "Not listed", "Unidentifiable", and the codes the
-infectious-agent list lacks included, with an exact Poisson interval;
+infectious-agent list lacks included, over the confirmed infections,
+clustered by department or by the department's own patients as the wired
+engine gives it;
 \code{n_total_only} gives how many of them no row counts. Every other row
 gives the share of the confirmed infections with an infectious agent in the
 tree in which an infectious agent at or beneath the row's node was found,
-with a Wilson interval. An infection counts once in each row, so a parent's
+with the same clustering. An infection counts once in each row, so a parent's
 share need not be the sum of its children's, and the shares can add up to
 more than 100\%. A table has a row for each node at or above an infectious
 agent found; each row's children follow it, siblings by their share,
-descending.
+descending. Where a withheld mark has blanked figures, the rows stand again by
+the shares they print: a row whose share no longer prints takes the place a
+label-ordered row without a share holds, and its children with it, so the
+order states no more than the printed figures.
 
 Over the reporting groups (\code{rows = "groups"}), the rows are the groups of
 the reporting classification of the NeoIPC infectious-agent list, nested as
@@ -89,7 +101,63 @@ Beside the column of all infection types, each row has the same measures
 among the confirmed infections of each type, without quartiles. A
 department enters a row's quartiles where at least 5 confirmed infections
 are in its denominator of the row, at 0 where none of them is the row's; a
-row shows its quartiles where at least 5 departments enter and their median
+row shows its quartiles where at least 15 departments enter and their median
 denominator exceeds the number of infections in which the pooled rate gives
-1 event; the bootstrap of their intervals takes the same departments.
+1 event; the order statistics of their intervals take the same departments.
 }
+\section{The interval, its flags, and the quartiles}{
+
+Beside a figure \code{pooled} the table holds:
+\itemize{
+\item \code{ci_lower} and \code{ci_upper}, its 95\% interval, which corrects for the
+clustering within the patients of a department's own table and within the
+departments of a reference (API design §13.1.4). A reference stores the
+limits at 1 decimal, the lower one rounded down and the upper one up, and
+those of a share flagged sparse in whole percents. A share is a figure in
+percent whose flag tests its denominator, no share of patient-days.
+\item \code{no_interval}, \code{TRUE} where the figure has none: a row without a
+denominator, a share whose days exceed their denominator, and in a
+reference also a pooled 0, a share of 100\%, a figure to which fewer than 5
+departments contribute, and one whose clustering cannot be estimated.
+\item \code{few_departments}, \code{TRUE} where fewer than 5 contributing departments leave
+a reference's figure without an interval, which would give the departments'
+counts back; \code{FALSE} in a department's own table.
+\item \code{sparse_data}, \code{TRUE} below the dataset's sparse-data threshold and for a
+figure without an interval; \code{df_low}, \code{TRUE} below 8 degrees of freedom of
+the design effect; and \code{few_patients}, \code{TRUE} where fewer than 9 patients
+contribute to a department's figure, and \code{FALSE} in a reference and for a
+share whose denominator counts each patient once, which \code{sparse_data} alone
+marks (API design §13.1.2).
+\item \code{n_contributing_patients}, the patients that contribute a denominator to a
+department's figure, \code{NA} in a reference.
+\item In a department's own table alone, \code{effective_value}, the effective count or
+denominator that \code{sparse_data} tests, and \code{ci_df}, the degrees of freedom of
+the figure's own design effect, \code{NA} where it has none.
+\item In a reference with its quartiles alone, \code{q1}, \code{q2}, and \code{q3} of the
+departments' figures; their order-statistic intervals, \code{q1_ci_lower} to
+\code{q3_ci_upper}, an open side \code{NA} and flagged among \code{q1_ci_lower_open} to
+\code{q3_ci_upper_open}; \code{entering_departments} and \code{zero_departments}, the
+departments behind these intervals and those of them at 0, with
+\code{q1_zero_note} where they leave the first quartile's interval at 0; and
+\code{quartile_departments}, the departments that enter the row's quartiles.
+The quartiles and their limits stand at 1 decimal, the limits rounded
+outwards. They are shown where at least 15 departments enter and their
+median denominator exceeds the one in which the pooled figure gives 1
+event, and are \code{NA} otherwise; \code{quartile_departments} is given either way.
+\item In a whole-range reference with its quartiles alone, \code{design_effect}, how
+strongly the row's events or days cluster within patients over the whole
+reference, at 1 decimal, rounded up, which \code{\link[=calculate_department_data]{calculate_department_data()}}
+gives a small department's figure (API design §13.1.4, item 4). It is \code{NA}
+where the row has fewer than 12 events, or these lie in fewer than 5
+departments or more than half of them in 1, or, for a share, where the
+units without an event do, a patient with stays in several departments
+counting for none; where the denominator is below 16
+infections, procedures, or detections or, over days, 16 patients; and where
+it cannot be estimated. A share that counts each patient once and the mean
+days per exposed patient have none.
+}
+
+A figure named by a prefix or a suffix, as \code{tested_pooled} or \code{pooled_share}
+is, gives it to each of these columns.
+}
+

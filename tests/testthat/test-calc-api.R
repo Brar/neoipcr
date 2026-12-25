@@ -240,16 +240,26 @@ test_that("calculate_department_data usage_density_rate_table has expected struc
 
 
 test_that("the department's usage density table holds the not-classified factor at 0 with its interval", {
-  # The fixture's substances all carry an AWaRe category: the factor holds
-  # 0 days over the fixture's 47 patient-days, and the row stands there with
-  # the exact Poisson interval of that zero.
+  # The fixture's substances all carry an AWaRe category: the factor holds 0
+  # days over the fixture's patient-days, and the row stands there with an
+  # exact interval. The department edition takes the Kish fallback for the
+  # zero, so the exact gamma rate interval of the zero rests on the
+  # department's Kish effective number of its patients' patient-days rather
+  # than the raw patient-days (API design §13.1.4), printing flagged sparse,
+  # with no degrees of freedom, and on few patients.
   ds <- make_calc_test_ds()
   udr <- calculate_department_data(ds, use_cache = FALSE)$usage_density_rate_table
   row <- udr[udr$factor == "nc", ]
+  patient_days <- c(15, 16, 16)
   expect_equal(nrow(row), 1L)
   expect_equal(row$days, 0L)
   expect_equal(row$ci_lower, 0)
-  expect_equal(row$ci_upper, qgamma(0.975, 1) / 47 * 100)
+  expect_equal(row$ci_upper,
+               stats::qgamma(0.975, 1) /
+                 neoipcr:::.kish_effective_number(patient_days) * 100)
+  expect_true(row$sparse_data)
+  expect_true(is.na(row$ci_df))
+  expect_true(row$few_patients)
 })
 
 test_that("the department's usage density table and the reference's show the same factor for a risk time carrying a further days column", {
@@ -267,7 +277,7 @@ test_that("the department's usage density table and the reference's show the sam
   expect_equal(dept$days[dept$factor == "surfactant"], 5L)
 })
 
-test_that("the department's usage density table gives the Access share with its interval on Kish's effective number", {
+test_that("the department's usage density table gives the Access share with its interval on the larger of its own design effect and the Kish fallback", {
   # The department edition's copy of the reference row (API design
   # §13.6.1), over the fixture the reference's own share test uses: one
   # department of five infants, every stay 40 patient-days - two infants
@@ -276,12 +286,18 @@ test_that("the department's usage density table gives the Access share with its 
   # no category (40 not-classified days), and one given 40 days of the
   # Watch substance J01XA02: 20 of 100 substance-days, 20 per cent, with
   # the not-classified days in the share's denominator and never in its
-  # numerator. The one department leaves no design effect to estimate, so
-  # the interval is Clopper-Pearson on Kish's effective number of the
-  # department's patients over their substance-days (API design §13.1.4
-  # items 3 and 4): (10+10+20+20+40)^2 over
-  # 10^2+10^2+20^2+20^2+40^2, on which the share's 20 days stand as 20
-  # times that number over 100.
+  # numerator. The five infants cluster the share over their substance-days,
+  # so this is the department's own figure, not a pooled one over departments
+  # (API design §13.1.4 items 3 and 4): it takes a design effect estimated
+  # over the infants, widened for its own degrees of freedom. Those degrees
+  # fall below 8, which would send it to the Kish fallback - the 100
+  # substance-days divided by the effective number of its infants, that
+  # number being 100^2 over the sums of squares of their substance-days; but
+  # the figure stands on 2 or more infants and its own effect passes that
+  # fallback, so it takes the larger - its own - effect, and no interval falls
+  # below the figure's own estimate. The Clopper-Pearson bounds then rest on
+  # the counts this effect leaves, a fifth of a day's worth of independent
+  # information, so the interval runs from the floor to near the whole.
   ds <- make_patient_entry_test_ds(
     n_dep = 1L, patients_per_department = 5L, stay_days = 40L,
     entries = tibble::tibble(
@@ -301,12 +317,32 @@ test_that("the department's usage density table gives the Access share with its 
   expect_equal(row$days, 20L)
   expect_equal(row$rate, 20)
   expect_equal(udr$days[udr$factor == "nc"], 40L)
-  kish <- (10 + 10 + 20 + 20 + 40)^2 / (10^2 + 10^2 + 20^2 + 20^2 + 40^2)
-  effective <- 20 * kish / 100
+  access_days <- c(10, 10, 0, 0, 0)
+  substance_days <- c(10, 10, 20, 20, 40)
+  own <- neoipcr:::.design_effect(access_days, substance_days, family = "binomial")
+  fallback <- sum(substance_days) / neoipcr:::.kish_effective_number(substance_days)
+  effect <- if (neoipcr:::.df_below8(own$df)) max(own$effect, fallback) else own$effect
+  effective <- 20 / effect
+  denominator <- sum(substance_days) / effect
+  # The share's flag tests its effective denominator, not its effective count
+  # (§13.1.2): the substance-days it divides, divided by the same effect.
+  effective_denom <- denominator
+  # The taken effect is the figure's own, not the fallback: the own effect
+  # exceeds the fallback here, so the effective denominator falls below what
+  # the fallback would leave - a line the rule mirror above cannot itself show.
+  expect_lt(row$effective_value, 100 / fallback)
+  expect_equal(row$effective_value, effective_denom)
   expect_equal(row$ci_lower,
-               stats::qbeta(0.025, effective, kish - effective + 1) * 100)
+               stats::qbeta(0.025, effective, denominator - effective + 1) * 100)
   expect_equal(row$ci_upper,
-               stats::qbeta(0.975, effective + 1, kish - effective) * 100)
+               stats::qbeta(0.975, effective + 1, denominator - effective) * 100)
+  # The figure rests on its own design effect, whose degrees of freedom fall
+  # below 8, its effective denominator below the sparse threshold of 16, and
+  # the department's 5 infants are fewer than 9.
+  expect_equal(row$ci_df, own$df)
+  expect_true(row$df_low)
+  expect_true(row$sparse_data)
+  expect_true(row$few_patients)
 })
 
 test_that("the department's Access share shows 0 and 100 per cent with their Kish bounds and no substance-days without a rate", {
@@ -491,21 +527,110 @@ test_that("calculate_department_data aborts when include_department = 'no'", {
     "include_department")
 })
 
-test_that("the calculation functions refuse pseudonymized events, naming the option and the reason", {
-  # The findings carry `pathogen_key` and `secondary_bsi` only under the full
-  # event tier; the fixture's tibbles are full, so only the precondition can
-  # refuse the dataset.
+test_that("the calculation functions run on a pseudonymized event tier", {
+  # Under the "pseudo" tier the findings carry `pathogen_key` and the events
+  # carry the links, hierarchy, `occurredAt`, and `event_type_key`; a
+  # rare infectious agent's small cells are the published
+  # figures' own disclosure controls' concern, not the import tier's, so a
+  # dataset imported with `include_event = "pseudo"` calculates. The
+  # fixture's tibbles are full and only the recorded option is set to
+  # "pseudo", so this pins the precondition alone; a dataset below any
+  # required tier is still refused (the `"no"` cases above).
   ds <- make_calc_test_ds()
   ds$metadata$dataset_options$include_event <- "pseudo"
-  for (calculate in list(calculate_department_data, calculate_reference_data)) {
-    cnd <- expect_error(calculate(ds), class = "neoipcr_unmet_import_options")
-    expect_match(conditionMessage(cnd),
-                 "`include_event` is \"pseudo\"; need one of \"full\".",
-                 fixed = TRUE)
-    expect_match(conditionMessage(cnd), "`pathogen_key`", fixed = TRUE)
-    expect_match(conditionMessage(cnd),
-                 "a rare infectious agent can single out a patient",
-                 fixed = TRUE)
+  expect_no_error(calculate_department_data(ds, use_cache = FALSE))
+  expect_no_error(calculate_reference_data(ds, use_cache = FALSE))
+})
+
+test_that("the unwithheld route runs on a pseudonymized event tier, with the full tier's figures", {
+  # The audit compares a published edition with the unwithheld figures of the
+  # same import, so its route cannot refuse an import the published route
+  # accepts: an edition imported at "pseudo" could not be audited at all. Both
+  # routes run the same build, so the audit route has no tier of its own. The
+  # fixture's tibbles are full and only the recorded option is set, so the tier
+  # is pinned alone; its figures are the full tier's, the claim behind the
+  # import-options refusal in the refusal cases that follow.
+  ds_pseudo <- make_calc_test_ds()
+  ds_pseudo$metadata$dataset_options$include_event <- "pseudo"
+  ds_full <- make_calc_test_ds()
+  ds_full$metadata$dataset_options$include_event <- "full"
+  expect_no_error(calculate_unwithheld_reference_data(ds_pseudo, use_cache = FALSE))
+  fig_pseudo <- calculate_unwithheld_reference_data(ds_pseudo, use_cache = FALSE)
+  fig_full <- calculate_unwithheld_reference_data(ds_full, use_cache = FALSE)
+  slots <- names(fig_full)[vapply(fig_full, is.data.frame, logical(1))]
+  expect_gt(length(slots), 0L)
+  for (slot in slots)
+    expect_equal(fig_pseudo[[slot]], fig_full[[slot]],
+                 label = paste0("`", slot, "` is the full tier's figure on a pseudonymized import"))
+})
+
+test_that("the unwithheld route's refusals name calculate_unwithheld_reference_data()", {
+  # The two reference routes share one build, whose guards must name the route
+  # the caller took: the audit reads a refusal of the function it calls. Each
+  # case trips one guard of the shared build on its own.
+  cases <- list(
+    list(
+      "the import options",
+      function(d) {
+        d$metadata$dataset_options$include_event <- "no"
+        d
+      },
+      NULL, "neoipcr_unmet_import_options"
+    ),
+    list("the hierarchy pair", function(d) make_stale_import_ds(),
+         NULL, "neoipcr_missing_hierarchy_pair"),
+    list(
+      "the validation summary",
+      function(d) {
+        d$validationSummary <- NULL
+        d
+      },
+      NULL, NULL
+    ),
+    list(
+      "the reconciliation summary",
+      function(d) {
+        d$reconciliationSummary <- tibble::tibble(reconciliation_id = 1L)
+        d
+      },
+      NULL, "neoipcr_malformed_reconciliation_summary"
+    ),
+    list(
+      "the patient columns",
+      function(d) {
+        d$patients$birth_weight <- NULL
+        d
+      },
+      NULL, "neoipcr_unmet_import_options"
+    ),
+    list(
+      "the whole-range import",
+      function(d) {
+        d$metadata$dataset_options$birth_weight_from <- 1000L
+        neoipcr:::filter_dataset(d, d$metadata$dataset_options)
+      },
+      list(birth_weight_from = 1000L), "neoipcr_invalid_edition"
+    ),
+    # A malformed edition is refused by the shared build's edition guard; its
+    # refusal carries the entry point in the call it displays, not the build.
+    list("the edition", function(d) d, "nonsense",
+         "neoipcr_invalid_edition", banner = TRUE),
+    list("the reversed bounds", function(d) d,
+         list(birth_weight_from = 1499L, birth_weight_to = 1000L),
+         "neoipcr_invalid_edition", banner = TRUE)
+  )
+  for (case in cases) {
+    ds <- case[[2]](make_calc_test_ds())
+    cnd <- expect_error(
+      calculate_unwithheld_reference_data(
+        ds, edition = case[[3]], use_cache = FALSE),
+      class = case[[4]])
+    if (isTRUE(case$banner))
+      expect_match(rlang::cnd_message(cnd, prefix = TRUE),
+                   "calculate_unwithheld_reference_data(", fixed = TRUE)
+    else
+      expect_match(conditionMessage(cnd),
+                   "calculate_unwithheld_reference_data()", fixed = TRUE)
   }
 })
 
@@ -604,7 +729,7 @@ test_that("the benchmark of a department against the reference carries both shar
   # Each of departments 1-5 has a sepsis naming an infectious agent and 20
   # pneumonias, `tested[d]` of department d tested and `positive[d]` of these
   # positive with an infectious agent in an own slot; department 1 is
-  # benchmarked against all 5.
+  # benchmarked against all 5, three times over.
   tested   <- c(5L, 10L, 15L, 20L, 20L)
   positive <- c(2L, 0L, 9L, 5L, 20L)
   infections <- function(departments) {
@@ -623,7 +748,8 @@ test_that("the benchmark of a department against the reference carries both shar
         secondary_bsi = FALSE,
         pathogen_key  = 1L))
   }
-  ref <- calculate_reference_data(infections(1:5), use_cache = FALSE)
+  ref <- calculate_reference_data(repeat_departments(infections(1:5)),
+                                  use_cache = FALSE)
   own <- calculate_department_data(infections(1L), use_cache = FALSE)
 
   tbl <- get_benchmark_data(own = own, ref = ref)$
@@ -632,21 +758,31 @@ test_that("the benchmark of a department against the reference carries both shar
   hap <- tbl[tbl$inf == "hap", ]
   expect_equal(c(hap$n_own, hap$tested_own, hap$total_own), c(2L, 5L, 20L))
   expect_equal(c(hap$pooled_own, hap$tested_pooled_own), c(40, 25))
-  expect_equal(c(hap$n_ref, hap$tested_ref, hap$total_ref), c(36L, 70L, 100L))
+  expect_equal(c(hap$n_ref, hap$tested_ref, hap$total_ref), c(108L, 210L, 300L))
   expect_equal(c(hap$pooled_ref, hap$tested_pooled_ref), c(3600 / 70, 70))
   expect_equal(c(hap$q1_ref, hap$q2_ref, hap$q3_ref), c(25, 40, 60))
   expect_equal(c(hap$tested_q1_ref, hap$tested_q2_ref, hap$tested_q3_ref),
                c(50, 75, 100))
-  expect_false(anyNA(unlist(hap[paste0(
-    "tested_q", rep(1:3, each = 2), c("_ci_lower_ref", "_ci_upper_ref"))])))
+  # An order-statistic interval stores no limit on the side that is open:
+  # each limit is missing exactly where that side's flag says it opens. The 8th
+  # of the 15 shares tested is the first quartile's upper limit and the third's
+  # lower one.
+  expect_equal(c(hap$tested_q1_ci_upper_ref, hap$tested_q3_ci_lower_ref),
+               c(75, 75))
+  expect_identical(
+    unname(is.na(unlist(hap[paste0(
+      "tested_q", rep(1:3, each = 2), c("_ci_lower_ref", "_ci_upper_ref"))]))),
+    unname(as.logical(unlist(hap[paste0(
+      "tested_q", rep(1:3, each = 2),
+      c("_ci_lower_open_ref", "_ci_upper_open_ref"))]))))
   expect_equal(
     c(hap$quartile_departments_ref, hap$tested_quartile_departments_ref),
-    c(5L, 5L))
+    c(15L, 15L))
   # The department's own table has no quartiles.
   expect_false(any(grepl("(q[123]|quartile_departments).*_own$", names(tbl))))
   bsi <- tbl[tbl$inf == "bsi", ]
   expect_equal(c(bsi$n_own, bsi$tested_own, bsi$total_own), c(1L, 1L, 1L))
-  expect_equal(c(bsi$n_ref, bsi$tested_ref, bsi$total_ref), c(5L, 5L, 5L))
+  expect_equal(c(bsi$n_ref, bsi$tested_ref, bsi$total_ref), c(15L, 15L, 15L))
   expect_true(all(is.na(c(bsi$tested_pooled_own, bsi$tested_pooled_ref,
                           bsi$tested_q1_ref,
                           bsi$tested_quartile_departments_ref))))
@@ -791,46 +927,545 @@ test_that("the calculation pipeline leaves a split stay's infection and days in 
   expect_equal(risk_time$patient_days, 100L)
 })
 
-test_that("a reference dataset on a range stores the totals of the overview counts alone", {
-  # §13.2: with the few departments that survive a narrowing, the pooled mean
-  # and the quartiles of the counts over the departments give the departments'
-  # sizes back. Six departments of one stay each, every infant at 30+0 (210
+# Interval wiring on the joined benchmark: the reference side keeps what the
+# reference table stored about its intervals through the `_ref` suffix, and a
+# pooled interval over one department says so instead of pretending to span
+# departments.
+
+test_that("a reference's pooled figure from one department prints no interval; the department's own figure keeps its own", {
+  ds <- make_cluster_interval_test_ds(departments = 5)
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  bm <- get_benchmark_data(own = own, ref = ref)
+  udr <- bm$usage_density_rate_table
+  ab <- udr[udr$factor == "ab", ]
+
+  expect_true(ab$no_interval_ref)
+  expect_true(all(is.na(c(ab$ci_lower_ref, ab$ci_upper_ref))))
+  expect_true(ab$sparse_data_ref)
+  expect_false(ab$no_interval_own)
+  expect_false(is.na(ab$ci_upper_own))
+})
+
+test_that("the benchmark joins the open quartile bounds and the zero-department count through", {
+  own <- calculate_department_data(
+    make_cluster_interval_test_ds(departments = 4), use_cache = FALSE)
+  ref <- calculate_reference_data(
+    repeat_departments(make_cluster_interval_test_ds()), use_cache = FALSE)
+  bm <- get_benchmark_data(own = own, ref = ref)
+  udr <- bm$usage_density_rate_table
+  cvc <- udr[udr$factor == "cvc", ]
+
+  # Of the 15 departments, 9 have no CVC-days and 6 have 10 per 100
+  # patient-days. The lowest alone would give the first quartile's lower limit,
+  # which is open; the median's limits are the 4th and the 12th of them.
+  expect_true(all(c("q1_ci_lower_open_ref", "q2_ci_lower_open_ref") %in%
+                    names(udr)))
+  expect_true(cvc$q1_ci_lower_open_ref)
+  expect_true(is.na(cvc$q1_ci_lower_ref))
+  expect_false(cvc$q2_ci_lower_open_ref)
+  expect_equal(c(cvc$q2_ci_lower_ref, cvc$q2_ci_upper_ref), c(0, 10))
+  expect_equal(cvc$zero_departments_ref, 9L)
+})
+
+test_that("the benchmark prints no interval on a row its table printed without one, zero-event denominators notwithstanding", {
+  ds <- make_calc_test_ds()
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  bm <- get_benchmark_data(own = own, ref = ref)
+  for (table in c("usage_density_rate_table", "incidence_density_rate_table")) {
+    tbl <- bm[[table]]
+    for (sfx in c("_own", "_ref")) {
+      flag <- tbl[[paste0("no_interval", sfx)]]
+      lower <- tbl[[paste0("ci_lower", sfx)]]
+      upper <- tbl[[paste0("ci_upper", sfx)]]
+      expect_false(any(flag & !is.na(lower) & !is.na(upper)),
+                   label = paste(table, sfx))
+    }
+  }
+  # The rows this settles are present: a pooled zero in the reference side
+  # of both tables.
+  expect_true(any(bm$usage_density_rate_table$no_interval_ref))
+  expect_true(any(bm$incidence_density_rate_table$no_interval_ref))
+})
+
+test_that("the benchmark keeps no contributing-patient count for the reference side, which stored none", {
+  ds <- make_calc_test_ds()
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  bm <- get_benchmark_data(own = own, ref = ref)
+  tables <- c("usage_density_rate_table", "antibiotic_utilization_table",
+              "incidence_density_rate_table", "surgery_rate_table",
+              "dev_ass_incidence_density_rate_table",
+              "secondary_bsi_rate_table",
+              "infectious_agent_detection_rate_per_inf_type_table",
+              "resistance_test_rate_table",
+              neoipcr:::infectious_agent_detection_table_names,
+              neoipcr:::abr_infection_rate_table_names,
+              neoipcr:::infectious_agent_resistance_rate_table_names)
+  seen <- 0L
+  for (table in tables) {
+    tbl <- bm[[table]]
+    if (!is.data.frame(tbl))
+      next
+    seen <- seen + 1L
+    # A pooled figure has no count of contributing patients to lose: the
+    # reference table stores NA, and the join must not turn that into a 0 -
+    # under the type suffixes and the `tested_` prefix alike. A department's
+    # own row holds its count, standing 0 where the row has no denominator
+    # to divide; only a tested count over infection findings no test was
+    # recorded against stays unknown, and one known tested count suffices
+    # there.
+    ref_cols <- grep("n_contributing_patients.*_ref$", names(tbl),
+                     value = TRUE)
+    own_cols <- grep("n_contributing_patients.*_own$", names(tbl),
+                     value = TRUE)
+    expect_gt(length(ref_cols), 0L, label = table)
+    expect_gt(length(own_cols), 0L, label = table)
+    for (col in own_cols)
+      if (startsWith(col, "tested_"))
+        expect_true(any(!is.na(tbl[[col]])), label = paste(table, col))
+      else
+        expect_true(all(!is.na(tbl[[col]])), label = paste(table, col))
+    for (col in ref_cols)
+      expect_true(all(is.na(tbl[[col]])), label = paste(table, col))
+  }
+  expect_gte(seen, 8L)
+})
+
+test_that("a benchmark's backfilled zero substance row takes the repair's Clopper-Pearson interval on the substance's share of the department's Kish effective patients", {
+  # One department of two patient-days using no sparfloxacin: the
+  # reference's substance row joins down to a 0 over those two days, and the
+  # repair backfills it with the interval the builder would have printed for
+  # that row. A substance's figure is a share of the department's Kish
+  # effective patients per 1000, so the repair takes the exact
+  # Clopper-Pearson bounds on 0 over that count at the per-1000 scale, whose
+  # upper stands below the 1000 whole by construction (§13.1.3). A wired
+  # share row computes its own 0 elsewhere, on its family: the builders'
+  # tests in test-calc-tables.R pin that.
+  own_ds <- make_clustered_calc_test_ds(tibble::tibble(
+    patient_key = 1L, department_key = 1L, patient_days = 2L, ab_days = 0L))
+  own <- calculate_department_data(own_ds, use_cache = FALSE)
+  ref <- calculate_reference_data(
+    make_cluster_interval_abx_test_ds(), use_cache = FALSE)
+  bm <- get_benchmark_data(own = own, ref = ref)
+  abx <- bm$antibiotic_utilization_table
+  spar <- abx[abx$row_id == "J01MA09" & abx$row_type == "substance", ]
+
+  expect_equal(spar$n_own, 0L)
+  expect_equal(spar$ci_lower_own, 0)
+  expect_equal(spar$ci_upper_own,
+               neoipcr:::.clopper_pearson_ci(
+                 0, own$metadata$kish_effective_patients, scale = 1000)$upper)
+  # The department's one patient with patient-days contributes to every row over
+  # them, the ones the reference alone holds included.
+  expect_equal(spar$n_contributing_patients_own, 1L)
+  expect_true(spar$few_patients_own)
+})
+
+test_that("a benchmark's backfilled zero ATC5 header takes the free gamma rate interval its substances do not, their zero substances staying inside the whole", {
+  # The department used neither of two co-administered carbapenems, so the
+  # reference's J01DH header row joins down to a 0 over its two patient-days.
+  # The header aggregates substance-days, which count a shared day per
+  # substance and so answer to no whole: it keeps the day-count family, the
+  # gamma rate interval free to pass the 1000 whole. Its backfilled upper
+  # stands above that whole. The substance rows behind it each answer to the
+  # department's Kish effective patients as a share per 1000 and take the
+  # Clopper-Pearson interval, whose upper stands inside the 1000 whole.
+  ref_ds <- make_clustered_calc_test_ds(tibble::tribble(
+    ~patient_key, ~department_key, ~patient_days, ~ab_days,
+    1L, 1L, 2L, 2L,
+    2L, 2L, 2L, 2L),
+    substances = tibble::tribble(
+      ~stay, ~substance_code, ~days,
+      1L, "J01DH56", 2L,
+      1L, "J01DH02", 2L,
+      2L, "J01DH56", 2L,
+      2L, "J01DH02", 2L))
+  own_ds <- make_clustered_calc_test_ds(tibble::tribble(
+    ~patient_key, ~department_key, ~patient_days, ~ab_days,
+    1L, 1L, 2L, 1L),
+    substances = tibble::tribble(
+      ~stay, ~substance_code, ~days,
+      1L, "J01CA04", 1L))
+  own <- calculate_department_data(own_ds, use_cache = FALSE)
+  bm <- get_benchmark_data(
+    own = own, ref = calculate_reference_data(ref_ds, use_cache = FALSE))
+  abx <- bm$antibiotic_utilization_table
+  header <- dplyr::filter(abx, .data$row_id == "J01DH",
+                          .data$row_type == "atc5")
+  carb <- dplyr::filter(abx, .data$row_id == "J01DH56",
+                        .data$row_type == "substance")
+
+  expect_equal(header$n_own, 0L)
+  expect_equal(header$ci_lower_own, 0)
+  expect_gt(header$ci_upper_own, 1000)
+  expect_equal(carb$n_own, 0L)
+  expect_equal(carb$ci_upper_own,
+               neoipcr:::.clopper_pearson_ci(
+                 0, own$metadata$kish_effective_patients, scale = 1000)$upper)
+  # The department's one patient with patient-days contributes to both rows.
+  expect_equal(header$n_contributing_patients_own, 1L)
+  expect_equal(carb$n_contributing_patients_own, 1L)
+})
+
+test_that("a backfilled row the reference lacks prints no interval, its flags saying so", {
+  # The department used sparfloxacin the reference never saw, so the
+  # reference side of that row is backfilled at 0 events. A reference's
+  # pooled 0 leaves no interval (§13.1.4, item 2): the row keeps its limits
+  # `NA` and says so with `no_interval`, `sparse_data` included as always
+  # flagged. The department's own row is real and keeps its interval.
+  ref_ds <- make_clustered_calc_test_ds(tibble::tribble(
+    ~patient_key, ~department_key, ~patient_days, ~ab_days,
+    1L, 1L, 2L, 2L,
+    2L, 2L, 2L, 2L),
+    substances = tibble::tribble(
+      ~stay, ~substance_code, ~days,
+      1L, "J01CA04", 2L,
+      2L, "J01CA04", 2L))
+  own_ds <- make_clustered_calc_test_ds(tibble::tribble(
+    ~patient_key, ~department_key, ~patient_days, ~ab_days,
+    1L, 1L, 2L, 1L),
+    substances = tibble::tribble(
+      ~stay, ~substance_code, ~days,
+      1L, "J01MA09", 1L))
+  bm <- get_benchmark_data(
+    own = calculate_department_data(own_ds, use_cache = FALSE),
+    ref = calculate_reference_data(ref_ds, use_cache = FALSE))
+  abx <- bm$antibiotic_utilization_table
+  spar <- dplyr::filter(abx, .data$row_id == "J01MA09",
+                        .data$row_type == "substance")
+
+  expect_equal(spar$n_ref, 0L)
+  expect_true(is.na(spar$ci_lower_ref))
+  expect_true(is.na(spar$ci_upper_ref))
+  expect_true(spar$no_interval_ref)
+  expect_true(spar$sparse_data_ref)
+  expect_false(is.na(spar$ci_lower_own))
+})
+
+test_that("a department's backfilled zero keeps its interval, its flag saying so", {
+  # On the same fixture, the row the department lacks: its 0 keeps an interval
+  # over the department's Kish effective number of its patients, the same
+  # denominator its own 0-event row reads (§13.1.3) - the substance's share
+  # over that number per 1000, inside the 1000 whole - and the flag says the
+  # row prints one, as the builder would have left it. The lone patient of 2
+  # patient-days gives a Kish effective number of 1; the raw 2 patient-days
+  # would print a narrower bound than this row's own zero does.
+  ref_ds <- make_clustered_calc_test_ds(tibble::tribble(
+    ~patient_key, ~department_key, ~patient_days, ~ab_days,
+    1L, 1L, 2L, 2L,
+    2L, 2L, 2L, 2L),
+    substances = tibble::tribble(
+      ~stay, ~substance_code, ~days,
+      1L, "J01CA04", 2L,
+      2L, "J01CA04", 2L))
+  own_ds <- make_clustered_calc_test_ds(tibble::tribble(
+    ~patient_key, ~department_key, ~patient_days, ~ab_days,
+    1L, 1L, 2L, 1L),
+    substances = tibble::tribble(
+      ~stay, ~substance_code, ~days,
+      1L, "J01MA09", 1L))
+  own <- calculate_department_data(own_ds, use_cache = FALSE)
+  bm <- get_benchmark_data(
+    own = own,
+    ref = calculate_reference_data(ref_ds, use_cache = FALSE))
+  amox <- dplyr::filter(
+    bm$antibiotic_utilization_table,
+    .data$row_id == "J01CA04", .data$row_type == "substance")
+
+  expect_equal(amox$n_own, 0L)
+  expect_equal(amox$ci_lower_own, 0)
+  expect_gt(amox$ci_upper_own, 0)
+  expect_equal(amox$ci_upper_own,
+               neoipcr:::.clopper_pearson_ci(0, own$metadata$kish_effective_patients,
+                                            scale = 1000)$upper)
+  expect_false(amox$no_interval_own)
+  # An interval prints with its flags: an effective count of 0, no degrees
+  # of freedom, flagged sparse and on few patients, as the builder leaves a
+  # zero row.
+  expect_equal(amox$effective_value_own, 0)
+  expect_true(is.na(amox$ci_df_own))
+  expect_true(amox$sparse_data_own)
+  expect_true(amox$few_patients_own)
+  expect_equal(amox$n_contributing_patients_own, 1L)
+})
+
+test_that("the zero-event backfill refuses a cap vector that stands to no row", {
+  tbl <- tibble::tibble(n_own = 0L, ci_lower_own = NA_real_,
+                        ci_upper_own = NA_real_)
+
+  expect_error(
+    neoipcr:::fix_zero_event_ci(
+      tbl, "_own", tibble::tibble(total_own = 2),
+      family = "rate", cap = c(100, 100)),
+    "one whole per row")
+})
+
+test_that("a backfilled zero without a positive denominator flags itself instead of standing NA", {
+  # A zero row the repair cannot figure over - its denominator is missing or
+  # 0 - keeps no limits, and the flag says there is no interval rather than
+  # standing `NA` beside limits that will never come. Like every repaired
+  # row, it states its quartiles too: every side open, no zero-department
+  # note, no degrees-of-freedom flag, and the department's role on the
+  # few-patients flag.
+  tbl <- tibble::tibble(
+    n_own = 0L, ci_lower_own = NA_real_, ci_upper_own = NA_real_,
+    no_interval_own = NA, sparse_data_own = NA, few_patients_own = NA,
+    df_low_own = NA, q1_zero_note_own = NA,
+    q1_ci_lower_open_own = NA, q1_ci_upper_open_own = NA,
+    q2_ci_lower_open_own = NA, q2_ci_upper_open_own = NA,
+    q3_ci_lower_open_own = NA, q3_ci_upper_open_own = NA)
+
+  filled <- neoipcr:::fix_zero_event_ci(
+    tbl, "_own", tibble::tibble(total_own = 0))
+
+  expect_true(filled$no_interval_own)
+  expect_true(filled$sparse_data_own)
+  expect_true(is.na(filled$ci_lower_own))
+  expect_true(is.na(filled$ci_upper_own))
+  for (col in paste0("q", rep(1:3, each = 2L), "_ci_",
+                     rep(c("lower", "upper"), 3L), "_open_own"))
+    expect_true(isTRUE(filled[[col]]), label = col)
+  expect_identical(filled$q1_zero_note_own, FALSE)
+  expect_identical(filled$df_low_own, FALSE)
+  expect_identical(filled$few_patients_own, TRUE)
+})
+
+test_that("every ci_lower slot of both calculated datasets carries the engine's columns", {
+  # No interval in a calculated dataset may stand without its flags beside it,
+  # nor a department's without the effective number its flag tests and its
+  # degrees of freedom (§13.1.2, §13.1.4): the contract holds at column
+  # granularity, so the reference table's type-suffixed figures and the
+  # benchmark's second share answer to it under their own suffix and prefix.
+  # A reference's figure carries neither of those two numbers, in its own
+  # dataset or in the benchmark.
+  engine_cols <- c("ci_upper", "no_interval", "few_departments",
+                   "sparse_data", "df_low", "few_patients",
+                   "n_contributing_patients")
+  own_cols <- c("effective_value", "ci_df")
+  missing <- character()
+  kept_back <- character()
+  seen <- 0L
+  check_table <- function(tbl, where) {
+    limits <- names(tbl)[grepl("(^|_)ci_lower(_|$)", names(tbl)) &
+                         !grepl("q[123]_ci_lower", names(tbl))]
+    seen <<- seen + length(limits)
+    for (col in limits) {
+      tested <- grepl("^tested_ci_lower", col)
+      suffix <- sub("^ci_lower", "", col)
+      suffix <- sub("^tested_ci_lower", "", suffix)
+      prefix <- if (tested) "tested_" else ""
+      reference <- startsWith(where, "ref ") || endsWith(col, "_ref")
+      need <- paste0(prefix, c(engine_cols, if (!reference) own_cols), suffix)
+      lack <- setdiff(need, names(tbl))
+      if (length(lack) > 0L)
+        missing <<- c(missing,
+                      paste(where, col, paste(lack, collapse = ", ")))
+      if (reference)
+        kept_back <<- c(kept_back, intersect(paste0(prefix, own_cols, suffix),
+                                             names(tbl)))
+    }
+  }
+  check_slot <- function(obj, where) {
+    if (is.data.frame(obj))
+      check_table(obj, where)
+    else if (is.list(obj))
+      for (name in names(obj))
+        check_slot(obj[[name]], paste0(where, "$", name))
+  }
+  ds <- make_calc_test_ds()
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  bm <- get_benchmark_data(own = own, ref = ref)
+  for (name in names(own))
+    check_slot(own[[name]], paste("own", name))
+  for (name in names(ref))
+    check_slot(ref[[name]], paste("ref", name))
+  for (name in names(bm))
+    check_slot(bm[[name]], paste("benchmark", name))
+  # The scan found intervals to visit: a scan that matched nothing would
+  # pass the assertion above vacuously.
+  expect_gte(seen, 50L)
+  expect_equal(missing, character())
+  expect_equal(kept_back, character())
+})
+
+test_that("the benchmark's reference side carries the reference builder's own engine columns", {
+  # The contract above only checks that the engine's columns stand beside
+  # every figure; the reference side must further agree with the table the
+  # reference builder itself produced, column by column, not merely alongside
+  # it (§13.1.3). One table of each figure family: a density over days, a
+  # share over detections, a density over device-days, and the mean days per
+  # exposed patient. Five departments, so that figures have limits to agree on.
+  engine_cols <- c("ci_lower", "ci_upper", "no_interval", "few_departments",
+                   "sparse_data", "df_low", "few_patients",
+                   "n_contributing_patients")
+  ds <- make_clustered_calc_test_ds(
+    tibble::tibble(patient_key = 1:10, department_key = rep(1:5, each = 2L),
+                   patient_days = 50L, cvc_days = as.integer(rbind(20:24, 0L)),
+                   ab_days = rep(c(5L, 9L), 5L)),
+    forms = tibble::tibble(event_type_key = "bsi",
+                           department_key = rep(1:5, 1:5), dev_ass = "1"),
+    findings = tibble::tibble(
+      form = 1:15, pathogen_key = rep(c(934L, 1807L, 934L), 5L)))
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  bm <- get_benchmark_data(own = own, ref = ref)
+  agree <- function(tbl) {
+    reft <- ref[[tbl]]
+    bmt <- bm[[tbl]]
+    # The benchmark suffixes every figure column it joins from either side, so
+    # the columns it shares unsuffixed with the reference table are a row's
+    # identity; joining the `_ref` copies on those aligns each with the value
+    # the builder stored in the reference table.
+    key <- intersect(names(reft), names(bmt))
+    m <- dplyr::left_join(
+      bmt[, c(key, paste0(engine_cols, "_ref")), drop = FALSE],
+      reft[, c(key, engine_cols), drop = FALSE], by = key)
+    expect_equal(nrow(m), nrow(bmt))
+    # Non-vacuous: the builder stored a real flag on every row, and limits on
+    # one, but for the mean days, which have none.
+    expect_false(anyNA(m$no_interval))
+    expect_true(any(!is.na(m$ci_lower)))
+    for (col in engine_cols) {
+      expect_equal(m[[paste0(col, "_ref")]], m[[col]],
+                   info = paste(tbl, col))
+    }
+  }
+  agree("usage_density_rate_table")
+  agree("infectious_agent_detection_rate_per_agent_table")
+  agree("dev_ass_incidence_density_rate_table")
+  agree("patients_exposed_table")
+})
+
+test_that("a reference dataset stores the totals of the overview counts alone, over a range too", {
+  # §13.2: the quartiles and the mean of the counts over the departments would
+  # tell single departments' sizes. Six departments of one stay each, every
+  # infant at 30+0 (210
   # days) and so all standing in the 24-to-31-week range: the narrowing drops
-  # nothing and the totals agree across the runs; what stands or falls is the
-  # distribution beside them. `quartile_departments` is a department count,
-  # not a distribution over the departments, and stands; the surgical counts
-  # store their totals alone as well (§13.9.4 beside §13.2). The manual path
-  # decides from the dataset's own options and stores the same fields.
+  # nothing and the totals agree across the runs. `quartile_departments` is a
+  # department count,
+  # not a distribution over the departments, and stands. The unwithheld
+  # twin accepts the import that carries its own bound, which the published
+  # route refuses.
+  ds <- make_patient_entry_test_ds(
+    n_dep = 6L, patients_per_department = 1L,
+    stay_days = c(60L, 90L, 100L, 110L, 120L, 150L))
+  bound <- ds
+  bound$metadata$dataset_options$gestational_age_from <- 24L
+  bound$metadata$dataset_options$gestational_age_to <- 31L
+  refs <- list(
+    whole = calculate_reference_data(ds, use_cache = FALSE),
+    range = calculate_reference_data(
+      ds, use_cache = FALSE,
+      edition = list(gestational_age_from = 24L, gestational_age_to = 31L)),
+    bound = calculate_unwithheld_reference_data(bound, use_cache = FALSE))
+  for (run in names(refs)) {
+    ref <- refs[[run]]
+    for (counts in c("n_patients", "n_enrollments", "n_surgical_patients",
+                     "n_surgical_procedures"))
+      expect_identical(names(ref[[counts]]), "total",
+                       label = paste(run, counts))
+    expect_identical(names(ref$n_patient_days),
+                     c("total", "quartile_departments"), label = run)
+    expect_equal(ref$n_patients$total, 6L, label = run)
+    expect_equal(ref$n_patient_days$total, 630L, label = run)
+    expect_equal(ref$n_patient_days$quartile_departments, 6L, label = run)
+  }
+  expect_identical(names(refs$whole$n_infections), c("inf_type", "total"))
+})
+
+test_that("the benchmark leaves the departments' distribution of an older reference's counts behind", {
+  # NEOIPC-PERMANENT(dataset-format): a reference stored before its overview
+  # gave totals alone holds a mean and quartiles beside each of them.
+  ds <- make_patient_entry_test_ds(n_dep = 6L, patients_per_department = 1L)
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  counts <- c("n_patients", "n_enrollments", "n_patient_days",
+              "n_surgical_patients", "n_surgical_procedures", "n_infections")
+  older <- ref
+  for (slot in counts)
+    older[[slot]] <- dplyr::mutate(
+      older[[slot]], pooled_mean = 1L, q1 = 1L, q2 = 1L, q3 = 1L)
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  expect_identical(get_benchmark_data(own = own, ref = older)[counts],
+                   get_benchmark_data(own = own, ref = ref)[counts])
+})
+
+test_that("a reference dataset on a range stores only the tables its report prints, and its twin trims alike", {
+  # §13.11.2: a class or range edition's report prints §13.3, §13.4, and §13.6,
+  # so its reference dataset stores those four tables and none of the others. The
+  # non-printed slots stand as `NULL`, the same way a range dataset stores none of
+  # the distribution beside its overview counts; the whole-range reference builds
+  # all of them. The unwithheld twin shares the build and trims to the same four.
+  # The narrowing (24 to 31 weeks) drops no stay from this fixture, so what
+  # stands or falls is which tables the run stores, not their rows.
+  printed <- c("incidence_density_rate_table",
+               "dev_ass_incidence_density_rate_table",
+               "usage_density_rate_table", "patients_exposed_table")
+  nonprinted <- c("secondary_bsi_rate_table", "antibiotic_utilization_table",
+                  "infectious_agent_detection_rate_per_agent_table",
+                  "infectious_agent_detection_rate_per_agent_ontology_table",
+                  "infectious_agent_detection_rate_per_inf_type_table",
+                  "abr_infection_rate_table", "abr_infection_rate_ontology_table",
+                  "infectious_agent_resistance_rate_table",
+                  "infectious_agent_resistance_rate_ontology_table",
+                  "resistance_test_rate_table", "surgery_rate_table",
+                  "ssi_rate_table")
+
   ds <- make_patient_entry_test_ds(
     n_dep = 6L, patients_per_department = 1L,
     stay_days = c(60L, 90L, 100L, 110L, 120L, 150L))
   ga_range <- list(gestational_age_from = 24L, gestational_age_to = 31L)
 
   ref_range <- calculate_reference_data(ds, edition = ga_range, use_cache = FALSE)
-  expect_identical(names(ref_range$n_patients), "total")
-  expect_identical(names(ref_range$n_enrollments), "total")
-  expect_identical(names(ref_range$n_patient_days),
-                   c("total", "quartile_departments"))
-  expect_equal(ref_range$n_patients$total, 6L)
-  expect_identical(names(ref_range$n_surgical_patients), "total")
-  expect_identical(names(ref_range$n_surgical_procedures), "total")
+  for (slot in printed)
+    expect_true(is.data.frame(ref_range[[slot]]),
+                label = paste0("`", slot, "` is printed and stands on a range"))
+  for (slot in nonprinted)
+    expect_null(ref_range[[slot]],
+                label = paste0("`", slot, "` is not printed and is absent on a range"))
+  # A `NULL` slot is a table the reference lacks, not a broken dataset: the range
+  # reference still passes the check a published dataset is held to.
+  expect_no_error(neoipcr:::check_neoipcr_rep_ds(ref_range))
 
   ref_whole <- calculate_reference_data(ds, use_cache = FALSE)
-  for (counts in c("n_patients", "n_enrollments", "n_patient_days",
-                   "n_surgical_patients", "n_surgical_procedures"))
-    expect_true(
-      all(c("pooled_mean", "q1", "q2", "q3") %in% names(ref_whole[[counts]])),
-      label = paste0("`", counts, "` keeps the distribution on the whole range"))
-  expect_equal(ref_range$n_patients$total, ref_whole$n_patients$total)
-  expect_equal(ref_range$n_patient_days$total, ref_whole$n_patient_days$total)
+  for (slot in c(printed, nonprinted))
+    expect_true(is.data.frame(ref_whole[[slot]]),
+                label = paste0("`", slot, "` stands on the whole range"))
 
-  bound <- ds
-  bound$metadata$dataset_options$gestational_age_from <- 24L
-  bound$metadata$dataset_options$gestational_age_to <- 31L
-  ref_bound <- calculate_reference_data(bound, use_cache = FALSE)
-  expect_identical(names(ref_bound$n_patients), "total")
-  expect_identical(names(ref_bound$n_patient_days),
-                   c("total", "quartile_departments"))
-  expect_identical(names(ref_bound$n_surgical_patients), "total")
-  expect_identical(names(ref_bound$n_surgical_procedures), "total")
+  # The stamping stamps none of the tables the range reference stores absent
+  # (§13.11.2): were `.carried_tables()` to stamp every named slot, the twelve
+  # trimmed tables would stand in its stamped set. The rate tables it does keep
+  # stay stamped.
+  range_stamped <- ref_range$metadata$rate_definitions$table
+  expect_false(any(nonprinted %in% range_stamped))
+  expect_true(all(c("incidence_density_rate_table",
+                    "dev_ass_incidence_density_rate_table") %in% range_stamped))
+
+  twin_range <- calculate_unwithheld_reference_data(
+    ds, edition = ga_range, use_cache = FALSE)
+  for (slot in printed)
+    expect_true(is.data.frame(twin_range[[slot]]),
+                label = paste0("`", slot, "` is printed on the twin's range"))
+  for (slot in nonprinted)
+    expect_null(twin_range[[slot]],
+                label = paste0("`", slot, "` is absent on the twin's range"))
 })
+
+test_that("the unwithheld route still runs on a range-bound import", {
+  # The refusal of a range-bound import stands on the published route only:
+  # the audit answers what the same data would have printed, and its route
+  # hands the twin the bounded import. The twin trims as the import's range
+  # says and bears the mark that keeps it out of the publishing routes.
+  raw <- make_calc_test_ds()
+  opts <- raw$metadata$dataset_options
+  opts$birth_weight_to <- 2500L
+  x <- neoipcr:::filter_dataset(raw, opts)
+  x$metadata$dataset_options <- opts
+  twin <- calculate_unwithheld_reference_data(x, use_cache = FALSE)
+  expect_identical(twin$metadata$edition_withholding, "unwithheld")
+  expect_true(is.data.frame(twin$usage_density_rate_table))
+  expect_null(twin$ssi_rate_table)
+})
+

@@ -4,7 +4,12 @@
 \alias{calculate_reference_data}
 \title{Calculate a NeoIPC reference data set}
 \usage{
-calculate_reference_data(x, edition = NULL, use_cache = TRUE)
+calculate_reference_data(
+  x,
+  edition = NULL,
+  use_cache = TRUE,
+  sparse_threshold = 16L
+)
 }
 \arguments{
 \item{x}{The neoipcr_ds object containing the data}
@@ -33,26 +38,39 @@ nothing about the part; an import missing the kept content its populated
 summary recounts from, or keeping it in a shape this version's import does
 not write, aborts with class \code{neoipcr_edition_needs_kept_slots} — import
 it again at the whole range. An edition that bounds nothing runs the plain
-calculation over \code{x} whatever bounds \code{x} carries. Of these, only the
+calculation over \code{x}. Of these, only the
 bounds of the four published reports — a name's, or a list matching one
 of them, whichever order it names its options in — are a part of their
 division as API-DESIGN.md §13.11.2 names it, the part the joint
 withholding rules of that section judge; any other bounds name no such
 part. The narrowing itself applies to every bounds, published or not, and
-this calculation stores no withholding either way: the joint rules of
-§13.11.2 stand beside it, in code that judges the part a published
-edition names. Every run, \code{edition} or none, aborts with class
+a published edition's part then carries the joint rules of §13.11.2, which
+mark and blank the cells its report withholds; any other bounds name no
+such part and store none. Every run, \code{edition} or none, aborts with class
 \code{neoipcr_unmet_import_options} when the patient table lacks \code{birth_weight}
 or \code{total_gestation_days}, which the reference calculation reads for every
-dataset it builds.}
+dataset it builds.
+A run that bounds nothing — no \code{edition}, or a list whose named bounds all
+stand \code{NULL} — is the overall report. \code{\link[=calculate_reference_data]{calculate_reference_data()}} takes a
+whole-range import for it: over an import that carries a range bound of its
+own it aborts with the same class, since the bound such an import carries
+and the marks an unwithheld edition leaves off cannot be told apart by a
+reader. \code{\link[=calculate_unwithheld_reference_data]{calculate_unwithheld_reference_data()}}, the route of a published
+edition's audit, takes such an import and builds the range it holds.}
 
 \item{use_cache}{Whether the calculation may read the figures cached on \code{x}
 and cache its own there. Under \code{FALSE} it computes on a cache private to
 the call, so \code{x}'s cache keeps its entries, none read and none written;
 either way each figure its tables share is computed once.}
+
+\item{sparse_threshold}{A whole number of at least 1, the effective count or
+denominator below which a row's figure is flagged sparse (API design
+§13.1.2); a lesser one is refused. Stored in the dataset's metadata, so
+every table this dataset builds and every \code{\link[=get_benchmark_data]{get_benchmark_data()}} over it
+test the same threshold; it defaults to 16.}
 }
 \value{
-A NeoIPC reference data set
+A NeoIPC reference data set, its report's withheld cells marked.
 }
 \description{
 The \code{metadata$dataset_options} the result carries are a serializable copy
@@ -70,8 +88,18 @@ existed; a summary of another shape is refused. \code{withheld} is the dataset's
 index of the cells its report withholds — the rows, counts, figures, and
 numbers of patients it does not print — named by coordinate and never by
 value; a reference dataset as calculated already carries the cells its
-reference SSI rate table suppressed (§13.10.4). \code{table_contributors}
-counts who fed the pooled tables' figures (API design §13.1.6), keyed
+reference SSI rate table suppressed (§13.10.4), and, of a row of the usage
+table that lacks stays of fewer than 5 departments because their forms leave
+its days blank, the contributors, and the figure too where it would tell
+these stays' patient-days; a figure that hides them stands at 1 decimal, over
+all of the table's patient-days, by which it can be a few tenths too low, and
+a 0 as it is (§13.1.6). The days of any
+ventilatory support, in the device-associated table as well, can be among
+these cells.
+\code{table_contributors}
+counts who fed the figures of the pooled tables that the dataset holds (API
+design §13.1.6), without the patients where the report of a class or range
+withholds their number, keyed
 \code{table}, the table's slot: a table's own entry leaves \code{abr} and \code{row}
 \code{NA}, every data row of a table carries its own \code{row}, and a row of the
 density tables of §13.8.5, the resistance-rate tables of §13.8.6, and the
@@ -80,14 +108,17 @@ the completeness table's \code{row} holding the test condition; the measures are
 \code{n_departments} and \code{n_patients}, and no entry names a department.
 }
 \details{
-The dataset must have been imported with \code{include_department} and
-\code{include_enrollment} not \code{"no"}, with \code{include_patient = "full"}, and with
-\code{include_event = "full"} (see \code{\link[=dhis2_dataset_options]{dhis2_dataset_options()}}): the
-infectious-agent figures read the findings' \code{pathogen_key}, which the
-\code{"pseudo"} tier leaves out, and the reference calculation reads the patient
-table's \code{birth_weight} and \code{total_gestation_days}, which only the \code{"full"}
-patient tier carries. Another dataset is refused with an error of
-class \code{neoipcr_unmet_import_options}.
+The dataset must have been imported with \code{include_department},
+\code{include_patient}, \code{include_enrollment}, and \code{include_event} each not
+\code{"no"} (see \code{\link[=dhis2_dataset_options]{dhis2_dataset_options()}}): the calculations group on the
+department, weight on the patients and enrolments, and read the events'
+dates, types, and links, and under the \code{"pseudo"} event tier the findings
+carry the infectious-agent \code{pathogen_key}. The reference calculation also
+reads the patient table's \code{birth_weight} and \code{total_gestation_days}, which
+the patient table carries at the \code{"pseudo"} and the \code{"full"} tier alike when
+\code{patient_columns} selects \code{birth_weight} and \code{gestational_age}. A dataset
+below any of these tiers, or missing either column, is refused with an error
+of class \code{neoipcr_unmet_import_options}.
 
 Where the findings hold codes the NeoIPC infectious-agent list lacks, a
 warning of class \code{neoipcr_unknown_infectious_agent_code} is raised once,

@@ -29,6 +29,74 @@ section above it for the next changes.
   refuses non-character `table` or `part` columns the same way, with class
   `neoipcr_malformed_withheld_index`. A dataset holding no slot — a file saved
   before it existed — reads as it always did.
+* The new rule 74, a warning the validation pass keeps the patient for, flags each day count that a
+  completed surveillance-end form leaves blank among the eight the usage tables read: CVC, PVC, INV,
+  NIV, antibiotic, human milk, probiotic, and kangaroo care days. The form makes them compulsory, so a
+  blank stands only on a form imported through the API or completed before the form asked for the
+  count, and rule 51, which compares the counts with the patient days, passes over it. The finding
+  names the count (`count`), one finding per blank count, so that the Validation Report can ask the
+  team to complete the form. A stated 0 is a count and is not flagged.
+* Validation rule 18 now flags a completed surveillance-end form that stores no value at all, whose
+  patient days are missing like those of a form that leaves only them blank. Such a form, which only
+  an import through the API can leave, passed the rule before, so its stay stood in the dataset
+  without patient days; the validation pass now removes its patient. A form not yet completed that
+  stores no value stays no finding.
+* `import_dhis2()` validates an import at the pseudonymized enrolment and event tiers, where it
+  used to refuse one (`neoipcr_validation_needs_facts`). The validation pass reads the enrolments and
+  events at the full tier for its own judgment, whatever tiers are asked for, and the dataset
+  returns only what those tiers carry. So a pseudonymized import removes the records that the full
+  import of the same records removes, and `calculate_department_data()` and
+  `calculate_reference_data()` give the same figures over both, given `birth_weight` and
+  `gestational_age` in `patient_columns` where the patients are pseudonymized too, since both
+  calculations read them. Its `validationResults` hold every finding, with `NA` for a context value
+  that comes from a column the tier leaves out: the slot of an infectious agent or a substance
+  (`index` of rules 20 and 52 to 54, `index_other` of rule 54) and the free-text name of an
+  infectious agent (`name` of rule 20). They hold the free text `procedure_description` as in a full
+  import, for the procedures of a stay outside the reporting period and of a removed patient too,
+  which `surgeryData` lacks. `validate()` still needs a dataset at the full enrolment and event
+  tiers. An import that leaves the enrolments or the events out altogether (`"no"`) cannot be
+  validated and is refused before its first request as before.
+* Where `include_incomplete` names the enrolments without the events and the dataset would hold an
+  active enrolment, the validation pass refuses the import after its requests
+  (`neoipcr_validation_rule_skipped`). The refusal now names the option to change,
+  `include_incomplete`.
+* `reconciliationLog` names only records that the returned dataset holds. It also named those that the
+  import repaired and then left out: records outside the reporting period, enrolments that are not
+  completed and were not asked for, and the records of removed patients. No count changes, since both
+  the `reconciliationSummary` and an edition's recount of it counted the held records alone.
+* `enrollment_notes` of an import at the pseudonymized enrolment tier with `include_test_data = TRUE`
+  now says in `isTest` which notes belong to a test unit, where it held `NA` for every note.
+* `dhis2_dataset_options()` now refuses `include_deleted = TRUE` wherever a
+  kept entity sits at the pseudonymized tier, and the two surgery-table
+  builders now check the tiers they read at their entry. A pseudonymized
+  entity carries no `deleted` column, so its deleted records could only stand
+  as live ones; asking for them is now refused at the option build with
+  `neoipcr_unmet_import_options`, naming the entity and the two ways out. A
+  surgery-table builder given an import below the pseudonymized tier of the
+  patients, events, enrolments, or departments it reads is now refused at the
+  entry, naming the option, instead of failing deep in its denominator join.
+* Rule 56's `siblings`, the number of infants the finding records, is `NA` in the import's
+  `validationResults` wherever the returned patients do not carry it, which is wherever
+  `patient_columns` does not select `"siblings"`: the validation pass reads the attribute whatever the
+  selection, but the dataset now holds only the patient attributes that were asked for, so a result
+  that would name a number the dataset does not carry stands `NA`.
+* `include_cancelled_enrollments = TRUE` asks for the stays a cancellation ended on its own, and the
+  import reads what that ask needs of the other tables: it sends its patient request without the
+  completed-program-status narrowing, so a patient held only by a cancelled stay is read rather than
+  left out, and it returns no stay still open among the completed and cancelled ones it was asked for,
+  whether the validation pass ran or not.
+* `patient_columns = "sex"` returns the sex of the patients under `include_patient = "pseudo"` as under
+  `"full"`: the pseudonymized tier reads the sex attribute into its wide patient read rather than only
+  at the full tier.
+* `include_incomplete = "enrollments"` now names the open stays alone: a `CANCELLED` stay no longer
+  comes back under it, where a cancelled enrolment once rode in with the open ones. Ask for cancelled
+  stays with `include_cancelled_enrollments = TRUE`, which brings them with their events, forms, and
+  notes. This is a breaking change for a reader of what an incomplete-enrolments import returns, and
+  the pre-alpha package offers no compatibility path for the old, wider reading.
+* Every calculation that reads records now refuses a dataset whose stays still carry a stay a cancellation ended, a deleted record, or records whose cancellation or deletion cannot be told, aborting with class `neoipcr_unmet_import_options` and, where a cancelled or a deleted record actually stands, naming `filter_for_calculation()`, the new export that drops the records its `status` or `deleted` columns mark together with the events, forms, and notes keyed to them so the calculations accept the import — a pseudonymized import asked for with `include_deleted = TRUE` carries no `deleted` column, so its deleted records stay and the gate keeps refusing it until a re-import at the full tier. A caller who imported with `include_cancelled_enrollments = TRUE` or a full-tier `include_deleted = TRUE` runs it once before any rate, table, or figure. `validate()` shares the ask and refuses a patient table imported with `include_deleted = TRUE` that carries no `deleted` column, naming the `include_patient` tier that brings it and the `include_deleted` ask. This is a breaking change for a caller who read a calculation straight from such an import: the records a cancellation or a deletion ended once left a result silently and now stop it, and the pre-alpha package offers no compatibility path for the old reading.
+* The same gate refuses a dataset that still holds a patient with no stay — the patient `include_unenrolled_patients` keeps for the Validation Report — which the birth-weight and gestational-age case-mix figures once counted while every stay-based figure left it out of the cohort, so the two sides silently disagreed over whom the figures describe. The refusal aborts with the same class and names `filter_for_calculation()`, which now drops these patients too, with what is keyed to that patient alone; a dataset whose options kept these patients but whose enrolments lost the patient link cannot tell them and is refused for a re-import without the option instead. A Validation Report import reaches its `validate()` untouched: rule 1 still reports the patient with no stay there. This is a breaking change for a caller who read a calculation straight from such an import, and the pre-alpha package offers no compatibility path for the old reading.
+* `get_secondary_bsi_rates()` now passes through the same gate: the exported counts ran on cancelled stays and on patients without a stay alike, while the secondary-BSI table built from those counts refused both. The gate stands ahead of the cache read, so counts stored earlier cannot answer for a refused dataset.
+* `filter_for_calculation()` now recounts `reconciliationSummary` from the `reconciliationLog` the import kept beside the public tables: the import counted its repairs over the records it held, so a repair on a cancelled stay or a patient without a stay stood counted in the dataset that no longer held it. A dataset stored without that log keeps the summary as it came.
 * `import_dhis2()` now refuses a tracked-entity read the server cut off at
   its row ceiling: DHIS2 truncates such an unpaged read in silence, and a
   dataset built on one would count fewer patients than the surveillance
@@ -74,7 +142,7 @@ section above it for the next changes.
   unmatched, exempting nothing. A dataset built by hand or by a downstream
   tool is where an `NA` key stands: an imported dataset's own record keys are
   row numbers and never `NA`, while an import's exception records can still
-  fail to resolve.
+   fail to resolve.
 * `calculate_reference_data()` gains the `edition` argument: a named list of
   the four range options (`birth_weight_from`, `birth_weight_to`,
   `gestational_age_from`, `gestational_age_to`), each a whole number within
@@ -84,13 +152,18 @@ section above it for the next changes.
   recomputes its part over the whole-range import narrowed to its bounds on a
   fresh cache; a malformed `edition` aborts with class
   `neoipcr_invalid_edition`, and so does a bound edition over an import that
-  already carries a range bound. The reference calculation now demands
-  `include_patient = "full"` — which it accepted pseudonymized tiers without —
-  and a patient table carrying `birth_weight` and `total_gestation_days`,
-  refusing either lack with class `neoipcr_unmet_import_options` whatever the
+  already carries a range bound. The reference calculation now reads
+  `birth_weight` and `total_gestation_days` from the patient table on every run,
+  so its `include_patient` gate excludes only `"no"` and a pseudonymized import
+  serves the calculation through `patient_columns`; it refuses a patient table
+  missing either column with class `neoipcr_unmet_import_options` whatever the
   edition. A reference dataset bound to a range, by an edition or by options
-  set at the import, keeps its overview and surgical counts as totals alone
-  and stores no `n_infections` (§13.9.4).
+  set at the import, stores no `n_infections` (§13.11.2).
+* A reference dataset gives its counts of patients, admissions, patient-days,
+  infections, patients operated on, and surgical procedures as totals alone
+  (API design §13.2). It no longer stores their `pooled_mean`, `q1`, `q2`, and
+  `q3` over the departments, which told single departments' sizes, and
+  `get_benchmark_data()` leaves these columns of an older reference behind.
 * `dhis2_dataset_options()` now refuses range options it cannot bound with:
   each must be `NULL` or a whole number standing at 0 or above and within the
   whole numbers R reads, given as a number or a string naming one, and a
@@ -146,37 +219,46 @@ section above it for the next changes.
   before the slot is attributed over the records it holds, as it was.
 * `get_ssi_rate_table()` adds the surgical site infection rate of API design
   §13.10 for one dataset, unsuppressed: the SSIs attributed to a row's procedures
-  per 100 of the row's surgical procedures, with its gamma interval and the flag
-  for an effective count of SSIs below 16. It builds the whole row set for the
+  per 100 of the row's surgical procedures, with its gamma interval and the
+  wired figure columns of §13.1.2: `effective_value`, the effective count of
+  SSIs the flags test; `ci_df`, the degrees of freedom of the row's own design
+  effect; `no_interval` and `few_departments`; `sparse_data` for an effective
+  count below the dataset's sparse-data threshold, 16 by default; `df_low` and
+  `few_patients`; and `n_contributing_patients`, the row's patients with a
+  positive denominator.
+  It builds the whole row set for the
   dataset — the overall row, its three infection-type depths, and every procedure
   group in fixed order, an empty group at 0 procedures and no rate; a group that
   held a procedure before the exclusions carries the strata it held and the
-  procedures in no stratum beneath it. The
-  procedure on the date a surveillance end records the patient's death, and the
-  one to which an SSI present at surgery is attributed, leave the rate with
-  their SSI; a procedure on a stay a cancellation ended leaves too, and a
-  surgery form not yet completed stands in no cell, as the attribution reads
-  only the completed forms of stays a cancellation did not end. The SSIs present
-  at surgery that leave the rate with their procedure stand in
-  `n_present_at_surgery`, the pair a death-date procedure takes included
-  whatever its codes; an SSI not present at surgery that leaves with its
-  procedure, and a procedure that leaves with no SSI, stand in no column. The
-  interval rests on the design effect of the row's SSIs clustering in the patients
-  with a positive denominator of the row, falling back to a design effect of 1.
-  The table reads a full event-tier import whose patient and department tiers are
-  not `"no"`; the full enrolment tier, which supplies the stay `status` that drops
-  a cancelled stay from the denominator, is required only where the import's
-  `include_incomplete` names `"enrollments"`, so an import pseudonymized at the
-  enrolment tier and set to drop incomplete enrolments computes the rate.
+  procedures in no stratum beneath it. The procedure on the date a surveillance
+  end records the patient's death, and the one to which an SSI present at surgery
+  is attributed, leave the rate with their SSI; the calculation refuses a dataset
+  that still carries a stay a cancellation ended, and a surgery form not yet
+  completed stands in no cell, as the attribution reads only the completed forms.
+  The SSIs present at surgery that leave the rate with their procedure stand in
+  `n_present_at_surgery`, the pair a death-date procedure takes included whatever
+  its codes; an SSI not present at surgery that leaves with its procedure, and a
+  procedure that leaves with no SSI, stand in no column. The interval rests on
+  the design effect of the row's SSIs clustering in the patients with a positive
+  denominator of the row, falling back to a design effect of 1. The table reads
+  an import whose patient, enrolment, event, and department tiers are each not
+  `"no"`: the events table's own columns, the stay's department, the stay
+  `status` that drops a cancelled stay from the denominator, and the patient key
+  the rows cluster on all reach its cells at the pseudonymized tier as at the
+  full one.
 * `get_ref_ssi_rate_table()` adds the reference edition of that table: the same
   rows and measures of the whole network, every row intervalled as a pooled
   figure on the CR2 design effect of its counts' clustering in the departments
-  — no interval where fewer than two departments contribute to the row or none
-  can be estimated (§13.1.4 item 2) — with the patient-clustering design effect
-  a department's own figure takes as its fallback added in `design_effect`
+  — no interval where fewer than five departments contribute to the row or none
+  can be estimated (§13.1.4 item 2), its flags following that departments'
+  effect while the few-patients flag and the contributing-patient count stand
+  at FALSE and NA as in every other reference table — with the
+  patient-clustering design effect
+  a department's own figure takes added in `design_effect`
   (§13.1.4 item 4): `NA` wherever that estimate does not stand — a row
-  holds no procedures, or nothing can be estimated — the estimated effect
-  elsewhere. The overall row takes the quartiles of the overall rate over the
+  holds no procedures, or nothing can be estimated — or the row has fewer than
+  12 infections, or these lie in fewer than five departments or more than half
+  of them in one, the estimated effect at one decimal, rounded up, elsewhere. The overall row takes the quartiles of the overall rate over the
   departments (API design §13.10.3): `q1` to `q3` of the departments' own
   overall rates per 100 procedures, with their order-statistic intervals
   (§13.1.4 item 1), the departments entering at 5 procedures and §13.1.1's
@@ -194,19 +276,18 @@ section above it for the next changes.
   row's interval rests on the design effect of its own SSIs clustering in its
   patients; where the call is given a whole-range reference dataset through its
   new `ref` argument, a row keeps that own effect at 8 degrees of freedom or more
-  and, below that, widens its interval to at least the effect the reference
-  stored for the row, or takes that effect outright where its own cannot be
-  estimated, falling back to the effect that stands in place of one the
-  reference's §13.10.4 control blanked, or to 1 where neither stands (§13.1.4
-  item 4); without a `ref` it keeps each row's own effect or 1. A reference
+  and otherwise takes the reference's, as every table's figures do (below), the
+  effect that stands in place of one that the
+  reference's §13.10.4 control blanked or that the row's few infections or
+  departments left out coming from a pooled row or the row above; without a `ref` it keeps each
+  row's own effect or 1. A reference
   dataset whose import bounds birth weight or gestational age is refused, naming
   the bound, as §13.1.4 item 4 needs the design effect the reference stores for a
-  row over its whole range. A department dataset imported below the enrolment
-  tier its table
-  reads is refused too, naming `calculate_department_data` rather than the inner
-  `get_ssi_rate_table()`: below `include_enrollment = "full"` once
-  `include_incomplete` names `"enrollments"`, since only the full tier's `status`
-  column drops a cancelled stay from the denominator. `get_benchmark_data()`
+   row over its whole range. A department dataset that keeps a cancelled stay or a
+   deleted record is refused too, naming `calculate_department_data` rather than the
+   inner `get_ssi_rate_table()`; the table reads the pseudonymized enrolment tier as
+   the full one, and the `status` column that drops a cancelled stay from the
+   denominator reaches it there. `get_benchmark_data()`
   carries a single non-reference dataset's table, joined to the reference's on the
   row's public triple when a reference is present, and leaves the table out of a
   comparison across more than one non-reference dataset, where no minimum cell
@@ -227,17 +308,19 @@ section above it for the next changes.
    department.
    `get_ssi_rate_table()` prints what it holds: the dataset edition is
    unaffected.
-* Where the reference's §13.10.4 control blanks a row's stored effect, the
-  department rows of `calculate_department_data()` no longer fall back to 1: a
+* Where the reference's §13.10.4 control blanks a row's stored effect, or fewer
+  than five departments contribute to the row, or its infections, where it has
+  any, do not let the effect stand, the department rows of
+  `calculate_department_data()` no longer fall back to 1: a
   row whose own name, or the name of the group above it, a pooled row lists in
   `pooled_groups` takes that pooled row's effect — its counts went into the
-  pool with the group's — and any other withheld row the effect of the nearest
+  pool with the group's — and any other such row the effect of the nearest
   row above it whose own stands — a stratum or remainder that of its group row,
-  failing which the overall row's — and 1 stands only where none of these does
-  (§13.1.4 item 4). Because that fallback changes what a build answers for a
-  reference that withholds a row, the department build's cache key now carries
-  the reference table's `pooled_groups` and the coordinates of its withheld
-  rows beside its published effects. The fallback answers any coverage of the
+  failing which the overall row's — and what it takes without a reference where
+  none of these stands (§13.1.4 item 4). Because that fallback changes what a build answers for a
+  reference that holds a row's effect back, the department build's cache key now
+  carries the reference table's `pooled_groups`, the rows whose few departments
+  or infections hold the effect back, and the coordinates of its withheld rows beside its published effects. The fallback answers any coverage of the
   row's effect in the reference's withheld index — the control's whole-row
   marks and a `withhold_cells()` mark on `design_effect` alike — and the build
   refuses a reference whose stored index is malformed
@@ -267,11 +350,11 @@ section above it for the next changes.
   the row's `row_kind`, `level`, and `parent_group`, so the overall row and its
   depths ride on every procedure while each group, stratum, and remainder row
   counts its own. A usage patient-day row, the
-  table's mixed-denominator case with no single whole denominator, counts no
-  contributors (`0` departments and `0` patients) where the day column that is
-  its numerator holds a blank day count or the pooled patient-days it divides is
-  blank; a device no stay entered sums to `0`, not a blank, so its row prints
-  `0` and keeps its contributors. The slot names no
+  table's mixed-denominator case with no single whole denominator, counts the
+  departments and patients of the stays whose form states the row's days, and
+  no contributors (`0` departments and `0` patients) only where every stay
+  leaves them blank; a device whose every stay states 0 days sums to `0`, not a
+  blank, so its row prints `0` and keeps its contributors. The slot names no
   department and neither number lists departments or patients; a
   `withhold_cells()` coordinate blanks an entry's whole pair or, with part
   `n_patients`, the number of patients alone, so a report can state its
@@ -284,7 +367,12 @@ section above it for the next changes.
   entry, whose count of every patient-day contributor is wider than the row's
   leave-out remainder. So a
   withheld row never leaves an entry of its own scope standing, and a mark that
-  leaves one holding a number is refused (`neoipcr_withheld_value`). The SSI
+  leaves one holding a number is refused (`neoipcr_withheld_value`). The
+  dataset of a birth-weight class or a gestational-age range keeps the entries
+  of the tables it holds alone, and gives their departments without their
+  patients where its report withholds its number of patients, or, in the
+  device-associated table and for the Access share, the patients exposed to a
+  device or to an antibiotic. The SSI
   rate table's cache keys carry a layout token, so a table cached before it
   gained the `row_id` column that keys its row entries is computed again rather
   than answered from the cache without that column. No benchmark joins the
@@ -354,18 +442,22 @@ section above it for the next changes.
   calculations read the two columns on every run, and the refusal of class
   `neoipcr_unmet_import_options` names the missing columns and the patient attributes whose
   addition to `patient_columns` brings them. Before, the department calculation died
-  unclassed on the missing column inside the first denominator read.
+   unclassed on the missing column inside the first denominator read.
+* The exported getters that read the denominators directly — `get_usage_density_rate_table()`,
+  `get_antibiotic_utilization_table()`, `get_abr_infection_rate_table()`,
+  `get_incidence_density_rate_table()`, and `get_dev_ass_incidence_density_rate_table()` — now refuse
+  an import whose patient table lacks `birth_weight` or `total_gestation_days` at their own entry,
+  naming the function the caller wrote. Before, the refusal surfaced from the internal
+   `get_risk_time()` these reach and named it rather than the getter.
 * The reference birth-weight and gestational-age figures now take a record whose
   stay carries no department: its value draws the density curve, extends the
   axis, and counts in `n`, and only the department tests of the trim and the
-  marks drop it, never counted as a department of its own: the build's dataset
-  counts and the departments' distributions behind its summary slots leave such
-  a stay's department out, while the totals that are not per department hold
-  the record. The whole reference
+  marks drop it, never counted as a department of its own: the build's counts of
+  departments leave such a stay out, while its totals hold the record. The whole reference
   build completes over such stays as long as none of them counts a procedure,
   where it aborted with `neoipcr_department_test_count`; a dataset counting a
   procedure on a stay without a department is refused with
-  `neoipcr_unmapped_departments` (§13.10.4).
+   `neoipcr_unmapped_departments` (§13.10.4).
 * The import's validation pass now judges rules 19 and 49, and the attribution warnings 70 to 72, over the patient's
   every stay the import's org units hold:
   where the pass runs, the import fetches the enrolments and events that are not completed before the reporting period
@@ -375,7 +467,8 @@ section above it for the next changes.
    forms of stays no cancellation ended wherever they run, a form not yet completed neither counting nor being a base
    and a cancelled stay neither judging nor being judged, in the pass and in a later `validate()` alike, and no other
    rule of the pass judges a cancelled stay or builds on one. What the dataset
-  returns is unchanged — exactly what `include_incomplete` and the period select — and a finding is stored and counted
+   returns is exactly what `include_incomplete`, `include_cancelled_enrollments`,
+   and the period select — and a finding is stored and counted
   only where it names a record of the stays the dataset held before the pass removed what its errors flag. An error of
   rules 19, 29, 30, 33, 34, 37, 38, and 49 now removes the infection it flags, with its forms and agents, and keeps the
   patient record, which one early or repeat infection should not condemn; every other error still removes its patient,
@@ -420,14 +513,83 @@ section above it for the next changes.
   never the count behind them — so a consumer is told that a cell was withheld
   rather than that nothing was found for it. The new `withhold_cells()` records a
   coordinate and blanks the cell's measures to `NA`, keeping the columns that place
-  the row and a figure's axis; the dataset check and `write_json()` then refuse a
+  the row; a withheld case-mix figure loses the rows of its curve and its bars, whose
+  number and `x` values would tell between which birth weights or gestational ages the
+  records lie. The dataset check and `write_json()` then refuse a
   dataset whose index marks a cell that still holds a value, so a suppressed count
   cannot leave the package through a stored or serialized dataset. A dataset whose index is of another shape, or holds a row without its cell, table, or part, is refused (class `neoipcr_malformed_withheld_index`) rather than read as marking nothing. `get_benchmark_data()`
   keeps a withheld reference row figureless, so its absent count is never read as the
   zero of a row the reference lacks. A dataset serialized before the slot existed
   carries no index and is accepted without one.
-* The import's validation pass gains 2 department warnings: an event recorded under a department other than its
-  stay's (rule 64), and a patient whose record sits in a department none of the patient's stays stands under (65).
+* A withheld SSI cell of the SSI rate table now carries the edition's other SSI
+  figures with it (§13.10.4): a table-level or an overall-row mark of
+  `ssi_rate_table` through `withhold_cells()` marks and blanks the SSI rows of
+  `infectious_agent_detection_rate_per_inf_type_table`, `secondary_bsi_rate_table`,
+  and `n_infections` beside it, the `n_infections` row over all infection types,
+  and the SSI columns `n_ssi`, `total_ssi`, `pooled_ssi`, `ci_lower_ssi`, and
+  `ci_upper_ssi` of both versions of the table of the infectious agents
+  detected — beside them the columns over all infection types of those tables,
+  the measures `n`, `total`, `pooled`, `ci_lower`, and `ci_upper`, the quartiles
+  `q1` to `q3` with their intervals, `quartile_departments`, and `n_total_only`.
+  Every
+  row of either version of the table of the infectious agents detected whose
+  `n_bsi`, `n_hap`, and `n_nec` all stand recorded at 0 is taken whole: such a
+  node states an SSI with that infectious agent by standing at all, so its row
+  leaves the detection table and the index records it as removed under the part
+  `row_removed`, told apart from the caller's row-wide mark, which keeps the
+  rows the cascade left standing blanked. Whenever the overall cell stands
+  withheld, the two resistance-rate tables — `infectious_agent_resistance_rate_table`
+  and its ontology version — the two antibiotic-resistance infection tables —
+  `abr_infection_rate_table` and its ontology version — and
+  `resistance_test_rate_table`, the completeness of antimicrobial susceptibility
+  testing, go whole: every row leaves each of the five tables and the index
+  records each as the removal of the whole table under no keys, taken node or
+  not — a category's resistant counts beside the agent's printed detections of
+  the other infection types state the SSI the withheld cell hides, and every
+  figure of the completeness table counts detections of every infection type —
+  which also leaves the taken nodes unnamed in them. The Tested share `tested_n`,
+  `tested_total`, `tested_pooled`, `tested_ci_lower`, and `tested_ci_upper` of
+  both versions of the resistance-rate table with the block's denominator
+  `total`, rate `pooled`, and interval `ci_lower` and `ci_upper`, and every
+  figure of the completeness table, are gone with the rows, their coordinates
+  covered by the whole-table cells. A benchmark keeps such a taken reference row figureless in
+  every reference column of its row, and a whole-removed reference table
+  figureless in every row:
+  the department's own figures show with no reference figure
+  beside them, never the zero a join would read into an absent row. A table the
+  edition removes whole counts, for the benchmark, as carried rather than absent,
+  so its reference columns join and stand missing instead of the table leaving
+  the join. A mark
+  of another row, or of one measure of the overall cell, starts no cascade; a
+  slot or column the dataset lacks gains no coordinate, and a mark of a
+  coordinate the index already covers is absorbed, recording nothing — a row
+  the take removed, a table removed whole, and a whole-table mark beside an
+  earlier whole-table mark of the same table alike — while a repeated full-key
+  mark of the overall cell records its coordinate again and starts no second
+  cascade. Marking the overall
+  cell, or the whole table, over any mark of the infectious-agent tables the
+  caller placed before it, whether row-wide, of one measure, or whole-table,
+  is refused with class `neoipcr_withheld_order`: the take reads the detection
+  tables' counts and the cascade removes the five tables whole, so the overall
+  cell is withheld first and the marks on those
+  tables go after it. Where the marks leave no figure standing that could
+  order the rows of the two infectious-agent detection tables, those rows
+  re-read their places from the figures that do stand: a row whose rate no
+  longer prints stands after every row that prints one, and the tree re-enters
+  itself so that a moved parent carries its children with it and a residual
+  row stays last among its siblings. The contributors' frame withholds with
+  the overall cell every entry of the two detection tables — the whole-table
+  and `Total` entries and the entries of the rows the cascade leaves standing,
+  each of which states a part of the edition's microbiologically confirmed
+  infections, so an entry of a standing detection row leaves with the table's
+  withheld denominator, not because its row is withheld — beside the
+  whole-table entries of the per-infection-type and secondary-BSI tables; a
+  row the take removes leaves no contributors entry standing for it, so the
+  frame counts no contribution that no printed figure rests on.
+* The import's validation pass gains 2 department warnings: an event
+  recorded under a department other than its stay's (rule 64), and a patient
+  whose record sits in a department none of the patient's stays stands under
+  (65).
   The counts already answer to the stay's department wherever a record was recorded, so both query the record and
   remove nothing; a rule leaves a record alone where the comparison proves nothing, a recording department left
   empty or a patient whose record sits in one of its stays' departments. An import that validates now needs a
@@ -495,18 +657,21 @@ section above it for the next changes.
   the incidence-density rates of a department whose stays hold no risk time, the device-associated rates
   over 0 device-days, grouped and ungrouped alike, and the secondary-BSI shares of a type with no infections
   or a department that followed none of its infections up. A department's row of 0 known days over
-  patient-days that are known still carries its rate of 0 and its interval, and the reference table gives
-  its figures no interval at a pooled 0, a share of 100 per cent, a figure to which fewer than two
-  departments contribute patient-days, or a figure whose design effect is not estimable, while a
-  department's own figure keeps its interval there. In a benchmark, a substance one dataset recorded and the
-  other did not is now a rate of 0 over the second dataset's own patient-days, not an empty cell, where that
-  dataset is passed with a name: a department's backfilled 0 takes its row's own method on the department's
-  Kish effective number of its patients, Clopper-Pearson for a substance and the gamma interval for a group,
-  and a reference's stands without one; where that number is absent, the exact Poisson interval over the raw
-  patient-days stands; where that dataset has no patient-days of its own, the rate and its bounds stay empty;
-  a dataset passed without a name keeps its backfilled rate and bounds empty, while its counts and its share
-  fill. The backfill is shared, so the rate of 0 also reaches the usage-density and
-  incidence-density tables. The surgery table's zero of the infants
+  patient-days that are known still carries its rate of 0 and its interval. A reference's figure has none at
+  a pooled 0, at a share of 100 per cent, where fewer than five departments contribute to it, or where its
+  design effect is not estimable; a department's own 0 or full share keeps its interval. In a benchmark, a substance one dataset recorded and the
+  other did not is now a rate of 0 over the second dataset's own patient-days, not an empty cell: a
+  department's backfilled 0 takes its row's own method on the department's Kish effective number of its
+  patients, Clopper-Pearson for a substance and the gamma interval for a group, and a reference's stands
+  without one; where that Kish number is absent, the exact Poisson interval over the raw patient-days stands;
+  where that dataset has no patient-days of its own, the rate and its bounds stay empty. A side fills whether
+  its dataset was passed with a name or not. A backfilled 0 of the antibiotic table's share row reads as a
+  genuine zero share: on a department's side its effective value is the department's patients given any
+  antibiotic, its degrees of freedom are none (a share counts each patient once), its sparse flag compares
+  that count with the threshold, and `few_patients` is FALSE; on a reference's side, which stores neither
+  number and no contributing count, it stands without an interval and is flagged sparse. The backfill is
+  shared, so the rate of 0 also reaches the usage-density and incidence-density tables. The
+  surgery table's zero of the infants
   operated on fills on every side, the unnamed one included, since a zero with a denominator takes
   its row's upper limit on no other condition (§13.1.3): the backfilled row's share stands at 0, it
   states the side's patients as its denominator, and the department side takes Clopper-Pearson's
@@ -521,9 +686,9 @@ section above it for the next changes.
   the side the record's own organisation unit shows, `event_department_key` with its `event_hospital_key`,
   `event_country_key`, and `event_world_bank_class_key`, beside the stay's side, `enrollment_department_key` and its
   counterparts, replacing the plain `department_key` and its chain those tables held. The import resolves the pair
-  before the schema projects the tiers, and the tiers place it where a chain breaks: on `events` at the full tier,
-  and directly on the form-data tables at the pseudonymized, where the inherited links and hierarchy keys they
-  declare are now materialized instead of left `NA`. Patient records keep their own keys as they are: a patient
+  before the schema projects the tiers, and the tiers place it on `events` wherever events are present — at both the
+  full and the pseudonymized tier — and the form-data tables inherit the pair from their event rather than declaring
+  it of their own. Patient records keep their own keys as they are: a patient
   holds no single stay. This is a breaking change for dataset readers: a reader of a stored dataset that joined
   the events or a form-data table on the plain `department_key` finds that column gone, and the pre-alpha package
   offers no migration.
@@ -558,10 +723,11 @@ section above it for the next changes.
 * `get_patients_exposed_table()` is a new export: one row per exposure factor — central venous
   catheter, peripheral venous catheter, invasive and non-invasive ventilation, any antibiotic,
   human milk, probiotics, and kangaroo care — and measure, giving the share of exposed patients
-  and the factor's days over those patients. The share carries the exact Clopper-Pearson interval,
-  empty where the dataset has no patients. The mean days carry no interval: a Poisson interval on
-  the exposed patients as exposures treats every day of one patient's stay as an independent
-  event, so the mean days' `ci_lower` and `ci_upper` and their quartiles' intervals are `NA`.
+  and the factor's days over those patients. The share carries the exact Clopper-Pearson interval on
+  the effective denominator; a reference's has none where the dataset has no patients, no patient is
+  exposed, the share reaches its whole, fewer than five departments contribute, or its design effect is
+  not estimable. The mean days carry no interval — their `ci_lower` and `ci_upper` are `NA` — while their
+  departments' quartiles carry the order-statistic intervals §13.1.4 gives, as every other row's do.
 * Both calculated datasets carry the new `patients_exposed_table` slot with the stamp of its
   rate definitions; datasets calculated before it lack the slot, and `get_benchmark_data()`
   joins the table on `factor` and `measure`, taking the rows of the datasets that hold it.
@@ -612,10 +778,10 @@ section above it for the next changes.
   any row give all types together, whose share would depend on each department's mix of infection
   types. In the reference table, a department enters a share's quartiles with at least 5 infections
   in its denominator of the share, at 0 where none of them is in its numerator; a share shows them
-  where at least 5 departments enter and their median denominator exceeds the number of infections
+  where at least 15 departments enter and their median denominator exceeds the number of infections
   in which the pooled share gives 1 infection, and gives the number of departments that enter them,
   shown or not, as `quartile_departments`, and for the share tested as
-  `tested_quartile_departments`, beside `tested_q1` to `tested_q3` and their bootstrap intervals.
+  `tested_quartile_departments`, beside `tested_q1` to `tested_q3` and their intervals.
 * `get_infectious_agent_detection_rate_per_agent_table()` takes its rows from the released NeoIPC
   infectious-agent list and its reporting classification, by the new argument `rows`: `"groups"`,
   the default, over the reporting groups, below a summary block of the bacteria by Gram reaction and
@@ -630,11 +796,11 @@ section above it for the next changes.
   International Committee on Taxonomy of Viruses (ICTV) is the identifier that links its taxon
   across the releases of the ICTV Master Species List rather than its node in one release. Each row
   other than the Total is the share of the confirmed infections with an infectious agent in the
-  tree in which one at or beneath the row's node was found, with a Wilson interval, so a parent's
+  tree in which one at or beneath the row's node was found, with the engine's interval, so a parent's
   share need not be the sum of its children's; an infectious agent counts once per infection, a
   synonym as its concept, and only in a slot the form asks for. The Total gives the infectious
   agents per 100 confirmed infections, "Not listed", "Unidentifiable", and the codes the list lacks
-  included, with an exact Poisson interval and their number as `n_total_only`. The columns are
+  included, with the engine's exact gamma interval and their number as `n_total_only`. The columns are
   `level`, `rank`, `node_id`, `parent_id`, `group`, `n`, `total`, `pooled`, `ci_lower`, and
   `ci_upper`, a column of each measure per infection type (`n_bsi`, `total_bsi`, `pooled_bsi`, and
   so on), and in a reference dataset the quartiles with `quartile_departments`, by the rule of the
@@ -662,8 +828,9 @@ section above it for the next changes.
   in place of shares of the infections with an infectious agent: per category a Total, the
   infections with any infectious agent recorded resistant, "Not listed", "Unidentifiable", and the
   codes the list lacks included, `n_total_only` giving those of them that no row of the block
-  counts, then its rows, with exact Poisson intervals and the patient-days as `total`. A department
-  enters a row's quartiles with at least 50 patient-days, at 0 without the row's infections, unless
+  counts, then its rows, with the engine's exact gamma intervals, the patient-days as
+  `total`. A department enters a row's quartiles with at least 50 patient-days, at 0
+  without the row's infections, unless
   it detected infectious agents of the row's node to which the list applies the category and none
   of them has a result for it, in which case it leaves the row's pooled density, interval, and
   count as well; a Total tests all of the department's detections to which the list applies the
@@ -708,8 +875,16 @@ section above it for the next changes.
   at a design effect of 1 in a department's own table, the reference's dividing the counts by the CR2
   design effect of the patients clustering in the departments and standing empty where that effect is
   not estimable), and the departments' quartiles of that share (`q1_share` to `q3_share`), which a
-  department enters with at least 5 of its patients given any antibiotic. A patient receives a substance
-  where an entry records it, whether or not the entry records that substance's days.
+  department enters with at least 5 of its patients given any antibiotic. The share's figure carries the
+  interval engine's measures beside its bounds, under the same suffix — the flags `no_interval_share`,
+  `few_departments_share`, `sparse_data_share`, `df_low_share`, and `few_patients_share`, with
+  `n_contributing_patients_share`, and in a department's own table `effective_value_share`, the patients given
+  any antibiotic (the effective denominator its sparse flag tests), and `ci_df_share` — and its
+  quartiles carry order-statistic intervals (`q1_ci_lower_share` to `q3_ci_upper_share`) with their open sides
+  (`q1_ci_lower_open_share` to `q3_ci_upper_open_share`), their zero note and department counts
+  (`q1_zero_note_share`, `zero_departments_share`, and `entering_departments_share`), and their entering
+  count (`quartile_departments_share`).
+  A patient receives a substance where an entry records it, whether or not the entry records that substance's days.
 * The usage-density table gains the Access share row: the Access substance-days over all substance-days, Not
   classified included, as a per cent with its Clopper-Pearson interval on the effective days, that
   interval of a department's own figure on Kish's effective number of its patients where no design
@@ -731,7 +906,10 @@ section above it for the next changes.
   count taken per row. Each of these tables gives the number of departments that enter a row's
   quartiles as `quartile_departments`, whether or not the row shows them. A department below the
   minimum leaves the row's quartiles, its count, and its gate but stays in the pooled rate, and a row
-  with fewer than five entering departments shows its pooled rate and interval only.
+  with fewer than 15 entering departments shows its pooled rate and interval only, since the quartiles
+  of a table's rows together can tell the departments' sizes and counts to a reader who is one of
+  them, almost exactly with up to 11 departments (API design §13.1.1). The surgery table's quartiles
+  and the follow-up quartiles have the same minimum.
 * `get_resistance_test_rate_table()` gives, for each category, the share of the detections to which
   the list applies it that have a result, a blank counting as undocumented in the denominator, where
   it counted every slot holding a value of the category and left the blanks out. "Not listed" counts
@@ -745,12 +923,13 @@ section above it for the next changes.
   followed up for a secondary BSI (`followup_pooled`), with its counts (`followup_n`, the infections
   followed up, answered Yes or No; `total_n`, all infections of the type), and the reference table
   the quartiles of the departments' shares (`followup_q1`, `followup_q2`, `followup_q3`) over the
-  departments with at least 5 infections of the type, `NA` with fewer than 5 such departments.
-* `calculate_department_data()` and `calculate_reference_data()` require `include_event = "full"`
-  and refuse a dataset imported with `"pseudo"`: its findings carry no `pathogen_key` or
-  `secondary_bsi`, since a rare infectious agent can single out a patient in a pseudonymized
-  dataset, and the infectious-agent figures need them. The refusal of these and every other import
-  option a function requires has the class `neoipcr_unmet_import_options`.
+  departments with at least 5 infections of the type, `NA` with fewer than 15 such departments.
+* `calculate_department_data()` and `calculate_reference_data()` take a dataset imported at the
+  pseudonymized tier: they require `include_department`, `include_patient`, `include_enrollment`, and
+  `include_event` each not `"no"`, and under `include_event = "pseudo"` the findings carry the
+  infectious-agent `pathogen_key` and `secondary_bsi` the infectious-agent figures need, so a
+  pseudonymized dataset now computes them. A dataset below any of these tiers is refused with an error
+  of class `neoipcr_unmet_import_options`.
 * `calculate_department_data()` and `calculate_reference_data()` stamp each table of the dataset
   they return with the version of the definitions of its rates, in `metadata$rate_definitions`
   (`table`, `version`), beside the digests of what the table reads from the bundled infectious-agent
@@ -838,9 +1017,117 @@ section above it for the next changes.
   the clustering of episodes within patients and within departments, on counts, on a share, and on
   a mean; Kish's effective number of a department's patients; and the sparse-data,
   low-degrees-of-freedom, and few-patients flags beside the measure minima that cut a
-  lower limit. None of it is exported; the quartile figures take the
-  order-statistic interval wherever API design §13.1.4 item 1 gives one, and
-  the bootstrap interval elsewhere.
+  lower limit. None of it is exported.
+* The report's rate tables now compute their figures' intervals with this engine:
+  `get_usage_density_rate_table()`, `get_antibiotic_utilization_table()`,
+  `get_incidence_density_rate_table()`, `get_surgery_rate_table()` and
+  `get_ref_surgery_rate_table()`, `get_dev_ass_incidence_density_rate_table()`,
+  `get_secondary_bsi_rate_table()`, `get_ssi_rate_table()` and
+  `get_ref_ssi_rate_table()`, and the five infectious-agent tables —
+  `get_infectious_agent_detection_rate_per_inf_type_table()`,
+  `get_infectious_agent_detection_rate_per_agent_table()`,
+  `get_infectious_agent_resistance_rate_table()`, `get_abr_infection_rate_table()`, and
+  `get_resistance_test_rate_table()` — store, beside each figure, the interval's limits and the
+  flags: `no_interval`, `few_departments`, `sparse_data`, `df_low`, and `few_patients`. A department's
+  own figure stores besides the effective count or denominator that the sparse-data flag tests
+  (`effective_value`), the degrees of freedom of its own design effect (`ci_df`), and the number of
+  its patients that contribute a positive denominator of the row (`n_contributing_patients`). A
+  reference stores its limits at one decimal and neither `effective_value` nor `ci_df`, since finer
+  numbers can single out how the row's counts split over its departments; for the same reason, a
+  pooled figure to which fewer than five departments contribute has no interval, and
+  `few_departments` names this reason. It stores the departments' quartiles and the limits of their
+  intervals at one decimal as well, as the reports print them, since each is one department's own
+  figure or lies between two. The
+  infectious-agent tables carry these columns for their per-type figures too, under
+  the type's suffix, and for the tested shares, under their `tested_` prefix. A rate of counts
+  per patients, patient-days, or device-days takes the exact Poisson (gamma) interval on the
+  effective count over the effective exposure; a share takes the exact binomial
+  (Clopper-Pearson) interval on effective counts, so no limit passes its whole.
+  `include_quartiles` now selects the clustering the figures take where a builder computes its table
+  from an import: `TRUE` builds the reference table, pooling its figures over the departments and
+  resting the department quartiles on them, and `FALSE` builds a department's own table, whose
+  intervals correct for the clustering of the department's episodes within its patients. Given a
+  calculated reference dataset, `FALSE` returns the stored reference table without its quartile
+  columns, whose figures stay pooled over the departments. A share of patient-days — a device, a ventilatory
+  support, any antibiotic, a protective factor, a single substance — takes the exact binomial
+  (Clopper-Pearson) interval on an effective number of days, with the binomial design effect, so no
+  limit passes the measure's whole; a row that counts days per measure, an AWaRe category or an
+  ATC5 group header, takes the exact Poisson (gamma) interval on effective days, which can pass it.
+  A rate whose numerator counts events takes a design effect of 1 where it has none of its own to
+  rest on, so its 0 keeps the exact Poisson interval over its raw exposure.
+  A pooled 0, a full pooled share, a share whose days exceed their denominator, and a pool of fewer
+  than five departments store no limits, say so with `no_interval`, and are always flagged. A stay
+  whose patient-days are unknown now leaves every figure that divides by days, and with it its known
+  other days and its events: neither the figure nor the counts printed beside it carry such a stay,
+  where such a stay formerly left those tables' sums unknown. A figure that divides no days keeps
+  it: the Access share counts the substance-days of such a stay, and the antibiotic table holds a
+  row for every substance and group entered on any stay and counts the patients of every entry
+  (§13.6.1, §13.7); a validated import holds none, the validation pass reporting it as an error
+  and the import removing the flagged patient. A stay whose form leaves the days of a device or of
+  another factor blank leaves that row in the same way, in the usage table with its patient-days and
+  in the device-associated table with its infections with that device, leaves with INV-days or
+  NIV-days the row of any ventilatory support too, and counts in every other row,
+  where one such stay formerly left the usage row without a figure. Where the stays so left out come
+  from fewer than five departments, `calculate_reference_data()` keeps the row from telling their
+  patient-days and patients: it withholds the row's contributors and stores the usage figure at one
+  decimal, taken over all of the table's patient-days, by which it can be a few tenths too low, or,
+  where that would still tell, a department's stays left out have 100 patient-days or more, or the
+  table has fewer than 8,000, withholds it with its interval, while the row's days and
+  quartiles stand (API design §13.1.6). The row of any ventilatory support can lose its days as well,
+  in both tables, since the two kinds' days together less these are those of the stays that state only
+  one kind. A row that every stay leaves
+  stores no figure and a flag instead of stopping the calculation. The count and the rate stand on
+  every event and day the row counts, those of a patient or department without the row's
+  denominator included, which only the design effect leaves out: 3 device-associated sepses over
+  110 device-days are 27.3 per 1000, though one of the patients has no day of the device. A benchmark
+  table's backfilled rows stand by
+  their side's role: a reference's backfilled 0 stores no limits, flags itself, and states its
+  quartiles open, while a department's keeps its interval and carries the number of its patients
+  that contribute to the row's denominator, `few_patients` being set below 9 of them alone. The row a
+  dataset lacks prints a `pooled`
+  0 wherever its side holds the figure's denominator and `NA` where it holds none: the day-dividing
+  usage, antibiotic, and incidence-density tables over the side's patient-days, the infectious-agent
+  detection tables and the ABR densities over the denominator their rows share, and surgery's share
+  of patients operated over the side's patients each print a `pooled` 0; the surgery operations
+  figure, a resistance table's row, and a row on a side that reports none of its infection type rest
+  on no denominator and stay `NA`.
+* `calculate_department_data()`, `calculate_reference_data()`, and
+  `calculate_unwithheld_reference_data()` take the new argument
+  `sparse_threshold`, the effective count or denominator below which the sparse-data flag marks a
+  figure (API design §13.1.2): a whole number of at least 1, 16 by default, and refused otherwise. The
+  calculated dataset records it as `metadata$sparse_threshold`. `get_benchmark_data()` refuses
+  datasets whose tables were calculated at different thresholds with an error of class
+  `neoipcr_benchmark_thresholds_differ`, reads a dataset calculated before the argument existed at
+  16, joins datasets that share only counts, which carry no flag, whatever their thresholds, and
+  gives the threshold of its tables as its element `sparse_threshold`.
+* A small department's figures take the network's design effect (API design §13.1.4, item 4). A
+  reference stores beside each figure how strongly the row's events or days cluster within patients,
+  `design_effect` under the figure's prefix or suffix. It stands at one decimal, rounded up, and only
+  where the row has at least 12 events in at least five departments, none of them with more than half,
+  and for a share as many units without an event, spread alike, since an effect of fewer would tell a
+  department how the others' events split. The denominator has to reach 16 infections, procedures, or
+  detections, or in a row over days 16 patients, but for the surgical site infection rate. A reference
+  over a birth-weight class or a gestational-age range stores none. Given that reference as `ref`,
+  `calculate_department_data()` gives the effect to every figure whose own rests on fewer than 8
+  degrees of freedom, a 0, a share of 100 per cent, and a single patient's figure included, in place
+  of the figure's own, and where the reference holds it back or lacks the row, as that of an infectious
+  agent which no other department found, that of the row above; a department's
+  dataset over a class or range takes the effects over all patients too. A department's 0 thus no longer reads as if its events
+  were independent. The result names in `metadata$network_effects` the reference whose effects its
+  figures took, and `get_benchmark_data()` gives a 0 it fills in the same effect from that reference, or
+  from the only one over the whole range it is given; with neither, the 0 takes what it takes without a
+  reference. A table
+  accessor asked for a reference's table without its quartiles leaves the effects out as well.
+  Without `ref` nothing changes, and a reference stored without these columns supplies none.
+* A dataset saved with its cache no longer answers a table builder from that cache where another
+  version of the package, whose cached values differ, filled it: the figures are computed again.
+* The department quartiles of these tables take the order-statistic interval: between the rates of
+  two of the departments that enter the row, at the innermost ranks whose binomial tails hold at
+  most two and a half per cent each. A side whose rank does not exist, or would rest on the lowest
+  or highest rank alone, is stored open: its limit is `NA` and its flag — `q1_ci_lower_open` and
+  its siblings — says so; a reader that gated on `!is.na(q1_ci_lower)` for all three quartiles at
+  once must read the per-side flags now. `q1_zero_note`, `zero_departments`, and
+  `entering_departments` say what an interval of [0, 0] covers.
 * The new rule 73, a warning the validation pass keeps the patient for, flags a patient with a
   recorded gestational age and no recorded birth weight. The registration form of a site outside the
   NeoDeco trial asks for a birth weight only where the gestational age is missing, so such a record
@@ -852,6 +1139,55 @@ section above it for the next changes.
 * `calculate_department_data()` and `calculate_reference_data()` take about a third less time: the
   resistance tables find the node of the bundled tree each infectious agent is recorded at, and every
   reader and assertion builds a tibble's shape from its schema, at a fraction of the earlier cost.
+* `calculate_reference_data()` now marks the cells a birth-weight class or
+  gestational-age range's report withholds under API design §13.11.2 and blanks
+  their measures, where it published the suppressed figures before: the part's
+  overview counts and its birth-weight and gestational-age figures, every §13.3
+  incidence-density row and the count of patients with a severe infection that
+  leaves with the severe-infection row it counts, each §13.4 device-associated
+  figure, and every §13.6 exposure-rate and exposed-patients row with the Access
+  share.
+  `calculate_unwithheld_reference_data()` is new: the same calculation with none of
+  these cells withheld, for the audit that weighs a published dataset against what
+  the same data would have printed; nothing published reads it, since a report
+  benchmarked against it would print the very figures the edition withholds.
+* A birth-weight class or gestational-age range reference dataset now stores only
+  the rate tables its report prints: §13.3 incidence density with its
+  severe-infection count, §13.4 device-associated incidence density, §13.6.1
+  antibiotic usage density with its AWaRe groups and Access share, and §13.6.2
+  exposed patients. A whole-range reference still builds every table; a class or
+  range one stores none of the rest, because its report prints no row of them.
+* A published run that bounds nothing takes a whole-range import:
+  `calculate_reference_data()` without an `edition`, or with a list whose named
+  bounds all stand `NULL`, now refuses an import that carries a range bound of its
+  own (`neoipcr_invalid_edition`), since the bound such an import carries and the
+  marks an unwithheld edition leaves off cannot be told apart by a reader. The
+  import's own bound builds the same stored range through
+  `calculate_unwithheld_reference_data()`, whose route the audit of a published
+  edition takes. A refusal reached from a published run names the entry it was
+  called from, not the build function beneath it.
+* The unwithheld twin's dataset bears a mark its file carries:
+  `metadata$edition_withholding` stands `"unwithheld"`, and `write_json()` keeps
+  writing it, since the audit works from the file. The routes that read a reference
+  for published output refuse a dataset so marked with class
+  `neoipcr_unwithheld_reference`: the `get_*_table` accessors that take a
+  reference, `calculate_department_data()` when it reads the twin as its `ref`,
+  and `get_benchmark_data()` joining it, since a report or benchmark fed the twin
+  would print the very cells the edition withholds. The three `get_*_table`
+  accessors that take a dataset alone — `get_surgery_rate_table()`,
+  `get_ssi_rate_table()`, and `get_cumulative_incidence_table()` — refuse every
+  reference dataset with a plain type error, so the twin reaches none of their
+  published output.
+* Where the joint rules of API design §13.11.2 withhold a class or range report's
+  overview counts, its surgical totals stand withheld beside them:
+  `n_surgical_patients`, `n_surgical_procedures`, and `n_surgical_departments`
+  are stored as withheld with the counts whose overview they head, so a marked
+  dataset publishes nothing the report omits.
+* A reference table accessor asked for a table a reference dataset stores none of
+  — one bound to a birth-weight class or gestational-age range — now says so,
+  naming the class or range edition, in place of the older refusal naming a
+  recalculation that would answer `NULL` again. A whole-range dataset that
+  predates the table keeps that refusal.
 * `calculate_reference_data()` reports one birth-weight class or gestational-age range on its
   `edition` argument, and such an edition's report now counts its own part in the validation and
   reconciliation summaries. The whole-range import keeps, beside the public tables, what that
@@ -875,9 +1211,10 @@ section above it for the next changes.
   patients whose days are known, and a department whose stays carry forms that record no days
   carries a missing total — no rate, no interval, and out of the patient-day quartiles, rather than
   coalescing to 0. A dataset holding no surveillance-end form records nothing and keeps its known 0.
-  The stay whose days are blank still stands in the numerators the day rates divide, so those rates
-  read high for a department that mixes known and blank stays: while any stay stands blank, these
-  figures are high wherever the day totals run through them.
+  The stay whose days are blank no longer stands in the numerators the day rates divide: it leaves
+  those figures whole, with its days, so a department that mixes known and blank stays reads its
+  day rates over the stays that record days alone; a figure that divides no patient-days keeps the
+  stay's entry and its patient (§13.1.4 item 5, §13.6.1, §13.7).
 * `import_dhis2()` now reads the departments and their `IsTestunit` flag as one request per capture
   unit of the account, each narrowed to that capture unit's subtree by `filter=path:like:<capture
   unit>`, its answer checked against the capture unit asked, and the answers joined by organisation
@@ -1039,11 +1376,6 @@ section above it for the next changes.
   gestational-age text in the required format, so that under `reconcile = FALSE` a patient whose only
   gestational age is such a text is judged by it; its stored values stay as they are. The import reads
   the text for the filters whatever `patient_columns` selects and drops it again unless selected.
-* Rule 56's `siblings`, the number of infants the finding records, is `NA` in the import's
-  `validationResults` where the returned patients do not carry it, under `include_patient = "pseudo"`
-  or with `"siblings"` left out of `patient_columns`, as rule 58's text is: the pass reads both
-  attributes whatever `patient_columns` selects, and the dataset now holds only the patient attributes
-  that were asked for.
 * The documentation of `validate()` names the NeoIPC coordinating centre where it said "the network".
 
 # neoipcr 0.0.0.9006

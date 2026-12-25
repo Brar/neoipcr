@@ -16,7 +16,10 @@ neoipcr_ref_ds to benchmark them against each other). Each name is appended
 to that dataset's column names in the resulting tables, so
 \code{get_benchmark_data(own = x, ref = y)} yields \code{n_own} and \code{n_ref}. At
 least one dataset is required; a call without any aborts with class
-\code{neoipcr_no_benchmark_datasets}.}
+\code{neoipcr_no_benchmark_datasets}. An unwithheld reference dataset — one
+bearing \code{metadata$edition_withholding} \code{"unwithheld"} — is refused
+(\code{neoipcr_unwithheld_reference}), since a benchmark joined against it would
+print the cells its published edition withholds.}
 }
 \value{
 A neoipcr_bnch_ds. Each dataset's \code{metadata},
@@ -40,7 +43,9 @@ contributes one. A dataset carrying either its marks or its contributors
 must be named: the call refuses an unnamed one, whose entry would ride
 under the empty name no reader can retrieve. \code{not_comparable} holds one
 row per table and dataset not joined: \code{table}, the table's slot, and
-\code{dataset}, the dataset's name.
+\code{dataset}, the dataset's name. \code{sparse_threshold} is the one sparse-data
+threshold the merged figures' flags were tested against, the shared
+threshold of the datasets that took part.
 }
 \description{
 Creates a NeoIPC benchmark data set from department report datasets and a
@@ -150,5 +155,19 @@ rates, which have no rate there. A table calculated before its rows had
 \code{node_id}, whose dataset is joined with no other, keeps its rows as they
 are; such a dataset holds its resistance rates per infectious agent as
 \code{organism_resistance_rate_table}, which counts as its
-\code{infectious_agent_resistance_rate_table}.
+\code{infectious_agent_resistance_rate_table}. Such a 0 of a department takes the
+design effect that \code{\link[=calculate_department_data]{calculate_department_data()}} gave its own figures, from
+the reference among the datasets whose effects these took or from the only
+one over the whole range; without either, as where departments are compared
+without a reference, its interval can be narrower than that of the same 0 in
+a row that a department has.
+
+The benchmark flags every figure against one sparse-data threshold, so each
+dataset whose rows reach a comparable table must be calculated at the same
+\code{sparse_threshold} (§13.1.2); \code{get_benchmark_data()} refuses datasets spanning
+more than one threshold, naming each in a \code{neoipcr_benchmark_thresholds_differ}
+error, and only a dataset that contributes no comparable row keeps its own. The
+join carries the one threshold it flagged against as its \code{sparse_threshold}
+member, so a reader tests the merged figures' flags against it without
+re-deriving which datasets took part.
 }
