@@ -4,8 +4,8 @@
 
 # A network of departments of 6 kinds, repeated 1, 2, 4, 8, 16, and 32 times, so
 # that a number of departments says which kinds it counts: each kind has its own
-# devices, substances, infections, infectious agents, and test results, drawn by
-# `seed`, for 5 patients.
+# devices, substances, operations, infections, infectious agents, and test
+# results, drawn by `seed`, for 5 patients.
 make_kinds_network_ds <- function(seed) {
   withr::local_seed(seed)
   n <- 5L
@@ -48,16 +48,33 @@ make_kinds_network_ds <- function(seed) {
     }
     forms$dev_ass <- dplyr::if_else(
       type == "nec", NA, as.character(forms$dev_ass))
+    # Up to 4 patients operated on, some of them with an SSI: on the abdomen, for
+    # a hernia, and on the brain, the second code of the abdomen in a stratum.
+    operated <- if (has(.7)) sample(n, sample(4L, 1L)) else integer()
+    infected <- if (has(.7)) operated[stats::runif(length(operated)) < .6]
+      else integer()
+    codes <- sample(c("PAK.FC.AA", "KBF.LI.AA", "PAM.MK.AA", "MAA.FA.AA"), 2L)
+    type <- c(type, rep(c("pro", "ssi"),
+                        c(length(operated), length(infected))))
+    forms <- dplyr::bind_rows(
+      forms,
+      tibble::tibble(event_type_key = "pro", stay = operated,
+                     code = sample(codes, length(operated), TRUE)),
+      tibble::tibble(
+        event_type_key = "ssi", stay = infected,
+        infection_type = sample(c("1", "2", "3"), length(infected), TRUE),
+        sec_bsi = sample(c("1", "0", NA), length(infected), TRUE)))
     of_kind <- agents[stats::runif(length(agents)) < .45]
     share <- sample(c(0, .5, 1), 5L, TRUE)
     # Some positive cultures name no infectious agent.
     named <- which((forms$no_pos_culture %in% FALSE & drawn(1:6) > 1L) |
-                     forms$sec_bsi %in% "1")
+                     (type == "ssi" & drawn(1:2) == 1L) |
+                     (type != "pro" & forms$sec_bsi %in% "1"))
     agent <- sample(c(of_kind, agents[c(1L, 1L)[!length(of_kind)]]),
                     length(named), TRUE)
     findings <- tibble::tibble(
       form = named, pathogen_key = agent,
-      secondary_bsi = type[named] != "bsi",
+      secondary_bsi = forms$sec_bsi[named] %in% "1",
       `3gcr` = result(agent, c(1807L, 390L), share[[1L]]),
       car = result(agent, c(1807L, 390L, 1660L), share[[2L]]),
       cor = result(agent, c(1807L, 390L, 1660L), share[[3L]]),
@@ -78,7 +95,7 @@ make_kinds_network_ds <- function(seed) {
   first_form <- c(0L, cumsum(purrr::map_int(departments, \(d) nrow(d$forms))))
   of_department <- \(frame) dplyr::mutate(
     frame, stay = .data$stay + (.data$department_key - 1L) * n)
-  make_clustered_calc_test_ds(
+  ds <- make_clustered_calc_test_ds(
     dplyr::mutate(gather("stays"), patient_key = dplyr::row_number()),
     forms = of_department(forms),
     findings = gather("findings") |>
@@ -86,6 +103,15 @@ make_kinds_network_ds <- function(seed) {
       dplyr::select(!"department_key"),
     substances = dplyr::select(of_department(gather("substances")),
                                !"department_key"))
+  # An SSI follows its procedure by 9 days.
+  procedures <- which(ds$events$event_type_key == "pro")
+  ds$events$occurredAt[procedures] <- as.Date("2024-02-01")
+  ds$events$occurredAt[ds$events$event_type_key == "ssi"] <-
+    as.Date("2024-02-10")
+  ds$surgeryData <- make_test_surgery_data(
+    ds$events$event_key[procedures],
+    main_procedure_code = forms$code[forms$event_type_key == "pro"])
+  ds
 }
 
 # The finished reference of the dataset `ds` with, in the place of each design
@@ -101,8 +127,18 @@ reference_of_numbers <- function(ds) {
       design_effect_rest_uneven = if (family == "binomial") of(w - y)
         else NA_real_)
   }
-  local_mocked_bindings(.network_design_effect = number,
-                        .settle_network_effects = identity)
+  # The surgical site infection table estimates its own, from the SSIs by the
+  # department of their procedure.
+  with_ssi <- 0
+  local_mocked_bindings(
+    .network_design_effect = number,
+    .effect_has_events = function(events) {
+      with_ssi <<- as.numeric(sum(events > 0))
+      TRUE
+    },
+    .stored_design_effect = \(x) with_ssi,
+    .effect_is_uneven = \(events) NA_real_,
+    .settle_network_effects = identity)
   calculate_reference_data(ds, use_cache = FALSE)
 }
 
@@ -118,7 +154,7 @@ numbers_told <- function(numbers) {
       !grepl("design_effect", names(finished[[slot]]))]
   told <- neoipcr:::.departments_told(finished)
   rows <- purrr::pmap(
-    figures[figures$slot != "ssi_rate_table", ],
+    figures,
     function(slot, prefix, suffix, ...) {
       row <- neoipcr:::.effect_rows(numbers[[slot]], slot)
       of <- function(of, column) {
@@ -136,10 +172,27 @@ numbers_told <- function(numbers) {
   list(finished = finished, rows = rows[!is.na(rows$number), ])
 }
 
-# Every number of the finished reference that can count departments, by its
-# place: each numeric column, and what enters a row's quartiles less what is 0
-# there, but for the counts of events, units, and patients, the rates, and their
-# limits.
+# The columns of a finished reference that count no departments, by their full
+# names, so that a column that a table gains is none of them: the events, the
+# units, and the patients, and by their form the rates, their limits, and the
+# quartiles.
+columns_of_no_departments <- c(
+  "level", "total", "tested", "tested_n", "tested_total", "followup_n",
+  "total_n",
+  paste0("n", c("", "_bsi", "_hap", "_nec", "_ssi", "_total_only",
+                "_agent_unclassified", "_patients", "_patients_operated",
+                "_operations", "_procedures", "_present_at_surgery",
+                "_receiving", "_any_antibiotic")),
+  paste0("total_", c("bsi", "hap", "nec", "ssi")),
+  "tested_n_contributing_patients",
+  paste0("n_contributing_patients", c("", "_bsi", "_hap", "_nec", "_ssi",
+                                      "_share", "_operations")))
+figure_columns <- paste0(
+  "^(tested_|followup_)?(pooled|ci_lower|ci_upper|q[123](_ci_(lower|upper))?)",
+  "(_(bsi|hap|nec|ssi|share|operations))?$")
+
+# Every other number of the finished reference, by its place, and what enters a
+# row's quartiles less what is 0 there.
 published_numbers <- function(finished) {
   slots <- purrr::keep(unclass(finished), is.data.frame)
   slots <- slots[!names(slots) %in% c(
@@ -154,10 +207,8 @@ published_numbers <- function(finished) {
       tbl[[paste("not", zero)]] <-
         tbl[[sub("zero_", "entering_", zero)]] - tbl[[zero]]
     columns <- names(tbl)[vapply(tbl, is.numeric, NA)]
-    columns <- columns[
-      grepl("departments", columns) |
-        !grepl(paste0("^(n|total|tested|followup_n|level)(_|$)|_(n|total)$|",
-                      "pooled|ci_(lower|upper)|(^|_)q[123](_|$)"), columns)]
+    columns <- columns[!columns %in% columns_of_no_departments &
+                         !grepl(figure_columns, columns)]
     purrr::map(columns, \(column) tibble::tibble(
       place = paste(slot, column, row), value = as.numeric(tbl[[column]]))) |>
       purrr::list_rbind()
@@ -184,7 +235,7 @@ unnoticed <- function(networks) {
 
 test_that("a finished reference gives the departments of no row away that it is not known to tell of", {
   # These two networks have no number in common by chance.
-  numbers <- purrr::map(c(1L, 19L), \(seed)
+  numbers <- purrr::map(c(16L, 21L), \(seed)
                         reference_of_numbers(make_kinds_network_ds(seed)))
   networks <- purrr::map(numbers, numbers_told)
   for (network in networks) {
@@ -194,15 +245,17 @@ test_that("a finished reference gives the departments of no row away that it is 
   }
   expect_identical(unnoticed(networks), character())
 
-  # A table that comes to count the departments of its rows is noticed, under
-  # whatever name.
-  with_column <- purrr::map2(networks, numbers, function(network, numbers) {
-    network$finished$dev_ass_incidence_density_rate_table$affected <-
-      numbers$dev_ass_incidence_density_rate_table$design_effect
-    network
-  })
-  expect_match(unnoticed(with_column), "dev_ass_incidence_density_rate_table",
-               fixed = TRUE)
+  # A column that comes to count the departments of a table's rows is noticed,
+  # under whatever name.
+  for (column in c("affected", "n_affected")) {
+    with_column <- purrr::map2(networks, numbers, function(network, numbers) {
+      network$finished$dev_ass_incidence_density_rate_table[[column]] <-
+        numbers$dev_ass_incidence_density_rate_table$design_effect
+      network
+    })
+    expect_match(unnoticed(with_column), "dev_ass_incidence_density_rate_table",
+                 fixed = TRUE, label = column)
+  }
 })
 
 # What the columns and slots `...` of a reference tell of the set `set`.
@@ -223,14 +276,17 @@ test_that("the numbers beside a row's quartiles tell how many departments have a
   expect_equal(told("rest"), 15)
   expect_equal(told("rest", q3 = 100), 10)
   expect_equal(told("rest", q3 = 100, q2 = 100, q1 = 100), 0)
-  # An antibiotic's days stand per 1000 patient-days.
+  # An antibiotic's days stand per 1000 patient-days. The days of its group can
+  # pass them, and no patient-day is known to be without one.
+  rows <- c("J01CA04", "J01CA")
   expect_equal(
-    told_of("antibiotic_utilization_table rest J01CA04",
+    told_of(paste("antibiotic_utilization_table rest", rows),
             antibiotic_utilization_table = tibble::tibble(
-              row_id = "J01CA04", atc5_group = "J01CA", n = 900L, q1 = 0,
+              row_id = rows, atc5_group = "J01CA",
+              row_type = c("substance", "atc5"), n = 900L, q1 = 0,
               q2 = 120, q3 = 300, entering_departments = 20L,
               zero_departments = 8L, entering_departments_share = NA_integer_,
-              zero_departments_share = NA_integer_)), 15)
+              zero_departments_share = NA_integer_)), c(15, 0))
   # A row without them tells nothing, and one of few departments so little.
   hidden <- \(set, ...) told(
     set, entering_departments = NA, zero_departments = NA, q1 = NA_real_,
@@ -240,9 +296,42 @@ test_that("the numbers beside a row's quartiles tell how many departments have a
   expect_equal(hidden("units", quartile_departments = 3L), 5)
   expect_equal(hidden("units", quartile_departments = 3L,
                       few_departments = TRUE), 3)
-  # A stored effect tells of 5.
+  # A stored effect tells of 5, and in a share of as many with a unit without an
+  # event.
   expect_equal(hidden("events", design_effect = 1.4), 5)
+  expect_equal(hidden("rest", design_effect = 1.4), 5)
   expect_equal(hidden("events", design_effect = NA_real_), 0)
+})
+
+test_that("a rate tells of no unit without an event", {
+  # Quartiles below 100 and a stored effect, as they would tell of it in a share.
+  rate <- function(...) tibble::tibble(
+    ..., n = 40L, n_operations = 40L, n_patients_operated = 35L, total = 35L,
+    n_agent_unclassified = 0L, entering_departments = 20L,
+    zero_departments = 8L, q1 = 1, q2 = 1.1, q3 = 1.3, design_effect = 1.2,
+    q1_operations = 1, q2_operations = 1.1, q3_operations = 1.3,
+    entering_departments_operations = 20L, zero_departments_operations = 0L,
+    entering_departments_share = NA_integer_,
+    zero_departments_share = NA_integer_, design_effect_operations = 1.2,
+    node_id = NA_character_, parent_id = NA_character_)
+  told <- neoipcr:::.departments_told(list(
+    usage_density_rate_table = rate(factor = "a"),
+    surgery_rate_table = rate(pro_cat = "overall"),
+    ssi_rate_table = rate(row_id = "overall", row_kind = "overall",
+                          parent_group = NA_character_, n_ssi = 40L),
+    incidence_density_rate_table = rate(inf = "nec"),
+    dev_ass_incidence_density_rate_table = rate(dev = "niv"),
+    infectious_agent_detection_rate_per_agent_table = rate(level = 0L),
+    abr_infection_rate_table = rate(abr = "mrsa")))
+  sets <- c("usage_density_rate_table rest a",
+            "surgery_rate_table rest_operations overall",
+            "ssi_rate_table rest overall",
+            "incidence_density_rate_table rest nec",
+            "dev_ass_incidence_density_rate_table rest niv",
+            "infectious_agent_detection_rate_per_agent_table rest Total",
+            "abr_infection_rate_table rest mrsa|Total")
+  expect_identical(unname(told[sets]), rep(0, length(sets)))
+  expect_true(all(told[sub(" rest", " events", sets, fixed = TRUE)] >= 5))
 })
 
 test_that("a row tells of the departments of another one as far as their counts reach", {
@@ -328,7 +417,8 @@ test_that("the antibiotics and the operations tell by the patients who had them"
   expect_equal(
     told_of("antibiotic_utilization_table events J01CA04",
             antibiotic_utilization_table = tibble::tibble(
-              row_id = "J01CA04", atc5_group = "J01CA", n = 30L,
+              row_id = "J01CA04", atc5_group = "J01CA",
+              row_type = "substance", n = 30L,
               entering_departments_share = 20L,
               zero_departments_share = 14L)), 6)
   # Ten departments operate, 7 of 18 on the abdomen, and 3 have procedures for
@@ -347,58 +437,344 @@ test_that("the antibiotics and the operations tell by the patients who had them"
     c(10, 7, 3))
 })
 
-test_that("the infections of a type tell of those of a device, tested, and without an infectious agent", {
-  density <- tibble::tibble(
-    inf = c("bsi", "bsi_clinical"), n = c(14L, 9L), n_agent_unclassified = 0L,
-    entering_departments = c(NA, 16L), zero_departments = c(NA, 10L))
-  testing <- tibble::tibble(
-    inf = c("bsi", "hap"), n = c(3L, 4L), tested = c(14L, 8L),
-    total = c(14L, 12L), quartile_departments = c(0L, 6L))
-  told <- \(set) told_of(
-    set, incidence_density_rate_table = density,
-    dev_ass_incidence_density_rate_table = tibble::tibble(dev = "cvc", n = 13L),
-    infectious_agent_detection_rate_per_inf_type_table = testing,
-    table_contributors = entry_of(
-      "infectious_agent_detection_rate_per_inf_type_table", "bsi", 9L))
-  # All sepses but 1 of the 14 in 9 departments are associated with a catheter.
-  expect_equal(told("dev_ass_incidence_density_rate_table events cvc"), 8)
-  # Six departments have at least 5 pneumonias tested.
-  expect_equal(told(paste("infectious_agent_detection_rate_per_inf_type_table",
-                          "tested_events hap")), 6)
-  # Three sepses have an infectious agent, so that at least 6 of the 9
-  # departments have one without; 7 have one where 7 have a clinical sepsis.
-  expect_equal(told(paste("infectious_agent_detection_rate_per_inf_type_table",
-                          "rest bsi")), 6)
-  density$zero_departments[[2L]] <- 9L
-  expect_equal(told(paste("infectious_agent_detection_rate_per_inf_type_table",
-                          "rest bsi")), 7)
+# The relations between 2 sets of departments, an inner one with 18 events or
+# units and an outer one with 20, each on the tables that hold these alone.
+# `tables` gives them with one of the sets stated to be at least 5 departments:
+# by a stored effect, by `few_departments`, or by an entry of
+# `table_contributors`. Then the outer set has at least 5, and the inner one 3,
+# or as `outer_told` and `inner_told` say.
+relation <- function(inner, outer, tables, outer_told = 5, inner_told = 3)
+  list(inner = inner, outer = outer, tables = tables, outer_told = outer_told,
+       inner_told = inner_told)
+effect <- \(states) dplyr::if_else(states, 1.2, NA)
+entry <- \(table, row, states, abr = NA_character_)
+  entry_of(table, row, dplyr::if_else(states, 5L, NA), abr)
+
+# The relation of 2 rows of one table, the outer one first.
+of_rows <- function(slot, rows, prefix = "", suffix = "") {
+  figures <- neoipcr:::.network_effect_figures()
+  figure <- figures[figures$slot == slot & figures$prefix == prefix &
+                      figures$suffix == suffix, ]
+  sets <- neoipcr:::.effect_set(slot, neoipcr:::.effect_rows(rows, slot),
+                                prefix = prefix, suffix = suffix)
+  relation(sets[[2L]], sets[[1L]], function(inner, outer) {
+    rows[[figure$events]] <- c(20, 18)
+    if (!is.na(figure$units)) rows[[figure$units]] <- 90
+    rows[[paste0(prefix, "design_effect", suffix)]] <- effect(c(outer, inner))
+    stats::setNames(list(rows), slot)
+  })
+}
+
+test_that("each row tells of the departments of the row above it, and this one of its own", {
+  none <- NA_character_
+  nodes <- tibble::tibble(node_id = c("bacteria", "cocci"),
+                          parent_id = c(NA, "bacteria"))
+  rates <- dplyr::mutate(nodes, abr = "mrsa", n = 1, total = 90, tested_n = 1,
+                         tested_total = 90)
+  drugs <- tibble::tibble(
+    row_id = c("J01CA", "J01CA04"), atc5_group = "J01CA",
+    row_type = c("atc5", "substance"), entering_departments_share = NA,
+    zero_departments_share = NA)
+  operations <- tibble::tibble(
+    pro_cat = c("overall", "neurosurgery"), entering_departments_share = NA,
+    zero_departments_share = NA)
+  infections <- \(outer, inner) of_rows(
+    "incidence_density_rate_table",
+    tibble::tibble(inf = c(outer, inner), n_agent_unclassified = NA))
+  devices <- \(inner) of_rows("dev_ass_incidence_density_rate_table",
+                              tibble::tibble(dev = c("vs", inner)))
+  ssi <- \(kinds, rows, group = none) of_rows(
+    "ssi_rate_table",
+    tibble::tibble(row_kind = kinds, row_id = rows,
+                   parent_group = c(none, group)))
+  relations <- list(
+    of_rows("usage_density_rate_table",
+            tibble::tibble(factor = c("access_share", "a"))),
+    of_rows("antibiotic_utilization_table", drugs),
+    of_rows("surgery_rate_table", operations, suffix = "_operations"),
+    infections("nec", "nec_medical"), infections("bsi", "bsi_clinical"),
+    infections("si", "bsi"), infections("si", "hap"),
+    devices("inv"), devices("niv"),
+    of_rows("resistance_test_rate_table",
+            tibble::tibble(abr = "car", cond = c("routine", "if_3gcr"))),
+    ssi(c("overall", "depth"), c("overall", "depth|organ_space")),
+    ssi(c("overall", "group"), c("overall", "group|neurosurgery")),
+    ssi(c("group", "stratum"),
+        c("group|neurosurgery", "stratum|neurosurgery|contaminated"),
+        "neurosurgery"),
+    ssi(c("group", "remainder"),
+        c("group|neurosurgery", "remainder|neurosurgery"), "neurosurgery"),
+    of_rows("infectious_agent_detection_rate_per_agent_table", nodes),
+    of_rows("infectious_agent_detection_rate_per_agent_ontology_table", nodes,
+            suffix = "_bsi"),
+    of_rows("abr_infection_rate_table", dplyr::mutate(nodes, abr = "mrsa")),
+    of_rows("abr_infection_rate_ontology_table", tibble::tibble(
+      abr = "mrsa", node_id = c(none, "bacteria"), parent_id = none)),
+    of_rows("infectious_agent_resistance_rate_table", rates),
+    of_rows("infectious_agent_resistance_rate_table", rates,
+            prefix = "tested_"))
+  for (r in relations) {
+    expect_equal(rlang::exec(told_of, r$outer, !!!r$tables(TRUE, FALSE)), 5,
+                 label = paste(r$outer, "by", r$inner))
+    expect_equal(rlang::exec(told_of, r$inner, !!!r$tables(FALSE, TRUE)), 3,
+                 label = paste(r$inner, "by", r$outer))
+  }
 })
 
-test_that("a secondary BSI and a resistance found tell of the infections with an infectious agent", {
-  # A NEC names an infectious agent only for its secondary BSI.
-  expect_equal(
-    told_of("infectious_agent_detection_rate_per_agent_table units_nec Total",
-            infectious_agent_detection_rate_per_agent_table = tibble::tibble(
-              node_id = NA_character_, parent_id = NA_character_, n = 50L,
-              total = 45L, n_nec = 10L, total_nec = 9L),
-            secondary_bsi_rate_table = tibble::tibble(
-              event_type_key = "nec", n = 9L, followup_n = 20L, total_n = 25L,
-              entering_departments = 15L, zero_departments = 8L)), 7)
-  # The infectious agents resistant to third-generation cephalosporins are those
-  # whose tests for carbapenems the conditional row counts.
-  tests <- function(set) told_of(
-    set,
-    abr_infection_rate_table = tibble::tibble(
-      abr = "3gcr", node_id = NA_character_, parent_id = NA_character_,
-      n = 12L),
-    resistance_test_rate_table = tibble::tibble(
-      abr = c("3gcr", "car"), cond = c("routine", "if_3gcr"), n = c(3L, 4L),
-      total = c(20L, 12L)),
-    table_contributors = dplyr::bind_rows(
-      entry_of("resistance_test_rate_table", "routine", 14L, "3gcr"),
-      entry_of("resistance_test_rate_table", "if_3gcr", 6L, "car")))
-  expect_equal(tests("abr_infection_rate_table events 3gcr|Total"), 6)
-  expect_equal(tests("resistance_test_rate_table rest 3gcr|routine"), 11)
+test_that("each table tells of the departments of the rows of another one that count the same or some of it", {
+  set <- neoipcr:::.effect_set
+  none <- NA_character_
+  usage <- "usage_density_rate_table"
+  density <- "incidence_density_rate_table"
+  devices <- "dev_ass_incidence_density_rate_table"
+  secondary <- "secondary_bsi_rate_table"
+  testing <- "infectious_agent_detection_rate_per_inf_type_table"
+  detected <- "infectious_agent_detection_rate_per_agent_table"
+  resistance <- "infectious_agent_resistance_rate_table"
+  resistant <- "abr_infection_rate_table"
+  completeness <- "resistance_test_rate_table"
+  named <- \(...) rlang::list2(...)
+  infections <- function(type, n, ..., unclassified = NA_integer_)
+    tibble::tibble(inf = type, n = n, n_agent_unclassified = unclassified, ...)
+  tested <- function(type, n, tested, total, ...)
+    tibble::tibble(inf = type, n = n, tested = tested, total = total,
+                   pooled = 1, tested_pooled = 1, ...)
+  followed <- function(type, n, followup_n, total_n, ...)
+    tibble::tibble(event_type_key = type, n = n, followup_n = followup_n,
+                   total_n = total_n, pooled = 1, ...)
+  agents <- function(node_id, n, total, ...)
+    tibble::tibble(node_id = node_id, parent_id = none, n = n, total = total,
+                   pooled = 1, ...)
+  of_type <- function(type, ...) {
+    columns <- list(...)
+    names(columns) <- paste0(names(columns), "_", type)
+    tibble::tibble(!!!columns)
+  }
+  rates <- function(n, total, tested_n, tested_total, ...)
+    tibble::tibble(abr = "mrsa", node_id = "cocci", parent_id = none, n = n,
+                   total = total, tested_n = tested_n,
+                   tested_total = tested_total, pooled = 1, tested_pooled = 1,
+                   ...)
+  tests <- function(abr, cond, n, total, ...)
+    tibble::tibble(abr = abr, cond = cond, n = n, total = total, pooled = 1,
+                   ...)
+  densities <- function(abr, node_id, n, ...)
+    tibble::tibble(abr = abr, node_id = node_id, parent_id = none, n = n, ...)
+  members <- paste(resistance, "detections mrsa|cocci")
+
+  relations <- c(
+    list(
+      # The days of a device are the denominator of its infections.
+      relation(
+        set(usage, "cvc"), set(devices, "cvc", "units"),
+        \(inner, outer) named(
+          !!usage := tibble::tibble(factor = "cvc", n = 90,
+                                    design_effect = effect(inner)),
+          !!devices := tibble::tibble(dev = "cvc", n = 1, pooled = 1,
+                                      few_departments = !outer)),
+        inner_told = 5)),
+    # The days of the other categories are none of the Access category's.
+    purrr::map(c("w", "r", "nc"), \(category) relation(
+      set(usage, category), set(usage, "access_share", "rest"),
+      \(inner, outer) named(!!usage := tibble::tibble(
+        factor = c("access_share", category), n = 90,
+        design_effect = effect(c(outer, inner)))),
+      inner_told = 0)),
+    # The infections of a type: in the density, those of a device, followed up,
+    # tested, and after surgery.
+    purrr::map(c("bsi", "hap"), \(type) relation(
+      set(density, type), paste("infections", type),
+      \(inner, outer) named(
+        !!density := infections(type, 18, design_effect = effect(inner)),
+        !!testing := tested(type, 1, 2, 20),
+        table_contributors = entry(testing, type, outer)))),
+    list(relation(
+      set(density, "nec"), "infections nec",
+      \(inner, outer) named(
+        !!density := infections("nec", 18, design_effect = effect(inner)),
+        !!secondary := followed("nec", 1, 2, 20),
+        table_contributors = entry(secondary, "nec", outer)))),
+    purrr::map2(c("cvc", "pvc", "vs"), c("bsi", "bsi", "hap"), \(device, type)
+      relation(
+        set(devices, device), set(density, type),
+        \(inner, outer) named(
+          !!devices := tibble::tibble(dev = device, n = 18,
+                                      design_effect = effect(inner)),
+          !!density := infections(type, 20, design_effect = effect(outer))))),
+    purrr::map(c("nec", "hap", "ssi"), \(type) relation(
+      set(secondary, type, "units"), paste("infections", type),
+      \(inner, outer) named(
+        !!secondary := followed(type, 1, 18, 20, few_departments = !inner),
+        table_contributors = entry(secondary, type, outer)))),
+    list(
+      relation(
+        set(testing, "hap", "units"), "infections hap",
+        \(inner, outer) named(
+          !!testing := tested("hap", 1, 18, 20, few_departments = !inner),
+          table_contributors = entry(testing, "hap", outer))),
+      relation(
+        set(testing, "hap", "units", prefix = "tested_"), "infections hap",
+        \(inner, outer) named(
+          !!testing := tested("hap", 1, 2, 20,
+                              tested_few_departments = !inner),
+          table_contributors = entry(testing, "hap", outer)),
+        inner_told = 5),
+      relation(
+        set(testing, "hap", prefix = "tested_"), set(testing, "hap", "units"),
+        \(inner, outer) named(!!testing := tested(
+          "hap", 1, 20, 90, few_departments = !outer,
+          tested_design_effect = effect(inner))),
+        inner_told = 5),
+      relation(
+        set("ssi_rate_table", "overall"), "infections ssi",
+        \(inner, outer) named(
+          ssi_rate_table = tibble::tibble(
+            row_kind = "overall", parent_group = none, row_id = "overall",
+            n_ssi = 18, design_effect = effect(inner)),
+          !!testing := tested("ssi", 1, 2, 20),
+          table_contributors = entry(testing, "ssi", outer))),
+      # The kinds of sepsis with an infectious agent and without.
+      relation(
+        set(density, "bsi_commensal"), set(testing, "bsi"),
+        \(inner, outer) named(
+          !!density := infections("bsi_commensal", 18,
+                                  design_effect = effect(inner)),
+          !!testing := tested("bsi", 20, 90, 90,
+                              design_effect = effect(outer)))),
+      relation(
+        set(density, "bsi_clinical"), set(testing, "bsi", "rest"),
+        \(inner, outer) named(
+          !!density := infections("bsi_clinical", 18,
+                                  design_effect = effect(inner)),
+          !!testing := tested("bsi", 70, 90, 90,
+                              design_effect = effect(outer))))),
+    # Those of a recognized pathogen that the list cannot classify can name none,
+    # and a number of these that is withheld leaves it open how many do.
+    purrr::pmap(
+      list(c(0L, 1L, NA), c(5, 4, 0), c(3, 2, 0)),
+      \(unclassified, outer_told, inner_told) relation(
+        set(density, "bsi_recognized"), set(testing, "bsi"),
+        \(inner, outer) named(
+          !!density := infections(
+            c("bsi", "bsi_recognized"), c(90, 18),
+            unclassified = c(unclassified, NA),
+            design_effect = effect(c(FALSE, inner))),
+          !!testing := tested("bsi", 20, 90, 90,
+                              design_effect = effect(outer))),
+        outer_told, inner_told)),
+    list(
+      # The infections with an infectious agent, of a type and altogether.
+      relation(
+        set(detected, "Total", "units", suffix = "_nec"),
+        set(detected, "Total", "units"),
+        \(inner, outer) named(!!detected := dplyr::bind_cols(
+          agents(none, 90, 20, few_departments = !outer),
+          of_type("nec", n = 60, total = 18, pooled = 1,
+                  few_departments = !inner)))),
+      relation(
+        set(detected, "Total", "units", suffix = "_hap"), "infections hap",
+        \(inner, outer) named(
+          !!detected := dplyr::bind_cols(
+            agents(none, 90, 90, few_departments = TRUE),
+            of_type("hap", n = 90, total = 18, pooled = 1,
+                    few_departments = !inner)),
+          !!testing := tested("hap", 1, 2, 20),
+          table_contributors = entry(testing, "hap", outer))),
+      relation(
+        set(testing, "hap"), set(detected, "Total", "units", suffix = "_hap"),
+        \(inner, outer) named(
+          !!testing := tested("hap", 18, 90, 90,
+                              design_effect = effect(inner)),
+          !!detected := dplyr::bind_cols(
+            agents(none, 90, 90, few_departments = TRUE),
+            of_type("hap", n = 90, total = 20, pooled = 1,
+                    few_departments = !outer)))),
+      # A NEC names an infectious agent only for its secondary BSI.
+      relation(
+        set(secondary, "nec"), set(detected, "Total", "units", suffix = "_nec"),
+        \(inner, outer) named(
+          !!secondary := followed("nec", 18, 90, 90,
+                                  design_effect = effect(inner)),
+          !!detected := dplyr::bind_cols(
+            agents(none, 90, 90, few_departments = TRUE),
+            of_type("nec", n = 90, total = 20, pooled = 1,
+                    few_departments = !outer)))),
+      relation(
+        set(detected, "cocci", suffix = "_hap"), set(detected, "cocci"),
+        \(inner, outer) named(!!detected := dplyr::bind_cols(
+          agents("cocci", 20, 90, design_effect = effect(outer)),
+          of_type("hap", n = 18, total = 90,
+                  design_effect = effect(inner))))),
+      # Without bacteria, 18 of 100 infections are without cocci as well.
+      relation(
+        set(detected, "bacteria", "rest"), set(detected, "cocci", "rest"),
+        \(inner, outer) named(!!detected := dplyr::mutate(
+          agents(c("bacteria", "cocci"), c(82, 80), 100,
+                 design_effect = effect(c(inner, outer))),
+          parent_id = c(NA, "bacteria")))),
+      # Those with an infectious agent to which a resistance applies or that was
+      # tested for it, those tested, and those found resistant.
+      relation(
+        members, set(detected, "cocci"),
+        \(inner, outer) named(
+          !!resistance := rates(0, 0, 0, 18),
+          !!detected := agents("cocci", 20, 90, design_effect = effect(outer)),
+          table_contributors = entry(resistance, "cocci", inner, "mrsa"))),
+      relation(
+        set(resistance, "mrsa|cocci", "units"), members,
+        \(inner, outer) named(
+          !!resistance := rates(0, 18, 10, 12, few_departments = !inner),
+          table_contributors = entry(resistance, "cocci", outer, "mrsa"))),
+      relation(
+        set(resistance, "mrsa|cocci", "units", prefix = "tested_"), members,
+        \(inner, outer) named(
+          !!resistance := rates(0, 6, 4, 18, tested_few_departments = !inner),
+          table_contributors = entry(resistance, "cocci", outer, "mrsa"))),
+      relation(
+        set(resistance, "mrsa|cocci", prefix = "tested_"),
+        set(resistance, "mrsa|cocci", "units"),
+        \(inner, outer) named(!!resistance := rates(
+          0, 20, 18, 40, few_departments = !outer,
+          tested_design_effect = effect(inner)))),
+      relation(
+        set(resistant, "mrsa|cocci"), set(resistance, "mrsa|cocci"),
+        \(inner, outer) named(
+          !!resistant := densities("mrsa", "cocci", 18,
+                                   design_effect = effect(inner)),
+          !!resistance := rates(20, 90, 90, 90,
+                                design_effect = effect(outer)))),
+      relation(
+        set(resistance, "mrsa|cocci", prefix = "tested_"),
+        set(completeness, "mrsa|routine"),
+        \(inner, outer) named(
+          !!resistance := rates(0, 90, 18, 90,
+                                tested_design_effect = effect(inner)),
+          !!completeness := tests("mrsa", "routine", 20, 90,
+                                  design_effect = effect(outer)))),
+      relation(
+        set(resistance, "mrsa|cocci", "units", prefix = "tested_"),
+        set(completeness, "mrsa|routine", "units"),
+        \(inner, outer) named(
+          !!resistance := rates(0, 1, 1, 18, tested_few_departments = !inner),
+          !!completeness := tests("mrsa", "routine", 1, 20,
+                                  few_departments = !outer)))),
+    # A conditional row counts infectious agents resistant in another category.
+    purrr::pmap(
+      list(c("car", "cor"), c("if_3gcr", "if_3gcr&car"), c("3gcr", "car")),
+      \(abr, cond, found) relation(
+        set(completeness, paste0(abr, "|", cond), "units"),
+        set(resistant, paste0(found, "|Total")),
+        \(inner, outer) named(
+          !!completeness := tests(abr, cond, 1, 18, few_departments = !inner),
+          !!resistant := densities(found, none, 20,
+                                   design_effect = effect(outer))),
+        inner_told = 0)))
+  for (r in relations) {
+    expect_equal(rlang::exec(told_of, r$outer, !!!r$tables(TRUE, FALSE)),
+                 r$outer_told, label = paste(r$outer, "by", r$inner))
+    expect_equal(rlang::exec(told_of, r$inner, !!!r$tables(FALSE, TRUE)),
+                 r$inner_told, label = paste(r$inner, "by", r$outer))
+  }
 })
 
 # A network of 8 departments with 20 sepses: 12 associated with a central venous
@@ -511,6 +887,19 @@ test_that("what the reference withholds tells nothing", {
   expect_identical(effect(calculate_reference_data, 7L, 1L), NA_real_)
   # The dataset without what it withholds, for the audit, tells of them.
   expect_equal(effect(calculate_unwithheld_reference_data, 7L, 1L), 1.1)
+})
+
+test_that("the index of withheld cells names no column that the finished reference lacks", {
+  # Few procedures, so that the overall surgical site infection rate is withheld
+  # and with it every column of the SSIs, one by one.
+  ref <- calculate_reference_data(make_calc_test_ds(), use_cache = FALSE)
+  index <- ref$withheld
+  parts <- index[!index$part %in% c("", neoipcr:::.withheld_removed_row_part), ]
+  expect_true(any(grepl("design_effect", parts$part)))
+  lacking <- !purrr::map2_lgl(parts$table, parts$part,
+                              \(table, part) part %in% names(ref[[table]]))
+  expect_identical(paste(parts$table, parts$part)[lacking], character())
+  expect_identical(unique(index$cell), seq_len(max(index$cell)))
 })
 
 test_that("the table of surgical site infections alone tells less than the whole reference", {

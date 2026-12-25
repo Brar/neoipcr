@@ -423,9 +423,11 @@ calculate_unwithheld_reference_data <- function(x, edition = NULL,
           get_resistance_test_rate_table(x, use_cache)),
       table_contributors = .table_contributors(x, use_cache)
   )
-  # Before anything is withheld, so that what leaves a row takes its effect
-  # along; which effects the dataset stores is settled once nothing more leaves
-  # (.settle_network_effects()).
+  # Before anything is withheld, so that a row, a column, or a table that leaves
+  # takes its effects along. A usage row that loses its figure alone, for stays
+  # with a blank day count (§13.1.6), keeps its effect, which tells nothing of
+  # these stays. Which effects the dataset stores is settled once nothing more
+  # leaves (.settle_network_effects()).
   tables <- .with_network_effects(tables, x)
   # The slot keeps no entry of a table the dataset leaves out, which would state
   # the departments and patients behind figures the report does not print.
@@ -2249,9 +2251,11 @@ pretty_names.neoipcr_tbl_sr_ref <- function(x, ...) {
 #' the number standing in its siblings. `get_benchmark_data()`
 #' keeps a withheld reference row figureless, so its count is never read as the zero
 #' of a row the reference lacks. A calculated reference stores some design effects
-#' only because its numbers of departments tell that at least 5 have the row's
-#' events (§13.1.4 item 4); a caller who marks such a number afterwards marks the
-#' row's `design_effect` as well, which would tell so still.
+#' only because a number of departments, in this row or in one of any table that
+#' counts the same events or some of them, tells that at least 5 departments have
+#' these (§13.1.4 item 4), and such an effect would still tell so. A caller who
+#' marks a number of departments, or a row that holds one, after the calculation
+#' therefore marks the `design_effect` of all these rows as well.
 #'
 #' A mark of the SSI rate table's overall row, or of the whole table, carries
 #' the edition's other SSI figures with it (§13.10.4): the SSI rows of the

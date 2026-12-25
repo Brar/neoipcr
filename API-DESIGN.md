@@ -1535,9 +1535,14 @@ department's figure, and a zero's upper limit (§13.1.3), while its quartiles ta
    these are more than the row's own by at most as many as there are such others, so that 2 rows of the same count have the
    same departments. This holds within a table, for a kind and its infection type or an infectious agent and its parent,
    and between tables that count the same events, as those of the infections associated with a device, followed up, or
-   tested. The numbers beside the quartiles leave out the departments with too few units. Where at least 5 of those that
+   tested. Between tables it rests on records as the protocol and the validation ask for them, so that a stay has
+   patient-days, and an SSI is recorded in the department of its procedure, since that of an infant operated on elsewhere
+   is not eligible. The numbers beside the quartiles leave out the departments with too few units. Where at least 5 of those that
    enter have an event, they tell what an effect that stands would; where fewer have, they leave it open, and condition 3
-   holds.
+   holds. A department can know of more by its own records: where the reference tells of 4, one that has an event of the row
+   without being counted among them, or whose own events are among those that a row containing this one counts beside it,
+   knows that they are at least 5, and reads from the missing effect that 1 department has more than half. This remains,
+   since condition 3 goes by what the reference tells everyone.
 
    The value tells more, to everyone who has the reference: part of how the events split over the patients who have one,
    however many have none, since those hardly move it. Of the 43 ways in which 12 infections can fall on 5 patients or more

@@ -61,9 +61,11 @@ every row entry of the table at once — a mark on one row's \code{n_patients} l
 the number standing in its siblings. \code{get_benchmark_data()}
 keeps a withheld reference row figureless, so its count is never read as the zero
 of a row the reference lacks. A calculated reference stores some design effects
-only because its numbers of departments tell that at least 5 have the row's
-events (§13.1.4 item 4); a caller who marks such a number afterwards marks the
-row's \code{design_effect} as well, which would tell so still.
+only because a number of departments, in this row or in one of any table that
+counts the same events or some of them, tells that at least 5 departments have
+these (§13.1.4 item 4), and such an effect would still tell so. A caller who
+marks a number of departments, or a row that holds one, after the calculation
+therefore marks the \code{design_effect} of all these rows as well.
 }
 \details{
 A mark of the SSI rate table's overall row, or of the whole table, carries
