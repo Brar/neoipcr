@@ -1011,8 +1011,8 @@ test_that("a benchmark reads a taken node's reference side through the join's fi
   # taken row, and like every 0 of a reference they have no interval
   # (API-DESIGN.md §13.1.4, item 2). Beside those, only the SSI and the
   # all-types columns stand missing on the row, blanked by the cascade's
-  # column marks on every row alike. What tells the taken row apart is the
-  # withheld index alone — the keyless record of the cascade, standing on
+  # column marks on every row alike. The withheld index does not tell the
+  # taken row apart either: its keyless record of the cascade stands on
   # every edition whether or not a row left. Against a reference whose table
   # the cascade removed whole, no reference figure of any row stands:
   # zero-filling a table the reference took out whole would state reference
@@ -2232,8 +2232,8 @@ test_that("a benchmark reads a node the take removed and one the reference never
   # all stand at 0, so the zeros the join fills for a row the reference lacks
   # are true of the row the take removed: the two read alike, missing only
   # the SSI and the all-types figures the cascade's column marks take from
-  # every row. What records the difference is the withheld index — the
-  # keyless removal, which stands on every cascade — never the figures.
+  # every row. The withheld index records no difference either: its keyless
+  # removal stands on every cascade, whether or not a row left.
   own <- calculate_department_data(make_ssi_cascade_ssi_agent_calc_ds(),
                                    use_cache = FALSE)
   raw_b <- .ssi_cascade_ssi_agent_alt_ds()

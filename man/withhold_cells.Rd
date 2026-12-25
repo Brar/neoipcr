@@ -63,7 +63,7 @@ reference row that stands blanked figureless, so its count is never read as
 the zero of a row the reference lacks. A row the SSI cascade took reads
 alike with a row the reference lacks: the take removes a row only once its
 counts of the other infection types all stand at 0, so the zeros the join
-fills are true for it, and only the withheld index records the removal.
+fills are true for it, and the withheld index names no removed row either.
 }
 \details{
 A mark of the SSI rate table's overall row, or of the whole table, carries

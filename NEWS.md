@@ -571,13 +571,13 @@ section above it for the next changes.
   figure of the completeness table, are gone with the rows, their coordinates
   covered by the whole-table cells. In a benchmark a row the cascade took reads
   as a row the reference never printed: its other infection types show the
-  join's zeros with their bounds resting on them, true of the taken row because
-  the take removes only a row whose three counts stood at 0, and only its SSI
-  and all-types columns stand missing, marked on every row alike — what tells
-  the taken row apart is the withheld index, never the figures. A whole-removed
+  join's zeros, which like every 0 of a reference have no interval and are true
+  of the taken row, because the take removes only a row whose three counts stood
+  at 0. Its SSI and all-types columns stand missing, marked on every row alike.
+  Neither the figures nor the withheld index tell the taken row apart. A whole-removed
   reference table stays figureless in every row:
   the department's own figures show with no reference figure
-  beside them, for the join of an emptied table gives no zeros to read. A table the
+  beside them, not with the zeros that the join gives an emptied table. A table the
   edition removes whole counts, for the benchmark, as carried rather than absent,
   so its reference columns join and stand missing instead of the table leaving
   the join. A mark

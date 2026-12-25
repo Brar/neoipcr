@@ -2880,11 +2880,12 @@ Partner Report shows the department's own figures where the reference withholds 
 figures, with a note. The procedures stay printed in the surgery
 table (§13.9), so the rule protects the SSIs, not the procedures. A withheld figure is stored as withheld, and while
 its row stands blanked `get_benchmark_data()` and the Partner Report keep it apart from one the reference lacks, so
-its absent count is never read as the reference's zero. A row the take removed is told apart in the index alone, not
+its absent count is never read as the reference's zero. A row the take removed is told apart neither in the index nor
 in the figures: the take removes a row only once its counts of the other infection types all stand at 0, so the zeros
 the join fills are true of it, and it reads as a row the reference never printed — missing only the SSI and the
-all-types columns the cascade's marks take from every row. A reference table taken whole likewise leaves every
-benchmark row of it without a reference figure, since the join of an emptied table gives no zeros to read. In the
+all-types columns the cascade's marks take from every row. A reference table taken whole leaves every
+benchmark row of it without a reference figure: `get_benchmark_data()` blanks the zeros that the join gives an emptied
+table, which would state figures of the reference that it never had. In the
 department edition, a row
 whose reference effect the withheld index covers — by this control's whole-row marks or by a `withhold_cells()` mark on
 the effect itself —, or to which fewer than 5 departments contribute in the reference, none of them where its row has no
