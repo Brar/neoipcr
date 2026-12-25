@@ -41,7 +41,8 @@
 #'  an error of class `neoipcr_invalid_surveillance_end_options` naming the
 #'  argument, since a missing or longer bound lets the enrolment filter keep
 #'  no row or recycle its comparison, and `as.Date()` reads other written
-#'  forms into wrong dates without an error.
+#'  forms into wrong dates without an error. A `surveillance_end_from` after
+#'  its `surveillance_end_to` is refused with the same class.
 #' @param surveillance_end_to The latest surveillance-end date of the
 #'  enrolments to include: an enrolment is included when its surveillance-end
 #'  form is dated on or before it. The same rule for the bound, and the same
@@ -558,9 +559,11 @@ dhis2_dataset_options <- function(
     if (inherits(value, "Date") && length(value) == 1L && is.finite(value) &&
         unclass(value) %% 1 == 0)
       return(value)
-    if (is.character(value) && length(value) == 1L && !is.na(value) &&
+    # The class of a string, as `I()` gives it one, decides nothing here, while
+    # `as.Date()` would dispatch on it.
+    if (is.character(value) && length(value) == 1L &&
         grepl("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", value)) {
-      converted <- as.Date(value, format = "%Y-%m-%d")
+      converted <- as.Date(unclass(value), format = "%Y-%m-%d")
       if (!is.na(converted))
         return(converted)
     }
@@ -573,6 +576,13 @@ dhis2_dataset_options <- function(
   }
   surveillance_end_from <- date_bound(surveillance_end_from, "surveillance_end_from")
   surveillance_end_to <- date_bound(surveillance_end_to, "surveillance_end_to")
+  # Like an inverted range of birth weights, a period that ends before it
+  # begins selects no enrolment yet reads like a real one.
+  if (!is.null(surveillance_end_from) && !is.null(surveillance_end_to) &&
+      surveillance_end_from > surveillance_end_to)
+    rlang::abort(
+      gettext("`surveillance_end_from` must not be after `surveillance_end_to`."),
+      class = "neoipcr_invalid_surveillance_end_options")
 
   # `include_deleted` asks the import for deleted records, whose `deleted` flag
   # the schema materializes only at the full tier. An entity kept below that

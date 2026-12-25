@@ -63,7 +63,8 @@ everything else is refused with
 an error of class \code{neoipcr_invalid_surveillance_end_options} naming the
 argument, since a missing or longer bound lets the enrolment filter keep
 no row or recycle its comparison, and \code{as.Date()} reads other written
-forms into wrong dates without an error.}
+forms into wrong dates without an error. A \code{surveillance_end_from} after
+its \code{surveillance_end_to} is refused with the same class.}
 
 \item{surveillance_end_to}{The latest surveillance-end date of the
 enrolments to include: an enrolment is included when its surveillance-end

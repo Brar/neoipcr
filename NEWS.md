@@ -19,11 +19,14 @@ section above it for the next changes.
   `NULL`: a missing bound filtered every enrolment out and a longer one
   recycled the comparison, both without an error, `as.Date()` reads several
   other written forms into wrong dates just as quietly, and a `Date` holding
-  a part of a day prints one date but is compared as another, losing a day
-  at the bound. Such bounds are now refused where they are read, by an error
-  naming the argument with class `neoipcr_invalid_surveillance_end_options`;
-  dates holding a whole day, YYYY-MM-DD strings, and `NULL` behave as they
-  did.
+  a part of a day prints one date but is compared as another, so that
+  `surveillance_end_from` loses the day it names. Such bounds are now refused
+  where they are read, by an error naming the argument with class
+  `neoipcr_invalid_surveillance_end_options`, and so are the forms that were
+  read rightly, a date-time or `2026/01/01` among them; dates holding a whole
+  day, YYYY-MM-DD strings, and `NULL` behave as they did. A
+  `surveillance_end_from` after its `surveillance_end_to`, which gave an empty
+  dataset without a word, is refused with the same class.
 * The new rule 74, a warning the validation pass keeps the patient for, flags each day count that a
   completed surveillance-end form leaves blank among the eight the usage tables read: CVC, PVC, INV,
   NIV, antibiotic, human milk, probiotic, and kangaroo care days. The form makes them compulsory, so a
@@ -226,8 +229,8 @@ section above it for the next changes.
   after the slot is written and drops an SSI's attributed procedure, the stored
   rate leaves that SSI out with the procedure, though it still counts among the
   stay's infections, while the attribution recomputed over what the dataset holds
-   re-attributes it to a surviving procedure. A dataset persisted
-   before the slot is attributed over the records it holds, as it was.
+  re-attributes it to a surviving procedure. A dataset persisted
+  before the slot is attributed over the records it holds, as it was.
 * `get_ssi_rate_table()` adds the surgical site infection rate of API design
   §13.10 for one dataset, unsuppressed: the SSIs attributed to a row's procedures
   per 100 of the row's surgical procedures, with its gamma interval and the

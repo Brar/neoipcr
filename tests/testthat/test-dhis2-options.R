@@ -79,6 +79,25 @@ test_that("dhis2_dataset_options() accepts a date, a YYYY-MM-DD string, and NULL
     surveillance_end_to = NULL)
   expect_null(defaults$surveillance_end_from)
   expect_null(defaults$surveillance_end_to)
+  # The class of a string decides nothing: `as.Date()` would stop at the first
+  # and hand the second back as text that prints and compares as no date.
+  for (classed in list(I("2026-01-01"),
+                       structure("2026-01-01", class = "Date")))
+    expect_identical(
+      dhis2_dataset_options(
+        surveillance_end_from = classed)$surveillance_end_from,
+      as.Date("2026-01-01"))
+})
+
+test_that("dhis2_dataset_options() refuses a surveillance-end period that ends before it begins", {
+  expect_error(
+    dhis2_dataset_options(surveillance_end_from = "2026-06-30",
+                          surveillance_end_to = "2026-06-29"),
+    "surveillance_end_from.*must not be after.*surveillance_end_to",
+    class = "neoipcr_invalid_surveillance_end_options")
+  one_day <- dhis2_dataset_options(surveillance_end_from = "2026-06-30",
+                                   surveillance_end_to = "2026-06-30")
+  expect_identical(one_day$surveillance_end_from, one_day$surveillance_end_to)
 })
 
 test_that("dhis2_dataset_options() refuses a bound that is no date, no YYYY-MM-DD string, and not NULL", {
@@ -115,7 +134,11 @@ test_that("dhis2_dataset_options() refuses a bound that is no date, no YYYY-MM-D
     factor = factor("2026-01-01"),
     list = list("2026-01-01"),
     empty_vector = character(0),
-    two_dates = c("2026-01-01", "2026-02-01"))
+    two_strings = c("2026-01-01", "2026-02-01"),
+    no_date = as.Date(character(0)),
+    two_dates = as.Date(c("2026-01-01", "2026-02-01")),
+    impossible_day_classed_as_a_date =
+      structure("2026-13-45", class = "Date"))
   for (kind in names(bounds)) {
     expect_error(
       dhis2_dataset_options(surveillance_end_from = bounds[[kind]]),
