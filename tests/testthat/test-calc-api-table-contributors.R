@@ -776,6 +776,27 @@ test_that("the per-row counts tell patients from departments", {
   expect_identical(e$n_patients, 0L)
 })
 
+test_that("the resistant-agent density's contributors leave out the departments its rows leave out where a stay's days are unknown", {
+  # Department 3's one 3GCR result stands on a stay of unknown patient-days,
+  # which leaves the density with its detection (§13.1.4 item 5); over its other
+  # stay it tested none of its E. coli, so the row leaves the department out
+  # (§13.8.5), and so does the number of the row's contributors.
+  ds <- make_clustered_calc_test_ds(
+    tibble::tibble(patient_key = 1:4, department_key = c(1L, 2L, 3L, 3L),
+                   patient_days = c(100L, 100L, NA, 100L)),
+    forms = tibble::tibble(event_type_key = "bsi", stay = 1:4),
+    findings = tibble::tibble(form = 1:4, pathogen_key = 1807L,
+                              `3gcr` = c("yes", "no", "yes", NA)))
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  tbl <- ref$abr_infection_rate_table
+  total <- tbl[tbl$abr == "3gcr" & tbl$group == "Total", ]
+  expect_equal(c(total$n, total$total), c(1L, 200L))
+  entry <- ref$table_contributors
+  entry <- entry[entry$table == "abr_infection_rate_table" &
+                   entry$abr %in% "3gcr" & entry$row %in% "Total", ]
+  expect_equal(c(entry$n_departments, entry$n_patients), c(2L, 2L))
+})
+
 test_that("the resistance tables count their contributors over the block members, per twin", {
   # An in-tree detection tested for 3GCR but standing beneath no node of
   # the category's block reaches no row's denominator: the department and
@@ -824,37 +845,40 @@ test_that("the resistance tables count their contributors over the block members
 })
 
 test_that("a blank day count contributes to no table", {
-  # A blank day count leaves its group's sum `NA`, which is nowhere a
-  # positive denominator. The level columns of the risk time hold no blanks
-  # — the comment on them in `.table_contributors()` says why — so a blank
-  # never hides a substance level there; the device columns keep their
-  # blanks, and one blank takes that device's pooled figure from the whole
-  # table, which the device test below counts through. The stay blanked
-  # here holds no other device-days, so its device presence leaves either
-  # way. An import computes the ventilator days from the entered invasive
-  # and non-invasive ventilation days; what a blank form item leaves in the
-  # dataset is the blank entered days and an NA computed from them, which is
-  # what the fixture blanks here.
+  # A blank day count leaves its stay out of that factor's row (§13.1.6).
+  # The level columns of the risk time hold no blanks — the comment on them
+  # in `.table_contributors()` says why — so a blank never hides a substance
+  # level there; the device columns keep their blanks, and the stay blanked
+  # here is department 2's only answer to the ventilator counts, so
+  # department 2 leaves those rows with it. The stay blanked here holds no
+  # other device-days, so its device presence leaves either way. An import
+  # computes the ventilator days from the entered invasive and non-invasive
+  # ventilation days; what a blank form item leaves in the dataset is the
+  # blank entered days and an NA computed from them, which is what the
+  # fixture blanks here. A published reference withholds the entries of the
+  # usage rows that the 1 stay leaves (§13.1.6), so the counts are read before
+  # the withholding.
   ds <- make_two_department_patient_ds()
   ds$surveillanceEndData$niv_days[2] <- NA_integer_
   ds$surveillanceEndData$vs_days[2] <- NA_integer_
-  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  ref <- calculate_unwithheld_reference_data(ds, use_cache = FALSE)
   e <- ref$table_contributors[ref$table_contributors$table ==
                                 "dev_ass_incidence_density_rate_table" &
                                 is.na(ref$table_contributors$row), ]
   expect_identical(e$n_departments, 1L)
   expect_identical(e$n_patients, 1L)
-  # The same blank in a device's own day column takes that device's usage day
-  # rows' figure with it: the niv and vs rows print no figure and count no
-  # contributors, while patient-days stand and the other day rows keep the day
-  # family (§13.1.6, as a device row's own blank does).
+  # The blank stay's twelve patient-days leave the niv and vs usage rows
+  # with its unknown days: the rows divide the one answering stay's fourteen
+  # patient-days in department 1, whose department and patient are the only
+  # contributors — patient-days stand and the other day rows keep the day
+  # family (§13.1.6).
   u <- ref$table_contributors[ref$table_contributors$table ==
                                 "usage_density_rate_table", ]
   u <- u[!is.na(u$row), ]
   for (blanked in c("niv", "vs")) {
     hit <- u[u$row == blanked, ]
     expect_length(hit$n_patients, 1L)
-    expect_identical(c(hit$n_departments, hit$n_patients), c(0L, 0L),
+    expect_identical(c(hit$n_departments, hit$n_patients), c(1L, 1L),
                      info = blanked)
   }
   whole <- ref$table_contributors[ref$table_contributors$table ==
@@ -990,13 +1014,13 @@ test_that("a blank device count keeps the stay's days of the other devices", {
 })
 
 test_that("a device without a pooled figure leaves the count with its days", {
-  # The builder pools each device over the departments' risk time: patient
-  # 2's stay blanks non-invasive ventilation in department 2, and the
-  # ventilator total the import computes from it, so neither device stands
-  # anywhere in the table — patient 3's four known non-invasive days of the
-  # same department divide a figure no longer there either. The
-  # contributors count neither stay: the table's only figure is the central
-  # venous catheter row, whose days patient 1 holds in department 1 alone.
+  # The stay blanking non-invasive ventilation and the ventilator total the
+  # import computes from it leaves those devices' rows with its days, and
+  # department 2 stays with the four days its other stay answered: the
+  # ventilatory-support and non-invasive rows divide those four device-days,
+  # and every stay with a known positive day of some device stands in the
+  # count (§13.1.6). PVC and invasive ventilation hold no device-day
+  # anywhere, so their rows divide no denominator and stand in no count.
   ds <- make_blank_department_days_patient_ds()
   ds$surveillanceEndData$niv_days[3] <- NA_integer_
   ds$surveillanceEndData$vs_days[3] <- NA_integer_
@@ -1006,11 +1030,12 @@ test_that("a device without a pooled figure leaves the count with its days", {
   e <- ref$table_contributors[ref$table_contributors$table ==
                                 "dev_ass_incidence_density_rate_table" &
                                 is.na(ref$table_contributors$row), ]
-  expect_identical(e$n_departments, 1L)
-  expect_identical(e$n_patients, 1L)
+  expect_identical(e$n_departments, 2L)
+  expect_identical(e$n_patients, 2L)
   t <- ref$dev_ass_incidence_density_rate_table
   expect_false(is.na(t$pooled[t$dev == "cvc"]))
-  expect_true(all(is.na(t$pooled[t$dev %in% c("pvc", "vs", "inv", "niv")])))
+  expect_equal(t$pooled[t$dev %in% c("vs", "niv")], c(0, 0))
+  expect_true(all(is.na(t$pooled[t$dev %in% c("pvc", "inv")])))
 })
 
 test_that("the utilization entry leaves a department with no day total and no receiving entry", {
@@ -1891,4 +1916,144 @@ test_that("every pooled table the contributors slot keys by row has a row mappin
   keyed_tables <- union(keyed_of(ref_calc), keyed_of(ref_res))
   expect_gt(length(keyed_tables), 0L)
   expect_true(all(keyed_tables %in% names(neoipcr:::.contributors_row_of)))
+})
+
+# Five departments, each with 2 patients at 700 g who have 20 CVC-days each. At
+# 1200 g, each has 3 more, or, for `few_exposed`, 6 patients of department 1 have
+# 5 CVC-days, 1 of department 2 has 20, and 1 of each other has none, beside 1
+# patient at 2000 g with 20 in each of departments 3 to 5. For `antibiotic`, the
+# days are those of amoxicillin instead.
+two_class_ds <- function(few_exposed = FALSE, antibiotic = FALSE) {
+  of <- function(birth_weight, department_key, cvc_days)
+    tibble::tibble(birth_weight = birth_weight, department_key = department_key,
+                   patient_days = 40L, cvc_days = cvc_days)
+  stays <- dplyr::bind_rows(
+    of(700L, rep(1:5, 2L), 20L),
+    if (few_exposed)
+      dplyr::bind_rows(of(1200L, rep(1L, 6L), 5L), of(1200L, 2L, 20L),
+                       of(1200L, 3:5, 0L), of(2000L, 3:5, 20L))
+    else
+      of(1200L, rep(1:5, 3L), 20L))
+  stays$patient_key <- seq_len(nrow(stays))
+  ds <- if (antibiotic) {
+    names(stays)[names(stays) == "cvc_days"] <- "ab_days"
+    treated <- which(stays$ab_days > 0L)
+    make_clustered_calc_test_ds(
+      stays[-1L], substances = tibble::tibble(
+        stay = treated, substance_code = "J01CA04",
+        days = stays$ab_days[treated]))
+  } else {
+    make_clustered_calc_test_ds(stays[-1L])
+  }
+  ds$patients$birth_weight <- stays$birth_weight[ds$patients$patient_key]
+  ds
+}
+
+test_that("a class report that withholds its number of patients states it beneath no table", {
+  # Without a patient outside the two classes, the smaller one withholds its
+  # counts, since the overall report's less the other's would give them
+  # (§13.11.2). Its CVC-days come alike from 5 departments and give the device
+  # its rate.
+  ds <- two_class_ds()
+  calculate <- function(route)
+    route(ds, edition = "500–999 g", use_cache = FALSE)
+  ref <- calculate(calculate_reference_data)
+  expect_true(is.na(ref$n_patients$total))
+  devices <- ref$dev_ass_incidence_density_rate_table
+  expect_false(is.na(devices$pooled[devices$dev %in% "cvc"]))
+
+  entries <- ref$table_contributors
+  expect_gt(nrow(entries), 0L)
+  expect_true(all(is.na(entries$n_patients)))
+  for (table in unique(entries$table))
+    expect_true(neoipcr:::withheld_is_withheld(
+      ref$withheld, "table_contributors", part = "n_patients",
+      keys = c(table = table)), label = table)
+  # The departments stand beneath the tables that the report keeps.
+  of_device <- function(ref)
+    ref$table_contributors[
+      ref$table_contributors$table == "dev_ass_incidence_density_rate_table" &
+        ref$table_contributors$row %in% "cvc", ]
+  expect_identical(of_device(ref)$n_departments, 5L)
+  expect_no_error(neoipcr:::check_neoipcr_rep_ds(ref))
+  # The calculation without the withholding shows the number they would state.
+  bare <- calculate(calculate_unwithheld_reference_data)
+  expect_identical(of_device(bare)$n_patients, 10L)
+
+  # Neither a file nor a benchmark holds a number either.
+  written <- jsonlite::fromJSON(write_json(ref))$table_contributors
+  expect_true(all(is.na(written$n_patients)))
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  joined <- get_benchmark_data(own = own, ref = ref)
+  expect_identical(joined$table_contributors$ref, entries)
+})
+
+test_that("a class report that withholds a device's exposed patients states them beneath no rate of the device", {
+  # The other class withholds everything on the catheter, since 2 departments
+  # have it there. Outside the 700 g infants, department 1 then has 6 of the 10
+  # exposed patients and 30 of the 110 days: the exposed patients' row of this
+  # class has to leave as well (§13.11.2), and the device's rate stands, whose
+  # contributors these patients are.
+  ref <- calculate_reference_data(two_class_ds(few_exposed = TRUE),
+                                  edition = "500–999 g", use_cache = FALSE)
+  expect_equal(ref$n_patients$total, 10L)
+  exposed <- ref$patients_exposed_table
+  expect_true(all(is.na(exposed$n[exposed$factor %in% "cvc"])))
+  devices <- ref$dev_ass_incidence_density_rate_table
+  expect_false(is.na(devices$pooled[devices$dev %in% "cvc"]))
+  entries <- ref$table_contributors
+  of_devices <- entries$table == "dev_ass_incidence_density_rate_table"
+  expect_true(all(is.na(entries$n_patients[of_devices])))
+  expect_identical(entries$n_departments[of_devices & entries$row %in% "cvc"],
+                   5L)
+  # The other tables' numbers stand.
+  expect_identical(
+    entries$n_patients[entries$table == "incidence_density_rate_table"],
+    rep(10L, sum(entries$table == "incidence_density_rate_table")))
+})
+
+test_that("a class report that withholds the patients exposed to an antibiotic states them beneath no Access share", {
+  # The same network with days of amoxicillin in place of the CVC-days. The
+  # patients who have any are the contributors of the Access share, which the
+  # class prints.
+  calculate <- function(route)
+    route(two_class_ds(few_exposed = TRUE, antibiotic = TRUE),
+          edition = "500–999 g", use_cache = FALSE)
+  ref <- calculate(calculate_reference_data)
+  exposed <- ref$patients_exposed_table
+  expect_true(all(is.na(exposed$n[exposed$factor %in% "ab"])))
+  usage <- ref$usage_density_rate_table
+  expect_false(is.na(usage$pooled[usage$factor %in% "access_share"]))
+  entry <- function(ref, row = "access_share")
+    ref$table_contributors[
+      ref$table_contributors$table == "usage_density_rate_table" &
+        ref$table_contributors$row %in% row, ]
+  expect_identical(entry(ref)$n_patients, NA_integer_)
+  expect_identical(entry(ref)$n_departments, 5L)
+  expect_no_error(neoipcr:::check_neoipcr_rep_ds(ref))
+  # The other rows' contributors are all patients of the class.
+  expect_identical(entry(ref, "cvc")$n_patients, 10L)
+  # The calculation without the withholding shows the number it would state.
+  bare <- calculate(calculate_unwithheld_reference_data)
+  expect_identical(entry(bare)$n_patients, 10L)
+  shares <- bare$patients_exposed_table
+  expect_identical(
+    unique(shares$n[shares$factor %in% "ab" &
+                      shares$measure == "patients_exposed"]), 10L)
+})
+
+test_that("a class report states contributors for the tables it holds and for no other", {
+  ds <- two_class_ds()
+  ref <- calculate_reference_data(ds, edition = "500–999 g", use_cache = FALSE)
+  expect_null(ref$secondary_bsi_rate_table)
+  expect_setequal(
+    ref$table_contributors$table,
+    c("usage_density_rate_table", "patients_exposed_table",
+      "incidence_density_rate_table", "dev_ass_incidence_density_rate_table"))
+  # The overall report holds every table and loses no entry.
+  whole <- calculate_reference_data(ds, use_cache = FALSE)
+  keys <- c("table", "abr", "row")
+  expect_identical(whole$table_contributors[keys],
+                   neoipcr:::.table_contributors(ds, use_cache = FALSE)[keys])
+  expect_true("secondary_bsi_rate_table" %in% whole$table_contributors$table)
 })

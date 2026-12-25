@@ -9,13 +9,17 @@ validate(x, rules = NULL, exceptions = NULL, as_of = NULL)
 \arguments{
 \item{x}{A \code{neoipcr_ds} object imported with \code{include_enrollment} and
 \code{include_event} set to \code{"full"} and \code{include_patient} set to \code{"pseudo"} or
-\code{"full"}. The rules read the events' per-event-type form data and the value
-columns on the enrolments and events, which the pseudonymized event and
-enrolment tiers narrow away, so those two tiers must be read in full; a
-pseudonymized patient tier stands, because the rules reach the patient only
-through its key. An exception list in the form a user writes needs the
-patient id and a department tier on top, as \code{\link[=resolve_validation_exceptions]{resolve_validation_exceptions()}}
-describes.}
+\code{"full"}. Rules 20, 52 to 54, 59, 62, and 63 read the slot of an infectious
+agent or a substance, and rule 20 the free-text name of an infectious agent
+as well, which the pseudonymized event tier leaves out. Both pseudonymized
+tiers also leave out \code{deleted}, by which the rules pass over a deleted
+enrolment or event. A pseudonymized patient tier stands, because the rules
+reach the patient only through its key. A dataset that a validated import
+returned at a pseudonymized enrolment or event tier is refused like any
+other: the import's own pass read the full records, and its findings stand
+in the dataset's \code{validationResults} (see \code{\link[=import_dhis2]{import_dhis2()}}). An exception
+list in the form a user writes needs the patient id and a department tier
+on top, as \code{\link[=resolve_validation_exceptions]{resolve_validation_exceptions()}} describes.}
 
 \item{rules}{Integer vector of rule ids to run; \code{NULL} (the default) runs all
 of them. An id outside \code{\link[=validation_rule_ids]{validation_rule_ids()}} is an error. A rule's
@@ -44,8 +48,8 @@ rules are selected.}
 \value{
 A tibble with one row per finding — a flagged record, or one of
 the several findings a rule records on one record: for rule 17 one of
-the two enrolments of an overlapping pair, for rules 51 to 54, 62, and 63
-one per count, slot, pair of slots, or substance: \code{rule_id};
+the two enrolments of an overlapping pair, for rules 51 to 54, 62, 63, and
+74 one per count, slot, pair of slots, or substance: \code{rule_id};
 \code{patient_key}, \code{enrollment_key} and
 \code{event_key}, each naming the record the finding refers to at that level
 and \code{NA} where there is none (an enrolment-level rule that compared a
@@ -111,12 +115,19 @@ enrolment-level rule that compares a form carries that form's event on its
 finding, so a document shows the finding on the form; a record for such a
 rule may name that form's type and date as well, or leave them empty, and
 is refused naming any other type (rules 3, 5, and 45–47 the admission form,
-2, 4, 6, 18, 21, 44, 51–54, 62, and 63 the surveillance-end form; 17, 25,
-26, 43, and 48 carry no event).
+2, 4, 6, 18, 21, 44, 51–54, 62, 63, and 74 the surveillance-end form; 17,
+25, 26, 43, and 48 carry no event).
 Dates are \code{Date}, statuses factors, counts integers. A dataset imported
 without incomplete enrolments or events (\code{include_incomplete}) carries no
 \code{status} column for them; the rules then treat every such record as
 completed, which is what the import's request filter made it.
+
+In the \code{validationResults} of an import at the pseudonymized event tier, the
+fields that hold what this tier leaves out are \code{NA}: \code{index} of rules 20 and
+52 to 54, \code{index_other} of rule 54, and \code{name} of rule 20. The free text
+\code{procedure_description} of rules 22 to 24 and 69 to 72 stays, also where
+the procedure stands on no table of the dataset, its stay lying outside the
+reporting period or its patient having been removed.
 
 Rules 43 and 44 question an enrolment still active more than 120 days
 after its enrolment date, measured against \code{as_of}: 43 one without a
@@ -129,9 +140,9 @@ findings while the stay lasts. \code{days_open} is the whole days from the
 enrolment date to \code{as_of}.
 A dataset imported with the enrolments that are not completed but only
 the completed events holds no end form that is not completed, so on it a
-missing form and an open one look alike; rule 43 is skipped on that shape
-(named in \code{rules_skipped}), and an import of that shape with the
-validation pass on refuses. A cancelled stay alone, asked for
+missing form and an open one look alike; where an active enrolment stands on
+that shape, rule 43 is skipped (named in \code{rules_skipped}), and an import
+with the validation pass on refuses. A cancelled stay alone, asked for
 with \code{include_cancelled_enrollments} and no incomplete enrolment, is no such
 shape — it holds no ACTIVE stay, so rule 43 runs and finds nothing and the
 import completes. A dataset imported with a surveillance-end
@@ -315,6 +326,19 @@ attributes rule 57 reads, which the import fetches for its pass whatever
 \code{patient_columns} selects; a dataset validated without them skips the
 rule.
 
+Rule 74 flags each day count a completed surveillance-end form leaves
+blank among the eight the usage tables read, one finding per count, \code{count}
+being the count's column name (\code{cvc_days}, \code{pvc_days}, \code{inv_days},
+\code{niv_days}, \code{ab_days}, \code{human_milk_days}, \code{probiotic_days} or
+\code{kangaroo_care_days}). The form makes all eight compulsory, so a blank
+reached the dataset around it: imported through the API, or from a form
+completed before it asked for the count. A stated 0 is no blank, and
+missing patient days are rule 18's, an error. The rule is a warning, whose
+query lets the team complete the form: the pass keeps the patient, whose
+other counts stand, while the usage and device-associated figures of the
+blank count cannot count the stay, nor can those of any ventilatory support
+without the days of either ventilation.
+
 Rules 59 to 61 hold a completed infection form to the case definition the
 client checks when the form is completed and without which it refuses to
 complete it, so a form they flag reached the dataset around that check:
@@ -324,7 +348,7 @@ empty is not present, an empty \verb{organisms_*} item reads as none identified,
 and a form of which only infectious agents are stored reads every item as
 empty. A form that is not completed is not judged. Rule 59 flags a sepsis
 form that records no infectious agent in its three agent slots and does
-not meet the clinical-sepsis definition: no positive culture, intravenous
+not meet the clinical-sepsis definition: no positive culture, systemic
 antibiotic therapy for five days or more initiated, and at least two
 features of generalized infection, \code{findings} being their number, each
 clinical sign present counting one and the laboratory findings one
@@ -360,10 +384,7 @@ another stay sits elsewhere, which is what a transfer within the network
 looks like; a patient with no stay that is not cancelled or without a
 department of its own has nothing to compare. A period-limited import
 makes the comparison on the stays it read before the period narrowed the
-dataset, so a transfer within the network stays silent there too. Below
-the full patient tier
-the context holds the stays' departments with the record's own
-department masked, since the returned dataset does not carry it.
+dataset, so a transfer within the network stays silent there too.
 
 Rules 70 to 72 report what the attribution of the surgical site infections
 could not settle, and are warnings that remove nothing: the SSI form names
@@ -441,6 +462,7 @@ holds it, and only where no window does it is warning 72's case.\tabular{lll}{
    71 \tab \code{event_key} \tab \code{procedure_description}, \code{procedure_code} — one row per procedure of the most recent date holding the infection \cr
    72 \tab \code{event_key} \tab \code{procedure_description}, \code{procedure_code} — one row per procedure form whose window holds the infection \cr
    73 \tab \code{patient_key} \tab none \cr
+   74 \tab \code{enrollment_key} \tab \code{count} — one finding per blank count \cr
 }
 }
 

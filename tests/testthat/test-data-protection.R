@@ -458,6 +458,90 @@ test_that("an edition class slot carries only the judge columns, never an attrib
   expect_no_error(guard_with(judges))
 })
 
+# --- What the validation pass read ------------------------------------------
+
+# A pseudonymized dataset with a finding of rule 54, whose context holds the
+# two slots of a substance as `index` and, under another name, `index_other`.
+pseudonymized_with_finding <- function(index = NA_integer_,
+                                       index_other = NA_integer_) {
+  ds <- make_pseudo_calc_test_ds()
+  ds$validationResults <- tibble::tibble(
+    rule_id = 54L, patient_key = 1L, enrollment_key = 1L, event_key = 2L,
+    context = list(tibble::tibble(
+      substance_code = "J01CA04", substance = "Amoxicillin", index = index,
+      index_other = index_other, days = 2L, days_other = 3L, ab_days = 5L,
+      substance_days = 5L)))
+  ds
+}
+guard_own <- function(ds, ...)
+  neoipcr:::assert_data_protection(
+    ds, utils::modifyList(ds$metadata$dataset_options, list(...)))
+
+test_that("assert_data_protection aborts when a table keeps a column the pass read beyond the returned tier", {
+  expect_no_error(guard_own(make_pseudo_calc_test_ds()))
+  # One column per table the pass reads at the full tier: an id, an instant, a
+  # flag, a free text, and a slot.
+  left <- list(
+    enrollments = "enrollment", events = "createdAt",
+    infectiousAgentFindings = "source", unknownPathogenNames = "name",
+    substanceDays = "index")
+  expect_setequal(names(left), names(neoipcr:::.pass_wide_tables()))
+  for (slot in names(left)) {
+    ds <- make_pseudo_calc_test_ds()
+    ds[[slot]][[left[[slot]]]] <- rep("CANARY", nrow(ds[[slot]]))
+    cnd <- expect_error(guard_own(ds), slot, fixed = TRUE)
+    expect_match(conditionMessage(cnd), left[[slot]], fixed = TRUE)
+    # The refusal names where the value stands and never the value.
+    expect_no_match(conditionMessage(cnd), "CANARY", fixed = TRUE)
+    # The pseudonymized tier of the table's own entity is enough.
+    expect_error(
+      if (slot == "enrollments") guard_own(ds, include_event = "full")
+      else guard_own(ds, include_enrollment = "full"),
+      slot, fixed = TRUE)
+  }
+})
+
+test_that("assert_data_protection aborts when a finding's context keeps a value of such a column", {
+  expect_no_error(guard_own(pseudonymized_with_finding()))
+  expect_error(guard_own(pseudonymized_with_finding(index = 97L)),
+               "rule 54 \\(`index`\\)")
+  # Under the name the rule gives it, too.
+  cnd <- expect_error(guard_own(pseudonymized_with_finding(index_other = 97L)),
+                      "rule 54 \\(`index_other`\\)")
+  expect_no_match(conditionMessage(cnd), "97", fixed = TRUE)
+  # The slot is the event tier's to withhold, whatever the enrolments' tier.
+  slot <- pseudonymized_with_finding(index = 97L)
+  expect_error(guard_own(slot, include_enrollment = "full"), "rule 54 \\(`index`\\)")
+  expect_no_error(guard_own(slot, include_event = "full"))
+
+  # An instant is refused in every context, since no rule compares one: it can
+  # only come from a column of the audit trail. The enrolments' `occurredAt` is
+  # such an instant under the name of the event's date, which rule 3 records.
+  dated <- function(value) {
+    ds <- make_pseudo_calc_test_ds()
+    ds$validationResults <- tibble::tibble(
+      rule_id = 3L, patient_key = 1L, enrollment_key = 1L, event_key = 1L,
+      context = list(tibble::tibble(
+        enrolledAt = as.Date("2024-01-02"), occurredAt = value)))
+    ds
+  }
+  expect_no_error(guard_own(dated(as.Date("2024-01-03"))))
+  expect_no_error(guard_own(dated(as.POSIXct(NA))))
+  cnd <- expect_error(
+    guard_own(dated(as.POSIXct("2024-01-03 10:11:12", tz = "UTC"))),
+    "rule 3 \\(`occurredAt`\\)")
+  expect_no_match(conditionMessage(cnd), "10:11", fixed = TRUE)
+
+  # What the full tier returns, and what a dataset without a pass holds, was
+  # not read beyond it.
+  slots <- pseudonymized_with_finding(index = 1L, index_other = 97L)
+  expect_no_error(guard_own(slots, include_enrollment = "full",
+                            include_event = "full"))
+  # A dataset without a pass has no attribution slot either.
+  slots$ssiAttribution <- NULL
+  expect_no_error(guard_own(slots, include_invalid_patients = TRUE))
+})
+
 # --- The stored SSI attribution slot ----------------------------------------
 
 test_that("assert_data_protection passes a dataset without the SSI attribution slot", {

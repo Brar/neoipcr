@@ -109,28 +109,69 @@ test_that("the groups below the minimum are pooled into one row naming them", {
   expect_false(any(is.na(tbl$pooled[neuro])))
 })
 
+test_that("a suppressed cell's row holds none of the engine's measure columns either", {
+  # §13.10.4 blanks every measure of a suppressed cell, and the build enforces
+  # it through `withhold_cells()`, which takes the row's measures by rule; the
+  # accessor's own blanking must therefore cover the engine's columns as it
+  # covers the counts, or the accessor hands out the design effect and the
+  # flags of a cell the report may not show.
+  tbl <- get_ref_ssi_rate_table(make_pool_ds())
+  members <- (tbl$row_kind == "group" &
+                as.character(tbl$level) %in%
+                  c("abdominal_surgery", "inguinal_umbilical_hernia_repair")) |
+    (tbl$row_kind == "remainder" &
+       as.character(tbl$parent_group) %in%
+         c("abdominal_surgery", "inguinal_umbilical_hernia_repair"))
+  expect_identical(sum(members), 4L)
+  measures <- setdiff(names(tbl),
+                      c("row_kind", "level", "parent_group", "row_id"))
+  # The flags stand on a printed row, so their absence below is the blanking's.
+  expect_true(all(c("no_interval", "few_departments", "sparse_data", "df_low",
+                    "few_patients") %in% measures))
+  expect_false(anyNA(tbl[tbl$row_kind == "overall",
+                         c("no_interval", "few_departments", "sparse_data",
+                           "df_low", "few_patients")]))
+  for (measure in measures)
+    expect_true(all(is.na(tbl[[measure]][members])), info = measure)
+
+  # Fifteen procedures are one too few, while the 15 SSIs of one patient in each
+  # of 5 departments would give the row a design effect.
+  one_short <- get_ref_ssi_rate_table(make_ssi_min_ds(
+    rep("PAK.FC.AA", 15L), rep(1:5, each = 3L),
+    ssi_cases = rep(3L * (1:5), each = 3L)))
+  one_short <- one_short[one_short$row_kind == "overall", ]
+  for (measure in measures)
+    expect_true(is.na(one_short[[measure]]), info = measure)
+})
+
 test_that("the pooled row's interval rests on the departments contributing to its counts", {
   # §13.1.4 item 2 over the pool's own grid entries: the pooled row's interval
-  # rests on the departments contributing to the pooled counts — 8, 5, and 3
-  # procedures, with the five pooled SSIs falling in two of the three
-  # departments, three in one and two in the next (cases 17, 18, and 27 in
-  # department 1, cases 22 and 30 in department 2) — the design effect the row
-  # stores is the patients' estimate over the pooled stays, and the flag tests
-  # the effective count the interval divides by.
-  tbl <- get_ref_ssi_rate_table(make_pool_ds())
+  # rests on the departments contributing to the pooled counts — 5, 3, 3, 3,
+  # and 2 procedures, with four of the pool's 12 SSIs in the first department
+  # and two in each other — the design effect the row
+  # stores is the patients' estimate over the pooled stays, up to the next
+  # 1 decimal, and the flag tests the effective count the interval divides by.
+  tbl <- get_ref_ssi_rate_table(make_five_department_pool_ds())
   pooled <- tbl[tbl$row_kind == "pooled", ]
-  dept_effect <- neoipcr:::.design_effect(c(3, 2, 0), c(8, 5, 3),
+  dept_effect <- neoipcr:::.design_effect(c(4, 2, 2, 2, 2), c(5, 3, 3, 3, 2),
                                           family = "poisson")
   expect_identical(dept_effect$status, "ok")
-  g <- neoipcr:::.gamma_rate_ci(5 / dept_effect$effect,
+  g <- neoipcr:::.gamma_rate_ci(12 / dept_effect$effect,
                                16 / dept_effect$effect, multiplier = 100)
-  expect_equal(unname(pooled$ci_lower), g$lower)
-  expect_equal(unname(pooled$ci_upper), g$upper)
-  patient_effect <- neoipcr:::.design_effect(
-    c(1, 1, 1, 1, 1, rep(0, 11)), rep(1, 16), family = "poisson")
-  expect_identical(patient_effect$status, "ok")
-  expect_equal(unname(pooled$design_effect), patient_effect$effect)
+  expect_equal(unname(pooled$ci_lower), floor(g$lower * 10) / 10)
+  expect_equal(unname(pooled$ci_upper), ceiling(g$upper * 10) / 10)
+  # The 16 pooled procedures are one per patient, six of them with two SSIs
+  # each, whose effect by the 7 steps of §13.1.4 is 1.577.
+  expect_equal(unname(pooled$design_effect), 1.6)
   expect_true(unname(pooled$sparse_data))
+
+  # The same pool over three departments has a rate and neither an interval nor
+  # a stored effect.
+  few <- get_ref_ssi_rate_table(make_pool_ds())
+  few <- few[few$row_kind == "pooled", ]
+  expect_equal(unname(few$pooled), 5 / 16 * 100)
+  expect_true(few$few_departments)
+  expect_true(all(is.na(c(few$ci_lower, few$ci_upper, few$design_effect))))
 })
 
 test_that("the pooled row's flag tests the effective count, not its raw SSIs", {
@@ -238,24 +279,25 @@ test_that("a suppressed overall row withholds every row beneath it", {
 })
 
 test_that("a suppressed overall row holds no quartiles", {
-  # Department 1's 21 of the 41 procedures cross the half: the overall cell
-  # is below the minimum, and the quartiles of §13.10.3 stand over the five
+  # Department 15's 71 of the 141 procedures cross the half: the overall cell
+  # is below the minimum, and the quartiles of §13.10.3 stand over the 15
   # entering departments — they hold quartile_departments whether or not the
-  # row shows the quartiles, and this fixture's display test stands —
+  # row shows the quartiles, and this fixture's display test stands, its 33
+  # SSIs giving one in 4.3 procedures against the median denominator of 5 —
   # outside the dataset edition's blanked column block; the suppression must
-  # reach them with the rest. The control's department 1 holds 8 procedures
-  # instead of 21, which opens the overall cell over the same departments;
+  # reach them with the rest. The control's department 15 holds 8 procedures
+  # instead of 71, which opens the overall cell over the same departments;
   # its standing quartiles pin the blanking to suppressed cells alone.
-  ssi_cases <- c(1L:5L, 22L:24L, 27L)
+  # Departments 1 to 14 hold five procedures each, the first two of them with
+  # an SSI, and department 15 has an SSI after its first five.
+  ssi_cases <- c(which(rep(1L:5L, 14L) <= 2L), 71L:75L)
   suppressed <- get_ref_ssi_rate_table(make_ssi_min_ds(
-    code = rep("PAK.FC.AA", 41L),
-    department = c(rep(1L, 21L), rep(2L, 5L), rep(3L, 5L),
-                   rep(4L, 5L), rep(5L, 5L)),
+    code = rep("PAK.FC.AA", 141L),
+    department = c(rep(1L:14L, each = 5L), rep(15L, 71L)),
     ssi_cases = ssi_cases))
   open <- get_ref_ssi_rate_table(make_ssi_min_ds(
-    code = rep("PAK.FC.AA", 28L),
-    department = c(rep(1L, 8L), rep(2L, 5L), rep(3L, 5L),
-                   rep(4L, 5L), rep(5L, 5L)),
+    code = rep("PAK.FC.AA", 78L),
+    department = c(rep(1L:14L, each = 5L), rep(15L, 8L)),
     ssi_cases = ssi_cases))
   overall_suppressed <- suppressed[suppressed$row_kind == "overall", ]
   expect_true(is.na(overall_suppressed$pooled))
@@ -266,7 +308,7 @@ test_that("a suppressed overall row holds no quartiles", {
     is.na(overall_suppressed[[col]]), logical(1))))
   overall_open <- open[open$row_kind == "overall", ]
   expect_false(is.na(overall_open$pooled))
-  expect_identical(overall_open$quartile_departments, 5L)
+  expect_identical(overall_open$quartile_departments, 15L)
   expect_false(is.na(overall_open$q2))
 })
 

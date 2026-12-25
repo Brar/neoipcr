@@ -317,35 +317,55 @@ test_that("withhold_cells blanks one named measure under a part coordinate", {
   expect_false(is.na(row$pooled[i]))
 })
 
-test_that("withhold_cells blanks a figure part's measures and keeps its axis", {
+test_that("a withheld density or frequency loses its rows, and the figure's other pieces stand", {
+  # Its x values would tell between which birth weights the infants lie, and the
+  # number of its rows in how many bins.
   own <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
-  expect_false(all(is.na(own$birth_weight_figure$density$density)))
-  own <- withhold_cells(own, "birth_weight_figure", part = "density")
-  density <- own$birth_weight_figure$density
-  expect_true(all(is.na(density$density)))
-  expect_gt(nrow(density), 0L)
-  expect_false(any(is.na(density$birth_weight)))
-  other <- own$birth_weight_figure$frequency
-  expect_false(any(is.na(other$n)))
+  before <- own$birth_weight_figure
+  for (part in c("density", "frequency")) {
+    expect_gt(nrow(before[[part]]), 0L)
+    figure <- withhold_cells(own, "birth_weight_figure",
+                             part = part)$birth_weight_figure
+    expect_identical(figure[[part]], before[[part]][0, ], label = part)
+    others <- setdiff(names(before), part)
+    expect_identical(figure[others], before[others], label = part)
+  }
 })
 
-test_that("withholding a whole figure blanks every measure of every piece and keeps only the axes", {
+test_that("withholding a whole figure leaves no value of any piece", {
   own <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
-  # The pieces must carry values before, so the NA below shows the withholding.
-  expect_false(any(is.na(unlist(own$birth_weight_figure$location_parameters))))
-  expect_false(any(is.na(unlist(own$birth_weight_figure$scale))))
-  own <- withhold_cells(own, "birth_weight_figure")
-  fig <- own$birth_weight_figure
-  # location_parameters (q1, q2, q3, mean) and scale (min, max) are all measures:
-  # withheld whole, first columns included.
-  expect_true(all(is.na(unlist(fig$location_parameters))))
-  expect_true(all(is.na(unlist(fig$scale))))
-  # Only the density and frequency pieces keep their x axis; their measures blank.
-  expect_false(any(is.na(fig$density$birth_weight)))
-  expect_true(all(is.na(fig$density$density)))
-  expect_false(any(is.na(fig$frequency$birth_weight_cat)))
-  expect_true(all(is.na(fig$frequency$n)))
+  for (slot in c("birth_weight_figure", "gestational_age_figure")) {
+    before <- own[[slot]]
+    # The pieces must carry values before, so the NA below shows the withholding.
+    expect_false(any(is.na(unlist(before$location_parameters))), label = slot)
+    expect_false(any(is.na(unlist(before$scale))), label = slot)
+    own <- withhold_cells(own, slot)
+    fig <- own[[slot]]
+    # location_parameters (q1, q2, q3, mean) and scale (min, max) are all
+    # measures: withheld whole, first columns included.
+    expect_true(all(is.na(unlist(fig$location_parameters))), label = slot)
+    expect_true(all(is.na(unlist(fig$scale))), label = slot)
+    # The density and frequency pieces keep their columns alone.
+    for (part in c("density", "frequency"))
+      expect_identical(fig[[part]], before[[part]][0, ],
+                       label = paste(slot, part))
+  }
   expect_error(neoipcr:::check_neoipcr_rep_ds(own), NA)
+})
+
+test_that("the benchmark holds no x value of a withheld figure", {
+  ds <- make_calc_test_ds()
+  benchmark <- get_benchmark_data(
+    own = withhold_cells(calculate_department_data(ds, use_cache = FALSE),
+                         "birth_weight_figure"),
+    other = calculate_department_data(ds, use_cache = FALSE))
+  figure <- benchmark$birth_weight_figure
+  for (part in c("density", "frequency"))
+    expect_identical(unique(figure[[part]]$dataset), "other", label = part)
+  # The dataset keeps its row of the parameters, without a value.
+  parameters <- figure$location_parameters
+  expect_identical(parameters$dataset, c("own", "other"))
+  expect_true(all(is.na(parameters[1L, names(parameters) != "dataset"])))
 })
 
 test_that("a keyless whole-column mark covers a keyed query for that measure", {
@@ -596,6 +616,23 @@ test_that("the withheld check refuses a whole figure whose measures survive, apa
   expect_false(all(is.na(unlist(ds$birth_weight_figure$scale))))
   ds$withheld <- neoipcr:::withheld_mark(ds$withheld, "birth_weight_figure")
   expect_error(neoipcr:::check_neoipcr_rep_ds(ds), class = "neoipcr_withheld_value")
+})
+
+test_that("the withheld check refuses the x values of a withheld figure, and its bare rows", {
+  own <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
+  withheld <- withhold_cells(own, "birth_weight_figure")
+  for (part in c("density", "frequency")) {
+    piece <- own$birth_weight_figure[[part]]
+    piece[[2L]] <- NA
+    left <- withheld
+    left$birth_weight_figure[[part]] <- piece
+    expect_error(neoipcr:::check_neoipcr_rep_ds(left),
+                 class = "neoipcr_withheld_value", label = paste(part, "x values"))
+    piece[[1L]] <- NA
+    left$birth_weight_figure[[part]] <- piece
+    expect_error(neoipcr:::check_neoipcr_rep_ds(left),
+                 class = "neoipcr_withheld_value", label = paste(part, "rows"))
+  }
 })
 
 test_that("withhold_cells blanks a whole row's measures and a whole keyless slot", {
@@ -1018,10 +1055,49 @@ test_that("withholding a reference incidence count and lower bound keeps its rea
   expect_equal(merged[[idr]]$ci_upper_ref[k], plain[[idr]]$ci_upper_ref[pk])
 })
 
+test_that("withholding the department's incidence count and lower bound keeps its real upper bound", {
+  # The counterpart of the reference's withheld upper just above, on the side the
+  # exclusion actually bears weight. Only the department branch of
+  # `fix_zero_event_ci()` writes an upper bound; the reference branch leaves
+  # `ci_upper` alone, so a withheld reference row keeps its real bound with or
+  # without the marker guard, and no reference-side case can pin it. A present
+  # row the department reports with a withheld count is the one the guard
+  # protects: the join fills its blanked count with 0 and its withheld lower
+  # bound reads missing, so it looks like a row it lacks, and the marker keeps the
+  # zero-event recomputation off it - the upper bound its own table built stands
+  # (API design §13.1.3). Red without the exclusion in `fix_zero_event_ci()`.
+  ds <- make_calc_test_ds()
+  idr <- "incidence_density_rate_table"
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  plain <- get_benchmark_data(own = own, ref = ref)
+  pk <- which(as.character(plain[[idr]]$inf) == "bsi")
+  expect_length(pk, 1L)
+  # The department must report this row with a real count and bound before the
+  # withholding, or the surviving upper bound below proves nothing: a green run on
+  # a row it did not report would not show the fill kept off.
+  expect_gt(plain[[idr]]$n_own[pk], 0)
+  expect_false(is.na(plain[[idr]]$ci_upper_own[pk]))
+  withheld <- withhold_cells(own, idr, part = "n", keys = c(inf = "bsi"))
+  withheld <- withhold_cells(withheld, idr, part = "ci_lower", keys = c(inf = "bsi"))
+  merged <- get_benchmark_data(own = withheld, ref = ref)
+  k <- which(as.character(merged[[idr]]$inf) == "bsi")
+  expect_length(k, 1L)
+  expect_true(is.na(merged[[idr]]$n_own[k]))
+  expect_true(is.na(merged[[idr]]$ci_lower_own[k]))
+  # The unwithheld upper bound keeps the value the department's table built, not
+  # the zero-event upper the fill would substitute over the row's patient-days.
+  expect_equal(merged[[idr]]$ci_upper_own[k], plain[[idr]]$ci_upper_own[pk])
+})
+
 test_that("a row the reference lacks takes no bounds and a row the department lacks keeps its bounds", {
   # The withheld marker spares a row whose count or a bound is
   # withheld from the zero-event fill, and nothing else: a row either
-  # side genuinely lacks keeps what the plain merge backfills for it.
+  # side genuinely lacks keeps what the plain merge backfills for it -
+  # the marker's job is to spare a withheld row, not a row the other
+  # side does not report. §13.1.4 item 2 gives a reference's pooled 0
+  # no interval, leaving its limits missing and the row flagged, while
+  # a department's 0 keeps its interval (§13.1.3).
   # Case 1 drops a reported row from the reference, case 2 the same
   # row from the department's dataset, and each pins the lacking
   # side's zero count and its bounds, so case 1 fails if the reference
@@ -1041,6 +1117,12 @@ test_that("a row the reference lacks takes no bounds and a row the department la
   expect_equal(plain[[idr]]$n_ref[k], 0L)
   expect_true(is.na(plain[[idr]]$ci_lower_ref[k]))
   expect_true(is.na(plain[[idr]]$ci_upper_ref[k]))
+  expect_true(plain[[idr]]$no_interval_ref[k])
+  expect_true(plain[[idr]]$sparse_data_ref[k])
+  # Its two departments are too few for an interval as well, as the
+  # reference's own rows say (API design §13.1.4 item 2).
+  expect_true(plain[[idr]]$few_departments_ref[k])
+
   # Case 2: the fill gives a department's backfilled 0 its zero-event
   # bounds, and the withheld marker must not spare a row the dataset lacks.
   own_lacks <- own
@@ -1084,20 +1166,24 @@ test_that("withholding the department's share counts keeps its real upper share"
   expect_equal(merged[[aud]]$ci_upper_share_own[k], 100)
 })
 
-test_that("the builders' added zero-event rows keep their bounds on both sides", {
-  # The usage and incidence builders add each level a dataset lacks as a row with
-  # `n` 0 and no bounds (R/calc-tables.R:332 to :341 and :759 to :768). Nothing is
-  # withheld in the plain merge, so every such row must still get its zero-event
-  # interval, on the department's side and the reference's alike: the marker that
-  # spares a withheld row from the fill must not spare a row the dataset merely
-  # reports with a zero count.
+test_that("the builders' added zero-event rows keep their bounds on the department's side and arrive flagged on the reference's", {
+  # The usage builder adds each level a dataset lacks as a row with `n` 0
+  # (`get_usage_density_rate_table()`), the incidence builder each infection
+  # type it lacks likewise (`get_incidence_density_rate_table()`), each built
+  # with the figure its side's role
+  # gives: a department's 0 keeps its exact interval (§13.1.3), a reference's
+  # pooled 0 stores no limits and says so with `no_interval` and `sparse_data`
+  # (§13.1.4 item 2). Nothing is withheld in the plain merge, so every such row
+  # is a reported row on its way through the zero-event path: the marker that
+  # spares a withheld row must not spare one the dataset merely reports with a
+  # zero count.
   ds <- make_calc_test_ds()
   own <- calculate_department_data(ds, use_cache = FALSE)
   ref <- calculate_reference_data(ds, use_cache = FALSE)
   plain <- get_benchmark_data(own = own, ref = ref)
-  # The incidence builder backfills each infection level a dataset lacks with `n`
-  # 0 and no bounds, and the plain merge withholds nothing, so the two levels its
-  # datasets lack keep their zero-event interval on both sides.
+  # The incidence builder backfills each infection level a dataset lacks, and
+  # the plain merge withholds nothing, so the two levels the fixture's
+  # datasets lack carry the figure of their side's role on both sides.
   idr <- plain$incidence_density_rate_table
   for (level in c("hap", "nec")) {
     k <- which(as.character(idr$inf) == level)
@@ -1106,15 +1192,32 @@ test_that("the builders' added zero-event rows keep their bounds on both sides",
     expect_equal(idr$ci_lower_own[k], 0)
     expect_gt(idr$ci_upper_own[k], 0)
     expect_equal(idr$n_ref[k], 0L)
-    expect_equal(idr$ci_lower_ref[k], 0)
-    expect_gt(idr$ci_upper_ref[k], 0)
+    expect_true(is.na(idr$ci_lower_ref[k]))
+    expect_true(is.na(idr$ci_upper_ref[k]))
+    expect_true(idr$no_interval_ref[k])
+    expect_true(idr$sparse_data_ref[k])
   }
-  # The same invariant holds wherever a side of a density table reports a zero
-  # count: that row carries its zero-event interval. In this fixture those counts
-  # sit on the incidence sides and the usage reference's; the antibiotic table
-  # reports no zero count here, so its iteration only holds the invariant for a
-  # future fixture. A side with no own count column (the usage table's own, a
-  # rate over days) has no zero count to check.
+  # The same holds wherever a side of a density table reports a zero count:
+  # the department's row carries its zero-event interval, the reference's
+  # carries its flags instead of limits. In this fixture those counts sit on
+  # the incidence sides and the usage reference's; the antibiotic table
+  # reports no zero count here, so its iteration pins the columns only, and
+  # the surgery table's own zero rows are checked by the surgery block below.
+  # A side with no count column (the usage table's own, a rate
+  # over days) has no zero count to check; a table with a count column must
+  # state the reference-side limits' and flags' columns too.
+  # The fixture guarantees a zero count on the incidence sides (both datasets
+  # lack the hap and nec levels) and on the usage reference's side; the usage
+  # table's own side is a rate over days with no count column, and the
+  # antibiotic table reports no zero count here. The loop pins
+  # those guaranteed rows on their side's role, not merely the columns: an
+  # `all()` over a side with no zero row is vacuously true, and indexing a
+  # missing column yields `NULL`, whose `anyNA()` is false. A counter confirms
+  # at least one slot was exercised per side.
+  exercised <- c(own = 0L, ref = 0L)
+  guaranteed_zero <- list(
+    own = "incidence_density_rate_table",
+    ref = c("usage_density_rate_table", "incidence_density_rate_table"))
   for (slot in c("usage_density_rate_table", "incidence_density_rate_table",
                  "antibiotic_utilization_table")) {
     tbl <- plain[[slot]]
@@ -1123,15 +1226,42 @@ test_that("the builders' added zero-event rows keep their bounds on both sides",
       if (!(n_col %in% names(tbl))) {
         next
       }
+      measure_cols <- paste0(c("ci_lower_", "ci_upper_", "no_interval_",
+                               "sparse_data_"), side)
+      for (name in measure_cols)
+        expect_true(name %in% names(tbl),
+                    info = paste(slot, side, "lacks", name))
       zero <- !is.na(tbl[[n_col]]) & tbl[[n_col]] == 0
+      if (slot %in% guaranteed_zero[[side]])
+        expect_true(sum(zero) > 0L,
+                    info = paste(slot, side, "no zero row to repair"))
+      if (!any(zero))
+        next
+      exercised[[side]] <- exercised[[side]] + 1L
       lower <- tbl[[paste0("ci_lower_", side)]][zero]
       upper <- tbl[[paste0("ci_upper_", side)]][zero]
-      expect_false(anyNA(lower), info = paste(slot, side, "lower"))
-      expect_false(anyNA(upper), info = paste(slot, side, "upper"))
-      expect_true(all(lower == 0), info = paste(slot, side, "lower non-zero"))
-      expect_true(all(upper > 0), info = paste(slot, side, "upper non-positive"))
+      if (side == "own") {
+        expect_false(anyNA(lower), info = paste(slot, side, "lower"))
+        expect_false(anyNA(upper), info = paste(slot, side, "upper"))
+        expect_true(all(lower == 0), info = paste(slot, side, "lower non-zero"))
+        expect_true(all(upper > 0), info = paste(slot, side, "upper non-positive"))
+      } else {
+        expect_true(all(is.na(lower)),
+                    info = paste(slot, side, "lower limits on zero rows"))
+        expect_true(all(is.na(upper)),
+                    info = paste(slot, side, "upper limits on zero rows"))
+        expect_true(all(tbl[[paste0("no_interval_", side)]][zero]),
+                    info = paste(slot, side, "no_interval unflagged"))
+        expect_true(all(tbl[[paste0("sparse_data_", side)]][zero]),
+                    info = paste(slot, side, "sparse_data unflagged"))
+      }
     }
   }
+  expect_true(exercised[["own"]] > 0L,
+              info = "no department-side zero row exercised")
+  expect_true(exercised[["ref"]] > 0L,
+              info = "no reference-side zero row exercised")
+
   # The surgery table reports the same invariant under its own columns, and its
   # sides then differ by rule: a department row of 0 infants operated on stands
   # on its patients and carries the zero-event Clopper-Pearson upper limit,
@@ -1320,7 +1450,8 @@ test_that("a damaged withheld index is refused wherever a dataset is checked", {
   # coordinate rather than treating it as one that withholds nothing and letting
   # the withheld figure through. The row must hold a value before the mark, or
   # the refusal proves nothing.
-  ds <- calculate_reference_data(make_calc_test_ds(), use_cache = FALSE)
+  ds <- calculate_reference_data(make_reference_interval_ds(5L),
+                                 use_cache = FALSE)
   before <- ds$incidence_density_rate_table
   bi <- which(as.character(before$inf) == "bsi")
   expect_false(any(is.na(unlist(
@@ -1330,6 +1461,81 @@ test_that("a damaged withheld index is refused wherever a dataset is checked", {
   ds$withheld$cell <- NA_integer_
   expect_error(neoipcr:::check_neoipcr_rep_ds(ds),
                class = "neoipcr_malformed_withheld_index")
+})
+
+test_that("the unwithheld twin bears a mark its file carries, and the publishing routes refuse it", {
+  # The twin runs the published build before the §13.11.2 withholding, and the
+  # audit reads it from a file, so `write_json()` keeps writing it. Nothing
+  # published reads it: the dataset bears a mark in its metadata that survives
+  # the file, and `check_neoipcr_rep_ds()` and `get_benchmark_data()` each
+  # refuse a dataset bearing it, where a Partner Report benchmarked against the
+  # twin would print the very cells the edition withholds.
+  ds <- make_calc_test_ds()
+  class_bounds <- list(birth_weight_from = 1000L, birth_weight_to = 1499L)
+  twin <- calculate_unwithheld_reference_data(
+    ds, edition = class_bounds, use_cache = FALSE)
+  expect_identical(twin$metadata$edition_withholding, "unwithheld")
+
+  # The mark survives the JSON round trip, so a twin read back from a file is
+  # still told from a published dataset.
+  parsed <- jsonlite::fromJSON(as.character(write_json(twin)))
+  expect_identical(parsed$metadata$edition_withholding, "unwithheld")
+
+  # `check_neoipcr_rep_ds()` refuses the twin, and the published dataset of the
+  # same build bears no mark and passes.
+  published <- calculate_reference_data(ds, edition = class_bounds,
+                                        use_cache = FALSE)
+  expect_null(published$metadata$edition_withholding)
+  expect_no_error(neoipcr:::check_neoipcr_rep_ds(published))
+  expect_error(neoipcr:::check_neoipcr_rep_ds(twin),
+               class = "neoipcr_unwithheld_reference")
+
+  # The benchmark refuses a twin standing as its reference; the published
+  # whole-range reference joins.
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  expect_error(get_benchmark_data(own = own, ref = twin),
+               class = "neoipcr_unwithheld_reference")
+  whole <- calculate_reference_data(ds, use_cache = FALSE)
+  expect_no_error(get_benchmark_data(own = own, ref = whole))
+})
+
+test_that("a twin read back as a report reads its reference is refused at every reference it reaches", {
+  # The reports load their reference with `unserializeJSON(readChar(...))`, not
+  # `fromJSON(write_json(...))`; that route keeps the dataset's class and its
+  # "unwithheld" mark, so every accessor and every function that takes a
+  # reference dataset — not only `get_benchmark_data()` and
+  # `check_neoipcr_rep_ds()` — must refuse it, or an accessor prints the cells
+  # the published edition withholds.
+  ds <- make_calc_test_ds()
+  class_bounds <- list(birth_weight_from = 1000L, birth_weight_to = 1499L)
+  twin <- calculate_unwithheld_reference_data(
+    ds, edition = class_bounds, use_cache = FALSE)
+  read_back <- jsonlite::unserializeJSON(jsonlite::serializeJSON(twin))
+  expect_true(inherits(read_back, "neoipcr_ref_ds"))
+  expect_identical(read_back$metadata$edition_withholding, "unwithheld")
+
+  expect_error(get_incidence_density_rate_table(read_back, use_cache = FALSE),
+               class = "neoipcr_unwithheld_reference")
+  # include_quartiles = FALSE routes the reference check through
+  # check_neoipcr_ds_or_rep_ds(); the TRUE call above reaches the same refusal
+  # through check_neoipcr_ds_or_ref_ds(), so this FALSE call is what pins the
+  # guard that this validator carries.
+  expect_error(
+    get_incidence_density_rate_table(read_back, use_cache = FALSE,
+                                     include_quartiles = FALSE),
+    class = "neoipcr_unwithheld_reference")
+  expect_error(get_usage_density_rate_table(read_back, use_cache = FALSE),
+               class = "neoipcr_unwithheld_reference")
+  expect_error(get_patients_exposed_table(read_back, use_cache = FALSE),
+               class = "neoipcr_unwithheld_reference")
+  expect_error(calculate_department_data(ds, ref = read_back, use_cache = FALSE),
+               class = "neoipcr_unwithheld_reference")
+
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  expect_error(get_benchmark_data(own, read_back),
+               class = "neoipcr_unwithheld_reference")
+  expect_error(get_benchmark_data(read_back, own),
+               class = "neoipcr_unwithheld_reference")
 })
 
 test_that("a withheld row carries its mark to its contributors entry", {

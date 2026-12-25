@@ -5,7 +5,7 @@
 #' the readers own every tibble's shape, so this function's job is to
 #' **assert invariants** -- not to scrub columns.
 #'
-#' Scope is currently narrow: six invariant families are asserted here
+#' Scope is currently narrow: eight invariant families are asserted here
 #' as a final net.
 #'
 #' 1. **Hierarchy keys** under `include_<level> == "no"` -- the key
@@ -34,6 +34,16 @@
 #' 6. **SSI attribution columns** -- `ssiAttribution` must carry no column
 #'    its compiled schema lacks, since a carried row stands on no stay the
 #'    dataset holds and no other table's guard reaches it.
+#' 7. **What the validation pass read** -- the tables the pass reads at the
+#'    full tier (`.pass_wide_tables()`) must carry no column their compiled
+#'    schema lacks, and no finding's context a value in a field that holds
+#'    such a column (`.withheld_context_fields()`) or an instant, which no
+#'    rule compares, since the import narrows both only after the pass.
+#' 8. **Test-unit marker** under `include_test_data` -- `patients`,
+#'    `enrollments`, and `events` must carry `isTest`, without an `NA` in
+#'    it, on every tier that keeps the entity, the pseudonymized one
+#'    included: without the marker no caller can tell test-unit records
+#'    apart and drop them, and test data stands among the real.
 #'
 #' Everything else (per-entity id / link / patient narrowing, factor
 #' levels, metadata-tibble nulling) is owned by the schemas + readers
@@ -126,11 +136,22 @@ assert_data_protection <- function(x, dataset_options)
   # The stored SSI attribution's columns.
   .assert_ssi_attribution_cols(x, dataset_options)
 
+  # The validation pass judges on the full enrolment and event tiers whatever
+  # tiers the caller asked for, so an import that failed to narrow what it
+  # read would return a pseudonymized dataset with ids, users, instants, or
+  # free text in it.
+  .assert_pass_read_narrowed(x, dataset_options)
+
   # `patient_id` is the patient's DHIS2 tracked-entity id, personal data a
   # pseudonymized dataset must never return; the import drops it from the
   # returned dataset and the options refuse selecting it there, and this is
   # the final net for a reader that re-attaches it at the pseudonymized tier.
   .assert_patient_id_absent(x, dataset_options)
+
+  # The test-unit marker, the caller's means of dropping test records at
+  # any tier. A reader or schema regression that loses it would leave test
+  # data standing among the real, so this is the final net for that too.
+  .assert_is_test_present(x, dataset_options)
 
   x
 }
@@ -261,6 +282,64 @@ assert_serializable_dataset_options <- function(opts, allow_department_filter)
     "i" = paste0("`patient_id` is the patient's DHIS2 tracked-entity id. ",
                  "Fix the reader that emits it -- this guardian asserts, it ",
                  "does not scrub.")
+  ), .internal = TRUE)
+}
+
+
+#' Assert that every fact table kept under `include_test_data` carries
+#' `isTest` and holds no NA in it.
+#'
+#' The test-unit marker names no patient, so the schemas carry it on the
+#' patients, enrollments, and events tables at every tier that keeps the
+#' entity -- the pseudonymized one included. It is the caller's only means
+#' of telling test-unit records apart and dropping them, so a reader or
+#' schema regression that loses the column leaves test data standing among
+#' the real. The readers derive it as membership of the record's unit in
+#' the test-unit ids, which answers TRUE or FALSE for every unit and can
+#' never leave an NA. The guard checks the tables that are present; an
+#' absent table is a different defect and passes (its comment says why).
+#' Reports every affected table in one message.
+#'
+#' @noRd
+.assert_is_test_present <- function(x, opts) {
+  if (!isTRUE(opts$include_test_data))
+    return(invisible(NULL))
+
+  tiers <- list(patients      = "include_patient",
+                enrollments   = "include_enrollment",
+                events        = "include_event")
+  dropped <- character()
+  incomplete <- character()
+  for (tbl in names(tiers)) {
+    if (identical(opts[[tiers[[tbl]]]], "no"))
+      next
+    t <- x[[tbl]]
+    # An absent table passes: a table that is not there is a different
+    # defect than a marker dropped from a table that is, and the marker
+    # rides only a table that is there -- the guard checks the marker, not
+    # the table's presence.
+    if (is.null(t))
+      next
+    if (!("isTest" %in% names(t)))
+      dropped <- c(dropped, paste0("x$", tbl))
+    else if (anyNA(t$isTest))
+      incomplete <- c(incomplete, paste0("x$", tbl))
+  }
+  if (length(dropped) == 0L && length(incomplete) == 0L)
+    return(invisible(NULL))
+
+  rlang::abort(c(
+    "Data-protection violation: `include_test_data` is set but a fact table that keeps its entity lacks the `isTest` marker or holds an NA in it.",
+    if (length(dropped) > 0L)
+      c("x" = paste("Missing from:", paste(dropped, collapse = ", "))),
+    if (length(incomplete) > 0L)
+      c("x" = paste("NA in the marker of:", paste(incomplete, collapse = ", "))),
+    "i" = paste0("Without the marker, test-unit records cannot be told ",
+                 "apart and stand among the real ones. The readers derive ",
+                 "it as membership of the record's unit in the test-unit ",
+                 "ids, which can never leave an NA. Fix the schema or ",
+                 "reader that drops it -- this guardian asserts, it does ",
+                 "not scrub.")
   ), .internal = TRUE)
 }
 
@@ -449,5 +528,68 @@ assert_serializable_dataset_options <- function(opts, allow_department_filter)
     "i" = paste0("The slot stores what `finalize_to_schema()` selected ",
                  "under the requested options; a column beyond its schema ",
                  "was added to the rows and names no figure.")
+  ), .internal = TRUE)
+}
+
+#' Assert that a dataset holds nothing the validation pass read beyond the
+#' tiers the caller asked for.
+#'
+#' The pass reads the tables of `.pass_wide_tables()` at the full tier and
+#' records values of theirs in its findings' context. Below that tier the
+#' import takes the columns out of the tables and the values out of the
+#' contexts once the pass has run; a column or a value that is still there was
+#' left standing. The fields to look at in a context are the ones the import
+#' blanks (`.withheld_context_fields()`), so a field that this list misses is
+#' missed here too, but for one kind of value that the check knows by itself: an
+#' instant. The rules compare dates and never instants, so an instant in a
+#' context comes from a column of the audit trail, whatever the field is called
+#' and whatever its rule declares. The test of every rule's context fields holds
+#' the list itself.
+#'
+#' Only a dataset that can have been read wider than it returns is checked: one
+#' of a pass, which needs both the enrolments and the events, with either of
+#' them at the pseudonymized tier. The refusal names the table and the column,
+#' or the rule and the field, and never a value.
+#'
+#' @noRd
+.assert_pass_read_narrowed <- function(x, opts)
+{
+  tiers <- c(opts$include_enrollment, opts$include_event)
+  if (!.validation_pass_runs(opts) || "no" %in% tiers || !"pseudo" %in% tiers)
+    return(invisible(NULL))
+
+  leaks <- character()
+  tables <- .pass_wide_tables()
+  for (slot in names(tables)) {
+    extra <- setdiff(names(x[[slot]]), schema_codes(tables[[slot]], opts))
+    if (length(extra) > 0L)
+      leaks <- c(leaks, sprintf("`x$%s` (`%s`)", slot,
+                                paste(extra, collapse = "`, `")))
+  }
+
+  withheld <- .withheld_context_fields(opts)
+  rule_ids <- x$validationResults[["rule_id"]]
+  for (id in unique(rule_ids)) {
+    contexts <- x$validationResults[["context"]][rule_ids == id]
+    beyond <- lapply(contexts, \(context) purrr::keep(names(context), \(field) {
+      value <- context[[field]]
+      (field %in% withheld[[as.character(id)]] || inherits(value, "POSIXct")) &&
+        !all(is.na(value))
+    }))
+    held <- unique(unlist(beyond))
+    if (length(held) > 0L)
+      leaks <- c(leaks, sprintf("the context of rule %s (`%s`)", id,
+                                paste(held, collapse = "`, `")))
+  }
+
+  if (length(leaks) == 0L)
+    return(invisible(NULL))
+  rlang::abort(c(
+    "Data-protection violation: the dataset holds what the validation pass read beyond the tiers asked for.",
+    "x" = paste(leaks, collapse = ", "),
+    "x" = sprintf("`include_enrollment` = \"%s\"; `include_event` = \"%s\".",
+                  opts$include_enrollment, opts$include_event),
+    "i" = paste0("Fix the narrowing after the pass in `import_dhis2()` -- this ",
+                 "guardian asserts, it does not scrub.")
   ), .internal = TRUE)
 }

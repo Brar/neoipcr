@@ -55,9 +55,9 @@ narrowing so that rules 19 and 49, and the attribution warnings 70 to
 \code{\link[=import_dhis2]{import_dhis2()}}); an overlap
 between a stay in the period and one that ended outside it (rule 17) is
 not visible to the pass either. The bounds select by the enrolments'
-link to their events, so a tier without it — \code{include_enrollment} at
-\code{"no"}, or \code{include_event} below \code{"full"}, whose events carry no link —
-leaves them without effect and the dataset as it is.}
+link to their events, so an import without it — \code{include_enrollment} or
+\code{include_event} at \code{"no"} — leaves them without effect and the dataset as
+it is.}
 
 \item{surveillance_end_to}{The latest surveillance-end date of the
 enrolments to include: an enrolment is included when its surveillance-end
@@ -198,22 +198,40 @@ the patient, and the organisation-unit hierarchy keys (both the recording
 unit's and its stay's). The infectious-agent findings keep the infectious
 agent (\code{pathogen_key}) and whether a finding is a secondary BSI's; the
 output protects those through the minimum-cell and withholding rules.
-What the tier withholds falls table by table. On the events table it drops
-the DHIS2 event id, its user and timestamp fields, \code{followup}, and
-\code{deleted}, and the free-text infectious-agent names, all of which stay
-gated on "full". On the per-event-type data tables the audit columns of
-each data value (\verb{<field>_storedBy}, \verb{<field>_createdBy},
-\verb{<field>_updatedBy}, \verb{<field>_createdAt}, and \verb{<field>_updatedAt}) are not
-withheld by the tier but follow \code{include_user} and \code{include_timestamps}, as
-at full; \code{substanceDays} is the exception, gating its audit companions on
-\code{"full"}. \code{surgeryData} keeps its free-text \code{procedure_description} and
-\code{infection_signs} under "pseudo", though no calculation reads them and the
-validation rules and the SSI attribution that quote them take "full". \code{isTest} is the one exception:
-where \code{include_test_data}
-opts in, the pseudo event tier carries it, since the import needs that flag
-to mark a test unit. \code{\link[=calculate_department_data]{calculate_department_data()}} and
+What the tier withholds falls table by table:
+\enumerate{
+\item the events table drops the DHIS2 event id, the user and timestamp
+fields, \code{followup}, and \code{deleted};
+\item \code{infectiousAgentFindings} drops an infectious agent's slot (\code{index}),
+its \code{source}, and \code{multiple}, and \code{unknownPathogenNames} the free-text
+name;
+\item \code{substanceDays} drops a substance's slot (\code{index}) and the audit columns
+of its values;
+\item the tables of the forms drop nothing. The audit columns of each data
+value (\verb{<field>_storedBy}, \verb{<field>_createdBy}, \verb{<field>_updatedBy},
+\verb{<field>_createdAt}, and \verb{<field>_updatedAt}) follow \code{include_user} and
+\code{include_timestamps} there, as at "full", and \code{surgeryData} keeps its
+free texts \code{procedure_description} and \code{infection_signs};
+\item \code{eventNotes}, where \code{include_notes} asks for it, drops the note itself:
+its text, its DHIS2 id, and its user and timestamp fields. Its rows then
+say only which event carries a note.
+}
+
+No figure reads either free text: the SSI attribution reads
+\code{procedure_description} beside a procedure's codes and returns it nowhere.
+The validation rules 22 to 24 and 69 to 72 quote \code{procedure_description}
+in their findings, so that a reader can tell which procedure a finding
+means, and the \code{validationResults} of an import hold it under "pseudo" as
+under "full". That goes beyond \code{surgeryData}, which lacks two kinds of the
+procedures quoted: one on a stay outside the reporting period, which
+warnings 70 to 72 can name, and one of a patient the validation pass
+removed. No rule quotes \code{infection_signs}.
+
+The import's validation pass runs under "pseudo" as under "full" and judges
+the same (see \code{\link[=import_dhis2]{import_dhis2()}}), while \code{\link[=validate]{validate()}} on a returned dataset
+needs "full". \code{\link[=calculate_department_data]{calculate_department_data()}} and
 \code{\link[=calculate_reference_data]{calculate_reference_data()}}, whose infectious-agent figures read the
-findings, run on "pseudo".}
+findings, run on "pseudo" and give the figures of a full import.}
 
 \item{include_dhis2_ids}{Include the DHIS2 ids into the dataset.}
 
@@ -232,7 +250,18 @@ this option and never appears in the values tables.}
 \item{include_timestamps}{Include the createdAt and modifiedAt timestamps
 into the dataset.}
 
-\item{include_test_data}{Include data from test departments into the dataset.}
+\item{include_test_data}{Include data from test departments into the dataset.
+When \code{TRUE}, the test-unit records stay in, and each kept table of
+\code{patients}, \code{enrollments}, and \code{events} carries the \code{isTest} marker -- an
+\code{isTest} column naming each record's test-unit status, at every tier the
+entity is kept, the pseudonymized one included -- so the caller can tell
+the test-unit records apart and drop them. The marker rests on the test
+units themselves: membership in the \code{TEST_UNITS} org-unit group of the
+whole instance, or the \code{IsTestunit} attribute of a department within the
+capture units of the DHIS2 account. The marker answers a record's own
+unit, and a unit in neither source reads \code{FALSE}: also a department that
+the attribute alone flags outside those capture units, which a record read
+through the account's wider search scope can name.}
 
 \item{include_ineligible_patients}{Include data from patients that don't meet
 the NeoIPC core case eligibility criteria into the dataset. The validation
@@ -268,7 +297,10 @@ removes it first, and it stays with \code{include_invalid_patients = TRUE}
 or an exception naming it under rule 1 — the pairing the Validation
 Report uses. Without this option an import with enrollments removes
 every patient with no enrollment, the validation pass having flagged it
-first where it runs.}
+first where it runs. Such a patient is kept for validation, not for the
+figures: every rate calculation refuses a dataset that carries one, and
+\code{\link[=filter_for_calculation]{filter_for_calculation()}} drops them to make the dataset fit for the
+calculations.}
 
 \item{include_invalid_patients}{Include data from patient records that
 could have validation errors: \code{FALSE} (the default) makes the validation
@@ -286,9 +318,10 @@ records after the import otherwise drops, so a \code{\link[=validate]{validate()
 returned dataset can report them under rule 26. With active enrolments
 requested (\code{include_incomplete}), the pass also reports a patient whose
 enrolment rules 43 and 44 question for having stayed open more than 120
-days, and keeps it, both rules being warnings; and it refuses such an
-import that leaves out the events that are not completed, since on that
-dataset rule 43 cannot tell a missing end form from one that is open. An
+days, and keeps it, both rules being warnings; and where the dataset would
+hold an active enrolment but no events that are not completed, it refuses
+the import, since rule 43 then cannot tell a missing end form from one
+that is open. An
 exception record carries \code{RULE_ID} (numeric), \code{NEOIPC_PATIENT_ID}
 (character), \code{ENROLMENT_DATE} and \code{EVENT_DATE} (\code{Date}), \code{EVENT_TYPE}
 (one of \code{adm}, \code{pro}, \code{bsi}, \code{nec}, \code{ssi}, \code{hap}, \code{end}, in any case),
@@ -306,15 +339,11 @@ returned dataset carries that id only at the full patient tier and the
 department codes only at the full department tier, so resolving the same
 list on it with \code{\link[=resolve_validation_exceptions]{resolve_validation_exceptions()}} needs
 \code{include_patient = "full"}, and \code{include_department = "full"} when more
-than one department was imported. Resolving the list during an import,
-however, is a patient-tier choice alone: the patient id is read at either
-patient tier, and the patient tier is the only one the list matches on.
-The import does run the validation pass against the full enrollments and
-events whatever the patient tier, so an exception list resolved during an
-import needs \code{include_enrollment} and \code{include_event} at \code{"full"} as well;
-an import that keeps every patient unvalidated
-(\code{include_invalid_patients = TRUE}) runs no pass and resolves no list, so
-it needs neither. An exception keeps a record
+than one department was imported. The import itself resolves a list at
+every tier its validation pass runs at, since it reads for the pass what
+the list matches on; an import that keeps every patient unvalidated
+(\code{include_invalid_patients = TRUE}) runs no pass and resolves no list. An
+exception keeps a record
 from the validation pass, not from the shape of the dataset: a patient
 without any enrolment (rule 1) stays in the returned dataset only when
 \code{include_unenrolled_patients} asks for such patients; otherwise the
@@ -323,11 +352,12 @@ enrollments takes it, and its exception only stops the pass from
 reporting it. Validation is patient-anchored: with
 \code{include_patient = "no"} there is nothing to validate, the pass is
 skipped and a list is not read. When it does run — patients present and
-this option not \code{TRUE} — it needs \code{include_enrollment} and
-\code{include_event} set to \code{"full"} and \code{include_department} set to
-\code{"pseudo"} or \code{"full"}, and an import asking for less, or handing over
-a malformed exception list, aborts before its first request; \code{TRUE}
-imposes no such requirement.}
+this option not \code{TRUE} — it needs \code{include_enrollment}, \code{include_event},
+and \code{include_department} each set to \code{"pseudo"} or \code{"full"}, and an import
+asking for less, or handing over a malformed exception list, aborts before
+its first request; \code{TRUE} imposes no such requirement. The pass judges the
+full enrolments and events whichever of the two tiers is asked for, so it
+removes the same records at both (see \code{\link[=import_dhis2]{import_dhis2()}}).}
 
 \item{include_incomplete}{Include incomplete records into the dataset.
 Possible values are "enrollments" and "events": \code{"enrollments"} are the
@@ -340,11 +370,13 @@ and the attribution warnings 70 to 72, judge every stay of the patient's
 that the import's org units hold and no cancellation ended; a form not yet
 completed there neither counts nor is a base, and the pass judges no
 cancelled stay and builds on none. The option then decides whether the
-returned dataset holds them — \code{"enrollments"} without \code{"events"} excepted,
-which the pass refuses, as the \code{include_invalid_patients} entry says,
-since on that dataset rule 43 cannot tell a missing end form from one that
-is open. An import with \code{include_invalid_patients = TRUE} reads them only
-where named, since it runs no pass.}
+returned dataset holds them. The pass refuses one case: \code{"enrollments"}
+without \code{"events"} where the dataset would hold an active enrolment, since
+rule 43 then cannot tell a missing end form from one that is open. That
+depends on the records, so the refusal comes after the requests, and the
+same options run where no such enrolment stands. An import with
+\code{include_invalid_patients = TRUE} reads them only where named, since it
+runs no pass.}
 
 \item{include_cancelled_enrollments}{Include the enrolments the team
 cancelled, \code{CANCELLED}, and their events, into the dataset. A cancelled

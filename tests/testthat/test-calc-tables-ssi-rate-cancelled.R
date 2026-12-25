@@ -377,7 +377,8 @@ test_that("the fit gate refuses a cancelled stay before a cached table is served
   # when no entry survived the narrowing to be served.
   ds <- make_calc_test_ds()
   invisible(get_usage_density_rate_table(ds, use_cache = TRUE))
-  expect_true("usage_density_rate_table" %in% ls(ds$.cache))
+  expect_true(neoipcr:::.cache_key(ds, "usage_density_rate_table") %in%
+                ls(ds$.cache))
 
   st <- rep("COMPLETED", nrow(ds$enrollments))
   st[1L] <- "CANCELLED"

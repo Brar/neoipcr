@@ -7,22 +7,37 @@
 .ssi_overall_key <- c(row_kind = "overall", level = NA, parent_group = NA)
 
 # The infectious-agent tables' figures over all infection types, which hold the
-# SSIs: the measure block, the quartiles with their bootstrap intervals and the
-# count of departments entering them, and the agents counted in the Total only.
-# Withheld with the SSI overall cell: the still-printing columns of the other
-# infection types give the SSIs back through these (§13.8.3's column for all
-# types with its Total).
+# SSIs: the measure block with its interval and flags, the quartiles with their
+# intervals and the count of departments entering them, and the agents counted
+# in the Total only. Withheld with the SSI overall cell: the still-printing
+# columns of the other infection types give the SSIs back through these
+# (§13.8.3's column for all types with its Total).
 .ssi_alltypes_columns <- c(
   "n", "total", "pooled", "ci_lower", "ci_upper",
+  "no_interval", "few_departments", "sparse_data", "df_low",
+  "few_patients", "n_contributing_patients",
   "q1", "q2", "q3", "q1_ci_lower", "q1_ci_upper", "q2_ci_lower",
   "q2_ci_upper", "q3_ci_lower", "q3_ci_upper",
+  "q1_ci_lower_open", "q1_ci_upper_open", "q2_ci_lower_open",
+  "q2_ci_upper_open", "q3_ci_lower_open", "q3_ci_upper_open",
+  "q1_zero_note", "zero_departments", "entering_departments",
   "quartile_departments", "n_total_only")
 # The all-types columns that hold a figure on the Total in this two-department
-# fixture; the all-types quartiles stand empty below the five-department floor,
-# so their blanking is shown by the mark, not the value.
+# fixture. Two departments are too few for a pooled interval and for quartiles,
+# so the blanking of their limits is shown by the mark, not the value; the
+# flags and the zero note beside those empty limits do hold their statement.
+# `n_contributing_patients` is missing on a pooled figure by design and may not
+# join the premise.
 .ssi_alltypes_valued <- c(
-  "n", "total", "pooled", "ci_lower", "ci_upper",
+  "n", "total", "pooled",
+  "no_interval", "few_departments", "sparse_data", "df_low",
+  "few_patients",
+  "q1_ci_lower_open", "q1_ci_upper_open", "q2_ci_lower_open",
+  "q2_ci_upper_open", "q3_ci_lower_open", "q3_ci_upper_open",
+  "q1_zero_note",
   "quartile_departments", "n_total_only")
+# The limits two departments leave empty.
+.limits <- c("ci_lower", "ci_upper", "tested_ci_lower", "tested_ci_upper")
 # The Tested share of the resistance-rate tables (§13.8.6) and the columns of
 # the table of the completeness of antimicrobial susceptibility testing
 # (§13.8.7): their denominators count the infections or the detections of every
@@ -31,10 +46,9 @@
 .tested_share_columns <- c("tested_n", "tested_total", "tested_pooled",
                            "tested_ci_lower", "tested_ci_upper")
 # The measures of the completeness table that hold values in the two-department
-# fixture; its quartile block stands empty below the five-department floor, so
-# their blanking rests on the marks alone.
-.completeness_valued <- c("n", "total", "pooled", "ci_lower", "ci_upper",
-                          "quartile_departments")
+# fixture; its interval, which needs 5 departments, and its quartile block,
+# which needs 15, stand empty, so their blanking rests on the marks alone.
+.completeness_valued <- c("n", "total", "pooled", "quartile_departments")
 # The rate block of the resistance-rate tables (§13.8.6): the denominator, the
 # rate, and its interval. Withheld with the SSI overall cell (§13.10.4): on a
 # node whose tested detections in the category are all SSI detections, the
@@ -134,13 +148,13 @@ test_that("withholding the SSI overall cell withholds the figures that count SSI
   agents <- ref$infectious_agent_detection_rate_per_agent_table
   agents_ontology <- ref$infectious_agent_detection_rate_per_agent_ontology_table
   ssi_columns <- c("n_ssi", "total_ssi", "pooled_ssi",
-                   "ci_lower_ssi", "ci_upper_ssi")
+                   "ci_lower_ssi", "ci_upper_ssi", "no_interval_ssi",
+                   "few_departments_ssi", "sparse_data_ssi", "df_low_ssi",
+                   "few_patients_ssi")
 
   # The cells the cascade must blank hold values before, or the NA below
   # proves nothing: a green run on empty fixture cells would not show blanking.
-  # A row's interval columns stand empty wherever fewer than two departments
-  # contribute to the row, so every column is shown to hold a value on the
-  # Total, which the fixture's two departments contribute to.
+  # The limits alone stand empty, on the fixture's two departments.
   inf_ssi <- which(as.character(per_inf_type$inf) == "ssi")
   sec_ssi <- which(as.character(secondary$event_type_key) == "ssi")
   cnt_ssi <- which(as.character(counts$inf_type) == "ssi")
@@ -152,14 +166,12 @@ test_that("withholding the SSI overall cell withholds the figures that count SSI
   expect_gte(secondary$followup_n[sec_ssi], 1L)
   expect_false(is.na(secondary$pooled[sec_ssi]))
   expect_gte(counts$total[cnt_ssi], 1L)
-  expect_false(any(is.na(unlist(
-    counts[cnt_ssi, c("pooled_mean", "q1", "q2", "q3")]))))
   expect_true(all(ssi_columns %in% names(agents)))
   expect_true(all(ssi_columns %in% names(agents_ontology)))
   for (tbl in list(agents, agents_ontology)) {
     t <- which(tbl$level == 0L)
     expect_identical(length(t), 1L)
-    for (column in ssi_columns)
+    for (column in setdiff(ssi_columns, paste0(.limits, "_ssi")))
       expect_false(
         is.na(tbl[[column]][t]),
         label = paste0("`", column, "` holds a value on the Total, ",
@@ -235,8 +247,8 @@ test_that("withholding the SSI overall cell withholds the figures over all infec
 
   # The figures the cascade must withhold hold values before, on the Total or
   # somewhere else, or their blanking proves nothing: the all-types quartiles
-  # stand empty in this fixture, whose two departments fall below the
-  # five-department floor, so the mark, not the value, shows them withheld.
+  # stand empty in this fixture, whose two departments fall below the 15 that
+  # quartiles need, so the mark, not the value, shows them withheld.
   cnt_overall <- which(as.character(counts$inf_type) == "overall")
   expect_identical(length(cnt_overall), 1L)
   expect_gte(counts$total[cnt_overall], 1L)
@@ -295,6 +307,46 @@ test_that("withholding the SSI overall cell withholds the figures over all infec
   }
 })
 
+test_that("no column of the SSIs or of all infection types survives the withheld SSI overall cell, in the reference or in the benchmark", {
+  # Twenty departments, so that the pooled limits, the quartiles, and every
+  # limit of these hold values to blank. The columns are read from the tables,
+  # not named: whichever joins either block has to go with it, its flags
+  # included.
+  ref <- calculate_reference_data(make_reference_interval_ds(20L),
+                                  use_cache = FALSE)
+  own <- calculate_department_data(make_reference_interval_ds(1L),
+                                   use_cache = FALSE)
+  withheld <- withhold_cells(ref, "ssi_rate_table", keys = .ssi_overall_key)
+  benchmark <- get_benchmark_data(own = own, ref = withheld)
+  other_types <- "_(bsi|hap|nec)$"
+  layout <- c("node_id", "parent_id", "group", "level", "rank")
+  for (slot in c("infectious_agent_detection_rate_per_agent_table",
+                 "infectious_agent_detection_rate_per_agent_ontology_table")) {
+    blocks <- setdiff(grep(other_types, names(ref[[slot]]), value = TRUE,
+                           invert = TRUE), layout)
+    # The premise: the limits, the flags, the quartiles, and the network's
+    # design effect stand in the table, that of all infection types over the
+    # whole range at least: 10 patients of one class are few for the others.
+    before <- ref[[slot]]
+    expect_true(all(c("ci_lower", "ci_upper_ssi", "no_interval",
+                      "few_departments_ssi", "q2_ci_upper_open",
+                      "design_effect", "design_effect_ssi") %in% blocks))
+    empty <- blocks[vapply(before[blocks], \(col) all(is.na(col)), logical(1))]
+    few <- grepl("^design_effect_", empty)
+    expect_true(all(empty[!few] %in% c("n_contributing_patients",
+                                       "n_contributing_patients_ssi")),
+                label = paste(slot, paste(empty, collapse = " ")))
+    standing <- function(tbl, columns)
+      columns[vapply(tbl[columns], \(col) any(!is.na(col)), logical(1))]
+    expect_identical(standing(withheld[[slot]], blocks), character(),
+                     label = slot)
+    joined <- intersect(paste0(blocks, "_ref"), names(benchmark[[slot]]))
+    expect_gt(length(joined), 20L, label = slot)
+    expect_identical(standing(benchmark[[slot]], joined), character(),
+                     label = slot)
+  }
+})
+
 test_that("withholding the SSI overall cell withholds the Tested share and the testing completeness", {
   ref <- .ssi_cascade_ds()
   resistance_slots <- c("infectious_agent_resistance_rate_table",
@@ -304,9 +356,9 @@ test_that("withholding the SSI overall cell withholds the Tested share and the t
 
   # The figures the cascade must withhold hold values before, or their going
   # proves nothing; the quartile block of the completeness table and the
-  # all-types quartiles of the agents tables stand empty below the
-  # five-department floor, so their removal rests on the whole-table cell
-  # alone. On this fixture, where the take takes no node, the resistance and
+  # all-types quartiles of the agents tables stand empty below the 15
+  # departments that quartiles need, so their removal rests on the whole-table
+  # cell alone. On this fixture, where the take takes no node, the resistance and
   # completeness tables still leave the edition whole: a category's count
   # beside the agent's printed detections of the other infection types states
   # the SSI the withheld cell hides — the removal §13.10.4 keys on the overall
@@ -324,7 +376,7 @@ test_that("withholding the SSI overall cell withholds the Tested share and the t
     expect_gt(nrow(tbl), 0L)
     expect_true(all(.tested_share_columns %in% names(tbl)),
                 label = paste0("`", slot, "` carries the Tested share"))
-    for (column in .tested_share_columns)
+    for (column in setdiff(.tested_share_columns, .limits))
       expect_true(
         any(!is.na(tbl[[column]])),
         label = paste0("`", column, "` holds values in `", slot,
@@ -368,7 +420,7 @@ test_that("withholding the SSI overall cell withholds the resistance rates' deno
     tbl <- ref[[slot]]
     expect_true(all(.ssi_rate_columns %in% names(tbl)),
                 label = paste0("`", slot, "` carries the rate block"))
-    for (column in .ssi_rate_columns)
+    for (column in setdiff(.ssi_rate_columns, .limits))
       expect_true(
         any(!is.na(tbl[[column]])),
         label = paste0("`", column, "` holds values in `", slot,
@@ -1631,14 +1683,18 @@ test_that("the minimum cell's withheld overall row takes the SSI figures with it
 # follow what stands printed — the standing figures after the marks, the label
 # where none stands — and the benchmark's rows, which follow the reference's
 # stored order, with them.
-# The measures that carry the swapped counts, which the marks withhold
-# column-wide: the all-types block and the BSI block; only the unmarked editions
-# print the exchange. What stands besides the withheld figures must equal
-# between the two editions row by row, so any tables' difference below is the
-# row order alone.
+# The measures that carry the swapped counts, with the flags qualifying them,
+# which the marks withhold column-wide: the all-types block and the BSI block;
+# only the unmarked editions print the exchange. What stands besides the
+# withheld figures must equal between the two editions row by row, so any
+# tables' difference below is the row order alone.
 .swapped_marked_columns <- c(.ssi_alltypes_columns,
                              "n_bsi", "total_bsi", "pooled_bsi",
-                             "ci_lower_bsi", "ci_upper_bsi")
+                             "ci_lower_bsi", "ci_upper_bsi",
+                             "no_interval_bsi", "few_departments_bsi",
+                             "sparse_data_bsi",
+                             "df_low_bsi", "few_patients_bsi",
+                             "n_contributing_patients_bsi")
 
 test_that("marks blanking every rate of the detection tables leave no edition's own order on them", {
   # Two editions whose BSI detections differ — the first sepsis grows

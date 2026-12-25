@@ -13,7 +13,8 @@ Every stage of the `import_dhis2()` pipeline sheds data it no longer needs:
 1. **API request**: fetch only the organisation units the user asked for (`ouMode` and `orgUnit`).
 2. **Metadata processing**: filter countries, departments, and hospitals early; build only the hierarchy columns downstream steps will use.
 3. **`read_patients/enrollments/events`**: join and keep only the columns the remaining processing and the final output need.
-4. **`assert_data_protection()`**: the final guardian, which asserts that every reader has honoured the user's `include_*` options and aborts on a reader regression; under the schema contract the readers own every tibble's shape, so it asserts and scrubs nothing.
+4. **The validation pass**: where it runs, it judges the patients' attributes, enrolments, events, findings, and substance days as the full tier holds them, whatever tier the caller asked for; once it has run, the tables narrow to that tier, and a finding's `context` loses the values that come from a column the returned dataset leaves out, while the values of a removed record stay in its finding.
+5. **`assert_data_protection()`**: the final guardian, which asserts that every reader has honoured the user's `include_*` options and aborts on a reader regression; under the schema contract the readers own every tibble's shape, so it asserts and scrubs nothing.
 
 ### Redundant Foreign Keys
 
@@ -72,6 +73,8 @@ Test organisation units live outside the real country hierarchy:
 Because test units have **no country, no hospital, and no World Bank income class**, code must tolerate `NA` in these keys when `include_test_data = TRUE`. Use `left_join` (not `inner_join`) when joining with countries or World Bank income classes so that test data is preserved with `NA` keys.
 
 A department counts as a test unit when it is a member of the `TEST_UNITS` organisation-unit group **or** carries the `IsTestunit` custom attribute (`TRUE_ONLY`) itself. The flagged departments are fetched on every import, whatever `include_custom_attributes` says, through a narrowed follow-up request that returns ids and paths scoped to the account's capture units (see Organisation-Unit Attributes below). A test flag on an ancestor — a hospital's group membership or attribute — is not consulted.
+
+The marker `isTest` of a patient, an enrolment, or an event asks for the record's own unit: `TRUE` for one of these departments and for any other member of the group `TEST_UNITS`, `FALSE` for every other unit, and never `NA`.
 
 ---
 

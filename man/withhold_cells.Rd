@@ -37,8 +37,9 @@ its standing in the index, and a suppressed count cannot leave the package
 through a stored or serialized dataset. A whole-table coordinate (empty
 \code{part} and empty \code{keys}) blanks the slot's every measure; a whole-row
 coordinate (empty \code{part}) blanks the named row's every measure; a part
-coordinate blanks the one measure it names. A figure keeps its x column: the
-report draws the axes under the withheld curve. A mark blanks exactly the
+coordinate blanks the one measure it names. A figure's density and frequency
+lose their rows, whose x values and number would tell between which values the
+records lie. A mark blanks exactly the
 coordinate it is given and widens nothing to the wider row that would hide it,
 except that a whole-row or whole-table mark of a pooled table reaches that
 table's contributors entries in \code{table_contributors} too (§13.1.6): its

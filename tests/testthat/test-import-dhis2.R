@@ -61,6 +61,34 @@ import_test_opts <- function(...) {
   do.call(dhis2_dataset_options, utils::modifyList(defaults, list(...)))
 }
 
+# The data elements of the surveillance-end form's patient days and of its
+# eight day counts, the latter named by the dataset's columns.
+end_form_patient_days <- "Xn8q3giOGcB"
+end_form_day_counts <- c(
+  cvc_days = "Z3GQcwMosHH", pvc_days = "ZrBvuqbXY0I", inv_days = "mRAdPplmm5a",
+  niv_days = "nHIk8qJetwF", ab_days = "huoQuMzJwgw", human_milk_days = "vlFLj6rwVgf",
+  probiotic_days = "U4ys5n9dSRR", kangaroo_care_days = "gCZe3wijCy4")
+
+# The stored values of a complete surveillance-end form: its patient days and
+# a stated 0 for every day count, but for those `blank` names, which rule 74
+# warns of. `days = NULL` with every count blank leaves a form that stores no
+# value.
+end_form_values <- function(days, blank = character()) {
+  counts <- end_form_day_counts[setdiff(names(end_form_day_counts), blank)]
+  c(if (!is.null(days))
+      list(list(dataElement = end_form_patient_days, value = as.character(days))),
+    lapply(unname(counts), \(id) list(dataElement = id, value = "0")))
+}
+
+# A completed surveillance-end event of `day`, complete for a stay admitted on
+# `admitted`, for metadata served with the Surveillance-End stage's fixture.
+complete_end_event <- function(id, enrollment, entity, admitted, day,
+                               unit = "OU_DEPT_1") list(
+  event = id, programStage = "DDLi3OGC5Yh", enrollment = enrollment,
+  trackedEntity = entity, occurredAt = paste0(day, "T12:00:00.000"),
+  followup = FALSE, orgUnit = unit,
+  dataValues = end_form_values(1L + as.integer(as.Date(day) - as.Date(admitted))))
+
 # Fixture set for the default no-filter (ACCESSIBLE) path at a given version.
 # `org_unit_attributes` merges the custom-attribute definitions into the
 # metadata response and mocks the IsTestunit follow-up they trigger; without
@@ -602,6 +630,169 @@ test_that("2.40 tracker requests use ouMode/orgUnit with %3B-joined ids", {
   expect_identical(
     length(strsplit(r$ev_url, "enrollments=", fixed = TRUE)[[1]]) - 1L, 2L)
   expect_false(grepl("%3B", r$ev_url, fixed = TRUE))
+})
+
+test_that("an event recorded outside a department filter keeps its test-unit marker", {
+  # The department filter narrows the departments a stay may sit in; the events
+  # an enrolment holds are read whole, so an event recorded in another unit on a
+  # kept stay survives. Its test-unit marker belongs to the unit that recorded
+  # it and must survive the filter. ENR_1 stays in OU_DEPT_1 (DEPT_01); one of
+  # its events is recorded in OU_DEPT_2 (DEPT_02), a test unit the filter drops.
+  # The marker rests on the TEST_UNITS membership itself, so the department
+  # filter does not narrow what it answers.
+  fx <- dept_filter_fixtures("2.40.12.0")
+  # OU_DEPT_2 is a test unit, through membership in the TEST_UNITS org-unit group.
+  meta <- jsonlite::fromJSON(fx$metadata, simplifyVector = FALSE)
+  meta$organisationUnitGroups <- c(meta$organisationUnitGroups, list(list(
+    code = "TEST_UNITS", organisationUnits = list(list(id = "OU_DEPT_2")))))
+  fx$metadata <- as.character(jsonlite::toJSON(
+    meta, auto_unbox = TRUE, null = "null"))
+  # ENR_1's stay is in OU_DEPT_1; its second event is recorded in OU_DEPT_2.
+  fx$events <- serve_events_by_enrolment(as.character(jsonlite::toJSON(
+    list(events = list(
+      list(event = "EVT_1A", programStage = "YGowWPumDia", enrollment = "ENR_1",
+           trackedEntity = "TE_1", occurredAt = "2024-01-02T12:00:00",
+           orgUnit = "OU_DEPT_1",
+           dataValues = list(list(dataElement = "rvq4L9wWbwW", value = "3"))),
+      list(event = "EVT_1B", programStage = "YGowWPumDia", enrollment = "ENR_1",
+           trackedEntity = "TE_1", occurredAt = "2024-01-03T12:00:00",
+           orgUnit = "OU_DEPT_2",
+           dataValues = list(list(dataElement = "rvq4L9wWbwW", value = "4"))))),
+    auto_unbox = TRUE, null = "null")))
+  m <- new_dhis2_mock(fx)
+  httr2::local_mocked_responses(m$mock)
+
+  ds <- import_dhis2(
+    test_conn(),
+    import_test_opts(department_filter = "DEPT_01", include_test_data = TRUE,
+                     include_dhis2_ids = "events"))
+
+  expect_setequal(ds$events$event, c("EVT_1A", "EVT_1B"))
+  marked <- stats::setNames(ds$events$isTest, ds$events$event)
+  # The out-of-filter event keeps the marker of the unit that recorded it:
+  # joining the filtered map leaves the marker missing for that unit.
+  expect_true(marked[["EVT_1B"]])
+  expect_false(marked[["EVT_1A"]])
+})
+
+test_that("an event recorded in a test unit that is no department is marked", {
+  # A unit may belong to the TEST_UNITS group without being a NEO_DEPARTMENT
+  # unit, and DHIS2 accepts events recorded in any unit: such an event sits in
+  # no department the import reads, and the marker must come from the test
+  # units themselves. OU_LAB is in TEST_UNITS but in no department; OU_OTHER
+  # is in neither.
+  fx <- dept_filter_fixtures("2.40.12.0")
+  meta <- jsonlite::fromJSON(fx$metadata, simplifyVector = FALSE)
+  meta$organisationUnitGroups <- c(meta$organisationUnitGroups, list(list(
+    code = "TEST_UNITS", organisationUnits = list(list(id = "OU_LAB")))))
+  fx$metadata <- as.character(jsonlite::toJSON(
+    meta, auto_unbox = TRUE, null = "null"))
+  fx$events <- serve_events_by_enrolment(as.character(jsonlite::toJSON(
+    list(events = list(
+      list(event = "EVT_1A", programStage = "YGowWPumDia", enrollment = "ENR_1",
+           trackedEntity = "TE_1", occurredAt = "2024-01-02T12:00:00",
+           orgUnit = "OU_LAB",
+           dataValues = list(list(dataElement = "rvq4L9wWbwW", value = "3"))),
+      list(event = "EVT_1B", programStage = "YGowWPumDia", enrollment = "ENR_1",
+           trackedEntity = "TE_1", occurredAt = "2024-01-03T12:00:00",
+           orgUnit = "OU_OTHER",
+           dataValues = list(list(dataElement = "rvq4L9wWbwW", value = "4"))))),
+    auto_unbox = TRUE, null = "null")))
+  m <- new_dhis2_mock(fx)
+  httr2::local_mocked_responses(m$mock)
+
+  ds <- import_dhis2(
+    test_conn(),
+    import_test_opts(include_test_data = TRUE, include_dhis2_ids = "events"))
+
+  marked <- stats::setNames(ds$events$isTest, ds$events$event)
+  expect_true(marked[["EVT_1A"]])
+  expect_false(marked[["EVT_1B"]])
+})
+
+test_that("a patient registered in a test unit that is no department is marked", {
+  # TE_1 is registered at OU_LAB, a TEST_UNITS unit that is no department;
+  # TE_2 stays at a department. The marker of a record answers whether the
+  # unit of the record is a test unit, whatever that unit is in the
+  # department hierarchy.
+  fx <- dept_filter_fixtures("2.40.12.0")
+  meta <- jsonlite::fromJSON(fx$metadata, simplifyVector = FALSE)
+  meta$organisationUnitGroups <- c(meta$organisationUnitGroups, list(list(
+    code = "TEST_UNITS", organisationUnits = list(list(id = "OU_LAB")))))
+  fx$metadata <- as.character(jsonlite::toJSON(
+    meta, auto_unbox = TRUE, null = "null"))
+  te <- jsonlite::fromJSON(fx$trackedEntities, simplifyVector = FALSE)
+  te$trackedEntities[[1]]$orgUnit <- "OU_LAB"
+  fx$trackedEntities <- as.character(jsonlite::toJSON(
+    te, auto_unbox = TRUE, null = "null"))
+  m <- new_dhis2_mock(fx)
+  httr2::local_mocked_responses(m$mock)
+
+  ds <- import_dhis2(
+    test_conn(),
+    import_test_opts(include_test_data = TRUE))
+
+  marked <- stats::setNames(ds$patients$isTest, ds$patients$patient_id)
+  expect_true(marked[["PAT_1"]])
+  expect_false(marked[["PAT_2"]])
+})
+
+test_that("an instance whose TEST_UNITS group has no member imports, no record marked", {
+  # An instance may hold the group before it has a test unit, or flag its test
+  # units by the attribute alone. DHIS2 then answers the group with an empty
+  # list, or without the member; beside another group and as the only one.
+  other <- list(code = "COUNTRY",
+                organisationUnits = list(list(id = "OU_COUNTRY")))
+  for (empty in list(list(code = "TEST_UNITS", organisationUnits = list()),
+                     list(code = "TEST_UNITS"))) {
+    for (alone in c(FALSE, TRUE)) {
+      fx <- dept_filter_fixtures("2.40.12.0")
+      meta <- jsonlite::fromJSON(fx$metadata, simplifyVector = FALSE)
+      meta$organisationUnitGroups <- c(if (!alone) list(other), list(empty))
+      fx$metadata <- as.character(jsonlite::toJSON(
+        meta, auto_unbox = TRUE, null = "null"))
+      m <- new_dhis2_mock(fx)
+      httr2::local_mocked_responses(m$mock)
+      case <- sprintf("%s, %s", if (alone) "alone" else "beside another group",
+                      if ("organisationUnits" %in% names(empty)) "empty" else "without the member")
+
+      marked <- import_dhis2(test_conn(), import_test_opts(include_test_data = TRUE))
+      expect_gt(nrow(marked$patients), 0L)
+      expect_false(any(marked$patients$isTest), label = case)
+      expect_false(any(marked$events$isTest), label = case)
+      plain <- import_dhis2(test_conn(), import_test_opts())
+      expect_identical(nrow(plain$patients), nrow(marked$patients), label = case)
+    }
+  }
+})
+
+test_that("an enrolment in a test unit that is no department is marked", {
+  # A stay stands in a department: with the department tier requested, the
+  # post-filter narrows enrolments to the units the department metadata names
+  # (`filter.R`, prefilter piece c), so such a record reaches the dataset only
+  # where no department tier is asked for — and there the marker answers the
+  # record's own unit.
+  fx <- dept_filter_fixtures("2.40.12.0")
+  meta <- jsonlite::fromJSON(fx$metadata, simplifyVector = FALSE)
+  meta$organisationUnitGroups <- c(meta$organisationUnitGroups, list(list(
+    code = "TEST_UNITS", organisationUnits = list(list(id = "OU_LAB")))))
+  fx$metadata <- as.character(jsonlite::toJSON(
+    meta, auto_unbox = TRUE, null = "null"))
+  enr <- jsonlite::fromJSON(fx$enrollments, simplifyVector = FALSE)
+  enr$enrollments[[1]]$orgUnit <- "OU_LAB"
+  fx$enrollments <- as.character(jsonlite::toJSON(
+    enr, auto_unbox = TRUE, null = "null"))
+  m <- new_dhis2_mock(fx)
+  httr2::local_mocked_responses(m$mock)
+
+  ds <- import_dhis2(
+    test_conn(),
+    import_test_opts(include_test_data = TRUE, include_dhis2_ids = "enrollments",
+                     include_department = "no"))
+
+  marked <- stats::setNames(ds$enrollments$isTest, ds$enrollments$enrollment)
+  expect_true(marked[["ENR_1"]])
+  expect_false(marked[["ENR_2"]])
 })
 
 test_that("event enrolment requests are chunked to the request-line budget", {
@@ -1220,6 +1411,14 @@ test_that("import_dhis2 marks a department flagged IsTestunit as isTest under in
   # DEPT_01 carries IsTestunit "false", and its hospital's "true" is not
   # consulted.
   expect_false(depts$isTest[depts$code == "DEPT_01"])
+  # The records of the flagged department carry the marker as those of a
+  # member of the group do, and no others.
+  for (table in c("patients", "enrollments", "events")) {
+    key <- if (table == "events") "event_department_key" else "department_key"
+    code <- depts$code[match(ds[[table]][[key]], depts$department_key)]
+    expect_true("DEPT_03" %in% code, label = table)
+    expect_identical(ds[[table]]$isTest, code == "DEPT_03", label = table)
+  }
   # Without the opt-in the values tables and the definitions stay 0x0.
   expect_equal(ncol(ds$metadata$departmentAttributeValues), 0L)
   expect_equal(ncol(ds$metadata$hospitalAttributeValues), 0L)
@@ -1292,34 +1491,32 @@ test_that("import_dhis2 completes a metadata-only import under the public defaul
   expect_gt(nrow(ds$metadata$departments), 0L)
 })
 
-test_that("import_dhis2 refuses to validate patients without the full enrollments and events to check them against", {
+test_that("import_dhis2 refuses to validate patients without their enrolments and events", {
   m <- new_dhis2_mock(import_test_fixtures())
   httr2::local_mocked_responses(m$mock)
 
-  expect_error(
-    import_dhis2(test_conn(), import_test_opts(
-      include_enrollment       = "no",
-      include_event            = "no",
-      include_invalid_patients = FALSE)),
-    class = "neoipcr_validation_needs_facts")
-  # The pseudonymized tiers do not carry what the rules read either.
-  expect_error(
-    import_dhis2(test_conn(), import_test_opts(
-      include_enrollment       = "pseudo",
-      include_invalid_patients = FALSE)),
-    class = "neoipcr_validation_needs_facts")
-  expect_error(
-    import_dhis2(test_conn(), import_test_opts(
-      include_event            = "pseudo",
-      include_invalid_patients = FALSE)),
-    class = "neoipcr_validation_needs_facts")
+  # Either one left out leaves nothing to check the patients against.
+  for (tiers in list(c("no", "no"), c("no", "full"), c("pseudo", "no"))) {
+    error <- expect_error(
+      import_dhis2(test_conn(), import_test_opts(
+        include_enrollment       = tiers[[1L]],
+        include_event            = tiers[[2L]],
+        include_invalid_patients = FALSE)),
+      class = "neoipcr_validation_needs_facts")
+    expect_match(conditionMessage(error), "\"pseudo\" or \"full\"", fixed = TRUE)
+  }
   # The precondition reads the options alone, so it fails before any request.
   expect_length(m$urls(), 0L)
 
-  # With the full tiers the pass runs.
-  ds <- import_dhis2(test_conn(), import_test_opts(
-    include_invalid_patients = FALSE))
-  expect_true(is.data.frame(ds$validationResults))
+  # At every tier that holds them the pass runs, and its summary stands.
+  for (tiers in list(c("pseudo", "full"), c("full", "pseudo"),
+                     c("full", "full"))) {
+    ds <- import_dhis2(test_conn(), import_test_opts(
+      include_enrollment       = tiers[[1L]],
+      include_event            = tiers[[2L]],
+      include_invalid_patients = FALSE))
+    expect_gt(nrow(ds$validationSummary), 0L)
+  }
 
   # An exception list must be a data frame of exception records; anything
   # else is refused before the first request, since the list is mapped onto
@@ -2078,10 +2275,9 @@ test_that("import_dhis2 narrows a reporting period to the enrolments that ended 
     te$trackedEntities <- c(te$trackedEntities, list(unenrolled))
     fx$trackedEntities <- as.character(jsonlite::toJSON(te, auto_unbox = TRUE, null = "null"))
     md <- jsonlite::fromJSON(fx$metadata, simplifyVector = FALSE)
-    md$programs[[1L]]$programStages <- c(md$programs[[1L]]$programStages, list(list(
-      id = "SurvEndStg1", name = "Surveillance-End", displayName = "Surveillance-End",
-      displayFormName = "Surveillance-End", displayDescription = "",
-      programStageDataElements = list())))
+    md$programs[[1L]]$programStages <- c(md$programs[[1L]]$programStages, list(
+      jsonlite::fromJSON(read_fixture_text("program-stage-surveillance-end.json"),
+                         simplifyVector = FALSE)))
     fx$metadata <- as.character(jsonlite::toJSON(md, auto_unbox = TRUE, null = "null"))
     enr <- jsonlite::fromJSON(fx$enrollments, simplifyVector = FALSE)
     readmission <- enr$enrollments[[1L]]
@@ -2090,19 +2286,15 @@ test_that("import_dhis2 narrows a reporting period to the enrolments that ended 
     enr$enrollments <- c(enr$enrollments, list(readmission))
     fx$enrollments <- as.character(jsonlite::toJSON(enr, auto_unbox = TRUE, null = "null"))
     ev <- jsonlite::fromJSON(fx$events, simplifyVector = FALSE)
-    end_of <- function(id, enrollment, entity, day) list(
-      event = id, programStage = "SurvEndStg1", enrollment = enrollment,
-      trackedEntity = entity, occurredAt = paste0(day, "T12:00:00.000"),
-      followup = FALSE, orgUnit = "OU_DEPT_1", dataValues = list())
     readmission_adm <- ev$events[[1L]]
     readmission_adm$event <- "EVT_5"
     readmission_adm$enrollment <- "ENR_3"
     readmission_adm$occurredAt <- "2024-02-10T12:00:00.000"
     ev$events <- c(ev$events, list(
-      end_of("EVT_3", "ENR_1", "TE_1", "2024-01-20"),
-      end_of("EVT_4", "ENR_2", "TE_2", "2024-03-01"),
+      complete_end_event("EVT_3", "ENR_1", "TE_1", "2024-01-01", "2024-01-20"),
+      complete_end_event("EVT_4", "ENR_2", "TE_2", "2024-01-05", "2024-03-01"),
       readmission_adm,
-      end_of("EVT_6", "ENR_3", "TE_1", "2024-02-20")))
+      complete_end_event("EVT_6", "ENR_3", "TE_1", "2024-02-10", "2024-02-20")))
     fx$events <- as.character(jsonlite::toJSON(ev, auto_unbox = TRUE, null = "null"))
     fx
   }
@@ -2184,10 +2376,9 @@ test_that("import_dhis2 keeps a within-network transfer silent under a reporting
   fx <- import_test_fixtures(patient_eligibility = TRUE)
   fx$organisationUnits <- read_fixture_text("orgunits-departments-2.json")
   md <- jsonlite::fromJSON(fx$metadata, simplifyVector = FALSE)
-  md$programs[[1L]]$programStages <- c(md$programs[[1L]]$programStages, list(list(
-    id = "SurvEndStg1", name = "Surveillance-End", displayName = "Surveillance-End",
-    displayFormName = "Surveillance-End", displayDescription = "",
-    programStageDataElements = list())))
+  md$programs[[1L]]$programStages <- c(md$programs[[1L]]$programStages, list(
+    jsonlite::fromJSON(read_fixture_text("program-stage-surveillance-end.json"),
+                       simplifyVector = FALSE)))
   fx$metadata <- as.character(jsonlite::toJSON(md, auto_unbox = TRUE, null = "null"))
   enr <- jsonlite::fromJSON(fx$enrollments, simplifyVector = FALSE)
   transfer <- enr$enrollments[[1L]]
@@ -2197,20 +2388,16 @@ test_that("import_dhis2 keeps a within-network transfer silent under a reporting
   enr$enrollments <- c(enr$enrollments, list(transfer))
   fx$enrollments <- as.character(jsonlite::toJSON(enr, auto_unbox = TRUE, null = "null"))
   ev <- jsonlite::fromJSON(fx$events, simplifyVector = FALSE)
-  end_of <- function(id, enrollment, entity, day, unit) list(
-    event = id, programStage = "SurvEndStg1", enrollment = enrollment,
-    trackedEntity = entity, occurredAt = paste0(day, "T12:00:00.000"),
-    followup = FALSE, orgUnit = unit, dataValues = list())
   transfer_adm <- ev$events[[1L]]
   transfer_adm$event <- "EVT_5"
   transfer_adm$enrollment <- "ENR_3"
   transfer_adm$occurredAt <- "2024-02-10T12:00:00.000"
   transfer_adm$orgUnit <- "OU_DEPT_2"
   ev$events <- c(ev$events, list(
-    end_of("EVT_3", "ENR_1", "TE_1", "2024-01-20", "OU_DEPT_1"),
-    end_of("EVT_4", "ENR_2", "TE_2", "2024-03-01", "OU_DEPT_1"),
+    complete_end_event("EVT_3", "ENR_1", "TE_1", "2024-01-01", "2024-01-20"),
+    complete_end_event("EVT_4", "ENR_2", "TE_2", "2024-01-05", "2024-03-01"),
     transfer_adm,
-    end_of("EVT_6", "ENR_3", "TE_1", "2024-02-20", "OU_DEPT_2")))
+    complete_end_event("EVT_6", "ENR_3", "TE_1", "2024-02-10", "2024-02-20", "OU_DEPT_2")))
   fx$events <- as.character(jsonlite::toJSON(ev, auto_unbox = TRUE, null = "null"))
 
   m <- new_dhis2_mock(fx)
@@ -2250,10 +2437,9 @@ test_that("import_dhis2 keeps the department metadata a warning context names", 
     ' {"id": "OU_DEPT_4", "code": "DEPT_04",',
     ' "path": "/haxLFU9equr/OU_DEPT_1/OU_DEPT_4"}]}')
   md <- jsonlite::fromJSON(fx$metadata, simplifyVector = FALSE)
-  md$programs[[1L]]$programStages <- c(md$programs[[1L]]$programStages, list(list(
-    id = "SurvEndStg1", name = "Surveillance-End", displayName = "Surveillance-End",
-    displayFormName = "Surveillance-End", displayDescription = "",
-    programStageDataElements = list())))
+  md$programs[[1L]]$programStages <- c(md$programs[[1L]]$programStages, list(
+    jsonlite::fromJSON(read_fixture_text("program-stage-surveillance-end.json"),
+                       simplifyVector = FALSE)))
   fx$metadata <- as.character(jsonlite::toJSON(md, auto_unbox = TRUE, null = "null"))
   enr <- jsonlite::fromJSON(fx$enrollments, simplifyVector = FALSE)
   enr$enrollments[[1L]]$orgUnit <- "OU_DEPT_2"
@@ -2265,20 +2451,16 @@ test_that("import_dhis2 keeps the department metadata a warning context names", 
   fx$enrollments <- as.character(jsonlite::toJSON(enr, auto_unbox = TRUE, null = "null"))
   ev <- jsonlite::fromJSON(fx$events, simplifyVector = FALSE)
   ev$events[[1L]]$orgUnit <- "OU_DEPT_2"
-  end_of <- function(id, enrollment, entity, day, unit) list(
-    event = id, programStage = "SurvEndStg1", enrollment = enrollment,
-    trackedEntity = entity, occurredAt = paste0(day, "T12:00:00.000"),
-    followup = FALSE, orgUnit = unit, dataValues = list())
   transfer_adm <- ev$events[[1L]]
   transfer_adm$event <- "EVT_5"
   transfer_adm$enrollment <- "ENR_3"
   transfer_adm$occurredAt <- "2024-02-10T12:00:00.000"
   transfer_adm$orgUnit <- "OU_DEPT_3"
   ev$events <- c(ev$events, list(
-    end_of("EVT_3", "ENR_1", "TE_1", "2024-01-20", "OU_DEPT_2"),
-    end_of("EVT_4", "ENR_2", "TE_2", "2024-03-01", "OU_DEPT_1"),
+    complete_end_event("EVT_3", "ENR_1", "TE_1", "2024-01-01", "2024-01-20", "OU_DEPT_2"),
+    complete_end_event("EVT_4", "ENR_2", "TE_2", "2024-01-05", "2024-03-01"),
     transfer_adm,
-    end_of("EVT_6", "ENR_3", "TE_1", "2024-02-20", "OU_DEPT_3")))
+    complete_end_event("EVT_6", "ENR_3", "TE_1", "2024-02-10", "2024-02-20", "OU_DEPT_3")))
   fx$events <- as.character(jsonlite::toJSON(ev, auto_unbox = TRUE, null = "null"))
 
   m <- new_dhis2_mock(fx)
@@ -3424,7 +3606,7 @@ pass_des <- list(
   bsi_finding_wbc           = "si9TqVvY3ZS",
   nec_finding_imaging    = "nIqZE9xCVJ8",
   nec_finding_clinical   = "JUwWBsov9Gr",
-  end_days     = "Xn8q3giOGcB")
+  end_days     = end_form_patient_days)
 
 pass_enrolment <- function(id, te, at, status = "COMPLETED")
   list(enrollment = id, trackedEntity = te,
@@ -3477,10 +3659,8 @@ pass_bsi <- function(id, enrolment, te, at, agent = TRUE,
   pass_event(id, pass_stages$bsi, enrolment, te, at, dv, status, created_at)
 }
 
-pass_end <- function(id, enrolment, te, at, days = 10L)
-  pass_event(id, pass_stages$end, enrolment, te, at,
-             list(list(dataElement = pass_des$end_days,
-                       value = as.character(days))))
+pass_end <- function(id, enrolment, te, at, days = 10L, blank = character())
+  pass_event(id, pass_stages$end, enrolment, te, at, end_form_values(days, blank))
 
 # A form with no stored value gets no row in its slot, and rule 19 judges an
 # SSI only where the SSI and the procedure carry one. The SSI records its
@@ -3666,6 +3846,44 @@ expect_only_period_stay <- function(ds, patient_id = "PAT_1") {
   expect_equal(nrow(ds$enrollments), 1L)
   expect_equal(sum(ds$events$event_type_key == "end"), 1L)
 }
+
+test_that("import_dhis2 warns of each blank day count and keeps the patient", {
+  m <- new_dhis2_mock(pass_fixtures(
+    list(pass_enrolment("ENR_1", "TE_1", "2024-01-01")),
+    list(
+      pass_admission("EVT_A1", "ENR_1", "TE_1", "2024-01-01", 1),
+      pass_end("EVT_E1", "ENR_1", "TE_1", "2024-01-10", 10,
+               blank = c("pvc_days", "probiotic_days")))))
+  httr2::local_mocked_responses(m$mock)
+
+  ds <- import_dhis2(test_conn(), pass_opts())
+
+  expect_only_period_stay(ds)
+  expect_equal(ds$validationResults$rule_id, c(74L, 74L))
+  expect_setequal(vapply(ds$validationResults$context, \(ctx) ctx$count, character(1)),
+                  c("pvc_days", "probiotic_days"))
+  per_rule <- ds$validationSummary[!is.na(ds$validationSummary$rule_id), ]
+  expect_equal(per_rule$rule_id, 74L)
+  expect_equal(as.character(per_rule$record_kind), "enrollments")
+  # Two findings on one stay count the stay once.
+  expect_equal(per_rule$n_warned, 1L)
+  expect_equal(per_rule$n_removed, 0L)
+})
+
+test_that("import_dhis2 removes the patient whose completed surveillance-end form stores no value", {
+  m <- new_dhis2_mock(pass_fixtures(
+    list(pass_enrolment("ENR_1", "TE_1", "2024-01-01")),
+    list(
+      pass_admission("EVT_A1", "ENR_1", "TE_1", "2024-01-01", 1),
+      pass_end("EVT_E1", "ENR_1", "TE_1", "2024-01-10", days = NULL,
+               blank = names(end_form_day_counts)))))
+  httr2::local_mocked_responses(m$mock)
+
+  ds <- import_dhis2(test_conn(), pass_opts())
+
+  expect_equal(nrow(ds$patients), 0L)
+  expect_true(18L %in% ds$validationResults$rule_id)
+})
 
 test_that("import_dhis2 judges rule 49 by an infection of a stay outside the period and removes the repeat alone", {
   record <- two_stay_record()

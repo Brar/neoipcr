@@ -999,12 +999,11 @@ test_that("a department of open stays reads its stay days as 0 and its unit days
     expect_true(is.na(rest_11[[column]]))
 })
 
-test_that("a blank unit day field leaves the department without a figure, as the device table prints it", {
-  # Department 1's 1200 g stay leaves cvc_days blank, and get_risk_time()
-  # sums without na.rm: its CVC total is none, so the part 1000–1499 g and
-  # the rest show none with it, as the device table would print no CVC
-  # figure for department 1 over the whole range; its stay days and the
-  # known 8 days of the part 500–999 g stand.
+test_that("a blank unit day field leaves its own stay out of the unit's days, as the device table reads them", {
+  # Department 1's 1200 g stay leaves cvc_days blank: the part 1000–1499 g has
+  # no other stay of the department and shows none, while the 700 g stay's 8
+  # days stand in the whole and in the part 500–999 g, so the rest holds 0. The
+  # stay days of both stand.
   x <- make_row_test_ds(1:3,
                         birth_weights = c(700L, 1200L, 300L, 300L),
                         days = rep(10L, 4L),
@@ -1016,17 +1015,16 @@ test_that("a blank unit day field leaves the department without a figure, as the
     den$cvc_days[den$enrollment_department_key == dept & den$part == part]
   expect_identical(cvc(1L, "500–999 g"), 8L)
   expect_true(is.na(cvc(1L, "1000–1499 g")))
-  expect_true(is.na(cvc(1L, "rest")))
+  expect_identical(cvc(1L, "rest"), 0L)
   expect_equal(sum(den$patient_days[den$enrollment_department_key == 1L]),
                20L)
 })
 
-test_that("a blank support day field leaves the department without a figure, as the device blank does", {
+test_that("a blank support day field leaves its own stay out of the support's days, as the device blank does", {
   # Department 1's 1200 g stay leaves the members' days blank, so an import
-  # derives blank support days for it too; get_risk_time() sums without
-  # na.rm: its support total is none, so the part 1000–1499 g and the rest
-  # show none with it, as the device blank above; its stay days and the
-  # known 8 days of the part 500–999 g stand.
+  # derives blank support days for it too: the part 1000–1499 g shows none, as
+  # over the device blank above, and the rest holds 0 beside the 700 g stay's 8
+  # days. The stay days of both stand.
   x <- make_row_test_ds(1:3,
                         birth_weights = c(700L, 1200L, 300L, 300L),
                         days = rep(10L, 4L),
@@ -1040,7 +1038,7 @@ test_that("a blank support day field leaves the department without a figure, as 
     den$vs_days[den$enrollment_department_key == dept & den$part == part]
   expect_identical(vs(1L, "500–999 g"), 8L)
   expect_true(is.na(vs(1L, "1000–1499 g")))
-  expect_true(is.na(vs(1L, "rest")))
+  expect_identical(vs(1L, "rest"), 0L)
   expect_equal(sum(den$patient_days[den$enrollment_department_key == 1L]),
                20L)
 })
@@ -1176,14 +1174,13 @@ test_that("a withheld report whose side meets the rule is never the only part no
   expect_equal(unname(as.logical(decisions$exposure)), c(TRUE, TRUE))
 })
 
-test_that("the exposure choice ranks the reports by the known days the table reads", {
-  # A standing property of the exposure choice: it ranks the candidate reports
-  # by the exposed-patients table's known days, not the plain day sums.
-  # Department 1's stay carries a blank day, so its 70 antibiotics days leave
-  # the plain sum while the exposed-patients table counts them as known days —
-  # 135 here against the 1000–1499 g report's 75. The rest's days meet the
-  # pooled rule, but its exposed patients stand short, so only the exposure
-  # choice runs, and over the known days it draws in the 1000–1499 g report.
+test_that("the exposure choice ranks the reports by the days the stays state, a blank leaving its own stay alone", {
+  # Department 1's one stay carries a blank count, which leaves the 60
+  # antibiotic days of its other standing: 125 in the 500–999 g report against
+  # the 1000–1499 g report's 75. The rest's days meet the pooled rule, but its
+  # exposed patients stand short, so only the exposure choice runs, and it draws
+  # in the smaller, 1000–1499 g. Without department 1's 60 days, 500–999 g would
+  # be the smaller, with 65.
   x <- make_row_test_ds(1:14,
                         birth_weights = c(rep(700L, 6), rep(1200L, 7),
                                           rep(300L, 77)),
@@ -1191,7 +1188,7 @@ test_that("the exposure choice ranks the reports by the known days the table rea
                           c(2L, rep(1L, 4), 2L, 2L, rep(1L, 3),
                             40L, 35L, 1L, 1L),
                         end_data_overrides = list(ab_days = c(
-                          70L, NA_integer_, 25L, 20L, 20L, 0L,
+                          60L, NA_integer_, 25L, 20L, 20L, 0L,
                           15L, 15L, 15L, 10L, 20L, 0L, 0L,
                           rep(1L, 40), rep(1L, 35), 10L, 10L)))
   counts <- neoipcr:::.counts_withheld_decisions(x, "birth_weight")

@@ -38,13 +38,37 @@ check_neoipcr_dhis2_dsopt <- function(x, require_scalar = TRUE, allow_null = FAL
   stop_input_type(x, "a neoipcr_dhis2_dsopt object")
 }
 
+# Whether a dataset is the unwithheld twin's: `calculate_unwithheld_reference_data()`
+# stamps `metadata$edition_withholding` "unwithheld", and the stamp survives
+# serialization, so the mark tells an audit file from a published one wherever
+# the dataset stands.
+.is_unwithheld_reference <- function(x) {
+  identical(x$metadata$edition_withholding, "unwithheld")
+}
+
+# The publishing routes refuse a dataset marked unwithheld: it holds the cells
+# its published edition would withhold, so a report reading it as its reference,
+# or a benchmark joining it, would print those cells. `write_json()` is not such
+# a route and writes the dataset on purpose, since the audit of a published
+# edition works from its file.
+.assert_publishable_reference <- function(x, call = rlang::caller_env()) {
+  if (!.is_unwithheld_reference(x))
+    return(invisible(TRUE))
+  rlang::abort(
+    c(gettext("This reference dataset is unwithheld: its metadata names its edition withholding \"unwithheld\"."),
+      "i" = gettext("It holds the cells a published edition withholds. Calculate the reference a report or a benchmark reads with `calculate_reference_data()`; `calculate_unwithheld_reference_data()` exists for the audit, which reads its datasets directly.")),
+    class = "neoipcr_unwithheld_reference", call = call)
+}
+
 check_neoipcr_rep_ds <- function(x, require_scalar = TRUE, allow_null = FALSE) {
   if (!missing(x)) {
     if (require_scalar && is_scalar_neoipcr_rep_ds(x)) {
+      .assert_publishable_reference(x)
       .assert_withheld_cells_blank(x)
       return(invisible(NULL))
     }
     if (is_neoipcr_rep_ds(x)) {
+      .assert_publishable_reference(x)
       .assert_withheld_cells_blank(x)
       return(invisible(NULL))
     }
@@ -55,8 +79,14 @@ check_neoipcr_rep_ds <- function(x, require_scalar = TRUE, allow_null = FALSE) {
 
 check_neoipcr_ds_or_rep_ds <- function(x, require_scalar = TRUE, allow_null = FALSE) {
   if (!missing(x)) {
-    if (require_scalar && (is_scalar_neoipcr_ds(x) || is_scalar_neoipcr_rep_ds(x))) return(invisible(NULL))
-    if (is_neoipcr_ds(x) || is_neoipcr_rep_ds(x)) return(invisible(NULL))
+    if (require_scalar && (is_scalar_neoipcr_ds(x) || is_scalar_neoipcr_rep_ds(x))) {
+      .assert_publishable_reference(x)
+      return(invisible(NULL))
+    }
+    if (is_neoipcr_ds(x) || is_neoipcr_rep_ds(x)) {
+      .assert_publishable_reference(x)
+      return(invisible(NULL))
+    }
     if (allow_null && is_null(x)) return(invisible(NULL))
   }
   stop_input_type(x, "a neoipcr_ds or a neoipcr_rep_ds object")
@@ -64,8 +94,14 @@ check_neoipcr_ds_or_rep_ds <- function(x, require_scalar = TRUE, allow_null = FA
 
 check_neoipcr_ref_ds <- function(x, require_scalar = TRUE, allow_null = FALSE) {
   if (!missing(x)) {
-    if (require_scalar && is_scalar_neoipcr_ref_ds(x)) return(invisible(NULL))
-    if (is_neoipcr_ref_ds(x)) return(invisible(NULL))
+    if (require_scalar && is_scalar_neoipcr_ref_ds(x)) {
+      .assert_publishable_reference(x)
+      return(invisible(NULL))
+    }
+    if (is_neoipcr_ref_ds(x)) {
+      .assert_publishable_reference(x)
+      return(invisible(NULL))
+    }
     if (allow_null && is_null(x)) return(invisible(NULL))
   }
   stop_input_type(x, "a neoipcr_ref_ds object")
@@ -73,8 +109,14 @@ check_neoipcr_ref_ds <- function(x, require_scalar = TRUE, allow_null = FALSE) {
 
 check_neoipcr_ds_or_ref_ds <- function(x, require_scalar = TRUE, allow_null = FALSE) {
   if (!missing(x)) {
-    if (require_scalar && (is_scalar_neoipcr_ds(x) || is_scalar_neoipcr_ref_ds(x))) return(invisible(NULL))
-    if (is_neoipcr_ds(x) || is_neoipcr_ref_ds(x)) return(invisible(NULL))
+    if (require_scalar && (is_scalar_neoipcr_ds(x) || is_scalar_neoipcr_ref_ds(x))) {
+      .assert_publishable_reference(x)
+      return(invisible(NULL))
+    }
+    if (is_neoipcr_ds(x) || is_neoipcr_ref_ds(x)) {
+      .assert_publishable_reference(x)
+      return(invisible(NULL))
+    }
     if (allow_null && is_null(x)) return(invisible(NULL))
   }
   stop_input_type(x, "a neoipcr_ds or a neoipcr_ref_ds object")
@@ -235,39 +277,86 @@ assert_options_for <- function(x, required, fn_name, reasons = list()) {
       nrow(x$patients) > 0 && !"deleted" %in% names(x$patients),
       nrow(x$enrollments) > 0 && !"deleted" %in% names(x$enrollments),
       nrow(x$events) > 0 && !"deleted" %in% names(x$events))
-  if (!has_cancelled && !has_deleted &&
-      !cannot_tell_cancelled && !cannot_tell_deleted)
-    return(invisible(NULL))
-  hints <- c(
-    "i" = gettext(
-      "It holds a cancelled stay or a deleted record, or cannot tell them apart."),
-    if (has_cancelled || has_deleted)
-      c("i" = gettextf("Drop them with %s first.",
-                       "`filter_for_calculation()`")))
-  # A kept cancelled stay, a deleted record, and a table that cannot tell a deleted
-  # record apart are cleared by a re-import with the two keeping options unset. An
-  # earlier build's status-less enrolments asked to keep incomplete or cancelled
-  # stays and cannot tell a cancelled one; there the caller already left those two
-  # unset, so naming them points at no option they set, and a re-import under either
-  # clears the shape only because this build's enrolments carry `status`. That shape
-  # therefore gets a hint of its own, naming the import and the column it now brings.
-  reimport <- c(
-    if (cannot_tell_cancelled)
-      c("i" = gettextf(
-        "Re-import via %s: a current import carries a %s column whenever it keeps incomplete or cancelled enrolments, which tells a cancelled stay from a completed one.",
-        "`import_dhis2(dhis2_dataset_options(...))`", "`status`")),
-    if (has_cancelled || has_deleted || cannot_tell_deleted)
-      c("i" = gettextf(
-        "Re-import via %s with %s and %s unset.",
-        "`import_dhis2(dhis2_dataset_options(...))`",
-        "`include_cancelled_enrollments`", "`include_deleted`")))
-  rlang::abort(
-    c(
-      c(gettextf(
-        "`%s()` needs an import with no cancelled stays and no deleted records.",
-        fn_name), hints),
-      reimport),
-    class = "neoipcr_unmet_import_options", call = call)
+  if (has_cancelled || has_deleted ||
+      cannot_tell_cancelled || cannot_tell_deleted) {
+    hints <- c(
+      "i" = gettext(
+        "It holds a cancelled stay or a deleted record, or cannot tell them apart."),
+      if (has_cancelled || has_deleted)
+        c("i" = gettextf("Drop them with %s first.",
+                         "`filter_for_calculation()`")))
+    # A kept cancelled stay, a deleted record, and a table that cannot tell a deleted
+    # record apart are cleared by a re-import with the two keeping options unset. An
+    # earlier build's status-less enrolments asked to keep incomplete or cancelled
+    # stays and cannot tell a cancelled one; there the caller already left those two
+    # unset, so naming them points at no option they set, and a re-import under either
+    # clears the shape only because this build's enrolments carry `status`. That shape
+    # therefore gets a hint of its own, naming the import and the column it now brings.
+    reimport <- c(
+      if (cannot_tell_cancelled)
+        c("i" = gettextf(
+          "Re-import via %s: a current import carries a %s column whenever it keeps incomplete or cancelled enrolments, which tells a cancelled stay from a completed one.",
+          "`import_dhis2(dhis2_dataset_options(...))`", "`status`")),
+      if (has_cancelled || has_deleted || cannot_tell_deleted)
+        c("i" = gettextf(
+          "Re-import via %s with %s and %s unset.",
+          "`import_dhis2(dhis2_dataset_options(...))`",
+          "`include_cancelled_enrollments`", "`include_deleted`")))
+    rlang::abort(
+      c(
+        c(gettextf(
+          "`%s()` needs an import with no cancelled stays and no deleted records.",
+          fn_name), hints),
+        reimport),
+      class = "neoipcr_unmet_import_options", call = call)
+  }
+  # A patient with no stay stands in no numerator and no denominator, yet the
+  # department's birth-weight and gestational-age case-mix figures count it, so
+  # those figures and the stay-based ones disagree over the cohort. The import
+  # keeps such a patient for the Validation Report (rule 1 flags it), not for
+  # the figures; `filter_for_calculation()` drops them. The check reads the
+  # data, not the options: a patient key the enrolments do not carry tells the
+  # patient, and refuses it whatever the options say — a dataset the filter
+  # pruned passes with the option still recorded. Where the options say the
+  # import kept such patients but the tables lost the link that would tell
+  # them, the dataset is refused as unable to tell, as case 2 does for a
+  # missing `status` or `deleted` column; the remedy there is a re-import
+  # without the option, since no drop can find what the data cannot tell. A
+  # `patients` table the import left with no records is not judged; an empty
+  # enrolments table that carries the link tells no stay and refuses every
+  # patient with it, which `filter_for_calculation()` answers in full.
+  has_unenrolled <-
+    nrow(x$patients) > 0 &&
+    "patient_key" %in% names(x$patients) &&
+    "patient_key" %in% names(x$enrollments) &&
+    any(!x$patients$patient_key %in% x$enrollments$patient_key)
+  cannot_tell_unenrolled <-
+    !has_unenrolled &&
+    nrow(x$patients) > 0 &&
+    isTRUE(opts$include_unenrolled_patients) &&
+    !("patient_key" %in% names(x$patients) &&
+      "patient_key" %in% names(x$enrollments))
+  if (has_unenrolled || cannot_tell_unenrolled) {
+    hints <- c(
+      "i" = gettext(
+        "It holds a patient with no stay, or cannot tell which patients have none."),
+      "i" = gettext(
+        "The import keeps such patients for the Validation Report, not for the figures."),
+      if (has_unenrolled)
+        c("i" = gettextf("Drop them with %s first.",
+                         "`filter_for_calculation()`")))
+    rlang::abort(
+      c(
+        c(gettextf(
+          "`%s()` needs an import where every patient has a stay.",
+          fn_name), hints),
+        "i" = gettextf(
+          "Re-import via %s with %s unset.",
+          "`import_dhis2(dhis2_dataset_options(...))`",
+          "`include_unenrolled_patients`")),
+      class = "neoipcr_unmet_import_options", call = call)
+  }
+  invisible(NULL)
 }
 
 # Whether a table's `deleted` column flags any row. A table imported without the
@@ -282,19 +371,17 @@ assert_options_for <- function(x, required, fn_name, reasons = list()) {
   if (is.character(values)) paste0('"', values, '"') else paste0("`", values, "`")
 
 # Assert that a reference dataset spans the whole clinical range, which the
-# department edition of the surgical site infection rate table needs from its
-# `ref` argument.
+# department calculation needs from its `ref` argument.
 #
-# §13.1.4 item 4 widens a department row's interval to the design effect the
-# reference stores for that row over its whole range, and a birth-weight
-# class's effect only where the reference stores it as that class's own
-# fallback. A reference whose import bounds birth weight or gestational age
-# stores its design effect over that bounded population alone, so its number is
-# not the whole-range effect the ladder reads, and feeding it in moves the
-# department's interval to the wrong effect without an error. Refuse it, naming
-# each option that bounds it and the unbounded re-import that clears it. A
-# `NULL` reference is the no-reference path and passes. The refusal has the
-# class `neoipcr_ref_not_whole_range`.
+# §13.1.4 item 4 gives a department's figure the design effect the reference
+# stores for the row over its whole range. A reference whose import bounds birth
+# weight or gestational age stores none, so a department's figures would silently
+# take what they take without a reference; one that an earlier build stored can
+# hold the surgical site infection rate's over the bounded population, which
+# would move an interval to the wrong effect. Refuse it, naming each option that
+# bounds it and the unbounded re-import that clears it. A `NULL` reference is the
+# no-reference path and passes. The refusal has the class
+# `neoipcr_ref_not_whole_range`.
 assert_whole_range_reference <- function(ref, fn_name) {
   if (rlang::is_null(ref)) return(invisible(NULL))
   opts <- ref$metadata$dataset_options
@@ -313,7 +400,7 @@ assert_whole_range_reference <- function(ref, fn_name) {
     c(
       gettextf("%s() needs a reference dataset over the whole range.", fn_name),
       violations,
-      "i" = gettext("The surgical site infection table widens a department's row to the design effect the reference stores for that row over its whole range, which a reference over a birth-weight class or a gestational-age range does not store."),
+      "i" = gettext("A department's figures take the design effects that the reference stores over all its patients, which a reference over a birth-weight class or a gestational-age range does not store."),
       "i" = gettextf("Re-import via %s without the birth-weight or gestational-age bounds, then recalculate the reference.",
                      "`import_dhis2(dhis2_dataset_options(...))`")),
     class = "neoipcr_ref_not_whole_range")
