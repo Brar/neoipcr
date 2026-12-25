@@ -201,9 +201,7 @@ output protects those through the minimum-cell and withholding rules.
 What the tier withholds falls table by table:
 \enumerate{
 \item the events table drops the DHIS2 event id, the user and timestamp
-fields, \code{followup}, \code{deleted}, and \code{isTest}, which stands on the tables
-of the event's forms, findings, substance days, and notes instead where
-\code{include_test_data} opts in;
+fields, \code{followup}, and \code{deleted};
 \item \code{infectiousAgentFindings} drops an infectious agent's slot (\code{index}),
 its \code{source}, and \code{multiple}, and \code{unknownPathogenNames} the free-text
 name;
@@ -252,7 +250,18 @@ this option and never appears in the values tables.}
 \item{include_timestamps}{Include the createdAt and modifiedAt timestamps
 into the dataset.}
 
-\item{include_test_data}{Include data from test departments into the dataset.}
+\item{include_test_data}{Include data from test departments into the dataset.
+When \code{TRUE}, the test-unit records stay in, and each kept table of
+\code{patients}, \code{enrollments}, and \code{events} carries the \code{isTest} marker -- an
+\code{isTest} column naming each record's test-unit status, at every tier the
+entity is kept, the pseudonymized one included -- so the caller can tell
+the test-unit records apart and drop them. The marker rests on the test
+units themselves: membership in the \code{TEST_UNITS} org-unit group of the
+whole instance, or the \code{IsTestunit} attribute of a department within the
+capture units of the DHIS2 account. The marker answers a record's own
+unit, and a unit in neither source reads \code{FALSE}: also a department that
+the attribute alone flags outside those capture units, which a record read
+through the account's wider search scope can name.}
 
 \item{include_ineligible_patients}{Include data from patients that don't meet
 the NeoIPC core case eligibility criteria into the dataset. The validation

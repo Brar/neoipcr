@@ -160,9 +160,7 @@
 #'  output protects those through the minimum-cell and withholding rules.
 #'  What the tier withholds falls table by table:
 #'  1. the events table drops the DHIS2 event id, the user and timestamp
-#'     fields, `followup`, `deleted`, and `isTest`, which stands on the tables
-#'     of the event's forms, findings, substance days, and notes instead where
-#'     `include_test_data` opts in;
+#'     fields, `followup`, and `deleted`;
 #'  2. `infectiousAgentFindings` drops an infectious agent's slot (`index`),
 #'     its `source`, and `multiple`, and `unknownPathogenNames` the free-text
 #'     name;
@@ -244,6 +242,17 @@
 #'  [filter_for_calculation()] drops them to make the dataset fit for the
 #'  calculations.
 #' @param include_test_data Include data from test departments into the dataset.
+#'  When `TRUE`, the test-unit records stay in, and each kept table of
+#'  `patients`, `enrollments`, and `events` carries the `isTest` marker -- an
+#'  `isTest` column naming each record's test-unit status, at every tier the
+#'  entity is kept, the pseudonymized one included -- so the caller can tell
+#'  the test-unit records apart and drop them. The marker rests on the test
+#'  units themselves: membership in the `TEST_UNITS` org-unit group of the
+#'  whole instance, or the `IsTestunit` attribute of a department within the
+#'  capture units of the DHIS2 account. The marker answers a record's own
+#'  unit, and a unit in neither source reads `FALSE`: also a department that
+#'  the attribute alone flags outside those capture units, which a record read
+#'  through the account's wider search scope can name.
 #' @param include_invalid_patients Include data from patient records that
 #'  could have validation errors: `FALSE` (the default) makes the validation
 #'  pass remove each patient an error flags a record of — an error of rules
