@@ -151,16 +151,17 @@ row gives it 0 events, with their interval, over its own denominator of
 the row: its infections with an infectious agent in the tree (in total and
 of each type) for the infectious agents detected; its patient-days for the
 infections with resistant infectious agents; and none for the resistance
-rates, which have no rate there. A table calculated before its rows had
+rates, which have no rate there. A 0 that is filled in for a department, here
+or in the antibiotics' table, takes the network's design effect as its own
+figures do in \code{\link[=calculate_department_data]{calculate_department_data()}}, from the reference among the
+datasets that offered them theirs or from the only one over the whole range;
+without either, as where departments are compared without a reference, its
+interval can be narrower than that of the same 0 in a row that a department
+has. A table calculated before its rows had
 \code{node_id}, whose dataset is joined with no other, keeps its rows as they
 are; such a dataset holds its resistance rates per infectious agent as
 \code{organism_resistance_rate_table}, which counts as its
-\code{infectious_agent_resistance_rate_table}. Such a 0 of a department takes the
-design effect that \code{\link[=calculate_department_data]{calculate_department_data()}} gave its own figures, from
-the reference among the datasets whose effects these took or from the only
-one over the whole range; without either, as where departments are compared
-without a reference, its interval can be narrower than that of the same 0 in
-a row that a department has.
+\code{infectious_agent_resistance_rate_table}.
 
 The benchmark flags every figure against one sparse-data threshold, so each
 dataset whose rows reach a comparable table must be calculated at the same

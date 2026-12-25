@@ -114,7 +114,9 @@ and a fallback, which is 1 but for a figure that counts days or operations.
 
 A share that counts each patient once takes a design effect of 1 whatever its
 figure. The result names in \code{metadata$network_effects}, by a digest, the
-reference whose design effects its figures took, \code{NA} where they took none.
+reference that offered its figures these design effects, whether or not any
+figure took one; \code{NA} stands without \code{ref}, and where that reference stores no
+effect but the surgical site infection rate's.
 \code{\link[=get_benchmark_data]{get_benchmark_data()}} gives a 0 that it fills in for the department the same,
 from that reference or from the only one over the whole range that it is
 given, and where it has neither, what a 0 takes without a reference.

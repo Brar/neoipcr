@@ -110,8 +110,8 @@ gives a small department's figure (API design §13.1.4, item 4). It is \code{NA}
 where the row has fewer than 12 events, or these lie in fewer than 5
 departments or more than half of them in 1, or, for a share, where the
 units without an event do, a patient with stays in several departments
-counting for none; where the denominator is below 16
-infections, procedures, or detections or, over days, 16 patients; and where
+counting for none; where the denominator is below 16 infections,
+detections, or patients operated on or, over days, 16 patients; and where
 it cannot be estimated. A share that counts each patient once and the mean
 days per exposed patient have none.
 }

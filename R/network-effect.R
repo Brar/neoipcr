@@ -17,8 +17,8 @@
 .is_network_effect_column <- function(names)
   grepl("(^|_)design_effect(_|$)", names)
 
-# The least denominator a stored effect rests on: 16 infections, procedures, or
-# detections, and 16 patients in a row over days (§13.1.4 item 4).
+# The least denominator a stored effect rests on: 16 infections, detections, or
+# patients operated on, and 16 patients in a row over days (§13.1.4 item 4).
 .network_effect_minimum <- 16L
 
 # What a builder needs to estimate the effects over the dataset `x`: each
@@ -85,11 +85,11 @@
 }
 
 # What a department's figures take from the reference dataset `ref`: its tables
-# with a stored effect, whose rows .network_row_effect() reads. `id` names them,
-# so that a table built against one reference answers for no other, and the
-# benchmark knows the reference again by it (.network_of_benchmark()). A density
-# of resistant infections, whose denominator counts days, takes each row's
-# patients along.
+# with a stored effect, whose rows .network_row_effect() reads. A density of
+# resistant infections, whose denominator counts days, takes each row's
+# patients along. `id` names all that is read, the patients included, so that a
+# table built against one reference answers for no other, and the benchmark knows
+# the reference again by it (.network_of_benchmark()).
 # NEOIPC-PERMANENT(dataset-format): never require the columns. A reference file
 # written before a table held them outlives the code that wrote it; without the
 # filter, its rows would read as ones whose effect the reference holds back.
@@ -97,7 +97,6 @@
   tables <- Filter(
     \(slot) is.data.frame(slot) && any(.is_network_effect_column(names(slot))),
     unclass(ref))
-  id <- rlang::hash(tables)
   for (slot in intersect(abr_infection_rate_table_names, names(tables)))
     tables[[slot]] <- tables[[slot]] |>
       dplyr::mutate(row = dplyr::coalesce(.data$node_id, "Total")) |>
@@ -106,14 +105,14 @@
           dplyr::filter(.data$table == slot) |>
           dplyr::select("abr", "row", "n_patients"),
         by = c("abr", "row"))
-  list(kind = "reference", id = id, tables = tables)
+  list(kind = "reference", id = rlang::hash(tables), tables = tables)
 }
 
 # What a 0 that the benchmark fills in for the dataset `ds` takes from the
 # benchmark's `references`, the reference datasets over the whole range: the
-# effects of the one that the dataset's own figures took, or of the only one, or
-# `NULL`, for what a 0 takes without a reference, where the figures took none or
-# several references leave open which one stands in.
+# effects of the one that offered the dataset's own figures theirs, or of the
+# only one, or `NULL`, for what a 0 takes without a reference, where none offered
+# any or several references leave open which one stands in.
 # NEOIPC-PERMANENT(dataset-format): a dataset serialized before the member
 # existed says nothing, and its zeros take what they take without a reference.
 .network_of_benchmark <- function(ds, references) {
@@ -200,14 +199,18 @@
   tbl <- network$tables[[slot]]
   function(key, prefix = "", suffix = "") {
     value <- function(row, name) row[[paste0(prefix, name, suffix)]]
-    units <- function(row)
-      if (slot %in% abr_infection_rate_table_names) row$n_patients
-      else value(row, "total")
+    # The incidence densities store no denominator to look at. An unknown number,
+    # such as that of patients the reference withholds, does not count as enough.
+    enough_units <- function(row) {
+      units <- if (slot %in% abr_infection_rate_table_names) row$n_patients
+        else value(row, "total")
+      is.null(units) || isTRUE(units >= .network_effect_minimum)
+    }
     not_estimable <- function(row)
       !is.na(value(row, "pooled")) &&
         isTRUE(value(row, "no_interval")) &&
         !isTRUE(value(row, "few_departments")) &&
-        !isTRUE(units(row) < .network_effect_minimum)
+        enough_units(row)
     # A block without a row asks with a key that names none, for the columns
     # alone.
     names_row <- function(key) length(key) > 0L && all(lengths(key) == 1L)

@@ -1468,7 +1468,8 @@ design_effect_minimum_events <- 12L
 #' others' split (§13.1.4, item 4).
 #'
 #' @param events Numeric vector. The row's events in each department, without
-#'   those of no department or of several.
+#'   those that belong to none: a patient's with stays in several departments,
+#'   but for an SSI, which belongs to the department of its procedure.
 #'
 #' @returns A logical scalar.
 #'

@@ -1055,7 +1055,8 @@ section above it for the next changes.
   limit passes the measure's whole; a row that counts days per measure, an AWaRe category or an
   ATC5 group header, takes the exact Poisson (gamma) interval on effective days, which can pass it.
   A rate whose numerator counts events takes a design effect of 1 where it has none of its own to
-  rest on, so its 0 keeps the exact Poisson interval over its raw exposure.
+  rest on and no reference gives it the network's, so its 0 then keeps the exact Poisson interval over
+  its raw exposure.
   A pooled 0, a full pooled share, a share whose days exceed their denominator, and a pool of fewer
   than five departments store no limits, say so with `no_interval`, and are always flagged. A stay
   whose patient-days are unknown now leaves every figure that divides by days, and with it its known
@@ -1106,16 +1107,16 @@ section above it for the next changes.
   `design_effect` under the figure's prefix or suffix. It stands at one decimal, rounded up, and only
   where the row has at least 12 events in at least five departments, none of them with more than half,
   and for a share as many units without an event, spread alike, since an effect of fewer would tell a
-  department how the others' events split. The denominator has to reach 16 infections, procedures, or
-  detections, or in a row over days 16 patients, but for the surgical site infection rate. A reference
+  department how the others' events split. The denominator has to reach 16 infections, detections, or
+  patients operated on, or in a row over days 16 patients, but for the surgical site infection rate. A reference
   over a birth-weight class or a gestational-age range stores none. Given that reference as `ref`,
   `calculate_department_data()` gives the effect to every figure whose own rests on fewer than 8
   degrees of freedom, a 0, a share of 100 per cent, and a single patient's figure included, in place
   of the figure's own, and where the reference holds it back or lacks the row, as that of an infectious
   agent which no other department found, that of the row above; a department's
   dataset over a class or range takes the effects over all patients too. A department's 0 thus no longer reads as if its events
-  were independent. The result names in `metadata$network_effects` the reference whose effects its
-  figures took, and `get_benchmark_data()` gives a 0 it fills in the same effect from that reference, or
+  were independent. The result names in `metadata$network_effects` the reference that offered its
+  figures the effects, and `get_benchmark_data()` gives a 0 it fills in the same effect from that reference, or
   from the only one over the whole range it is given; with neither, the 0 takes what it takes without a
   reference. A table
   accessor asked for a reference's table without its quartiles leaves the effects out as well.

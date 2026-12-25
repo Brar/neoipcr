@@ -546,7 +546,9 @@ calculate_unwithheld_reference_data <- function(x, edition = NULL,
 #'
 #' A share that counts each patient once takes a design effect of 1 whatever its
 #' figure. The result names in `metadata$network_effects`, by a digest, the
-#' reference whose design effects its figures took, `NA` where they took none.
+#' reference that offered its figures these design effects, whether or not any
+#' figure took one; `NA` stands without `ref`, and where that reference stores no
+#' effect but the surgical site infection rate's.
 #' [get_benchmark_data()] gives a 0 that it fills in for the department the same,
 #' from that reference or from the only one over the whole range that it is
 #' given, and where it has neither, what a 0 takes without a reference.
@@ -740,8 +742,8 @@ calculate_department_data <- function(x, use_cache = TRUE, ref = NULL,
           countries = get_countries_with_wb_class(x),
           kish_effective_patients = kish_effective_patients,
           sparse_threshold = sparse_threshold,
-          # Whose design effects the figures took, so that a 0 the benchmark
-          # fills in takes them as well (§13.1.4 item 4). The surgical site
+          # The reference that offered the figures its design effects, so that a 0
+          # the benchmark fills in takes them too (§13.1.4 item 4). The surgical site
           # infection rate, which the benchmark fills with none, says nothing of
           # the other tables: a reference stored before these held effects has
           # its alone.
@@ -868,16 +870,17 @@ calculate_department_data <- function(x, use_cache = TRUE, ref = NULL,
 #' the row: its infections with an infectious agent in the tree (in total and
 #' of each type) for the infectious agents detected; its patient-days for the
 #' infections with resistant infectious agents; and none for the resistance
-#' rates, which have no rate there. A table calculated before its rows had
+#' rates, which have no rate there. A 0 that is filled in for a department, here
+#' or in the antibiotics' table, takes the network's design effect as its own
+#' figures do in [calculate_department_data()], from the reference among the
+#' datasets that offered them theirs or from the only one over the whole range;
+#' without either, as where departments are compared without a reference, its
+#' interval can be narrower than that of the same 0 in a row that a department
+#' has. A table calculated before its rows had
 #' `node_id`, whose dataset is joined with no other, keeps its rows as they
 #' are; such a dataset holds its resistance rates per infectious agent as
 #' `organism_resistance_rate_table`, which counts as its
-#' `infectious_agent_resistance_rate_table`. Such a 0 of a department takes the
-#' design effect that [calculate_department_data()] gave its own figures, from
-#' the reference among the datasets whose effects these took or from the only
-#' one over the whole range; without either, as where departments are compared
-#' without a reference, its interval can be narrower than that of the same 0 in
-#' a row that a department has.
+#' `infectious_agent_resistance_rate_table`.
 #'
 #' The benchmark flags every figure against one sparse-data threshold, so each
 #' dataset whose rows reach a comparable table must be calculated at the same

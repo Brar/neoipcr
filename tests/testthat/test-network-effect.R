@@ -103,6 +103,22 @@ test_that("a reference stores each figure's effect, rounded up", {
   each_figure(function(figure, label)
     expect_equal(figure_value(ref, figure, "design_effect"), figure$network,
                  label = label))
+  # Every coccus found is a Staphylococcus aureus, whose row in the table of the
+  # full ontology rests on the same patients.
+  of_cocci <- figures[vapply(figures$row, \(row) identical(row, cocci), NA) |
+                        figures$slot == "infectious_agent_resistance_rate_table", ]
+  expect_equal(nrow(of_cocci), 4L)
+  for (i in seq_len(nrow(of_cocci))) {
+    slot <- sub("_table$", "_ontology_table", of_cocci$slot[[i]])
+    tbl <- ref[[slot]]
+    species <- tbl$group == "Staphylococcus aureus" &
+      (if ("abr" %in% names(tbl)) tbl$abr == "mrsa" else TRUE)
+    figure <- of_cocci[i, ]
+    figure$slot <- slot
+    figure$row <- list(\(t) species)
+    expect_equal(figure_value(ref, figure, "design_effect"), figure$network,
+                 label = paste(slot, figure$suffix))
+  }
 })
 
 test_that("a share that counts each patient once and the mean days have no stored effect", {
@@ -227,6 +243,31 @@ of_category <- function(category, is_row)
   \(t) t$abr == category & is_row(t)
 bacteria <- \(t) t$node_id == "bacteria"
 
+test_that("the Total of the infectious agents detected has effects of its own, per infection type too", {
+  # Each infection with an infectious agent has 1, so that the Total is 100 per
+  # 100 infections: by the 7 steps of §13.1.4 an effect of 1.134 over all, 1.111
+  # over the sepses, and 1.209 over the NEC.
+  slot <- "infectious_agent_detection_rate_per_agent_table"
+  total <- \(t) t$group == "Total"
+  ref <- network_reference()
+  of_type <- \(suffix) figure_of(slot, total, list(suffix = suffix))
+  for (case in list(list("", 1.2), list("_bsi", 1.2), list("_nec", 1.3)))
+    expect_equal(figure_value(ref, of_type(case[[1L]]), "design_effect"),
+                 case[[2L]], label = paste("Total", case[[1L]]))
+  # The department has 10 such infections, 7 of them sepses. No lower limit of
+  # the Total lies below 100.
+  own <- unit_department(ref = set_rows(ref, slot, total, design_effect = 1.4,
+                                        design_effect_bsi = 1.9))
+  for (case in list(list("", 10, 1.4), list("_bsi", 7, 1.9))) {
+    figure <- of_type(case[[1L]])
+    units <- case[[2L]] / case[[3L]]
+    expect_equal(figure_value(own, figure, "ci_lower"), 100)
+    expect_equal(figure_value(own, figure, "ci_upper"),
+                 stats::qgamma(0.975, units + 1) / units * 100,
+                 label = paste("Total", case[[1L]]))
+  }
+})
+
 test_that("a row whose effect the reference holds back takes the effect of the row above it", {
   # 7 of the 10 sepses are laboratory-confirmed, 6 by a Staphylococcus aureus
   # and 1 by an Escherichia coli, all recognized pathogens.
@@ -318,24 +359,38 @@ test_that("the way to the row above passes over a row of 0 or 100% and one that 
 })
 
 test_that("a 0 of the network holds nothing back from 16 units on, and below them takes the row above", {
-  slot <- "infectious_agent_resistance_rate_table"
-  row <- of_category("mrsa", cocci)
-  figure <- figure_of(slot, row)
+  # The units are those of the figure's own columns: of a resistance rate, of
+  # the share tested beside it, and of the detections among the sepses.
   own <- unit_department()
-  given <- function(pooled, total) {
-    ref <- network_reference() |>
-      set_rows(slot, row, design_effect = NA_real_, pooled = pooled,
-               total = total, no_interval = TRUE, few_departments = FALSE) |>
-      set_rows(slot, of_category("mrsa", bacteria), design_effect = 1.7)
-    unit_department(ref = ref)
-  }
-  for (pooled in c(0, 100)) {
-    expect_figure_limits(given(pooled, 15L), figure, 1.7, paste(pooled, "of 15"))
-    enough <- given(pooled, 16L)
-    for (column in c("ci_lower", "ci_upper", "effective_value"))
-      expect_equal(figure_value(enough, figure, column),
-                   figure_value(own, figure, column),
-                   label = paste(pooled, "of 16", column))
+  cases <- list(
+    list(slot = "infectious_agent_resistance_rate_table", suffix = "",
+         row = of_category("mrsa", cocci), above = of_category("mrsa", bacteria)),
+    list(slot = "infectious_agent_resistance_rate_table", suffix = "tested_",
+         row = of_category("mrsa", cocci), above = of_category("mrsa", bacteria)),
+    list(slot = "infectious_agent_detection_rate_per_agent_table",
+         suffix = "_bsi", row = cocci, above = bacteria))
+  for (case in cases) {
+    figure <- figures[figures$slot == case$slot &
+                        figures$suffix == case$suffix, ][1L, ]
+    column <- \(name) if (endsWith(case$suffix, "_")) paste0(case$suffix, name)
+      else paste0(name, case$suffix)
+    given <- function(pooled, total) {
+      ref <- network_reference() |>
+        set_rows(case$slot, case$row, design_effect = NA_real_, pooled = pooled,
+                 total = total, no_interval = TRUE, few_departments = FALSE,
+                 name = column) |>
+        set_rows(case$slot, case$above, design_effect = 1.7, name = column)
+      unit_department(ref = ref)
+    }
+    for (pooled in c(0, 100)) {
+      label <- paste(case$slot, case$suffix, pooled)
+      expect_figure_limits(given(pooled, 15L), figure, 1.7, paste(label, "of 15"))
+      enough <- given(pooled, 16L)
+      for (name in c("ci_lower", "ci_upper", "effective_value"))
+        expect_equal(figure_value(enough, figure, name),
+                     figure_value(own, figure, name),
+                     label = paste(label, "of 16", name))
+    }
   }
 })
 
@@ -382,9 +437,16 @@ test_that("a row the reference lacks takes the effect of the row above it", {
   figure$slot <- density
   expect_figure_limits(own, figure, 2.4, "density")
 
+  # The grouped table, whose rows are others: without the cocci's, theirs is that
+  # of the bacteria.
+  slot <- "infectious_agent_detection_rate_per_agent_table"
+  without_cocci <- set_rows(ref, slot, bacteria, design_effect = 1.5)
+  without_cocci[[slot]] <- without_cocci[[slot]][!cocci(without_cocci[[slot]]), ]
+  expect_figure_limits(unit_department(ref = without_cocci),
+                       figure_of(slot, cocci), 1.5, "grouped")
+
   # Where the reference has none of the rows above either, the figure takes what
   # it takes without a reference.
-  slot <- "infectious_agent_detection_rate_per_agent_table"
   ref[[slot]] <- ref[[slot]][!cocci(ref[[slot]]) & !bacteria(ref[[slot]]), ]
   without <- unit_department()[[slot]]
   with_ref <- unit_department(ref = ref)[[slot]]
@@ -507,14 +569,11 @@ test_that("a density's 0 from fewer than 16 patients takes the row above it", {
         `3gcr` = c(rep("no", 5L), rep(NA, 3L), rep("yes", 16L)))),
     use_cache = FALSE)
   coli <- of_category("3gcr", \(t) t$group == "Escherichia coli")
-  own <- calculate_department_data(
-    make_clustered_calc_test_ds(
-      tibble::tibble(patient_key = 1:8, department_key = 1L,
-                     patient_days = 50L),
-      forms = tibble::tibble(event_type_key = "bsi", stay = 1L),
-      findings = tibble::tibble(form = 1L, pathogen_key = 1807L,
-                                `3gcr` = "no")),
-    use_cache = FALSE, ref = ref)
+  ds <- make_clustered_calc_test_ds(
+    tibble::tibble(patient_key = 1:8, department_key = 1L, patient_days = 50L),
+    forms = tibble::tibble(event_type_key = "bsi", stay = 1L),
+    findings = tibble::tibble(form = 1L, pathogen_key = 1807L, `3gcr` = "no"))
+  own <- calculate_department_data(ds, use_cache = FALSE, ref = ref)
   row <- ref[[slot]][coli(ref[[slot]]) %in% TRUE, ]
   expect_equal(nrow(row), 1L)
   expect_equal(row$pooled, 0)
@@ -523,6 +582,22 @@ test_that("a density's 0 from fewer than 16 patients takes the row above it", {
   figure <- figure_of("abr_infection_rate_table", coli)
   figure$slot <- slot
   expect_figure_limits(own, figure, 1.8, "3gcr", y = 0, s = 400)
+
+  # From 16 patients on, the 0 holds nothing back. Where the reference withholds
+  # how many there are, they are not known to be enough, and a table cached with
+  # the reference that gives them answers for no other.
+  of_row <- ref$table_contributors$table == slot &
+    ref$table_contributors$row %in% row$node_id &
+    ref$table_contributors$abr %in% "3gcr"
+  expect_equal(ref$table_contributors$n_patients[of_row], 15L)
+  sixteen <- ref
+  sixteen$table_contributors$n_patients[of_row] <- 16L
+  unknown <- withhold_cells(sixteen, "table_contributors", part = "n_patients",
+                            keys = c(table = slot))
+  for (case in list(list(sixteen, 1), list(unknown, 1.8)))
+    expect_figure_limits(
+      calculate_department_data(ds, use_cache = TRUE, ref = case[[1L]]),
+      figure, case[[2L]], as.character(case[[2L]]), y = 0, s = 400)
 })
 
 test_that("a damaged reference whose parents lead round in a circle ends the way up", {
@@ -555,6 +630,31 @@ test_that("a table cached with one reference answers for no other", {
   expect_equal(
     figure_value(calculate_department_data(ds, use_cache = TRUE), figure,
                  "effective_value"), 10 / 2.4535, tolerance = 1e-4)
+  # The surgery table's key carries the version of its definitions behind its
+  # name.
+  other <- set_rows(ref, "surgery_rate_table", \(t) t$pro_cat == "overall",
+                    design_effect_operations = 5)
+  operations <- make_unequal_operations_ds()
+  figure <- figures[figures$slot == "surgery_rate_table", ]
+  for (case in list(list(ref, 2.6), list(other, 5)))
+    expect_figure_limits(
+      calculate_department_data(operations, use_cache = TRUE, ref = case[[1L]]),
+      figure, case[[2L]], paste("operations", case[[2L]]))
+})
+
+test_that("a department's tables cached on a dataset do not answer for a reference's effects", {
+  ds <- make_unequal_patients_ds(1:12, 7:12)
+  calculate_department_data(ds, use_cache = TRUE)
+  after <- calculate_reference_data(ds, use_cache = TRUE)
+  ref <- network_reference()
+  effects <- function(tables)
+    lapply(tables, \(tbl) tbl[grepl("design_effect", names(tbl))])
+  slots <- setdiff(names(Filter(\(slot) is.data.frame(slot) &&
+                                  any(grepl("design_effect", names(slot))),
+                                unclass(ref))),
+                   c("surgery_rate_table", "ssi_rate_table"))
+  expect_gt(length(slots), 10L)
+  expect_identical(effects(after[slots]), effects(ref[slots]))
 })
 
 # The effect of `n` patients in `departments`, in turn, over `w` units each,
@@ -675,11 +775,11 @@ test_that("every table over days measures the minimum in patients", {
   expect_true(all(twenty), label = toString(names(twenty)[!twenty]))
 })
 
-test_that("a patient with stays in 2 departments names none", {
+test_that("a patient with stays in 2 departments names none, and one with 2 in the same names it", {
   ds <- make_clustered_calc_test_ds(tibble::tibble(
-    patient_key = c(1:5, 5L), department_key = c(1:5, 5L),
+    patient_key = c(1:5, 5L, 3L), department_key = c(1:5, 5L, 3L),
     patient_days = 40L))
-  # The fifth patient's second stay lies in department 4.
+  # The fifth patient's second stay lies in department 4, the third's in its own.
   at <- which(ds$enrollments$patient_key == 5L)[[2L]]
   ds$enrollments$department_key[[at]] <- 4L
   estimation <- neoipcr:::.network_estimation(ds)
@@ -773,10 +873,16 @@ test_that("a 0 the benchmark fills in takes the network's effect where the depar
   upper <- function(...)
     row(get_benchmark_data(own = with_ref, ...), agents, coli)$ci_upper_own
   expect_equal(upper(old = other, ref = readRDS(file)), filled$ci_upper_own)
-  # Another one stands in for it alone, and none does where 2 could.
+  # Another one stands in for it alone, also beside a reference over a class,
+  # and none does where 2 could.
   expect_equal(upper(ref = other), stats::qbeta(0.975, 1, 18 / 4) * 100)
+  expect_equal(upper(part = part, ref = other),
+               stats::qbeta(0.975, 1, 18 / 4) * 100)
   another <- set_rows(ref, agents, coli, design_effect = 5)
   expect_equal(upper(old = other, ref = another), alone$ci_upper_own)
+  # A department given without a name takes them as well.
+  unnamed <- get_benchmark_data(with_ref, ref = ref)[[agents]]
+  expect_equal(unnamed$ci_upper[coli(unnamed) %in% TRUE], filled$ci_upper_own)
   # Beside another department alone, there is no effect to take.
   expect_equal(upper(other = calculate_department_data(
     make_unequal_patients_ds(), use_cache = FALSE)), alone$ci_upper_own)
