@@ -287,16 +287,18 @@ assert_serializable_dataset_options <- function(opts, allow_department_filter)
 
 
 #' Assert that every fact table kept under `include_test_data` carries
-#' `isTest`.
+#' `isTest` and holds no NA in it.
 #'
 #' The test-unit marker names no patient, so the schemas carry it on the
 #' patients, enrollments, and events tables at every tier that keeps the
 #' entity -- the pseudonymized one included. It is the caller's only means
 #' of telling test-unit records apart and dropping them, so a reader or
 #' schema regression that loses the column leaves test data standing among
-#' the real. The guard checks the tables that are present; an absent table
-#' is a different defect and passes (its comment says why). Reports every
-#' affected table in one message.
+#' the real. The readers derive it as membership of the record's unit in
+#' the test-unit ids, which answers TRUE or FALSE for every unit and can
+#' never leave an NA. The guard checks the tables that are present; an
+#' absent table is a different defect and passes (its comment says why).
+#' Reports every affected table in one message.
 #'
 #' @noRd
 .assert_is_test_present <- function(x, opts) {
@@ -306,7 +308,8 @@ assert_serializable_dataset_options <- function(opts, allow_department_filter)
   tiers <- list(patients      = "include_patient",
                 enrollments   = "include_enrollment",
                 events        = "include_event")
-  missing <- character()
+  dropped <- character()
+  incomplete <- character()
   for (tbl in names(tiers)) {
     if (identical(opts[[tiers[[tbl]]]], "no"))
       next
@@ -315,17 +318,26 @@ assert_serializable_dataset_options <- function(opts, allow_department_filter)
     # defect than a marker dropped from a table that is, and the marker
     # rides only a table that is there -- the guard checks the marker, not
     # the table's presence.
-    if (!is.null(t) && !("isTest" %in% names(t)))
-      missing <- c(missing, paste0("x$", tbl))
+    if (is.null(t))
+      next
+    if (!("isTest" %in% names(t)))
+      dropped <- c(dropped, paste0("x$", tbl))
+    else if (anyNA(t$isTest))
+      incomplete <- c(incomplete, paste0("x$", tbl))
   }
-  if (length(missing) == 0L)
+  if (length(dropped) == 0L && length(incomplete) == 0L)
     return(invisible(NULL))
 
   rlang::abort(c(
-    "Data-protection violation: `include_test_data` is set but `isTest` is missing from a fact table that keeps its entity.",
-    "x" = paste(missing, collapse = ", "),
+    "Data-protection violation: `include_test_data` is set but a fact table that keeps its entity lacks the `isTest` marker or holds an NA in it.",
+    if (length(dropped) > 0L)
+      c("x" = paste("Missing from:", paste(dropped, collapse = ", "))),
+    if (length(incomplete) > 0L)
+      c("x" = paste("NA in the marker of:", paste(incomplete, collapse = ", "))),
     "i" = paste0("Without the marker, test-unit records cannot be told ",
-                 "apart and stand among the real ones. Fix the schema or ",
+                 "apart and stand among the real ones. The readers derive ",
+                 "it as membership of the record's unit in the test-unit ",
+                 "ids, which can never leave an NA. Fix the schema or ",
                  "reader that drops it -- this guardian asserts, it does ",
                  "not scrub.")
   ), .internal = TRUE)

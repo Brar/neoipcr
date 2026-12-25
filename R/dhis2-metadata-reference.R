@@ -286,7 +286,7 @@ read_metadata_atc5Categories <- function(metadata)
     displayName = ordered(
       .data$displayName, levels = unique(.data$displayName)))
 
-read_metadata_test_unit_ids <- function(metadata, include_test_data)
+read_metadata_test_unit_ids <- function(metadata)
 {
   organisationUnitGroups <- read_metadata_organisationUnitGroups(
     metadata, "TEST_UNITS")

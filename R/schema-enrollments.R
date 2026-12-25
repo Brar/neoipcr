@@ -199,10 +199,10 @@ enrollments_cols <- with_entity_gate(
                              "include_world_bank_class",
                              admit_pseudo = TRUE),
 
-    # `isTest` — populated by the legacy reader from the departments
-    # lookup when `include_test_data = TRUE`. Direct materialization
-    # on the same fat-lookup rationale. The marker rides every tier:
-    # a unit's test status names no patient.
+    # `isTest` marks a record of a test unit under
+    # `include_test_data = TRUE`. The reader answers it from the record's
+    # own unit and the ids of the test units, so it is never missing. It
+    # rides every tier: a unit's test status names no patient.
     schema_col(
       "isTest", logical(),
       include_when = \(opts) isTRUE(opts$include_test_data)

@@ -1185,7 +1185,7 @@ import_dhis2 <- function(
   r$metadata$.countries_internal_map   <- NULL
   r$metadata$.hospitals_internal_map   <- NULL
   r$metadata$.departments_internal_map <- NULL
-  r$metadata$.test_unit_membership     <- NULL
+  r$metadata$.test_unit_ids            <- NULL
   r$metadata$.users_internal_map       <- NULL
   r$metadata$.eventTypes_internal_map  <- NULL
   r$metadata$.patients_internal_map    <- NULL

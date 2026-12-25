@@ -107,7 +107,7 @@ read_enrollments <- function(enrollments, patients, metadata, dataset_options)
   {
     hierarchy_cols <- intersect(
       c("department_key", "hospital_key", "country_key",
-        "world_bank_class_key", "isTest"),
+        "world_bank_class_key"),
       names(compile_schema(enrollments_cols, opts)))
     enrollments <- enrollments |>
       dplyr::left_join(
@@ -115,6 +115,14 @@ read_enrollments <- function(enrollments, patients, metadata, dataset_options)
           dplyr::select(tidyselect::all_of(c("orgUnit", hierarchy_cols))),
         dplyr::join_by("orgUnit"))
   }
+
+  # The `isTest` marker answers the enrolment's own unit against the
+  # test-unit ids, not against the departments map: a kept enrolment may
+  # stand at a unit no department the import reads, and a marker missing
+  # tells nobody whether a record is a test unit.
+  if(dataset_options$include_test_data)
+    enrollments <- enrollments |>
+      dplyr::mutate(isTest = .data$orgUnit %in% metadata$.test_unit_ids)
 
   if(dataset_options$include_user != "no")
     enrollments <- enrollments |>

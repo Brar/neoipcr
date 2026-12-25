@@ -297,7 +297,9 @@ test_that("patients schema carries no patient_id at the pseudo tier without an e
 # The test-unit marker is a final-net invariant: whenever the caller opted
 # into test data and a fact tier keeps its entity, the patients, enrollments,
 # and events tables must carry `isTest` — at the pseudonymized tier as much
-# as at full, since a unit's test status names no patient. A reader
+# as at full, since a unit's test status names no patient — and hold no NA
+# in it, since the readers derive it as membership of the record's unit in
+# the test-unit ids, which answers TRUE or FALSE for every unit. A reader
 # regression that dropped the marker would leave a consumer no way to tell
 # test-unit records apart and drop them, so test data would stand among the
 # real; the guardian refuses that. Each tier's iteration guards itself:
@@ -326,6 +328,17 @@ test_that("assert_data_protection requires isTest on every fact tier under inclu
         neoipcr:::assert_data_protection(broken, opts),
         "isTest",
         info = sprintf("%s tier, marker dropped on `%s`", tier, tbl))
+    }
+
+    # A marker with an NA in it is refused too: the membership derivation
+    # answers TRUE or FALSE for every unit and can never leave an NA.
+    for (tbl in c("patients", "enrollments", "events")) {
+      broken <- ds
+      broken[[tbl]] <- tibble::add_row(broken[[tbl]], isTest = NA)
+      expect_error(
+        neoipcr:::assert_data_protection(broken, opts),
+        "NA in the marker",
+        info = sprintf("%s tier, NA marker on `%s`", tier, tbl))
     }
   }
 })

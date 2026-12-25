@@ -270,14 +270,10 @@ patients_cols <- with_entity_gate(
     list(patient_inherited_from("world_bank_class_key",
                                 "include_world_bank_class")),
 
-    # `isTest` — test-unit marker, populated by the reader from the
-    # departments fat-lookup under `include_test_data = TRUE`, same as on
-    # enrollments and events. Patients previously omitted it — an
-    # asymmetry with the other fact tibbles rather than a deliberate
-    # design — so downstream code had to detour through
-    # `metadata$departments` to test a patient's unit. Declared directly
-    # here to close that gap. The marker rides every tier: a unit's test
-    # status names no patient.
+    # `isTest` marks a record of a test unit under
+    # `include_test_data = TRUE`. The reader answers it from the record's
+    # own unit and the ids of the test units, so it is never missing. It
+    # rides every tier: a unit's test status names no patient.
     list(schema_col(
       "isTest", logical(),
       include_when = \(opts) isTRUE(opts$include_test_data)

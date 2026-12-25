@@ -243,7 +243,11 @@
 #'  `patients`, `enrollments`, and `events` carries the `isTest` marker -- an
 #'  `isTest` column naming each record's test-unit status, at every tier the
 #'  entity is kept, the pseudonymized one included -- so the caller can tell
-#'  the test-unit records apart and drop them.
+#'  the test-unit records apart and drop them. The marker rests on the test
+#'  units themselves: membership in the `TEST_UNITS` org-unit group of the
+#'  whole instance, or the `IsTestunit` attribute of a department the user
+#'  can read. The marker answers a record's own unit, and a unit in neither
+#'  source reads `FALSE`.
 #' @param include_invalid_patients Include data from patient records that
 #'  could have validation errors: `FALSE` (the default) makes the validation
 #'  pass remove each patient an error flags a record of — an error of rules

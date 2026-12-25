@@ -610,8 +610,8 @@ test_that("an event recorded outside a department filter keeps its test-unit mar
   # kept stay survives. Its test-unit marker belongs to the unit that recorded
   # it and must survive the filter. ENR_1 stays in OU_DEPT_1 (DEPT_01); one of
   # its events is recorded in OU_DEPT_2 (DEPT_02), a test unit the filter drops.
-  # `read_events()` takes that event's `isTest` from the pre-filter membership,
-  # not the filtered internal map, which lacks the dropped unit.
+  # The marker rests on the TEST_UNITS membership itself, so the department
+  # filter does not narrow what it answers.
   fx <- dept_filter_fixtures("2.40.12.0")
   # OU_DEPT_2 is a test unit, through membership in the TEST_UNITS org-unit group.
   meta <- jsonlite::fromJSON(fx$metadata, simplifyVector = FALSE)
@@ -641,10 +641,101 @@ test_that("an event recorded outside a department filter keeps its test-unit mar
 
   expect_setequal(ds$events$event, c("EVT_1A", "EVT_1B"))
   marked <- stats::setNames(ds$events$isTest, ds$events$event)
-  # The out-of-filter event survives with `isTest` of the unit that recorded it;
-  # the buggy read, joining the filtered map, left it missing.
+  # The out-of-filter event keeps the marker of the unit that recorded it:
+  # joining the filtered map leaves the marker missing for that unit.
   expect_true(marked[["EVT_1B"]])
   expect_false(marked[["EVT_1A"]])
+})
+
+test_that("an event recorded in a test unit that is no department is marked", {
+  # A unit may belong to the TEST_UNITS group without being a NEO_DEPARTMENT
+  # unit, and DHIS2 accepts events recorded in any unit: such an event sits in
+  # no department the import reads, and the marker must come from the test
+  # units themselves. OU_LAB is in TEST_UNITS but in no department; OU_OTHER
+  # is in neither.
+  fx <- dept_filter_fixtures("2.40.12.0")
+  meta <- jsonlite::fromJSON(fx$metadata, simplifyVector = FALSE)
+  meta$organisationUnitGroups <- c(meta$organisationUnitGroups, list(list(
+    code = "TEST_UNITS", organisationUnits = list(list(id = "OU_LAB")))))
+  fx$metadata <- as.character(jsonlite::toJSON(
+    meta, auto_unbox = TRUE, null = "null"))
+  fx$events <- serve_events_by_enrolment(as.character(jsonlite::toJSON(
+    list(events = list(
+      list(event = "EVT_1A", programStage = "YGowWPumDia", enrollment = "ENR_1",
+           trackedEntity = "TE_1", occurredAt = "2024-01-02T12:00:00",
+           orgUnit = "OU_LAB",
+           dataValues = list(list(dataElement = "rvq4L9wWbwW", value = "3"))),
+      list(event = "EVT_1B", programStage = "YGowWPumDia", enrollment = "ENR_1",
+           trackedEntity = "TE_1", occurredAt = "2024-01-03T12:00:00",
+           orgUnit = "OU_OTHER",
+           dataValues = list(list(dataElement = "rvq4L9wWbwW", value = "4"))))),
+    auto_unbox = TRUE, null = "null")))
+  m <- new_dhis2_mock(fx)
+  httr2::local_mocked_responses(m$mock)
+
+  ds <- import_dhis2(
+    test_conn(),
+    import_test_opts(include_test_data = TRUE, include_dhis2_ids = "events"))
+
+  marked <- stats::setNames(ds$events$isTest, ds$events$event)
+  expect_true(marked[["EVT_1A"]])
+  expect_false(marked[["EVT_1B"]])
+})
+
+test_that("a patient registered in a test unit that is no department is marked", {
+  # TE_1 is registered at OU_LAB, a TEST_UNITS unit that is no department;
+  # TE_2 stays at a department. The marker of a record answers whether the
+  # unit of the record is a test unit, whatever that unit is in the
+  # department hierarchy.
+  fx <- dept_filter_fixtures("2.40.12.0")
+  meta <- jsonlite::fromJSON(fx$metadata, simplifyVector = FALSE)
+  meta$organisationUnitGroups <- c(meta$organisationUnitGroups, list(list(
+    code = "TEST_UNITS", organisationUnits = list(list(id = "OU_LAB")))))
+  fx$metadata <- as.character(jsonlite::toJSON(
+    meta, auto_unbox = TRUE, null = "null"))
+  te <- jsonlite::fromJSON(fx$trackedEntities, simplifyVector = FALSE)
+  te$trackedEntities[[1]]$orgUnit <- "OU_LAB"
+  fx$trackedEntities <- as.character(jsonlite::toJSON(
+    te, auto_unbox = TRUE, null = "null"))
+  m <- new_dhis2_mock(fx)
+  httr2::local_mocked_responses(m$mock)
+
+  ds <- import_dhis2(
+    test_conn(),
+    import_test_opts(include_test_data = TRUE))
+
+  marked <- stats::setNames(ds$patients$isTest, ds$patients$patient_id)
+  expect_true(marked[["PAT_1"]])
+  expect_false(marked[["PAT_2"]])
+})
+
+test_that("an enrolment in a test unit that is no department is marked", {
+  # A stay stands in a department: with the department tier requested, the
+  # post-filter narrows enrolments to the units the department metadata names
+  # (`filter.R`, prefilter piece c), so such a record reaches the dataset only
+  # where no department tier is asked for — and there the marker answers the
+  # record's own unit.
+  fx <- dept_filter_fixtures("2.40.12.0")
+  meta <- jsonlite::fromJSON(fx$metadata, simplifyVector = FALSE)
+  meta$organisationUnitGroups <- c(meta$organisationUnitGroups, list(list(
+    code = "TEST_UNITS", organisationUnits = list(list(id = "OU_LAB")))))
+  fx$metadata <- as.character(jsonlite::toJSON(
+    meta, auto_unbox = TRUE, null = "null"))
+  enr <- jsonlite::fromJSON(fx$enrollments, simplifyVector = FALSE)
+  enr$enrollments[[1]]$orgUnit <- "OU_LAB"
+  fx$enrollments <- as.character(jsonlite::toJSON(
+    enr, auto_unbox = TRUE, null = "null"))
+  m <- new_dhis2_mock(fx)
+  httr2::local_mocked_responses(m$mock)
+
+  ds <- import_dhis2(
+    test_conn(),
+    import_test_opts(include_test_data = TRUE, include_dhis2_ids = "enrollments",
+                     include_department = "no"))
+
+  marked <- stats::setNames(ds$enrollments$isTest, ds$enrollments$enrollment)
+  expect_true(marked[["ENR_1"]])
+  expect_false(marked[["ENR_2"]])
 })
 
 test_that("event enrolment requests are chunked to the request-line budget", {
