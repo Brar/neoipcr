@@ -92,6 +92,7 @@ test_that("dhis2_dataset_options() refuses a bound that is no date, no YYYY-MM-D
   bounds <- list(
     missing_logical = NA,
     missing_string = NA_character_,
+    missing_number = NA_real_,
     missing_date = as.Date(NA),
     infinite_date = structure(Inf, class = "Date"),
     part_of_a_day = seq(as.Date("2024-01-01"), as.Date("2026-10-31"),
