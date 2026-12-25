@@ -60,7 +60,10 @@ the coordinate naming \code{table} alone, which blanks the whole-table entry and
 every row entry of the table at once — a mark on one row's \code{n_patients} leaves
 the number standing in its siblings. \code{get_benchmark_data()}
 keeps a withheld reference row figureless, so its count is never read as the zero
-of a row the reference lacks.
+of a row the reference lacks. A calculated reference stores some design effects
+only because its numbers of departments tell that at least 5 have the row's
+events (§13.1.4 item 4); a caller who marks such a number afterwards marks the
+row's \code{design_effect} as well, which would tell so still.
 }
 \details{
 A mark of the SSI rate table's overall row, or of the whole table, carries

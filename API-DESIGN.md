@@ -252,9 +252,9 @@ counts in no period. Every SSI figure — the per-infectious-agent figures inclu
 
 - The engine columns of §4.2 stand here too but `effective_value` and `ci_df`, which a reference does not store, and its limits stand at 1 decimal (§13.1.4 item 2); what changes besides is the clustering: every figure pools over the departments and takes the reference's role of §13.1.4, whose `few_departments` tells a figure without an interval for its fewer than 5 departments from one whose uncertainty cannot be estimated.
 - Every result table gains `q1`, `q2`, `q3` (25th / 50th / 75th percentiles of department-level rates); `ssi_rate_table` gains them on its overall row alone (below).
-- `ssi_rate_table` stands in either edition (§13.10). In a reference dataset it is the surgical site infection rate of the whole network: its quartiles stand on the overall rate alone (§13.10.3), the departments' own overall rates with at least 5 procedures entering, with `design_effect` added besides — the CR2 design effect of the row's SSIs clustering in the network's patients, which a department's own figure takes as its fallback, at 1 decimal, rounded up, and which stores none where that estimate does not stand or the row's SSIs are too few or lie in too few departments (§13.1.4 item 4). In a department dataset (§13.10) it is that department's own rate over the same rows and measures but without the `design_effect` column and without the quartiles: a row's interval rests on its own patient-clustering effect, or, where `calculate_department_data()` is given a whole-range reference dataset, on what §13.1.4 item 4 gives it — the row keeps its own effect at 8 or more degrees of freedom, takes the reference's effect for the row below that and where its own cannot be estimated, and falls back to what it takes without a reference where the reference stores none or takes the standing pooled or ancestor effect in place of one that the reference's §13.10.4 control withheld or that the row's few SSIs or departments left out (§13.1.4 item 4). A reference whose own import bounds birth weight or gestational age is refused too, as a figure takes the effect that a reference stores over its whole range.
+- `ssi_rate_table` stands in either edition (§13.10). In a reference dataset it is the surgical site infection rate of the whole network: its quartiles stand on the overall rate alone (§13.10.3), the departments' own overall rates with at least 5 procedures entering, with `design_effect` added besides — the CR2 design effect of the row's SSIs clustering in the network's patients, which a department's own figure takes as its fallback, at 1 decimal, rounded up, and which stores none where that estimate does not stand or the row's SSIs are too few, lie in too few departments, or lie mostly in 1 (§13.1.4 item 4). In a department dataset (§13.10) it is that department's own rate over the same rows and measures but without the `design_effect` column and without the quartiles: a row's interval rests on its own patient-clustering effect, or, where `calculate_department_data()` is given a whole-range reference dataset, on what §13.1.4 item 4 gives it — the row keeps its own effect at 8 or more degrees of freedom, takes the reference's effect for the row below that and where its own cannot be estimated, and falls back to what it takes without a reference where the reference stores none or takes the standing pooled or ancestor effect in place of one that the reference's §13.10.4 control withheld or that the row's few SSIs or departments left out (§13.1.4 item 4). A reference whose own import bounds birth weight or gestational age is refused too, as a figure takes the effect that a reference stores over its whole range.
 - Their order-statistic intervals §13.1.4 gives are stored with `q1_ci_lower` / `q1_ci_upper` / `q2_ci_lower` / `q2_ci_upper` / `q3_ci_lower` / `q3_ci_upper`, an open side `NA` with its flag among `q1_ci_lower_open` to `q3_ci_upper_open`, the note `q1_zero_note`, the counts `zero_departments` and `entering_departments`, and, in the tables that give them, `quartile_departments`.
-- Every table but the exposed patients' stores the network's design effect beside its figures (§13.1.4 item 4), `design_effect` under the figure's prefix or suffix; a reference over a class or range stores none. `calculate_department_data()` reads them. They are workings, which a report that prints a reference's table has to hide; `get_benchmark_data()` leaves them out but for the `design_effect` of `ssi_rate_table`, and so does a table accessor asked for a reference's table without its quartiles.
+- Every table but the exposed patients' stores the network's design effect beside its figures (§13.1.4 item 4), `design_effect` under the figure's prefix or suffix; a reference over a class or range stores none, and neither does a table that an accessor builds from an import, but for the SSI rate's. `calculate_department_data()` reads them. They are workings, which a report that prints a reference's table has to hide; `get_benchmark_data()` leaves them out but for the `design_effect` of `ssi_rate_table`, and so does a table accessor asked for a reference's table without its quartiles.
 - `secondary_bsi_rate_table` gains `followup_q1` / `followup_q2` / `followup_q3`, the quartiles of the departments' shares of infections followed up, over the departments with at least 5 infections of the type, `NA` with fewer than 15 such departments.
 - `infectious_agent_detection_rate_per_inf_type_table` also gains the departments' quartiles of the share tested, `tested_q1` / `tested_q2` / `tested_q3`, with their order-statistic intervals (`tested_q1_ci_lower` and so on) and `tested_quartile_departments`, all `NA` for `bsi`. Each share's quartiles follow the rule of §13.1.1 over the share's own denominator, a department entering with at least 5 infections in it, at 0 without the share's events.
 - The two case-mix figures differ from a department's (§4.2): a reference stores no `frequency` piece; its `density` is computed from the binned values and stored and drawn only between its 2 trim points, so it may hold no rows where no such span remains and its values sum to the mass their grid points cover, below 1 (§13.11.1); its `location_parameters` marks round to their bin except where that bin holds records of at least 3 departments (§13.11.1); and its `scale` runs from the edges of its outermost bins, not from its exact extremes.
@@ -1502,25 +1502,59 @@ department's figure, and a zero's upper limit (§13.1.3), while its quartiles ta
    `calculate_department_data(ref = )` hands it to the department's figures. An effect stands at 1 decimal, rounded up, so
    that no interval a department takes it for is too narrow. It is stored only where
 
-   1. the row has at least 12 events in at least 5 departments, none of them with more than half of these, and, for a
-      share, as many units without an event, spread alike; the events of a patient with stays in several departments count
-      for none;
-   2. the denominator reaches 16 infections, detections, or patients operated on, or, in a row over days, 16 patients.
+   1. the row has at least 12 events in at least 5 departments and, for a share, as many units without an event in as
+      many; the events of a patient with stays in several departments count for none;
+   2. the denominator reaches 16 infections, detections, or patients operated on, or, in a row over days, 16 patients;
+   3. none of the departments has more than half of the row's events or, for a share, of its units without one, unless the
+      finished reference tells in another way that they are at least 5.
 
-   Condition 1 answers to what a stored effect tells whatever its value: that the conditions hold. Were 5 departments
-   with an event enough, an effect beside 5 events would say that each has exactly 1, and beside 6 the department with 2
-   would know that every other has 1. From 12 events on and with none above half, every department has at least 2 ways left
-   in which the others' events can lie. The value tells part of how the events split over the patients who have one,
-   however many have none, since those hardly move it: of the 43 ways in which 12 infections can fall on 5 patients or more
-   among 192, 10 have an effect of their own. It does not say whose patients they are. In the operations per patient and
-   the Total of the infectious agents detected, every unit of the denominator holds an event, so that the effect tells how
-   the events beyond each unit's first one split.
+   Conditions 1 and 3 answer to what it tells that an effect stands, or that none does, whatever its value. An effect
+   that stands tells every reader that at least 5 departments have the row's events. Beside 5 events, it would say that
+   each has exactly 1, and beside 6, the department with 2 would know that every other has 1, hence the 12 events of
+   condition 1. Of so many, only a department with more than half can still tell the others' by it: one with 8 of 12, that
+   they are 4 of 1 each. Condition 3 holds the effect back there.
+   But where the reference states how many departments have an event, as `table_contributors` does for the sepses, the
+   department with 8 knows so without the effect, while the condition would tell every reader something new: of 12 events
+   in 6 departments, a missing effect would say that 1 has more than half, and so that it has 7 and each of the others 1.
+   There the condition falls, and an effect that stands or is missing tells nothing of the departments that the reference
+   does not state itself.
 
-   The conditions look at each row by itself. Where a row stores none, but the row that counts its events and the others
-   counted there do, their effects together can tell how its events split: for 2 to 4 events beside a row of 12 in 14% of
-   the ways. Condition 2 leaves out estimates from too little. The surgical site infection table, whose cells have a
-   minimum of procedures of their own (§13.10.4), asks for condition 1 alone, and counts every infection at the department
-   of its procedure, that of a patient with stays in several departments as well.
+   What a reference tells is read from the finished dataset, after everything that it withholds has left it, as the
+   least number of departments with an event, a unit, and a unit without an event of each row. It is stated
+
+   1. beside a row's quartiles, by the departments that enter them (`entering_departments`) and those of these without an
+      event (`zero_departments`), and for the units without an event by a quartile below 100%;
+   2. by `quartile_departments`, the departments that reach the least number of units, whether or not the quartiles are
+      shown, and by `few_departments`, which says whether at least 5 have a unit;
+   3. by the entries of `table_contributors`, which count the departments with a unit of the row, and by the number of
+      departments with surgical patients;
+   4. by an effect that stands, that at least 5 departments have the row's events and, in a share, as many units without
+      one.
+
+   One row tells of another: the departments of a row are among those of the row that counts its events with others, and
+   these are more than the row's own by at most as many as there are such others, so that 2 rows of the same count have the
+   same departments. This holds within a table, for a kind and its infection type or an infectious agent and its parent,
+   and between tables that count the same events, as those of the infections associated with a device, followed up, or
+   tested. The numbers beside the quartiles leave out the departments with too few units. Where at least 5 of those that
+   enter have an event, they tell what an effect that stands would; where fewer have, they leave it open, and condition 3
+   holds.
+
+   The value tells more, to everyone who has the reference: part of how the events split over the patients who have one,
+   however many have none, since those hardly move it. Of the 43 ways in which 12 infections can fall on 5 patients or more
+   among 192, 10 have an effect of their own. In a row of 12 or 13 events over the days of some hundred patients, it is 1.1
+   where nobody has more than 1 event, 1.2 where 1 patient has 2, and higher with each further one. Beside the number of
+   patients with an infection of the type, in `table_contributors`, this tells in which kind of a type a patient's 2
+   infections lie; between 2 references that differ by 1 department, how this department's events split over its patients;
+   and a department with half of 12 events, in some cases how the others' lie. It names no patient and no department. In
+   the operations per patient and the Total of the infectious agents detected, every unit of the denominator holds an
+   event, so that the effect tells how the events beyond each unit's first one split.
+
+   Where a row stores none, but the row that counts its events and the others counted there do, their effects together can
+   tell how its events split: for 2 to 4 events beside a row of 12 in 14% of the ways. Condition 2 leaves out estimates
+   from too little. The surgical site infection table, whose cells have a minimum of procedures of their own (§13.10.4),
+   asks for conditions 1 and 3 alone, and counts every infection at the department of its procedure, that of a patient with
+   stays in several departments as well. `get_ref_ssi_rate_table()` over an import takes condition 3 by what the table
+   alone tells, and no other table that an accessor builds from an import holds an effect.
 
    A reference stores no effect for a birth-weight class. An effect that stands for a class would tell that it has at
    least 12 of the row's events, in 5 departments, and in a row of few more that it has nearly all of them, which its own
@@ -1552,8 +1586,8 @@ department's figure, and a zero's upper limit (§13.1.3), while its quartiles ta
 
    In the surgical site infection table, where the reference's §13.10.4 control withholds the effect for a row, its
    counts suppressed and its effect blanked, or where fewer than 5 departments contribute to the row, a row without a
-   procedure in the reference and one that its table lacks included, or its SSIs do not meet condition 1, the row takes in
-   place of that effect the effect that stands among the rows the reference still publishes, since at 1 its interval would
+   procedure in the reference and one that its table lacks included, or its SSIs do not meet conditions 1 and 3, the row
+   takes in place of that effect the effect that stands among the rows the reference still publishes, since at 1 its interval would
    be the narrower because the reference protects its departments or has too few. A row without an SSI to which at least 5
    departments contribute has nothing to estimate an effect from and holds none back. A row whose own name, or the name of the group above it, a pooled
    row lists in `pooled_groups` takes that pooled row's effect — its counts went into the pool with the group's — and

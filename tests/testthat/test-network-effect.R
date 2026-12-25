@@ -666,24 +666,19 @@ effect_of <- function(n, departments, y = rep(c(3, 0), c(5, n - 5)), w = 2,
     list(patient = seq_len(n), department = rep_len(departments, n)),
     family = family, over_days = over_days)
 expect_stored <- function(effect, stored)
-  expect_identical(is.na(effect), !stored)
+  expect_identical(is.na(effect$design_effect), !stored)
 
-test_that("an effect is stored only where 5 departments have enough events, none of them more than half", {
+test_that("an effect is estimated only where 5 departments have at least 12 events", {
   expect_stored(effect_of(20, 1:5), TRUE)
   expect_stored(effect_of(20, 1:4), FALSE)
   # Five departments contribute, 4 of them have the events: the 16 events of 4
   # patients, or as many of a single one, would show in the effect.
   expect_stored(effect_of(20, 1:5, y = rep(c(4, 0), c(4, 16))), FALSE)
   expect_stored(effect_of(20, 1:5, y = c(16, rep(0, 19))), FALSE)
-  # Twelve events are enough, 11 are not; 6 of 12 may lie in 1 department, 7 of
-  # 13 may not.
+  # Twelve events are enough, 11 are not.
   of <- function(...) effect_of(20, 1:5, y = c(..., rep(0, 20 - ...length())))
   expect_stored(of(3, 3, 2, 2, 2), TRUE)
   expect_stored(of(3, 2, 2, 2, 2), FALSE)
-  expect_stored(of(6, 2, 2, 1, 1), TRUE)
-  expect_stored(of(7, 2, 2, 1, 1), FALSE)
-  # A department's events count together, whichever patients have them.
-  expect_stored(of(4, 2, 2, 1, 1, 3), FALSE)
   # A patient with stays in several departments counts for none, and one without
   # the row's denominator has no event in it.
   expect_stored(effect_of(20, c(1:4, NA)), FALSE)
@@ -698,12 +693,24 @@ test_that("an effect is stored only where 5 departments have enough events, none
   # An unknown count of a patient leaves nothing to estimate, and so does a 0.
   expect_stored(effect_of(20, 1:5, y = c(rep(3, 5), NA, rep(0, 14))), FALSE)
   expect_stored(effect_of(20, 1:5, y = rep(0, 20)), FALSE)
+
+  # Beside it stands whether 1 department has more than half of the events: 6 of
+  # 12 are not, 7 of 13 are, whichever of its patients have them.
+  expect_false(of(6, 2, 2, 1, 1)$design_effect_uneven)
+  expect_true(of(7, 2, 2, 1, 1)$design_effect_uneven)
+  expect_true(of(4, 2, 2, 1, 1, 3)$design_effect_uneven)
+  expect_false(of(7, 2, 2, 1, 1)$design_effect_rest_uneven)
+  # And so of the units without one, where the events lie evenly.
+  expect_false(almost_all(4, 2, 2, 1, 1, 2)$design_effect_rest_uneven)
+  expect_true(almost_all(4, 2, 2, 1, 1, 3)$design_effect_rest_uneven)
+  expect_false(almost_all(4, 2, 2, 1, 1, 3)$design_effect_uneven)
 })
 
-test_that("a stored effect leaves every department at least 2 ways in which the others' events can lie", {
-  # Every way in which `events` can fall on 5 to 7 departments, those of the ways
-  # that let an effect stand, and what a department that knows its own number
-  # still finds possible for the others.
+test_that("where nobody is told how many departments have a row's events, an effect stored or missing leaves them unknown", {
+  # Every way in which `events` can fall on up to 9 departments. A reader knows
+  # the events, whether the row has an effect, and its own department's number,
+  # 0 for one without an event and for a reader outside the network; it finds the
+  # ways possible that fit these.
   parts <- function(events, departments, most = events) {
     if (departments == 0L)
       return(if (events == 0L) list(integer()))
@@ -711,20 +718,24 @@ test_that("a stored effect leaves every department at least 2 ways in which the 
       parts(events - first, departments - 1L, first), \(rest) c(first, rest))),
       recursive = FALSE)
   }
-  fewest_left <- function(events) {
-    ways <- unlist(lapply(5:7, \(n) parts(events, n)), recursive = FALSE)
-    ways <- Filter(neoipcr:::.effect_may_stand, ways)
-    if (length(ways) == 0L)
-      return(NA_integer_)
-    min(vapply(seq_len(max(unlist(ways))), \(own) {
-      others <- lapply(Filter(\(way) own %in% way, ways),
-                       \(way) way[-match(own, way)])
-      if (length(others)) length(unique(others)) else NA_integer_
-    }, integer(1)), na.rm = TRUE)
+  # Whether some reader has only 1 way left by the effect alone.
+  gives_away <- function(events, stands) {
+    ways <- unlist(lapply(seq_len(9L), \(n) parts(events, n)),
+                   recursive = FALSE)
+    any(vapply(0:events, function(own) {
+      fit <- Filter(\(way) own == 0L || own %in% way, ways)
+      stored <- vapply(fit, stands, NA)
+      length(fit) > 1L && (sum(stored) == 1L || sum(!stored) == 1L)
+    }, NA))
   }
-  expect_identical(vapply(5:11, fewest_left, integer(1)), rep(NA_integer_, 7L))
+  enough <- neoipcr:::.effect_has_events
+  uneven <- neoipcr:::.effect_is_uneven
   for (events in 12:18)
-    expect_gte(fewest_left(events), 2L, label = events)
+    expect_false(gives_away(events, \(way) enough(way) && !uneven(way)),
+                 label = events)
+  # Without the condition on the department with the most of them, that
+  # department can tell: with 8 of 12, that the others have 1 each.
+  expect_true(gives_away(12L, enough))
 })
 
 test_that("an effect rests on 16 units of the denominator, on 16 patients in a row over days", {
