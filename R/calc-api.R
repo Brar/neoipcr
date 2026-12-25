@@ -145,7 +145,8 @@ calculate_reference_data <- function(x, edition = NULL, use_cache = TRUE,
   ds <- .build_reference_data(x, edition = edition, use_cache = use_cache,
                               sparse_threshold = sparse_threshold)
   ds <- .withhold_usage_row_stays(ds, x, edition)
-  .apply_reference_withholding(x, edition, ds)
+  ds <- .apply_reference_withholding(x, edition, ds)
+  .settle_network_effects(ds)
 }
 
 #' Calculate a NeoIPC reference data set before its edition withholding
@@ -193,7 +194,8 @@ calculate_unwithheld_reference_data <- function(x, edition = NULL,
   ds <- .build_reference_data(x, edition = edition, use_cache = use_cache,
                               sparse_threshold = sparse_threshold,
                               fn_name = "calculate_unwithheld_reference_data",
-                              published = FALSE)
+                              published = FALSE) |>
+    .settle_network_effects()
   # The mark tells an audit file from a published one wherever the dataset
   # stands, and `write_json()` writes it: the audit works from these files.
   # The publishing routes refuse a marked dataset — see
@@ -421,6 +423,10 @@ calculate_unwithheld_reference_data <- function(x, edition = NULL,
           get_resistance_test_rate_table(x, use_cache)),
       table_contributors = .table_contributors(x, use_cache)
   )
+  # Before anything is withheld, so that what leaves a row takes its effect
+  # along; which effects the dataset stores is settled once nothing more leaves
+  # (.settle_network_effects()).
+  tables <- .with_network_effects(tables, x)
   # The slot keeps no entry of a table the dataset leaves out, which would state
   # the departments and patients behind figures the report does not print.
   stored <- names(purrr::discard(tables, is.null))
@@ -535,18 +541,20 @@ calculate_unwithheld_reference_data <- function(x, edition = NULL,
 #'
 #' 1. the reference's design effect for the row, over all its patients, whatever
 #'    birth weights or gestational ages the import `x` is bounded to;
-#' 2. where the reference holds it back, because the row's events are too few or
-#'    lie in too few departments, its denominator is too small, or the
-#'    row is withheld, and where it lacks the row, as that of an infectious agent
-#'    which no other department found, that of the nearest row above it that has
-#'    one, for the surgical site infection rate that of a pooled row naming the
+#' 2. where the reference holds it back, because the row's events are too few, or
+#'    lie in too few departments or mostly in 1, its denominator is too small, or
+#'    the row is withheld, and where it lacks the row, as that of an infectious
+#'    agent which no other department found, that of the nearest row above it that
+#'    has one, for the surgical site infection rate that of a pooled row naming the
 #'    row's group first;
 #' 3. what the figure takes without `ref`: the larger of its own design effect
 #'    and a fallback, which is 1 but for a figure that counts days or operations.
 #'
 #' A share that counts each patient once takes a design effect of 1 whatever its
 #' figure. The result names in `metadata$network_effects`, by a digest, the
-#' reference whose design effects its figures took, `NA` where they took none.
+#' reference that offered its figures these design effects, whether or not any
+#' figure took one; `NA` stands without `ref`, and where that reference stores no
+#' effect but the surgical site infection rate's.
 #' [get_benchmark_data()] gives a 0 that it fills in for the department the same,
 #' from that reference or from the only one over the whole range that it is
 #' given, and where it has neither, what a 0 takes without a reference.
@@ -740,8 +748,8 @@ calculate_department_data <- function(x, use_cache = TRUE, ref = NULL,
           countries = get_countries_with_wb_class(x),
           kish_effective_patients = kish_effective_patients,
           sparse_threshold = sparse_threshold,
-          # Whose design effects the figures took, so that a 0 the benchmark
-          # fills in takes them as well (§13.1.4 item 4). The surgical site
+          # The reference that offered the figures its design effects, so that a 0
+          # the benchmark fills in takes them too (§13.1.4 item 4). The surgical site
           # infection rate, which the benchmark fills with none, says nothing of
           # the other tables: a reference stored before these held effects has
           # its alone.
@@ -868,16 +876,17 @@ calculate_department_data <- function(x, use_cache = TRUE, ref = NULL,
 #' the row: its infections with an infectious agent in the tree (in total and
 #' of each type) for the infectious agents detected; its patient-days for the
 #' infections with resistant infectious agents; and none for the resistance
-#' rates, which have no rate there. A table calculated before its rows had
+#' rates, which have no rate there. A 0 that is filled in for a department, here
+#' or in the antibiotics' table, takes the network's design effect as its own
+#' figures do in [calculate_department_data()], from the reference among the
+#' datasets that offered them theirs or from the only one over the whole range;
+#' without either, as where departments are compared without a reference, its
+#' interval can be narrower than that of the same 0 in a row that a department
+#' has. A table calculated before its rows had
 #' `node_id`, whose dataset is joined with no other, keeps its rows as they
 #' are; such a dataset holds its resistance rates per infectious agent as
 #' `organism_resistance_rate_table`, which counts as its
-#' `infectious_agent_resistance_rate_table`. Such a 0 of a department takes the
-#' design effect that [calculate_department_data()] gave its own figures, from
-#' the reference among the datasets whose effects these took or from the only
-#' one over the whole range; without either, as where departments are compared
-#' without a reference, its interval can be narrower than that of the same 0 in
-#' a row that a department has.
+#' `infectious_agent_resistance_rate_table`.
 #'
 #' The benchmark flags every figure against one sparse-data threshold, so each
 #' dataset whose rows reach a comparable table must be calculated at the same
@@ -2239,7 +2248,10 @@ pretty_names.neoipcr_tbl_sr_ref <- function(x, ...) {
 #' every row entry of the table at once — a mark on one row's `n_patients` leaves
 #' the number standing in its siblings. `get_benchmark_data()`
 #' keeps a withheld reference row figureless, so its count is never read as the zero
-#' of a row the reference lacks.
+#' of a row the reference lacks. A calculated reference stores some design effects
+#' only because its numbers of departments tell that at least 5 have the row's
+#' events (§13.1.4 item 4); a caller who marks such a number afterwards marks the
+#' row's `design_effect` as well, which would tell so still.
 #'
 #' A mark of the SSI rate table's overall row, or of the whole table, carries
 #' the edition's other SSI figures with it (§13.10.4): the SSI rows of the

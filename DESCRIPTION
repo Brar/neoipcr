@@ -53,6 +53,7 @@ Collate:
     'calc-tables.R'
     'ci.R'
     'data-protection.R'
+    'departments-told.R'
     'dhis2-connect.R'
     'dhis2-enrollments.R'
     'dhis2-events.R'

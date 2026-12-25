@@ -17,8 +17,8 @@
 .is_network_effect_column <- function(names)
   grepl("(^|_)design_effect(_|$)", names)
 
-# The least denominator a stored effect rests on: 16 infections, procedures, or
-# detections, and 16 patients in a row over days (§13.1.4 item 4).
+# The least denominator a stored effect rests on: 16 infections, detections, or
+# patients operated on, and 16 patients in a row over days (§13.1.4 item 4).
 .network_effect_minimum <- 16L
 
 # What a builder needs to estimate the effects over the dataset `x`: each
@@ -43,53 +43,94 @@
 # denominator of each patient of `patient`, `family` the figure's own, and
 # `over_days` whether the denominator counts days. It is `NA` where the
 # denominator stays below the minimum, where the events, or, for a share, the
-# units without one, are too few or too much in 1 department
-# (.effect_may_stand()), and where nothing can be estimated, as from a 0 or a
+# units without one, are too few or lie in too few departments
+# (.effect_has_events()), and where nothing can be estimated, as from a 0 or a
 # share of 100%. The conditions are on the events and not on the denominator
 # because an effect tells how the events split over the patients who have one,
-# the more surely the more patients have none (§13.1.4 item 4).
+# the more surely the more patients have none (§13.1.4 item 4). Beside it stand
+# the 2 columns by which .settle_network_effects() decides whether the reference
+# stores it: whether 1 department has more than half of the events, and of a
+# share's units without one.
 .network_design_effect <- function(y, w, patient, estimation, family,
                                    over_days) {
+  none <- tibble::tibble(design_effect = NA_real_, design_effect_uneven = NA,
+                         design_effect_rest_uneven = NA)
   entered <- !is.na(w) & w > 0
   y <- y[entered]
   w <- w[entered]
   if (anyNA(y) ||
       (if (over_days) length(w) else sum(w)) < .network_effect_minimum)
-    return(NA_real_)
+    return(none)
   department <- estimation$department[
     match(patient[entered], estimation$patient)]
   by_department <- function(v) as.numeric(tapply(v, department, sum))
-  if (!.effect_may_stand(by_department(y)) ||
-      (family == "binomial" && !.effect_may_stand(by_department(w - y))))
-    return(NA_real_)
+  events <- by_department(y)
+  rest <- if (family == "binomial") by_department(w - y)
+  if (!.effect_has_events(events) ||
+      (!is.null(rest) && !.effect_has_events(rest)))
+    return(none)
   estimate <- .design_effect(y, w, family = family)
-  if (identical(estimate$status, "ok"))
-    .stored_design_effect(estimate$effect)
-  else
-    NA_real_
+  if (!identical(estimate$status, "ok"))
+    return(none)
+  tibble::tibble(
+    design_effect = .stored_design_effect(estimate$effect),
+    design_effect_uneven = .effect_is_uneven(events),
+    design_effect_rest_uneven = !is.null(rest) && .effect_is_uneven(rest))
 }
 
-# The reference table `tbl` of the dataset `x` with the effects of its figures,
-# read from the own edition that `build` gives of the same dataset. `by` names
-# the key columns. A row or a figure for which that edition holds no effect
-# column has none. A dataset over a class or range has no effect at all: no
-# department takes one from it (assert_whole_range_reference()), and beside the
-# effect of the whole network it would tell that of the patients outside it.
-.with_network_effects <- function(tbl, x, by, build) {
+# The reference tables `tables` of the dataset `x`, a named list, with the
+# columns of .network_design_effect() for each of their figures, read from the
+# edition that each table's builder gives of the same dataset over its patients.
+# The surgical site infection table brings its own (.ssi_rate_ci()). A dataset
+# over a class or range has no effect at all: no department takes one from it
+# (assert_whole_range_reference()), and beside the effect of the whole network it
+# would tell that of the patients outside it.
+.with_network_effects <- function(tables, x) {
   if (.import_has_range_bound(x))
-    return(tbl)
+    return(tables)
   x$metadata$network <- .network_estimation(x)
-  estimated <- build(x)
-  columns <- names(estimated)[.is_network_effect_column(names(estimated))]
-  dplyr::left_join(tbl, estimated[c(by, columns)], by = by, na_matches = "na")
+  of_agents <- function(build, slots)
+    purrr::imap(as.list(stats::setNames(names(slots), slots)), \(rows, slot)
+                \() build(x, include_quartiles = FALSE, rows = rows))
+  estimates <- c(
+    list(
+      usage_density_rate_table = \()
+        get_usage_density_rate_table(x, include_quartiles = FALSE),
+      antibiotic_utilization_table = \()
+        get_antibiotic_utilization_table(x, include_quartiles = FALSE),
+      surgery_rate_table = \() get_surgery_rate_table(x),
+      incidence_density_rate_table = \()
+        get_incidence_density_rate_table(x, include_quartiles = FALSE),
+      dev_ass_incidence_density_rate_table = \()
+        get_dev_ass_incidence_density_rate_table(x, include_quartiles = FALSE),
+      secondary_bsi_rate_table = \()
+        get_secondary_bsi_rate_table(x, include_quartiles = FALSE),
+      infectious_agent_detection_rate_per_inf_type_table = \()
+        get_infectious_agent_detection_rate_per_inf_type_table(
+          x, include_quartiles = FALSE),
+      resistance_test_rate_table = \()
+        get_resistance_test_rate_table(x, include_quartiles = FALSE)),
+    of_agents(get_infectious_agent_detection_rate_per_agent_table,
+              infectious_agent_detection_table_names),
+    of_agents(get_abr_infection_rate_table, abr_infection_rate_table_names),
+    of_agents(get_infectious_agent_resistance_rate_table,
+              infectious_agent_resistance_rate_table_names))
+  for (slot in names(estimates)) {
+    estimated <- estimates[[slot]]()
+    columns <- names(estimated)[.is_network_effect_column(names(estimated))]
+    at <- match(.effect_rows(tables[[slot]], slot),
+                .effect_rows(estimated, slot))
+    tables[[slot]][columns] <- estimated[at, columns]
+  }
+  tables
 }
 
 # What a department's figures take from the reference dataset `ref`: its tables
-# with a stored effect, whose rows .network_row_effect() reads. `id` names them,
-# so that a table built against one reference answers for no other, and the
-# benchmark knows the reference again by it (.network_of_benchmark()). A density
-# of resistant infections, whose denominator counts days, takes each row's
-# patients along.
+# with a stored effect, whose rows .network_row_effect() reads. A density of
+# resistant infections, whose denominator counts days, takes each row's
+# patients along. `id` names all that is read, the patients included, so that a
+# table built against one reference answers for no other, and the benchmark knows
+# the reference again by it (.network_of_benchmark()).
 # NEOIPC-PERMANENT(dataset-format): never require the columns. A reference file
 # written before a table held them outlives the code that wrote it; without the
 # filter, its rows would read as ones whose effect the reference holds back.
@@ -97,7 +138,6 @@
   tables <- Filter(
     \(slot) is.data.frame(slot) && any(.is_network_effect_column(names(slot))),
     unclass(ref))
-  id <- rlang::hash(tables)
   for (slot in intersect(abr_infection_rate_table_names, names(tables)))
     tables[[slot]] <- tables[[slot]] |>
       dplyr::mutate(row = dplyr::coalesce(.data$node_id, "Total")) |>
@@ -106,14 +146,14 @@
           dplyr::filter(.data$table == slot) |>
           dplyr::select("abr", "row", "n_patients"),
         by = c("abr", "row"))
-  list(kind = "reference", id = id, tables = tables)
+  list(kind = "reference", id = rlang::hash(tables), tables = tables)
 }
 
 # What a 0 that the benchmark fills in for the dataset `ds` takes from the
 # benchmark's `references`, the reference datasets over the whole range: the
-# effects of the one that the dataset's own figures took, or of the only one, or
-# `NULL`, for what a 0 takes without a reference, where the figures took none or
-# several references leave open which one stands in.
+# effects of the one that offered the dataset's own figures theirs, or of the
+# only one, or `NULL`, for what a 0 takes without a reference, where none offered
+# any or several references leave open which one stands in.
 # NEOIPC-PERMANENT(dataset-format): a dataset serialized before the member
 # existed says nothing, and its zeros take what they take without a reference.
 .network_of_benchmark <- function(ds, references) {
@@ -184,8 +224,9 @@
 #    between without;
 # 3. `NA` where nothing stands, for what the figure takes without a reference.
 # The reference holds a row's effect back where too few departments contribute to
-# it or have its events, where the denominator stays below the minimum, and
-# where it withholds the row. A 0 or a share of 100% from enough departments over
+# it or have its events, where these are too few or lie mostly in 1, where the
+# denominator stays below the minimum, and where it withholds the row. A 0 or a
+# share of 100% from enough departments over
 # a sufficient denominator has no effect to hold back: the reference gives it
 # without an interval, though not for its few departments. The denominator is
 # `total`, which counts infections or detections, and in a density of resistant
@@ -200,14 +241,18 @@
   tbl <- network$tables[[slot]]
   function(key, prefix = "", suffix = "") {
     value <- function(row, name) row[[paste0(prefix, name, suffix)]]
-    units <- function(row)
-      if (slot %in% abr_infection_rate_table_names) row$n_patients
-      else value(row, "total")
+    # The incidence densities store no denominator to look at. An unknown number,
+    # such as that of patients the reference withholds, does not count as enough.
+    enough_units <- function(row) {
+      units <- if (slot %in% abr_infection_rate_table_names) row$n_patients
+        else value(row, "total")
+      is.null(units) || isTRUE(units >= .network_effect_minimum)
+    }
     not_estimable <- function(row)
       !is.na(value(row, "pooled")) &&
         isTRUE(value(row, "no_interval")) &&
         !isTRUE(value(row, "few_departments")) &&
-        !isTRUE(units(row) < .network_effect_minimum)
+        enough_units(row)
     # A block without a row asks with a key that names none, for the columns
     # alone.
     names_row <- function(key) length(key) > 0L && all(lengths(key) == 1L)

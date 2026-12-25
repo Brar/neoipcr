@@ -2297,9 +2297,10 @@ quartile_minimum_departments <- 15L
 # (item 2). Beside the figure it returns `design_effect`, the
 # patient-clustering estimate as [.stored_design_effect()] stores it, `NA`
 # where there is none or the row's SSIs are too few or lie in too few
-# departments ([.effect_may_stand()]): the network's
+# departments ([.effect_has_events()]): the network's
 # effect that a department's own figure takes (item 4), not the effect the
-# reference's own interval rests on. The flag tests the
+# reference's own interval rests on; with it the 2 columns by which
+# [.settle_network_effects()] decides whether it stays. The flag tests the
 # effective count of the SSIs (the measure §13.10.3: not the procedures),
 # divided by the design effect the row's own interval rests on — so a
 # reference row §13.1.4 item 2 leaves without an interval is flagged
@@ -2337,9 +2338,11 @@ quartile_minimum_departments <- 15L
       # The network's effect of item 4 is the patients' estimate or none: a
       # stored 1 would tell a department that the network estimated no
       # clustering, which is not what a row without an estimate says. A row
-      # whose SSIs are few or lie in few departments stores none either.
+      # whose SSIs are few or lie in few departments has none either, and
+      # whether the reference stores one whose SSIs lie mostly in 1 department
+      # is decided over the whole dataset (.settle_network_effects()).
       stored <- identical(own$status, "ok") &&
-        .effect_may_stand(departments$n_ssi)
+        .effect_has_events(departments$n_ssi)
       .wired_rate_figure(
         departments$n_ssi, departments$n_procedures,
         totals = c(rows$n_ssi[[i]], rows$n_procedures[[i]]),
@@ -2347,7 +2350,10 @@ quartile_minimum_departments <- 15L
         basis = "count", threshold = threshold) |>
         dplyr::mutate(
           design_effect = if (stored) .stored_design_effect(own$effect)
-                          else NA_real_)
+                          else NA_real_,
+          design_effect_uneven =
+            if (stored) .effect_is_uneven(departments$n_ssi) else NA,
+          design_effect_rest_uneven = if (stored) FALSE else NA)
     }) |>
       purrr::list_rbind() |>
       dplyr::select(!"pooled"))
@@ -2424,8 +2430,9 @@ quartile_minimum_departments <- 15L
 
 # Whether the reference SSI rate table holds back each row's effect for the
 # row's departments (§13.1.4 item 4): because few contribute to it, or because
-# its SSIs are few or lie in few, which a row with SSIs and no effect shows. A
-# row of 0 SSIs has nothing to estimate an effect from and holds none back.
+# its SSIs are few, lie in few, or lie mostly in 1, which a row with SSIs and no
+# effect shows. A row of 0 SSIs has nothing to estimate an effect from and holds
+# none back.
 .ref_effect_held_back <- function(reference_table) {
   held_back <- .ref_few_departments(reference_table)
   if ("n_ssi" %in% names(reference_table))

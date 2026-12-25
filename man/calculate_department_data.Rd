@@ -102,11 +102,11 @@ included, takes the first of these that stands:
 \enumerate{
 \item the reference's design effect for the row, over all its patients, whatever
 birth weights or gestational ages the import \code{x} is bounded to;
-\item where the reference holds it back, because the row's events are too few or
-lie in too few departments, its denominator is too small, or the
-row is withheld, and where it lacks the row, as that of an infectious agent
-which no other department found, that of the nearest row above it that has
-one, for the surgical site infection rate that of a pooled row naming the
+\item where the reference holds it back, because the row's events are too few, or
+lie in too few departments or mostly in 1, its denominator is too small, or
+the row is withheld, and where it lacks the row, as that of an infectious
+agent which no other department found, that of the nearest row above it that
+has one, for the surgical site infection rate that of a pooled row naming the
 row's group first;
 \item what the figure takes without \code{ref}: the larger of its own design effect
 and a fallback, which is 1 but for a figure that counts days or operations.
@@ -114,7 +114,9 @@ and a fallback, which is 1 but for a figure that counts days or operations.
 
 A share that counts each patient once takes a design effect of 1 whatever its
 figure. The result names in \code{metadata$network_effects}, by a digest, the
-reference whose design effects its figures took, \code{NA} where they took none.
+reference that offered its figures these design effects, whether or not any
+figure took one; \code{NA} stands without \code{ref}, and where that reference stores no
+effect but the surgical site infection rate's.
 \code{\link[=get_benchmark_data]{get_benchmark_data()}} gives a 0 that it fills in for the department the same,
 from that reference or from the only one over the whole range that it is
 given, and where it has neither, what a 0 takes without a reference.

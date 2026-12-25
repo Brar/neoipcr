@@ -671,17 +671,19 @@ usage_density_access_share_level <- "access_share"
 #'   outwards. They are shown where at least 15 departments enter and their
 #'   median denominator exceeds the one in which the pooled figure gives 1
 #'   event, and are `NA` otherwise; `quartile_departments` is given either way.
-#' * In a whole-range reference with its quartiles alone, `design_effect`, how
-#'   strongly the row's events or days cluster within patients over the whole
-#'   reference, at 1 decimal, rounded up, which [calculate_department_data()]
-#'   gives a small department's figure (API design §13.1.4, item 4). It is `NA`
-#'   where the row has fewer than 12 events, or these lie in fewer than 5
-#'   departments or more than half of them in 1, or, for a share, where the
-#'   units without an event do, a patient with stays in several departments
-#'   counting for none; where the denominator is below 16
-#'   infections, procedures, or detections or, over days, 16 patients; and where
-#'   it cannot be estimated. A share that counts each patient once and the mean
-#'   days per exposed patient have none.
+#' * In a table of a whole-range reference dataset with its quartiles alone,
+#'   `design_effect`, how strongly the row's events or days cluster within
+#'   patients over the whole reference, at 1 decimal, rounded up, which
+#'   [calculate_department_data()] gives a small department's figure (API design
+#'   §13.1.4, item 4). It is `NA` where the row has fewer than 12 events or these
+#'   lie in fewer than 5 departments, or, for a share, where the units without
+#'   an event do, a patient with stays in several departments counting for none;
+#'   where 1 department has more than half of these, unless the dataset tells in
+#'   another way that they lie in at least 5; where the denominator is below 16
+#'   infections, detections, or patients operated on or, over days, 16 patients;
+#'   and where it cannot be estimated. A share that counts each patient once and
+#'   the mean days per exposed patient have none, and neither has a table built
+#'   from a `neoipcr_ds`.
 #'
 #' A figure named by a prefix or a suffix, as `tested_pooled` or `pooled_share`
 #' is, gives it to each of these columns.
@@ -870,12 +872,6 @@ get_usage_density_rate_table <- function(
           q3_ci_upper_open = tidyr::replace_na(.data$q3_ci_upper_open, TRUE),
           q1_zero_note = tidyr::replace_na(.data$q1_zero_note, FALSE))
   }
-
-  if (include_quartiles)
-    r <- .with_network_effects(
-      r, x_all, by = "factor", \(x) dplyr::mutate(
-        get_usage_density_rate_table(x, use_cache, include_quartiles = FALSE),
-        factor = as.character(.data$factor)))
 
   r |>
     dplyr::filter(.data$factor %in% expected_levels) |>
@@ -1528,10 +1524,7 @@ get_antibiotic_utilization_table <- function(
               denominator = .data$patient_days,
               .keep = "none"),
           r, by = "row_id", scale = 1000, denominator = "days"),
-        by = "row_id", na_matches = "na") |>
-      .with_network_effects(
-        x_all, by = "row_id", \(x) get_antibiotic_utilization_table(
-          x, use_cache, include_quartiles = FALSE))
+        by = "row_id", na_matches = "na")
   }
 
   # Sort: by ATC5 group, then ATC5 header before substances, then by code
@@ -1548,7 +1541,7 @@ get_antibiotic_utilization_table <- function(
                     "q2_ci_lower_open", "q2_ci_upper_open",
                     "q3_ci_lower_open", "q3_ci_upper_open",
                     "q1_zero_note", "zero_departments",
-                    "entering_departments", "design_effect"))) |>
+                    "entering_departments"))) |>
     cache(x, cache_key)
 }
 
@@ -1979,8 +1972,6 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
        by = "pro_cat", na_matches = "na")
 
   r |>
-    .with_network_effects(
-      ref, by = "pro_cat", \(x) get_surgery_rate_table(x, use_cache)) |>
     add_class("neoipcr_tbl_sr_ref") |>
     cache(ref, cache_key)
 }
@@ -2168,9 +2159,9 @@ get_ssi_rate_table <- function(x, use_cache = TRUE) {
 #' (§13.1.2). It adds, after the dataset edition's columns, the CR2 design
 #' effect of the row's SSIs clustering in the network's patients (§13.1.4
 #' item 4), which a department's own figure takes — a row
-#' of few SSIs or of SSIs in few departments and one the disclosure control
-#' below blanks hold none, the substitute item 4 gives in its place resolving in the
-#' department edition — and
+#' of few SSIs, of SSIs in few departments, or of SSIs mostly in 1 and one the
+#' disclosure control below blanks hold none, the substitute item 4 gives in its
+#' place resolving in the department edition — and
 #' after them the overall row's quartiles of the departments' own overall rates
 #' (§13.10.3): the departments that reach the five-procedure minimum enter,
 #' the overall row shows its quartiles where at least 15 of them enter and
@@ -2225,11 +2216,13 @@ get_ssi_rate_table <- function(x, use_cache = TRUE) {
 #'  department's own figure takes, not the
 #'  department-clustered effect the row's own pooled interval rests on
 #'  (item 2) — at 1 decimal, rounded up, and `NA` where it cannot be estimated,
-#'  where the row has fewer than 12 SSIs, and where these lie in fewer than 5
-#'  departments or more than half of them in 1. Where this table's
+#'  where the row has fewer than 12 SSIs, where these lie in fewer than 5
+#'  departments, and where 1 department has more than half of them, unless a
+#'  reference dataset, or for an import this table alone, tells in another way
+#'  that they lie in at least 5. Where this table's
 #'  §13.10.4 blanking reaches a row, it stands `NA` with its other
-#'  measures; the substitute item 4 gives in its place, as in that of a row of
-#'  few departments or SSIs — the effect of a pooled row naming the row's own name or the
+#'  measures; the substitute item 4 gives in its place, as in that of any other
+#'  row without one that has SSIs — the effect of a pooled row naming the row's own name or the
 #'  group above it, else of the nearest standing ancestor — the department
 #'  edition resolves from the standing rows of this table. `pooled_groups` names
 #'  the pooled row's member groups, comma-separated in the order of §13.9.2, and
@@ -2264,7 +2257,7 @@ get_ref_ssi_rate_table <- function(ref, use_cache = TRUE) {
   # Reuse across calls comes from the pair builder below: it caches the assembled
   # pair on `ref` and answers a later call from that entry, so this accessor
   # reads no cached table and stores no table of its own.
-  .ref_ssi_rate_pair(ref, use_cache)$table
+  .ref_ssi_rate_pair(ref, use_cache)$alone
 }
 
 # The reference edition's stored rate table together with the withheld index of
@@ -2308,11 +2301,13 @@ get_ref_ssi_rate_table <- function(ref, use_cache = TRUE) {
 }
 
 # The reference SSI rate table together with the coordinates it withholds
-# (§13.10.4): the table as the accessor builds it, and the suppressed cells'
+# (§13.10.4): the table, and the suppressed cells'
 # row coordinates read from the disclosure decision that blanked them. The
 # pair is cached under its own key; `calculate_reference_data()` takes
-# the withheld coordinates from here to record them in the dataset's index,
-# and the public accessor hands out the table alone. The accessor runs the
+# the withheld coordinates from here to record them in the dataset's index, and
+# decides over the whole dataset which design effects the table keeps, while the
+# public accessor hands out `alone`, the table with those that it keeps by what
+# it tells itself (.settle_network_effects()). The accessor runs the
 # import-tier and hierarchy guards above before it. The dataset pipeline's own
 # guard admits a lower enrolment tier, but its risk-population read errors on
 # the pseudonymized enrolments that tier imports, so no dataset below those
@@ -2332,9 +2327,12 @@ get_ref_ssi_rate_table <- function(ref, use_cache = TRUE) {
     # edition and as neoipcr_tbl_ssi to every reader of the rate table, as the
     # patients-exposed reference edition does.
     add_class("neoipcr_tbl_ssi_ref")
-  pair <- list(table = tbl, withheld = attr(tbl, "ssi_withheld"))
-  attr(pair$table, "ssi_withheld") <- NULL
-  cache(pair, ref, cache_key)
+  withheld <- attr(tbl, "ssi_withheld")
+  attr(tbl, "ssi_withheld") <- NULL
+  list(table = tbl, withheld = withheld,
+       alone = .settle_network_effects(
+         list(ssi_rate_table = tbl))$ssi_rate_table) |>
+    cache(ref, cache_key)
 }
 
 #' Get the table with incidence density rates of the infections with time
@@ -2381,7 +2379,6 @@ get_incidence_density_rate_table <- function(
   .assert_reference_import_columns(
     x, fn_name = "get_incidence_density_rate_table")
   thr <- .dataset_threshold(x)
-  x_all <- x
   x <- .without_unmeasurable_stays(x)
 
   # The pooled rates and the departments' quartiles over patient-days: every
@@ -2428,13 +2425,7 @@ get_incidence_density_rate_table <- function(
       .after = "n") |>
     add_class("neoipcr_tbl_idr")
   if(include_quartiles)
-    r <- r |>
-      .with_network_effects(
-        x_all, by = "inf", \(x) dplyr::mutate(
-          get_incidence_density_rate_table(
-            x, use_cache, include_quartiles = FALSE),
-          inf = as.character(.data$inf))) |>
-      add_class("neoipcr_tbl_idr_ref")
+    r <- add_class(r, "neoipcr_tbl_idr_ref")
 
   r |>
     dplyr::mutate(
@@ -2483,7 +2474,6 @@ get_dev_ass_incidence_density_rate_table <- function(
   .assert_reference_import_columns(
     x, fn_name = "get_dev_ass_incidence_density_rate_table")
   thr <- .dataset_threshold(x)
-  x_all <- x
   x <- .without_unmeasurable_stays(x)
   # The clusters of every row's figure, as in the usage table: departments
   # for a reference table, whose figures are pooled even from a single
@@ -2520,11 +2510,7 @@ get_dev_ass_incidence_density_rate_table <- function(
     dplyr::mutate(dev = factor(.data$dev, levels = devices)) |>
     add_class("neoipcr_tbl_daidr")
   if (include_quartiles)
-    r <- r |>
-      .with_network_effects(
-        x_all, by = "dev", \(x) get_dev_ass_incidence_density_rate_table(
-          x, use_cache, include_quartiles = FALSE)) |>
-      add_class("neoipcr_tbl_daidr_ref")
+    r <- add_class(r, "neoipcr_tbl_daidr_ref")
 
   cache(r, x, cache_key)
 }
@@ -2782,15 +2768,10 @@ get_infectious_agent_detection_rate_per_inf_type_table <- function(
       "total",
       tidyselect::all_of(paste0("tested_", figure_columns)),
       tidyselect::any_of(paste0("tested_", department_quartile_cols)),
-      tidyselect::any_of(c("design_effect", "tested_design_effect"))) |>
+      tidyselect::matches("^(tested_)?design_effect")) |>
     add_class("neoipcr_tbl_iadrpit")
   if (include_quartiles)
-    r <- r |>
-      .with_network_effects(
-        x, by = "inf",
-        \(x) get_infectious_agent_detection_rate_per_inf_type_table(
-          x, use_cache, include_quartiles = FALSE)) |>
-      add_class("neoipcr_tbl_iadrpit_ref")
+    r <- add_class(r, "neoipcr_tbl_iadrpit_ref")
 
   cache(r, x, cache_key)
 }
@@ -2942,16 +2923,10 @@ get_infectious_agent_detection_rate_per_agent_table <- function(
     dplyr::relocate("n_total_only", .before = "n_bsi") |>
     add_class("neoipcr_tbl_iadrpa")
   if (include_quartiles)
-    r <- r |>
-      .with_network_effects(
-        x, by = "node_id",
-        \(x) get_infectious_agent_detection_rate_per_agent_table(
-          x, use_cache, include_quartiles = FALSE, rows = rows)) |>
-      add_class("neoipcr_tbl_iadrpa_ref")
+    r <- add_class(r, "neoipcr_tbl_iadrpa_ref")
 
   cache(r, x, cache_key)
 }
-
 
 # The slots of a calculated dataset, and the cache keys, of the two versions of
 # the table of the infectious agents detected.
@@ -3079,12 +3054,12 @@ get_abr_infection_rate_table <- function(
   # the row stands known, while one whose stays recorded none keeps its total
   # missing (§13.2). The stay's detections stand in every table that divides
   # no days, the per-agent detection rate among them, which reads the dataset
-  # as it stands. The clusters the drop leaves without a recorded form are
-  # found in `x_all`, the data set as it stands, and bound back into the day
-  # legs below.
-  x_all <- x
-  x <- .without_unmeasurable_stays(x_all)
-  day_pairs <- .unmeasurable_day_pairs(x_all, x)
+  # as it stands. The narrowing's copy is held apart from the data set for a
+  # moment, so the clusters the drop leaves without a recorded form can be
+  # found in the data set as it stands and bound back into the day legs below.
+  x_narrowed <- .without_unmeasurable_stays(x)
+  day_pairs <- .unmeasurable_day_pairs(x, x_narrowed)
+  x <- x_narrowed
   # The clusters every figure divides, patients for a department's own row and
   # departments for a reference's, as in the usage table. A reference's counts
   # and days both stand at the department, so one department-grain rate run
@@ -3333,11 +3308,7 @@ get_abr_infection_rate_table <- function(
       abr = factor(.data$abr, levels = infectious_agent_resistance_categories)) |>
     add_class("neoipcr_tbl_abr_ir")
   if (include_quartiles)
-    r <- r |>
-      .with_network_effects(
-        x_all, by = c("abr", "node_id"), \(x) get_abr_infection_rate_table(
-          x, use_cache, include_quartiles = FALSE, rows = rows)) |>
-      add_class("neoipcr_tbl_abr_ir_ref")
+    r <- add_class(r, "neoipcr_tbl_abr_ir_ref")
 
   cache(r, x, cache_key)
 }
@@ -3503,12 +3474,7 @@ get_infectious_agent_resistance_rate_table <- function(
       abr = factor(.data$abr, levels = infectious_agent_resistance_categories)) |>
     add_class("neoipcr_tbl_iarr")
   if (include_quartiles)
-    r <- r |>
-      .with_network_effects(
-        x, by = c("abr", "node_id"),
-        \(x) get_infectious_agent_resistance_rate_table(
-          x, use_cache, include_quartiles = FALSE, rows = rows)) |>
-      add_class("neoipcr_tbl_iarr_ref")
+    r <- add_class(r, "neoipcr_tbl_iarr_ref")
 
   cache(r, x, cache_key)
 }
@@ -3600,11 +3566,7 @@ get_resistance_test_rate_table <- function(
                     levels = c("routine", "if_3gcr", "if_3gcr&car"))) |>
     add_class("neoipcr_tbl_rtr")
   if (include_quartiles)
-    r <- r |>
-      .with_network_effects(
-        x, by = c("abr", "cond"), \(x) get_resistance_test_rate_table(
-          x, use_cache, include_quartiles = FALSE)) |>
-      add_class("neoipcr_tbl_rtr_ref")
+    r <- add_class(r, "neoipcr_tbl_rtr_ref")
 
   cache(r, x, cache_key)
 }
@@ -3689,13 +3651,7 @@ get_secondary_bsi_rate_table <- function(
     dplyr::select(-"total") |>
     add_class("neoipcr_tbl_sec_bsi")
   if (include_quartiles)
-    r <- r |>
-      .with_network_effects(
-        x, by = "event_type_key", \(x) dplyr::mutate(
-          get_secondary_bsi_rate_table(
-            x, use_cache, include_quartiles = FALSE),
-          event_type_key = as.character(.data$event_type_key))) |>
-      add_class("neoipcr_tbl_sec_bsi_ref")
+    r <- add_class(r, "neoipcr_tbl_sec_bsi_ref")
 
   # The share of each type's infections followed up for a secondary BSI,
   # with its counts, and in the reference table the quartiles of the

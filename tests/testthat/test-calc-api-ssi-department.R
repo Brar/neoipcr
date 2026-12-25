@@ -208,8 +208,8 @@ test_that("the department edition checks the import before it reads the referenc
 test_that("a reference whose import bounds a birth-weight range is refused, naming it", {
   # §13.1.4 item 4 reads the network design effect the reference
   # stores for a row over its whole range. A reference imported over one
-  # birth-weight class stores that class's effect, not the whole-range one, so
-  # a department's row would take the wrong effect silently. The
+  # birth-weight class stores none, so a department's row would silently take
+  # what it takes without a reference. The
   # fixture's reference is whole-range, so only the bound triggers the refusal.
   ref <- calculate_reference_data(make_ssi_network_ds(), use_cache = FALSE)
   ref$metadata$dataset_options$birth_weight_from <- 1500L
