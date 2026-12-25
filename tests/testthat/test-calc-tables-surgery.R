@@ -186,45 +186,67 @@ test_that("a procedure's group row counts it under the classifier's group", {
 
 test_that("departments without a surgical procedure stay out of the
            quartiles", {
-  # Six departments operate, one does not; the non-operating department's
-  # zeros would drag the quartiles down if it entered them.
-  ds <- make_surgery_ds(
+  # Six departments operate, one does not, three times over; the
+  # non-operating departments' zeros would drag the first quartile and the
+  # median down if they entered them.
+  ds <- repeat_departments(make_surgery_ds(
     dept_pats = rep(10L, 7L),
     dept_operated = c(1L, 2L, 3L, 4L, 5L, 6L, 0L),
-    dept_ops = c(1L, 2L, 3L, 4L, 5L, 6L, 0L))
+    dept_ops = c(1L, 2L, 3L, 4L, 5L, 6L, 0L)))
   ref <- get_ref_surgery_rate_table(ds, use_cache = FALSE)
   overall <- ref[ref$pro_cat == "overall", ]
-  # The share's quartiles stand on the six operating departments alone:
-  # their rates 10 to 60 per hundred, not the seven with a zero.
-  expect_equal(overall$quartile_departments_share, 6L)
-  rates <- c(10, 20, 30, 40, 50, 60)
+  # The share's quartiles stand on the 18 operating departments alone:
+  # their rates 10 to 60 per hundred, not the 21 with three zeros.
+  expect_equal(overall$quartile_departments_share, 18L)
+  rates <- rep(c(10, 20, 30, 40, 50, 60), 3)
   q <- stats::quantile(rates, probs = neoipcr:::quartile_probs, names = FALSE)
   expect_equal(overall$q1_share, q[1])
   expect_equal(overall$q2_share, q[2])
   expect_equal(overall$q3_share, q[3])
   # The operations' quartiles take the departments with at least five
-  # infants operated on in the group: the last two.
-  expect_equal(overall$quartile_departments_operations, 2L)
+  # infants operated on in the group: the last two operating ones, three
+  # times over.
+  expect_equal(overall$quartile_departments_operations, 6L)
   expect_identical(overall$q1_operations, NA_real_)
 })
 
 test_that("a department enters the share's quartiles at five infants and the
            operations' at five infants operated on", {
   ds <- make_surgery_ds(
-    dept_pats = c(4L, 6L, 6L, 6L, 6L),
-    dept_operated = c(3L, 4L, 5L, 5L, 6L),
-    dept_ops = c(5L, 6L, 7L, 5L, 6L))
+    dept_pats = c(4L, rep(6L, 15L)),
+    dept_operated = c(3L, 4L, rep(5L, 14L)),
+    dept_ops = c(5L, 6L, rep(6L, 14L)))
   ref <- get_ref_surgery_rate_table(ds, use_cache = FALSE)
   overall <- ref[ref$pro_cat == "overall", ]
   # The first department stands below the five infants; the second leaves
   # the operations' quartiles with its four infants operated on.
-  expect_equal(overall$quartile_departments_share, 4L)
-  expect_equal(overall$quartile_departments_operations, 3L)
-  # Too few enter either, so neither row shows its quartiles or intervals.
+  expect_equal(overall$quartile_departments_share, 15L)
+  expect_equal(overall$quartile_departments_operations, 14L)
+  # The 15 of the share are enough for its quartiles and intervals, and the 14
+  # of the operations are one too few, though their median of five infants
+  # operated on would do.
+  expect_identical(overall$q1_share, 83.3)
+  expect_identical(overall$q2_ci_lower_share, 83.3)
+  expect_identical(overall$q1_operations, NA_real_)
+  expect_identical(overall$q1_ci_upper_operations, NA_real_)
+})
+
+test_that("stays without a department enter no quartile of the surgery table", {
+  # Fifteen departments of six infants each, five of them operated on. The last
+  # one's stays are recorded under no department: they count in the pooled
+  # figures, and the 14 departments that are left show no quartiles.
+  ds <- make_surgery_ds(rep(6L, 15L), rep(5L, 15L), rep(5L, 15L))
+  for (slot in c("patients", "enrollments", "events"))
+    for (key in grep("department_key$", names(ds[[slot]]), value = TRUE))
+      ds[[slot]][[key]][ds[[slot]][[key]] %in% 15L] <- NA_integer_
+  ref <- get_ref_surgery_rate_table(ds, use_cache = FALSE)
+  overall <- ref[ref$pro_cat == "overall", ]
+  expect_equal(overall$n_patients, 90L)
+  expect_equal(overall$n_patients_operated, 75L)
+  expect_equal(overall$quartile_departments_share, 14L)
+  expect_equal(overall$quartile_departments_operations, 14L)
   expect_identical(overall$q1_share, NA_real_)
   expect_identical(overall$q1_operations, NA_real_)
-  expect_identical(overall$q2_ci_lower_share, NA_real_)
-  expect_identical(overall$q1_ci_upper_operations, NA_real_)
 })
 
 test_that("the quartile points and their interval rank one set of
@@ -233,76 +255,86 @@ test_that("the quartile points and their interval rank one set of
   # Seven departments, six infants each: two of them repair inguinal hernia
   # in three of their infants each, one in a single infant, three operate
   # one neurosurgery apiece, and one repairs hernia in two of its infants
-  # besides a neurosurgery in a third. All seven clear the entry minimum of
-  # five patients and enter the hernia row's quartiles: the three zeros of
-  # the neurosurgery-only departments are the lowest ranks, and the
-  # department at two of six stands at the upper rank of the Q1 interval.
-  # The neurosurgery row counts the same seven departments and shows
-  # nothing: its pooled share of four over forty-two gives one operation in
+  # besides a neurosurgery in a third. Three times over they are 21, which
+  # all clear the entry minimum of five patients and enter the hernia row's
+  # quartiles: the nine zeros of the neurosurgery-only departments are the
+  # lowest ranks, and the Q1 interval's upper rank, the 10th, falls on the
+  # first department above them.
+  # The neurosurgery row counts the same 21 departments and shows
+  # nothing: its pooled share of 12 over 126 gives one operation in
   # more infants than the entering departments' median denominator. When
-  # the dataset loses the department that repairs hernia in two of its
-  # infants besides its neurosurgery, the surgery counts keep its
-  # procedures but the risk population leaves it no denominator, it drops
-  # out of both rows, and the points and their order-statistic interval
-  # stand over the remaining six departments.
-  ds <- make_surgery_ds(
+  # the dataset loses the patients of the three departments that repair
+  # hernia in two of their infants besides their neurosurgery, the surgery
+  # counts keep their procedures but the risk population leaves them no
+  # denominator, they drop out of both rows, and the points and their
+  # order-statistic interval stand over the remaining 18 departments.
+  ds <- repeat_departments(make_surgery_ds(
     dept_pats = rep(6L, 7L),
     dept_operated = c(3L, 3L, 1L, 1L, 1L, 1L, 3L),
     dept_ops = c(3L, 3L, 1L, 1L, 1L, 1L, 3L),
     op_codes = c(rep("PAM.MK.AA", 7L), rep("MAA.FA.AA", 3L),
-                 "PAM.MK.AA", "PAM.MK.AA", "MAA.FA.AA"))
+                 "PAM.MK.AA", "PAM.MK.AA", "MAA.FA.AA")))
   ref <- get_ref_surgery_rate_table(ds, use_cache = FALSE)
   hernia <- ref[ref$pro_cat == "inguinal_umbilical_hernia_repair", ]
   neuro <- ref[ref$pro_cat == "neurosurgery", ]
-  expect_equal(hernia$quartile_departments_share, 7L)
-  # The three zero shares are the lowest ranks: they stand in the points.
-  q7 <- stats::quantile(c(0, 0, 0, 1, 2, 3, 3) / 6 * 100,
-                        probs = neoipcr:::quartile_probs, names = FALSE)
-  expect_equal(hernia$q1_share, q7[1])
-  expect_equal(hernia$q2_share, q7[2])
-  expect_equal(hernia$q3_share, q7[3])
-  ci7 <- neoipcr:::.order_statistic_quartile_ci(
-    c(0L, 0L, 0L, 1L, 2L, 3L, 3L), rep(6L, 7L), multiplier = 100)
-  expect_equal(hernia$q1_ci_lower_share, ci7$q1_ci_lower)
-  expect_equal(hernia$q1_ci_upper_share, ci7$q1_ci_upper)
-  expect_equal(hernia$q2_ci_lower_share, ci7$q2_ci_lower)
-  expect_equal(hernia$q2_ci_upper_share, ci7$q2_ci_upper)
-  expect_equal(hernia$q3_ci_lower_share, ci7$q3_ci_lower)
-  expect_equal(hernia$q3_ci_upper_share, ci7$q3_ci_upper)
-  # The neurosurgery row takes the three hernia-only departments at their 0
-  # too, seven in all; it stays hidden on the display test above.
-  expect_equal(neuro$quartile_departments_share, 7L)
+  expect_equal(hernia$quartile_departments_share, 21L)
+  # The nine zero shares are the lowest ranks: they stand in the points,
+  # stored at 1 decimal as their limits are, which are rounded outwards.
+  q21 <- round(stats::quantile(rep(c(0, 0, 0, 1, 2, 3, 3), 3) / 6 * 100,
+                               probs = neoipcr:::quartile_probs, names = FALSE), 1)
+  expect_equal(hernia$q1_share, q21[1])
+  expect_equal(hernia$q2_share, q21[2])
+  expect_equal(hernia$q3_share, q21[3])
+  # The note's counts enter that same set: the nine neurosurgery-only
+  # departments stand in the hernia row's denominator at their 0, so 21
+  # departments enter the hernia interval and nine of them recorded none.
+  # Dropping the departments that never operated the group from the
+  # denominator would leave 12 and no zero.
+  expect_equal(hernia$entering_departments_share, 21L)
+  expect_equal(hernia$zero_departments_share, 9L)
+  ci21 <- neoipcr:::.order_statistic_quartile_ci(
+    rep(c(0L, 0L, 0L, 1L, 2L, 3L, 3L), 3), rep(6L, 21L), multiplier = 100)
+  expect_equal(hernia$q1_ci_lower_share, ci21$q1_ci_lower)
+  expect_equal(hernia$q1_ci_upper_share, ceiling(ci21$q1_ci_upper * 10) / 10)
+  expect_equal(hernia$q2_ci_lower_share, ci21$q2_ci_lower)
+  expect_equal(hernia$q2_ci_upper_share, ci21$q2_ci_upper)
+  expect_equal(hernia$q3_ci_lower_share, floor(ci21$q3_ci_lower * 10) / 10)
+  expect_equal(hernia$q3_ci_upper_share, ci21$q3_ci_upper)
+  # The neurosurgery row takes the nine hernia-only departments at their 0
+  # too, 21 in all; it stays hidden on the display test above.
+  expect_equal(neuro$quartile_departments_share, 21L)
   expect_identical(neuro$q1_share, NA_real_)
 
-  # The department that repairs hernia in two of its infants besides its
-  # neurosurgery now operates without patients: the surgery counts keep
-  # its procedures, the risk population no longer counts its infants, and
-  # its share is undefined.
-  ds$patients <- ds$patients[ds$patients$patient_key <= 36L, ]
+  # The departments that repair hernia in two of their infants besides
+  # their neurosurgery now operate without patients: the surgery counts
+  # keep their procedures, the risk population no longer counts their
+  # infants, and their share is undefined.
+  ds$patients <- ds$patients[
+    !ds$patients$department_key %in% c(7L, 14L, 21L), ]
   ref2 <- get_ref_surgery_rate_table(ds, use_cache = FALSE)
   hernia2 <- ref2[ref2$pro_cat == "inguinal_umbilical_hernia_repair", ]
   neuro2 <- ref2[ref2$pro_cat == "neurosurgery", ]
-  expect_equal(hernia2$quartile_departments_share, 6L)
-  q6 <- stats::quantile(c(0, 0, 0, 1, 3, 3) / 6 * 100,
-                        probs = neoipcr:::quartile_probs, names = FALSE)
-  expect_equal(hernia2$q1_share, q6[1])
-  expect_equal(hernia2$q2_share, q6[2])
-  expect_equal(hernia2$q3_share, q6[3])
-  ci6 <- neoipcr:::.order_statistic_quartile_ci(
-    c(0L, 0L, 0L, 1L, 3L, 3L), rep(6L, 6L), multiplier = 100)
-  expect_equal(hernia2$q1_ci_lower_share, ci6$q1_ci_lower)
-  expect_equal(hernia2$q1_ci_upper_share, ci6$q1_ci_upper)
-  expect_equal(hernia2$q2_ci_lower_share, ci6$q2_ci_lower)
-  expect_equal(hernia2$q2_ci_upper_share, ci6$q2_ci_upper)
-  expect_equal(hernia2$q3_ci_lower_share, ci6$q3_ci_lower)
-  expect_equal(hernia2$q3_ci_upper_share, ci6$q3_ci_upper)
-  # The dropping department stood at the Q1 interval's upper rank and near
-  # the median's: its leaving widens that interval and moves the median, so
-  # the six's reading is not the seven's and the drop out above is not
-  # vacuous.
-  expect_gt(hernia2$q1_ci_upper_share, hernia$q1_ci_upper_share)
+  expect_equal(hernia2$quartile_departments_share, 18L)
+  q18 <- round(stats::quantile(rep(c(0, 0, 0, 1, 3, 3), 3) / 6 * 100,
+                               probs = neoipcr:::quartile_probs, names = FALSE), 1)
+  expect_equal(hernia2$q1_share, q18[1])
+  expect_equal(hernia2$q2_share, q18[2])
+  expect_equal(hernia2$q3_share, q18[3])
+  ci18 <- neoipcr:::.order_statistic_quartile_ci(
+    rep(c(0L, 0L, 0L, 1L, 3L, 3L), 3), rep(6L, 18L), multiplier = 100)
+  expect_equal(hernia2$q1_ci_lower_share, ci18$q1_ci_lower)
+  expect_equal(hernia2$q1_ci_upper_share, ci18$q1_ci_upper)
+  expect_equal(hernia2$q2_ci_lower_share, ci18$q2_ci_lower)
+  expect_equal(hernia2$q2_ci_upper_share, ci18$q2_ci_upper)
+  expect_equal(hernia2$q3_ci_lower_share, floor(ci18$q3_ci_lower * 10) / 10)
+  expect_equal(hernia2$q3_ci_upper_share, ci18$q3_ci_upper)
+  # Without the dropping departments the Q1 interval's upper rank is the
+  # 9th, the last of the zeros, and the median falls between the zeros and
+  # the departments at one of six: both move down, so the reading of the 18
+  # is not that of the 21 and the drop out above is not vacuous.
+  expect_lt(hernia2$q1_ci_upper_share, hernia$q1_ci_upper_share)
   expect_lt(hernia2$q2_share, hernia$q2_share)
-  expect_equal(neuro2$quartile_departments_share, 6L)
+  expect_equal(neuro2$quartile_departments_share, 18L)
   expect_identical(neuro2$q1_share, NA_real_)
 })
 
@@ -310,16 +342,18 @@ test_that("the quartile gate is the engine's strict test on the entering
            departments", {
   # The rounded gate drops what the shared rule shows: five departments of
   # five patients each hold one operated infant, the sixth of nine holds
-  # two, the pooled share of seven over thirty-four stands at 20.6, and
-  # the entering departments' median of five infants passes the strict
-  # test of the 4.86 infants in which it gives one operation.
-  ds <- make_surgery_ds(
+  # two, all three times over, the pooled share of 21 over 102 stands at
+  # 20.6, and the entering departments' median of five infants passes the
+  # strict test of the 4.86 infants in which it gives one operation. Of the
+  # 18 shares the lowest 15 are 20 per cent, and both outer quartiles fall
+  # among them.
+  ds <- repeat_departments(make_surgery_ds(
     dept_pats = c(5L, 5L, 5L, 5L, 5L, 9L),
     dept_operated = c(1L, 1L, 1L, 1L, 1L, 2L),
-    dept_ops = c(1L, 1L, 1L, 1L, 1L, 2L))
+    dept_ops = c(1L, 1L, 1L, 1L, 1L, 2L)))
   ref <- get_ref_surgery_rate_table(ds, use_cache = FALSE)
   overall <- ref[ref$pro_cat == "overall", ]
-  expect_equal(overall$quartile_departments_share, 6L)
+  expect_equal(overall$quartile_departments_share, 18L)
   expect_false(is.na(overall$q1_share))
   expect_equal(overall$q1_share, 20)
   expect_equal(overall$q3_share, 20)
@@ -329,7 +363,7 @@ test_that("the quartiles' intervals are the order-statistic ones", {
   # Twenty operating departments of a hundred patients each, one operated
   # infant more than the last: the quartiles' intervals run between the
   # rates of two departments, from the innermost ranks whose binomial
-  # tails hold at most 2.5 % (§13.1.4, item 1).
+  # tails hold at most 2.5% (§13.1.4, item 1).
   ds <- make_surgery_ds(
     dept_pats = rep(100L, 20L),
     dept_operated = seq_len(20L),
@@ -339,7 +373,7 @@ test_that("the quartiles' intervals are the order-statistic ones", {
   expect_equal(overall$quartile_departments_share, 20L)
   rates <- seq_len(20L)
   q <- stats::quantile(rates, probs = neoipcr:::quartile_probs, names = FALSE)
-  expect_equal(overall$q1_share, q[1])
+  expect_equal(overall$q1_share, round(q[1], 1))
   ci <- neoipcr:::.order_statistic_quartile_ci(
     seq_len(20L), rep(100L, 20L), multiplier = 100)
   expect_equal(overall$q1_ci_lower_share, ci$q1_ci_lower)
@@ -357,6 +391,14 @@ test_that("the quartiles' intervals are the order-statistic ones", {
   expect_equal(overall$q1_operations, 1)
   expect_equal(overall$q2_operations, 1)
   expect_identical(overall$q1_ci_lower_operations, NA_real_)
+  # The operations note: no department's ratio stands at 0 (every department
+  # operates once per infant operated on, so the first quartile needs no zero
+  # note), and the sixteen that enter the interval are the note's entering
+  # count. Pinning the values, not just their presence: a share note read
+  # through here, or the entering count swapped with the quartile count, would
+  # move these.
+  expect_equal(overall$zero_departments_operations, 0L)
+  expect_equal(overall$entering_departments_operations, 16L)
 })
 
 test_that("with at least eight degrees of freedom the operations measure keeps
@@ -382,6 +424,16 @@ test_that("with at least eight degrees of freedom the operations measure keeps
   g <- neoipcr:::.gamma_rate_ci(27 / de$effect, 18 / de$effect, multiplier = 1)
   expect_equal(overall$ci_upper_operations, g$upper)
   expect_equal(overall$ci_lower_operations, max(1, g$lower))
+  # The effective count the flags test, the degrees of freedom the interval
+  # takes, and the flag they drive: a raw n_operations in place of the
+  # operations over the effect would leave the limits above unchanged, since
+  # they divide the same counts by the same effect. Eighteen patients
+  # operated on give seventeen degrees of freedom, at or above eight, so the
+  # figure keeps its own effect and its flag reads not sparse.
+  expect_equal(overall$ci_df_operations, 17)
+  expect_equal(overall$effective_value_operations, 27 / de$effect)
+  expect_identical(overall$df_low_operations, FALSE)
+  expect_false(overall$sparse_data_operations)
 })
 
 test_that("below eight degrees of freedom the operations measure takes its
@@ -403,6 +455,15 @@ test_that("below eight degrees of freedom the operations measure takes its
   g <- neoipcr:::.gamma_rate_ci(12 / de$effect, 3 / de$effect, multiplier = 1)
   expect_equal(overall$ci_upper_operations, g$upper)
   expect_equal(overall$ci_lower_operations, max(1, g$lower))
+  # Below eight degrees of freedom the larger of the two effects takes the
+  # interval, and here that is the own effect; the flag still tests the figure's
+  # own degrees of freedom. Three patients operated on give two degrees of
+  # freedom, below eight. The fallback's divisor, or a raw count, would move
+  # the effective count and the degrees of freedom below.
+  expect_equal(overall$ci_df_operations, 2)
+  expect_equal(overall$effective_value_operations, 12 / de$effect)
+  expect_identical(overall$df_low_operations, TRUE)
+  expect_true(overall$sparse_data_operations)
 })
 
 test_that("below eight degrees of freedom the operations measure takes the
@@ -427,23 +488,48 @@ test_that("below eight degrees of freedom the operations measure takes the
   expect_equal(overall$ci_lower_operations, max(1, g$lower))
 })
 
+test_that("the operations fallback row flags the count its interval takes and
+           its own degrees of freedom", {
+  # The fixture of the test above: eight patients operated on hold twelve
+  # operations, the own effect below the fallback of one and a half effective
+  # operations on seven degrees of freedom, so the interval divides by the
+  # fallback and rests on eight effective operations. §13.1.2 flags the count
+  # the interval takes, not the raw twelve, so the row stands sparse on eight
+  # effective operations; and it tests the figure's own degrees of freedom
+  # whatever effect the figure takes, so the seven own degrees of freedom
+  # stand low, and the row stores them beside the flag they raise.
+  ds <- make_surgery_ds(rep(2L, 4L), rep(2L, 4L), rep(3L, 4L))
+  tab <- get_surgery_rate_table(ds, use_cache = FALSE)
+  overall <- tab[tab$pro_cat == "overall", ]
+  expect_equal(overall$effective_value_operations, overall$n_patients_operated)
+  expect_equal(overall$effective_value_operations, 8)
+  expect_true(overall$sparse_data_operations)
+  expect_true(overall$df_low_operations)
+  expect_equal(overall$ci_df_operations, 7)
+})
+
 test_that("the share quartiles stand on the table's own percent scale", {
   # The scale pin: six departments of five infants each, operated on 1,
-  # 1, 2, 2, 3 and 3: the departments' shares are 20, 20, 40, 40, 60 and
-  # 60 per cent, and their quartiles 25, 40 and 55 — quartiles taken over
+  # 1, 2, 2, 3 and 3, three times over: six departments each have a share
+  # of 20, 40, and 60 per cent, and the quartiles, at the ranks 5.25, 9.5,
+  # and 13.75 of the 18, are 20, 40, and 60 — quartiles taken over
   # the raw share would be a hundredth of these. The pooled share of
-  # twelve over thirty infants passes the display test over the entering
+  # 36 over 90 infants passes the display test over the entering
   # departments' median of five, so the row shows its quartiles.
-  ds <- make_surgery_ds(
+  ds <- repeat_departments(make_surgery_ds(
     dept_pats = rep(5L, 6L),
     dept_operated = c(1L, 1L, 2L, 2L, 3L, 3L),
-    dept_ops = c(1L, 1L, 2L, 2L, 3L, 3L))
+    dept_ops = c(1L, 1L, 2L, 2L, 3L, 3L)))
   ref <- get_ref_surgery_rate_table(ds, use_cache = FALSE)
   overall <- ref[ref$pro_cat == "overall", ]
-  expect_equal(overall$quartile_departments_share, 6L)
-  expect_equal(overall$q1_share, 25)
+  expect_equal(overall$quartile_departments_share, 18L)
+  expect_equal(overall$q1_share, 20)
   expect_equal(overall$q2_share, 40)
-  expect_equal(overall$q3_share, 55)
+  expect_equal(overall$q3_share, 60)
+  # The note's counts stand beside the quartiles: all 18 departments hold
+  # patients and operate, so all enter and none enters at zero.
+  expect_equal(overall$entering_departments_share, 18L)
+  expect_equal(overall$zero_departments_share, 0L)
 })
 
 test_that("no reference interval stands where no variance can be estimated", {
@@ -458,7 +544,7 @@ test_that("no reference interval stands where no variance can be estimated", {
   expect_identical(overall$ci_lower_operations, NA_real_)
   expect_identical(overall$ci_upper_operations, NA_real_)
 
-  # A pooled share of 100 % and a pooled 0 alike leave none.
+  # A pooled share of 100% and a pooled 0 alike leave none.
   full <- make_surgery_ds(rep(3L, 3), rep(3L, 3), rep(3L, 3))
   ref_full <- get_ref_surgery_rate_table(full, use_cache = FALSE)
   overall_full <- ref_full[ref_full$pro_cat == "overall", ]
@@ -486,7 +572,7 @@ test_that("the operations per infant operated on never prints below one
   # Each measure's lower limit stands at its minimum where the interval
   # would fall below it: an infant operated on holds at least one
   # operation, so 1 is the minimum of this measure (§13.1.4).
-  ds <- make_surgery_ds(c(5L, 5L), c(1L, 1L), c(1L, 1L))
+  ds <- make_surgery_ds(rep(5L, 5), rep(1L, 5), rep(1L, 5))
   ref <- get_ref_surgery_rate_table(ds, use_cache = FALSE)
   overall <- ref[ref$pro_cat == "overall", ]
   expect_equal(overall$pooled_operations, 1)
@@ -519,15 +605,6 @@ test_that("the surgical counts come from the surgery table's overall row", {
   expect_equal(as.integer(ref$n_surgical_departments), 2L)
   expect_equal(ref$n_surgical_patients$total, overall$n_patients_operated)
   expect_equal(ref$n_surgical_procedures$total, overall$n_operations)
-  # The per-department mean and quartiles take every department, the one
-  # that does not operate at 0.
-  operated_by_dept <- c(2L, 3L, 0L)
-  expect_equal(ref$n_surgical_patients$pooled_mean,
-               as.integer(round(mean(operated_by_dept))))
-  expect_equal(ref$n_surgical_patients$q1,
-               as.integer(stats::quantile(operated_by_dept, 0.25)))
-  expect_equal(ref$n_surgical_patients$q3,
-               as.integer(stats::quantile(operated_by_dept, 0.75)))
   # And the table its slots stand on.
   expect_equal(tab$n_patients[tab$pro_cat == "overall"], 18L)
 })
@@ -569,6 +646,163 @@ test_that("both editions of the surgery table compute over a genuinely pseudonym
   expect_gt(tab$n_operations[tab$pro_cat == "overall"], 0L)
   expect_gt(tab$n_patients_operated[tab$pro_cat == "overall"], 0L)
   expect_no_error(get_ref_surgery_rate_table(ds, use_cache = FALSE))
+})
+
+test_that("the dataset surgery table carries the §13.1.2 columns of both measures", {
+  # The share counts every patient once, so its effective number is its
+  # patients, it is never few_patients, and it contributes its patients; the
+  # ratio rests on its patients operated on for few_patients and its
+  # contributing patients. The fixture's overall row: 3 patients, 1 operated.
+  own <- get_surgery_rate_table(make_calc_test_ds(), use_cache = FALSE)
+  overall <- own[own$pro_cat == "overall", ]
+  expect_false(overall$no_interval_share)
+  expect_equal(overall$effective_value_share, 3)
+  expect_true(is.na(overall$ci_df_share))
+  expect_true(overall$sparse_data_share)          # 3 patients, below 16
+  expect_false(overall$df_low_share)
+  expect_false(overall$few_patients_share)         # a patients-once share
+  expect_identical(overall$n_contributing_patients_share, 3L)
+  # The operations ratio over one patient operated on: no clustering effect to
+  # divide, so the effective count is its operation, and one patient is few.
+  expect_false(overall$no_interval_operations)
+  expect_equal(overall$effective_value_operations, 1)
+  expect_true(is.na(overall$ci_df_operations))
+  expect_true(overall$sparse_data_operations)
+  expect_false(overall$df_low_operations)
+  expect_true(overall$few_patients_operations)
+  expect_identical(overall$n_contributing_patients_operations, 1L)
+})
+
+test_that("a reference's surgery figures rest on the design effect of its departments", {
+  # Five departments of 20 patients each, 2, 4, 6, 8, and 10 of them operated
+  # on: the share's clustering is estimable, so its pooled figure of 30 in 100
+  # keeps an interval on the patients divided by the departments' effect; a
+  # pooled row stores no contributing patients and is never few_patients. Every
+  # patient operated on has one operation but one patient of department 1 with
+  # two.
+  ds <- make_surgery_ds(rep(20L, 5), c(2L, 4L, 6L, 8L, 10L),
+                        c(3L, 4L, 6L, 8L, 10L))
+  ref <- get_ref_surgery_rate_table(ds, use_cache = FALSE)
+  overall <- ref[ref$pro_cat == "overall", ]
+  de <- neoipcr:::.design_effect(c(2, 4, 6, 8, 10), rep(20, 5), "binomial")
+  # Equal denominators leave the departments less one, below the eight the
+  # flag tests; a change in the effect's degrees of freedom turns the row red.
+  expect_equal(de$df, 4)
+  ci <- neoipcr:::.clopper_pearson_ci(30 / de$effect, 100 / de$effect,
+                                      scale = 100)
+  expect_false(overall$no_interval_share)
+  # The effective 20.9 patients are not sparse, so the limits keep 1 decimal.
+  expect_equal(overall$ci_lower_share, floor(ci$lower * 10) / 10)
+  expect_equal(overall$ci_upper_share, ceiling(ci$upper * 10) / 10)
+  expect_true(overall$df_low_share)
+  expect_gt(100 / de$effect, 16)
+  expect_false(overall$sparse_data_share)
+  expect_false(overall$few_patients_share)
+  expect_identical(overall$n_contributing_patients_share, NA_integer_)
+  expect_false(overall$no_interval_operations)
+  expect_identical(overall$n_contributing_patients_operations, NA_integer_)
+  expect_false(overall$few_patients_operations)    # never for a reference
+
+  # Two departments are fewer than an interval needs, whatever they leave to
+  # estimate; the ratio there rests on a single patient operated on.
+  few <- get_ref_surgery_rate_table(make_calc_test_ds(), use_cache = FALSE)
+  few <- few[few$pro_cat == "overall", ]
+  for (measure in c("_share", "_operations")) {
+    expect_false(is.na(few[[paste0("pooled", measure)]]), info = measure)
+    expect_true(few[[paste0("no_interval", measure)]], info = measure)
+    expect_true(few[[paste0("few_departments", measure)]], info = measure)
+    expect_true(is.na(few[[paste0("ci_upper", measure)]]), info = measure)
+    expect_true(few[[paste0("sparse_data", measure)]], info = measure)
+  }
+})
+
+test_that("a reference's operations ratio takes its departments' estimable effect", {
+  # Five departments, every one of them operated on by five patients or more,
+  # whose operations-per-operated-patient ratios differ (1, 4, 1, 3, 1): the
+  # clustering of the operations across the departments is estimable, so the
+  # pooled ratio takes that design effect as its divisor, keeps an interval,
+  # and is flagged on the operations over the effect rather than its raw count.
+  # A reference that kept the
+  # fallback of one effective operation per patient operated on in place of the
+  # estimable effect would divide by 50/25 here, not by the effect, and these
+  # pins would fail (§13.1.4 items 2 and 4).
+  ds <- make_surgery_ds(
+    dept_pats = rep(20L, 5L),
+    dept_operated = rep(5L, 5L),
+    dept_ops = c(5L, 20L, 5L, 15L, 5L))
+  de <- neoipcr:::.design_effect(c(5, 20, 5, 15, 5), rep(5, 5),
+                                 family = "poisson")
+  expect_identical(de$status, "ok")
+  tab <- get_ref_surgery_rate_table(ds, use_cache = FALSE)
+  overall <- tab[tab$pro_cat == "overall", ]
+  expect_equal(overall$n_patients_operated, 25L)
+  expect_equal(overall$n_operations, 50L)
+  g <- neoipcr:::.gamma_rate_ci(50 / de$effect, 25 / de$effect, multiplier = 1)
+  expect_equal(overall$ci_upper_operations, ceiling(g$upper * 10) / 10)
+  expect_equal(overall$ci_lower_operations, max(1, floor(g$lower * 10) / 10))
+  # The flags test what the reference does not store: 50 operations over the
+  # effect, below 16 where the raw count and the fallback's 25 are not, and the
+  # effect's 4 degrees of freedom.
+  expect_lt(50 / de$effect, 16)
+  expect_true(overall$sparse_data_operations)
+  expect_true(overall$df_low_operations)
+  expect_false(any(c("effective_value_operations", "ci_df_operations") %in%
+                     names(tab)))
+})
+
+test_that("the surgery editions carry the open-side quartile storage by edition", {
+  # The dataset edition shows no quartiles, so it holds none of their open
+  # sides nor the note's counts; the reference edition carries, per measure,
+  # the six open flags, the zero-note, and the zero and entering department
+  # counts the note names, and an open side is exactly a missing limit.
+  own <- get_surgery_rate_table(make_calc_test_ds(), use_cache = FALSE)
+  ref <- get_ref_surgery_rate_table(make_calc_test_ds(), use_cache = FALSE)
+  openside <- paste0("q", rep(1:3, each = 2L), "_ci_",
+                     rep(c("lower", "upper"), 3L), "_open")
+  expect_false(any(paste0(openside, "_share") %in% names(own)))
+  expect_false(any(paste0(
+    rep(c("zero_departments", "entering_departments"), each = 2L),
+    c("_share", "_operations")) %in% names(own)))
+  for (fam in c("share", "operations")) {
+    expect_true(all(c(paste0(openside, "_", fam),
+                      paste0("q1_zero_note_", fam),
+                      paste0(c("zero_departments", "entering_departments"),
+                             "_", fam)) %in% names(ref)))
+    for (side in openside) {
+      limit <- sub("_open$", "", side)
+      expect_identical(is.na(ref[[paste0(limit, "_", fam)]]),
+                       ref[[paste0(side, "_", fam)]],
+                       info = paste(side, fam))
+    }
+  }
+  # The fixture's departments never reach five, so every quartile stands
+  # hidden: its limits are open and its zero-note is off.
+  overall <- ref[ref$pro_cat == "overall", ]
+  expect_true(all(overall[[paste0("q1_ci_lower_open", "_share")]]))
+  expect_true(is.na(overall$q1_ci_lower_share))
+  expect_false(overall$q1_zero_note_share)
+  # A hidden quartile stores the note's counts empty too, per measure: there
+  # is no entering or zero department count of a quartile it does not show.
+  for (fam in c("share", "operations")) {
+    expect_true(is.na(overall[[paste0("zero_departments_", fam)]]), label = fam)
+    expect_true(is.na(overall[[paste0("entering_departments_", fam)]]), label = fam)
+  }
+})
+
+test_that("the surgery table flags a group with no procedures as a zero row", {
+  # A group the dataset holds no procedure of keeps its share over the
+  # patients but makes no ratio over none: its operations flag says so, and its
+  # effective count stands empty rather than dividing nothing.
+  ds <- make_calc_test_ds()
+  own <- get_surgery_rate_table(ds, use_cache = FALSE)
+  group <- own[own$pro_cat != "overall", ][1, ]
+  expect_identical(group$n_patients_operated, 0L)
+  expect_false(group$no_interval_share)            # a 0 share keeps its interval
+  expect_equal(group$effective_value_share, group$n_patients)
+  expect_false(group$few_patients_share)
+  expect_true(group$no_interval_operations)        # no ratio over none
+  expect_true(is.na(group$effective_value_operations))
+  expect_identical(group$n_contributing_patients_operations, 0L)
 })
 
 test_that("both editions of the surgery table refuse an import below a tier they read", {
@@ -704,6 +938,45 @@ test_that("pretty_names renames the reference surgery table's twelve measured co
                     "quartile_departments_operations") %in% names(pretty)))
   expect_false("overall" %in% pretty[["Procedure category"]])
   expect_true("Overall" %in% pretty[["Procedure category"]])
+})
+
+test_that("a reference's category figure divides by every department holding patients, entering at 0", {
+  # Five departments of 10 patients each; department 1 operates on 4 patients
+  # for a hernia, the others on none. A department that never operated a
+  # category still enters that category's reference figure at 0 over its
+  # patients, as its zero rows do everywhere else: the category pools over all
+  # five, whose clustering its interval rests on. Dropping the never-operated
+  # departments from the category's denominator would leave it a single
+  # cluster, no variance, and no interval.
+  ds <- make_surgery_ds(rep(10L, 5), c(4L, 0L, 0L, 0L, 0L),
+                        c(4L, 0L, 0L, 0L, 0L))
+  ref <- get_ref_surgery_rate_table(ds, use_cache = FALSE)
+  hernia <- ref[ref$pro_cat == "inguinal_umbilical_hernia_repair", ]
+  de <- neoipcr:::.design_effect(c(4, 0, 0, 0, 0), rep(10, 5), "binomial")
+  ci <- neoipcr:::.clopper_pearson_ci(4 / de$effect, 50 / de$effect,
+                                      scale = 100)
+  expect_equal(hernia$pooled_share, 8)
+  expect_false(hernia$no_interval_share)
+  # The share is sparse and its limits stand in whole percents.
+  expect_true(hernia$sparse_data_share)
+  expect_equal(hernia$ci_upper_share, ceiling(ci$upper))
+  # The operations per patient operated on have the one department's patients
+  # as their denominator, too few departments for an interval.
+  expect_true(hernia$no_interval_operations)
+  expect_true(hernia$few_departments_operations)
+})
+
+test_that("the dataset surgery table hands back its classed table through the cache", {
+  # The classed table is what the cache stores, so the second read — served
+  # from the dataset's cache rather than recomputed — carries neoipcr_tbl_sr
+  # like the first and is the very object the first call stored. Dropping the
+  # add_class ahead of cache() leaves the cached read unclassed, and this test
+  # goes red.
+  ds <- make_calc_test_ds()
+  fresh <- get_surgery_rate_table(ds, use_cache = TRUE)
+  again <- get_surgery_rate_table(ds, use_cache = TRUE)
+  expect_s3_class(again, "neoipcr_tbl_sr")
+  expect_identical(again, fresh)
 })
 
 

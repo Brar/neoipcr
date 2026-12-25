@@ -4,7 +4,12 @@
 \alias{calculate_reference_data}
 \title{Calculate a NeoIPC reference data set}
 \usage{
-calculate_reference_data(x, edition = NULL, use_cache = TRUE)
+calculate_reference_data(
+  x,
+  edition = NULL,
+  use_cache = TRUE,
+  sparse_threshold = 16L
+)
 }
 \arguments{
 \item{x}{The neoipcr_ds object containing the data}
@@ -57,6 +62,12 @@ edition's audit, takes such an import and builds the range it holds.}
 and cache its own there. Under \code{FALSE} it computes on a cache private to
 the call, so \code{x}'s cache keeps its entries, none read and none written;
 either way each figure its tables share is computed once.}
+
+\item{sparse_threshold}{A whole number of at least 1, the effective count or
+denominator below which a row's figure is flagged sparse (API design
+§13.1.2); a lesser one is refused. Stored in the dataset's metadata, so
+every table this dataset builds and every \code{\link[=get_benchmark_data]{get_benchmark_data()}} over it
+test the same threshold; it defaults to 16.}
 }
 \value{
 A NeoIPC reference data set, its report's withheld cells marked.
@@ -77,8 +88,18 @@ existed; a summary of another shape is refused. \code{withheld} is the dataset's
 index of the cells its report withholds — the rows, counts, figures, and
 numbers of patients it does not print — named by coordinate and never by
 value; a reference dataset as calculated already carries the cells its
-reference SSI rate table suppressed (§13.10.4). \code{table_contributors}
-counts who fed the pooled tables' figures (API design §13.1.6), keyed
+reference SSI rate table suppressed (§13.10.4), and, of a row of the usage
+table that lacks stays of fewer than 5 departments because their forms leave
+its days blank, the contributors, and the figure too where it would tell
+these stays' patient-days; a figure that hides them stands at 1 decimal, over
+all of the table's patient-days, by which it can be a few tenths too low, and
+a 0 as it is (§13.1.6). The days of any
+ventilatory support, in the device-associated table as well, can be among
+these cells.
+\code{table_contributors}
+counts who fed the figures of the pooled tables that the dataset holds (API
+design §13.1.6), without the patients where the report of a class or range
+withholds their number, keyed
 \code{table}, the table's slot: a table's own entry leaves \code{abr} and \code{row}
 \code{NA}, every data row of a table carries its own \code{row}, and a row of the
 density tables of §13.8.5, the resistance-rate tables of §13.8.6, and the

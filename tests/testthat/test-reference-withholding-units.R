@@ -2,7 +2,7 @@
 # factor: a report withholds every figure of it where its departments with
 # days of it, or those with patients exposed to it, fall short of the pooled
 # rule of §13.10.4 — the days read as the usage-density and device-associated
-# tables read them, a blank leaving the department out, and the exposed
+# tables read them, over the stays whose form states them, and the exposed
 # patients as the exposed-patients table reads them, over known days — and
 # the parts that print it not, the rest always among them, must meet that
 # rule together; the counts of a report carry into its exposed-patients rows
@@ -14,9 +14,8 @@
 test_that("the exposed-patients denominator counts known days over a blank, as that table reads them", {
   # Department 1's second stay leaves cvc_days blank; get_patient_exposure_days
   # adds none of that stay, so the department holds its first stay's 8 known
-  # days and one exposed patient — while the same blank leaves the whole
-  # department out of the plain day sums the device tables read, as the blank
-  # unit day field test in the cascade file pins.
+  # days and one exposed patient, as the day sums the device tables read hold
+  # those 8 days.
   x <- make_row_test_ds(1:3,
                         birth_weights = c(700L, 700L, 1200L, 300L),
                         patients_per_department = c(2L, 1L, 1L),
@@ -52,24 +51,46 @@ test_that("a part whose departments with days of the unit fall short withholds t
   expect_equal(unname(as.logical(decisions$exposure)), c(TRUE, FALSE))
 })
 
-test_that("a blank day leaves its department out of the unit's days, which can withhold the unit", {
-  # The 500–999 g days read 30 and 20: department 3's stay with the blank
-  # leaves its 15 out of the department's total, as the device tables read
-  # them, so the part fails on 2 departments although its exposed patients,
-  # read over known days, stand at 3 and pass.
+test_that("a blank day leaves its stay alone out of the unit's days, and its department where no other stay states them", {
+  # The 500–999 g days stand in departments 1 to 3, the third with two stays of
+  # which the first leaves its count blank. Over the 15 days of the other, the
+  # part prints on 3 departments, as the device tables do. Where that one is
+  # blank as well, no known day of department 3 stands, and the part fails on 2.
+  decisions <- function(other) {
+    x <- make_row_test_ds(1:13,
+                          birth_weights = c(rep(700L, 5), rep(1200L, 5), rep(300L, 3)),
+                          patients_per_department = c(1L, 1L, 2L, 1L, 1L,
+                                                      rep(1L, 8)),
+                          end_data_overrides = list(
+                            cvc_days = c(30L, 20L, NA_integer_, other, 0L, 0L,
+                                         30L, 20L, 15L, 0L, 0L,
+                                         10L, 10L, 10L)))
+    counts <- neoipcr:::.counts_withheld_decisions(x, "birth_weight")
+    neoipcr:::.unit_withheld_decisions(x, "birth_weight", "cvc", counts)
+  }
+  stated <- decisions(15L)
+  expect_equal(unname(as.logical(stated$whole)), c(FALSE, FALSE))
+  expect_equal(unname(as.logical(stated$exposure)), c(FALSE, FALSE))
+  blank <- decisions(NA_integer_)
+  expect_equal(unname(as.logical(blank$whole)), c(TRUE, FALSE))
+  expect_equal(unname(as.logical(blank$exposure)), c(TRUE, FALSE))
+})
+
+test_that("the days of a stay of unknown patient-days stand in no unit's days", {
+  # The device table leaves such a stay out whole (§13.1.4 item 5), so the CVC
+  # figure of 500–999 g would rest on departments 1 and 2 alone, though
+  # department 3's stay states 25 CVC-days: the part withholds the unit.
   x <- make_row_test_ds(1:13,
                         birth_weights = c(rep(700L, 5), rep(1200L, 5), rep(300L, 3)),
-                        patients_per_department = c(1L, 1L, 2L, 1L, 1L,
-                                                    rep(1L, 8)),
+                        days = c(60L, 60L, NA_integer_, rep(60L, 10)),
                         end_data_overrides = list(
-                          cvc_days = c(30L, 20L, NA_integer_, 15L, 0L, 0L,
+                          cvc_days = c(30L, 25L, 25L, 0L, 0L,
                                        30L, 20L, 15L, 0L, 0L,
                                        10L, 10L, 10L)))
   counts <- neoipcr:::.counts_withheld_decisions(x, "birth_weight")
   decisions <- neoipcr:::.unit_withheld_decisions(
     x, "birth_weight", "cvc", counts)
   expect_equal(unname(as.logical(decisions$whole)), c(TRUE, FALSE))
-  expect_equal(unname(as.logical(decisions$exposure)), c(TRUE, FALSE))
 })
 
 test_that("the departments with patients exposed alone falling short withholds the unit", {
@@ -545,16 +566,14 @@ test_that("the family rule takes the exposure answer by the exposed patients' si
     den, exposed, parts, withheld, "inv", "whole"))), c(TRUE, FALSE))
 })
 
-test_that("the family rule ranks the exposure choice by known days, which a blank leaves above the unit days", {
-  # Department 2's stay with the blank invasive-ventilation field leaves
-  # that department out of the denominator days, as the device tables read
-  # them, and adds no day to the exposure table's known days: 500–999 g
-  # stands on 50 days over three departments while its known days stand on
-  # 90 over four. The rest's 10 days over two departments meet the rule
-  # nowhere, and either class report would complete the side; the exposure
-  # answer withholds the report the known days rank smaller — 1000–1499 g
-  # with 60 — where the whole answer, ranked by the denominator days,
-  # takes 500–999 g with 50 (API-DESIGN.md §13.11.2).
+test_that("the family rule ranks both choices by the days the stays state, a blank leaving its own stay alone", {
+  # Department 2's stay with the blank invasive-ventilation field leaves the
+  # days of that department's other stay, 40, standing: 500–999 g stands on 90
+  # days over four departments, 1000–1499 g on 60 over three. The rest's 10 days
+  # over two departments meet the rule nowhere, and either class report would
+  # complete the side; both answers withhold the smaller, 1000–1499 g
+  # (API-DESIGN.md §13.11.2). Without department 2's 40 days, 500–999 g would
+  # be the smaller, with 50.
   x <- make_row_test_ds(
     departments = 1:12,
     patients_per_department = c(1L, 2L, 1L, 1L, 1L, 1L, 1L, 0L, 0L, 0L, 1L, 1L),
@@ -569,7 +588,7 @@ test_that("the family rule ranks the exposure choice by known days, which a blan
   expect_equal(unname(as.logical(neoipcr:::.family_joint_rule(
     den, exposed, parts, withheld, "inv", "exposure"))), c(FALSE, TRUE))
   expect_equal(unname(as.logical(neoipcr:::.family_joint_rule(
-    den, exposed, parts, withheld, "inv", "whole"))), c(TRUE, FALSE))
+    den, exposed, parts, withheld, "inv", "whole"))), c(FALSE, TRUE))
 })
 
 test_that("a printed member with no day holds the further rows to a member with days", {

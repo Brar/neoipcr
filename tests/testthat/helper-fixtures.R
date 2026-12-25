@@ -2728,6 +2728,193 @@ make_resistance_quartile_test_ds <- function() {
     patient_days = c(rep(100L, 5), 40L, 100L, 100L))
 }
 
+# The leave-out fixture of the ABR infection-rate table (API design §13.8.5):
+# one department of four patients on 100 patient-days each.
+#   * patient 1, a sepsis with Escherichia coli (1807), 3GCR "yes";
+#   * patient 2, a sepsis with Klebsiella pneumoniae (390), 3GCR blank;
+#   * patients 3 and 4, no infection.
+# The department tested one of the 3GCR category's detections (patient 1) but
+# not the other (patient 2), so the department is not left out of the 3GCR
+# Total and that Total stands over all four patients' 400 days with the patient
+# clusters intact, while the Klebsiella row - whose only detection is untested -
+# has no figure for the department. `test_klebsiella` adds a second K.
+# pneumoniae on patient 3 with 3GCR "no", which tests the row and keeps all 400
+# days at 0/400.
+make_abr_leave_out_test_ds <- function(test_klebsiella = FALSE) {
+  md <- read_test_metadata(
+    dataset_options = dhis2_dataset_options(
+      include_department = "full",
+      include_country    = "full"))
+  md$departments      <- make_test_metadata_departments(1L)
+  md$hospitals        <- make_test_metadata_hospitals(1L)
+  md$countries        <- make_test_metadata_countries(1L)
+  md$worldBankClasses <- make_test_metadata_wb_classes(1L)
+  md$eventTypes       <- make_test_metadata_event_types()
+  md$dataset_options  <- dhis2_dataset_options(
+    include_department = "full",
+    include_country    = "full",
+    include_patient    = "full",
+    include_enrollment = "full",
+    include_event      = "full")
+
+  # One admission and one completed end per patient, then a sepsis on the
+  # infected patients; the events builder numbers them in this order.
+  inf_patient <- if (test_klebsiella) c(1L, 2L, 3L) else c(1L, 2L)
+  n_event <- 8L + length(inf_patient)
+  events <- make_test_events(
+    n = n_event,
+    enrollment_keys = c(rep(seq_len(4L), each = 2L), inf_patient),
+    patient_keys    = c(rep(seq_len(4L), each = 2L), inf_patient),
+    event_type_keys = c(rep(c("adm", "end"), 4L), rep("bsi", length(inf_patient))),
+    department_key  = rep(1L, n_event))
+  ev <- events$event_key
+  iaf <- make_test_iaf(ev[events$event_type_key == "bsi"])
+  iaf$pathogen_key <- if (test_klebsiella) c(1807L, 390L, 390L) else c(1807L, 390L)
+  iaf$`3gcr` <- factor(
+    if (test_klebsiella) c("yes", NA, "no") else c("yes", NA),
+    levels = c("no", "yes", "not_tested"))
+
+  make_test_ds(
+    metadata            = md,
+    patients            = make_test_patients(4L, department_key = rep(1L, 4L)),
+    enrollments         = make_test_enrollments(
+      4L, patient_keys = seq_len(4L), department_key = rep(1L, 4L)),
+    events              = events,
+    admissionData       = make_test_admission_data(
+      ev[events$event_type_key == "adm"]),
+    surveillanceEndData = make_test_surveillance_end_data(
+      ev[events$event_type_key == "end"], patient_days = rep(100L, 4L)),
+    sepsisData              = make_test_sepsis_data(
+      ev[events$event_type_key == "bsi"]),
+    infectiousAgentFindings = iaf)
+}
+
+# Two-department leave-out fixture: three patients over four completed stays
+# of 100 patient-days each, two stays in each of two departments. Patient 1
+# stays in both: department 1 (stay 1) and department 2 (stay 3). Klebsiella
+# pneumoniae, the only infectious agent the list applies 3GCR to here, is found
+# twice - on stay 2 (patient 2, department 1) untested for 3GCR, and on stay 4
+# (patient 3, department 2) tested and susceptible. Department 1 therefore
+# tested none of the 3GCR row's applicable detections and leaves it; department 2
+# tested its own and keeps it. The rule stands at the department, so department
+# 1's 200 days (patients 1 and 2) leave the row, while department 2's 200 days
+# (patients 1 and 3) stay - so patient 1, who spans both, keeps their
+# department 2 stay's 100 days and stands as one cluster. Every 3GCR row the
+# infectious agent lies beneath thereby divides 200 patient-days over 2 patients.
+make_abr_two_departments_leave_out_test_ds <- function() {
+  md <- read_test_metadata(
+    dataset_options = dhis2_dataset_options(
+      include_department = "full",
+      include_country    = "full"))
+  md$departments      <- make_test_metadata_departments(2L)
+  md$hospitals        <- make_test_metadata_hospitals(2L)
+  md$countries        <- make_test_metadata_countries(2L)
+  md$worldBankClasses <- make_test_metadata_wb_classes(2L)
+  md$eventTypes       <- make_test_metadata_event_types()
+  md$dataset_options  <- dhis2_dataset_options(
+    include_department = "full",
+    include_country    = "full",
+    include_patient    = "full",
+    include_enrollment = "full",
+    include_event      = "full")
+
+  # Stay 1 = patient 1 in department 1, stay 2 = patient 2 in department 1,
+  # stay 3 = patient 1 in department 2, stay 4 = patient 3 in department 2.
+  enr_patient <- c(1L, 2L, 1L, 3L)
+  enr_dept    <- c(1L, 1L, 2L, 2L)
+  inf_enr     <- c(2L, 4L)
+  ev_enr      <- c(rep(seq_len(4L), each = 2L), inf_enr)
+  events <- make_test_events(
+    n               = length(ev_enr),
+    enrollment_keys = ev_enr,
+    patient_keys    = enr_patient[ev_enr],
+    event_type_keys = c(rep(c("adm", "end"), 4L), rep("bsi", length(inf_enr))),
+    department_key  = enr_dept[ev_enr])
+  ev <- events$event_key
+  iaf <- make_test_iaf(ev[events$event_type_key == "bsi"])
+  iaf$pathogen_key <- c(390L, 390L)
+  iaf$`3gcr` <- factor(c(NA, "no"), levels = c("no", "yes", "not_tested"))
+
+  make_test_ds(
+    metadata            = md,
+    patients            = make_test_patients(3L, department_key = c(1L, 1L, 2L)),
+    enrollments         = make_test_enrollments(
+      4L, patient_keys = enr_patient, department_key = enr_dept),
+    events              = events,
+    admissionData       = make_test_admission_data(
+      ev[events$event_type_key == "adm"]),
+    surveillanceEndData = make_test_surveillance_end_data(
+      ev[events$event_type_key == "end"], patient_days = rep(100L, 4L)),
+    sepsisData              = make_test_sepsis_data(
+      ev[events$event_type_key == "bsi"]),
+    infectiousAgentFindings = iaf)
+}
+
+# The two-department leave-out fixture, with a resistant detection in the
+# department the 3GCR row leaves out. Patient 1 holds a Staphylococcus aureus
+# (934), 3GCR "yes", on their department 1 stay: the list does not apply the
+# 3GCR category to S. aureus, so this detection neither tests the row nor counts
+# as applicable for the leave-out, yet its resistance stands on the rows S.
+# aureus lies beneath. Department 1's only applicable detection, a Klebsiella
+# pneumoniae (390) on patient 2, is 3GCR blank, so department 1 tested none of
+# the row's applicable detections and leaves it, and the S. aureus resistance in
+# that department must leave the department's own figure with it. Patient 1 also
+# stays in department 2, where patient 3's Klebsiella pneumoniae is 3GCR "no"
+# and tests the row, so department 2 keeps every 3GCR row at its 200 days over
+# patients 1 and 3. The infection's department is left out even though the
+# patient who holds it is kept for their other stay, so the department's own
+# figure must show the row at zero infections over 200 patient-days.
+make_abr_two_departments_leave_out_resistant_test_ds <- function() {
+  md <- read_test_metadata(
+    dataset_options = dhis2_dataset_options(
+      include_department = "full",
+      include_country    = "full"))
+  md$departments      <- make_test_metadata_departments(2L)
+  md$hospitals        <- make_test_metadata_hospitals(2L)
+  md$countries        <- make_test_metadata_countries(2L)
+  md$worldBankClasses <- make_test_metadata_wb_classes(2L)
+  md$eventTypes       <- make_test_metadata_event_types()
+  md$dataset_options  <- dhis2_dataset_options(
+    include_department = "full",
+    include_country    = "full",
+    include_patient    = "full",
+    include_enrollment = "full",
+    include_event      = "full")
+
+  # Stay 1 = patient 1 in department 1 (its S. aureus, 3GCR resistant), stay 2 =
+  # patient 2 in department 1 (the untested Klebsiella that leaves the row), stay
+  # 3 = patient 1 in department 2, stay 4 = patient 3 in department 2 (its
+  # Klebsiella, tested and susceptible).
+  enr_patient <- c(1L, 2L, 1L, 3L)
+  enr_dept    <- c(1L, 1L, 2L, 2L)
+  inf_enr     <- c(1L, 2L, 4L)
+  ev_enr      <- c(rep(seq_len(4L), each = 2L), inf_enr)
+  events <- make_test_events(
+    n               = length(ev_enr),
+    enrollment_keys = ev_enr,
+    patient_keys    = enr_patient[ev_enr],
+    event_type_keys = c(rep(c("adm", "end"), 4L), rep("bsi", length(inf_enr))),
+    department_key  = enr_dept[ev_enr])
+  ev <- events$event_key
+  iaf <- make_test_iaf(ev[events$event_type_key == "bsi"])
+  iaf$pathogen_key <- c(934L, 390L, 390L)
+  iaf$`3gcr` <- factor(c("yes", NA, "no"), levels = c("no", "yes", "not_tested"))
+
+  make_test_ds(
+    metadata            = md,
+    patients            = make_test_patients(3L, department_key = c(1L, 1L, 2L)),
+    enrollments         = make_test_enrollments(
+      4L, patient_keys = enr_patient, department_key = enr_dept),
+    events              = events,
+    admissionData       = make_test_admission_data(
+      ev[events$event_type_key == "adm"]),
+    surveillanceEndData = make_test_surveillance_end_data(
+      ev[events$event_type_key == "end"], patient_days = rep(100L, 4L)),
+    sepsisData              = make_test_sepsis_data(
+      ev[events$event_type_key == "bsi"]),
+    infectiousAgentFindings = iaf)
+}
+
 # §13.8.5 per-node leave-out fixture: two departments, each one stay of 100
 # patient-days with one patient, and two sepsis findings to a stay — an
 # Escherichia coli (1807) and a Pseudomonas aeruginosa (1958), both applicable
@@ -2949,6 +3136,65 @@ make_exposure_patients_test_ds <- function() {
       event_keys = seq.int(2, 34, by = 2)[-2]))
 }
 
+# Exposure fixture with a department whose patients hold none a completed
+# surveillance-end form: four patients enrolled in the first department hold
+# their end forms, three in the second hold none. Every patient stands in the
+# share's denominator, so the second department enters its design effect at no
+# exposed patient over its three patients, as the quartiles' grid already
+# treats it, rather than dropping out of the clustering. CVC: two of the four
+# first-department patients over 5 days.
+make_exposure_incomplete_form_test_ds <- function() {
+  md <- read_test_metadata(
+    dataset_options = dhis2_dataset_options(
+      include_department = "full",
+      include_country    = "full"))
+  md$departments      <- make_test_metadata_departments(2)
+  md$hospitals        <- make_test_metadata_hospitals(2)
+  md$countries        <- make_test_metadata_countries(2)
+  md$worldBankClasses <- make_test_metadata_wb_classes(2)
+  md$eventTypes       <- make_test_metadata_event_types()
+  md$dataset_options  <- dhis2_dataset_options(
+    include_department = "full",
+    include_country    = "full",
+    include_patient    = "full",
+    include_enrollment = "full",
+    include_event      = "full")
+
+  patients <- make_test_patients(7,
+    department_key = c(rep(1L, 4), rep(2L, 3)))
+
+  enrollments <- make_test_enrollments(
+    n              = 7,
+    patient_keys   = seq_len(7),
+    department_key = c(rep(1L, 4), rep(2L, 3)))
+
+  events <- make_test_events(
+    n               = 14,
+    enrollment_keys = rep(seq_len(7), each = 2),
+    patient_keys    = rep(seq_len(7), each = 2),
+    event_type_keys = rep(c("adm", "end"), 7),
+    department_key  = rep(c(rep(1L, 4), rep(2L, 3)), each = 2))
+
+  make_test_ds(
+    metadata            = md,
+    patients            = patients,
+    enrollments         = enrollments,
+    events              = events,
+    surveillanceEndData = make_test_surveillance_end_data(
+      event_keys = c(2L, 4L, 6L, 8L),
+      patient_days = c(5L, 6L, 7L, 8L),
+      cvc_days = c(2L, 3L, 0L, 0L),
+      pvc_days = rep(0L, 4),
+      vs_days = rep(0L, 4),
+      inv_days = rep(0L, 4),
+      niv_days = rep(0L, 4),
+      ab_days = rep(0L, 4),
+      human_milk_days = rep(0L, 4),
+      kangaroo_care_days = rep(0L, 4),
+      probiotic_days = rep(0L, 4)),
+    substanceDays = make_test_substance_days(event_keys = c(2L, 4L, 6L, 8L)))
+}
+
 # Exposure-days fixture for the departments' quartiles: thirty patients on
 # thirty completed stays, six in each of five departments, so five departments
 # reach the quartiles' denominator of five patients. CVC: one, two, three,
@@ -3080,6 +3326,406 @@ make_exposure_pseudo_patient_test_ds <- function() {
       probiotic_days = rep(0L, 3)))
 }
 
+# Mean-days fixtures for the exposed table's design effect (§13.1.2). Each
+# exposes every patient to CVC and holds the other factors at none, so a CVC
+# mean-days row's effective number of exposed patients is all that stands
+# between the departments' clustering and the threshold of sixteen.
+#   * equal: four patients on one stay each in each of `n_dep` departments, every
+#     one on CVC for four days. The exposed patients share a value, so the
+#     design effect is 1 on no degrees of freedom, and the effective number is
+#     the exposed patients, twenty and above the threshold from five
+#     departments.
+make_exposure_mean_equal_test_ds <- function(n_dep = 5L)
+  make_clustered_calc_test_ds(tibble::tibble(
+    patient_key = seq_len(4L * n_dep),
+    department_key = rep(seq_len(n_dep), each = 4L),
+    patient_days = 20L, cvc_days = 4L))
+
+#   * differ: twenty patients on one stay each, four in each of five departments,
+#     every one on CVC — three departments for one day, two for fifteen. Twenty
+#     exposed patients reach the threshold, but the departments' means are far
+#     apart, so the design effect divides the count below it.
+make_exposure_mean_differ_test_ds <- function()
+  make_clustered_calc_test_ds(tibble::tibble(
+    patient_key = 1:20, department_key = rep(1:5, each = 4L),
+    patient_days = 20L, cvc_days = rep(c(1L, 1L, 1L, 15L, 15L), each = 4L)))
+
+#   * single: seven patients on one stay each in a single department, every one
+#     on CVC for two to eight days. One department leaves the pooled figure no
+#     design effect to estimate, while its own edition rests on its seven
+#     exposed patients — below the threshold and below nine.
+make_exposure_mean_single_test_ds <- function() {
+  md <- read_test_metadata(
+    dataset_options = dhis2_dataset_options(
+      include_department = "full",
+      include_country    = "full"))
+  md$departments      <- make_test_metadata_departments(1)
+  md$hospitals        <- make_test_metadata_hospitals(1)
+  md$countries        <- make_test_metadata_countries(1)
+  md$worldBankClasses <- make_test_metadata_wb_classes(1)
+  md$eventTypes       <- make_test_metadata_event_types()
+  md$dataset_options  <- dhis2_dataset_options(
+    include_department = "full",
+    include_country    = "full",
+    include_patient    = "full",
+    include_enrollment = "full",
+    include_event      = "full")
+
+  patients <- make_test_patients(7, department_key = rep(1L, 7))
+
+  enrollments <- make_test_enrollments(
+    n              = 7,
+    patient_keys   = seq_len(7),
+    department_key = rep(1L, 7))
+
+  events <- make_test_events(
+    n               = 14,
+    enrollment_keys = rep(seq_len(7), each = 2),
+    patient_keys    = rep(seq_len(7), each = 2),
+    event_type_keys = rep(c("adm", "end"), 7),
+    department_key  = rep(rep(1L, 7), each = 2))
+
+  make_test_ds(
+    metadata            = md,
+    patients            = patients,
+    enrollments         = enrollments,
+    events              = events,
+    surveillanceEndData = make_test_surveillance_end_data(
+      event_keys = seq.int(2, 14, by = 2),
+      patient_days = rep(20L, 7),
+      cvc_days = c(2L, 3L, 4L, 5L, 6L, 7L, 8L),
+      pvc_days = rep(0L, 7),
+      vs_days = rep(0L, 7),
+      inv_days = rep(0L, 7),
+      niv_days = rep(0L, 7),
+      ab_days = rep(0L, 7),
+      human_milk_days = rep(0L, 7),
+      kangaroo_care_days = rep(0L, 7),
+      probiotic_days = rep(0L, 7)))
+}
+
+# The dataset `ds` with each of its departments `times` over. A copy of a
+# department has its stays, forms, findings, and substances under keys of its
+# own, so that the pooled rates, each department's rates and denominators, and
+# the median of these stay as they are, while `times` as many departments and
+# patients enter every row: a row shows its quartiles from 15 departments on
+# (§13.1.1), which 5 different ones reach three times over. A stay recorded
+# under no department stays under none.
+repeat_departments <- function(ds, times = 3L) {
+  department <- c("department_key", "event_department_key",
+                  "enrollment_department_key")
+  keys <- c("patient_key", "enrollment_key", "event_key", "agent_finding_key",
+            department)
+  frames <- Filter(is.data.frame, c(unclass(ds), ds$metadata["departments"]))
+  largest <- vapply(keys, \(key) as.integer(max(0, unlist(lapply(
+    frames, \(frame) if (key %in% names(frame)) frame[[key]])), na.rm = TRUE)),
+    integer(1))
+  largest[department] <- max(largest[department])
+  repeated <- function(frame) {
+    copy <- rep(seq_len(times) - 1L, each = nrow(frame))
+    frame <- frame[rep(seq_len(nrow(frame)), times), ]
+    for (key in intersect(names(frame), keys))
+      frame[[key]] <- frame[[key]] + copy * largest[[key]]
+    frame
+  }
+  for (slot in names(ds))
+    if (is.data.frame(ds[[slot]]) && any(keys %in% names(ds[[slot]])))
+      ds[[slot]] <- repeated(ds[[slot]])
+  if (is.data.frame(ds$metadata$departments))
+    ds$metadata$departments <- repeated(ds$metadata$departments)
+  neoipcr:::new_cache(ds)
+}
+
+# Calc pipeline fixture of several patients per department and several stays
+# per patient, for the clustering of days and episodes within patients and
+# within departments: `stays` holds one row per stay (its admission and its
+# surveillance-end form, so its enrolment), naming its `patient_key`, its
+# `department_key`, its `patient_days`, and any of the surveillance-end
+# form's day columns (`cvc_days`, `pvc_days`, `inv_days`, `niv_days`,
+# `vs_days`, `ab_days`, `human_milk_days`, `kangaroo_care_days`,
+# `probiotic_days`); a day column `stays` does not name is 0. A patient's
+# stays must all lie in one department: a patient record is one department's.
+# `forms` and `findings` are as in `make_infection_calc_test_ds()`, except
+# that `forms` takes one further column, `stay`: the row of `stays` the form
+# belongs to, the form's first stay of its department where left out;
+# `department_key` where left out is the stay's. `substances` holds one row
+# per antibiotic entry: its `stay`, its `substance_code`, and its `days`;
+# every stay without one of its own gets an entry at 0 days, which keeps the
+# stay in the antibiotic-days denominator without adding days. Patient keys
+# are dense-ranked, so a subset of `stays` stands on its own.
+make_clustered_calc_test_ds <- function(stays, forms = NULL, findings = NULL,
+                                        substances = NULL) {
+  stays <- tibble::as_tibble(stays)
+  stays$patient_key <- match(stays$patient_key, sort(unique(stays$patient_key)))
+  missing_cols <- setdiff(c("patient_key", "department_key", "patient_days"),
+                          names(stays))
+  if (length(missing_cols))
+    rlang::abort(paste0("`stays` must name: ",
+                        paste(missing_cols, collapse = ", "), "."))
+  n_stays <- nrow(stays)
+  n_pat   <- max(stays$patient_key)
+  n_dep   <- max(stays$department_key)
+  one_department <- all(vapply(
+    split(stays$department_key, stays$patient_key),
+    \(d) identical(length(unique(d)), 1L), logical(1)))
+  if (!one_department)
+    rlang::abort("a patient's stays must all lie in one department.")
+  day_cols <- c("cvc_days", "pvc_days", "inv_days", "niv_days", "vs_days",
+                "ab_days", "human_milk_days", "kangaroo_care_days",
+                "probiotic_days")
+  for (col in day_cols)
+    stays[[col]] <- as.integer(if (col %in% names(stays)) stays[[col]] else 0L)
+  pat_dep <- stays$department_key[match(seq_len(n_pat), stays$patient_key)]
+
+  if (!is.null(forms) && nrow(forms) > 0L) {
+    forms <- tibble::as_tibble(forms)
+    if (!"stay" %in% names(forms))
+      forms$stay <- if ("department_key" %in% names(forms))
+        match(as.integer(forms$department_key), stays$department_key) else 1L
+    forms$stay <- as.integer(forms$stay)
+    if (!"department_key" %in% names(forms))
+      forms$department_key <- stays$department_key[forms$stay]
+    forms$department_key <- as.integer(forms$department_key)
+  }
+  n_forms <- if (is.null(forms)) 0L else nrow(forms)
+
+  md <- read_test_metadata(
+    dataset_options = dhis2_dataset_options(
+      include_department = "full",
+      include_country    = "full"))
+  md$departments      <- make_test_metadata_departments(n_dep)
+  md$hospitals        <- make_test_metadata_hospitals(n_dep)
+  md$countries        <- make_test_metadata_countries(n_dep)
+  md$worldBankClasses <- make_test_metadata_wb_classes(n_dep)
+  md$eventTypes       <- make_test_metadata_event_types()
+  md$dataset_options  <- dhis2_dataset_options(
+    include_department = "full",
+    include_country    = "full",
+    include_patient    = "full",
+    include_enrollment = "full",
+    include_event      = "full")
+
+  adm_keys <- seq_len(n_stays)
+  end_keys <- n_stays + adm_keys
+  inf_keys <- 2L * n_stays + seq_len(n_forms)
+  events <- make_test_events(
+    n               = 2L * n_stays + n_forms,
+    enrollment_keys = c(adm_keys, adm_keys, forms$stay),
+    patient_keys    = c(stays$patient_key, stays$patient_key,
+                        stays$patient_key[forms$stay]),
+    event_type_keys = c(rep("adm", n_stays), rep("end", n_stays),
+                        forms$event_type_key),
+    department_key  = c(stays$department_key, stays$department_key,
+                        forms$department_key))
+
+  # A stored value replaces the builder's default in the builder's type, so
+  # that a code stays a factor level as the reader leaves it.
+  set_columns <- function(d, values) {
+    for (col in names(values))
+      d[[col]] <- if (is.factor(d[[col]]))
+        factor(values[[col]], levels = levels(d[[col]]))
+      else values[[col]]
+    d
+  }
+  form_data <- function(type, builder) {
+    if (n_forms == 0L) return(builder(integer(0)))
+    rows <- forms$event_type_key == type
+    items <- setdiff(names(forms),
+                     c("event_type_key", "department_key", "stay"))
+    d <- builder(inf_keys[rows])
+    set_columns(d, as.list(forms[rows, intersect(items, names(d))]))
+  }
+
+  iaf <- if (is.null(findings) || nrow(findings) == 0L)
+    make_test_iaf(integer(0))
+    else
+      set_columns(
+        make_test_iaf(inf_keys[findings$form]),
+        as.list(findings[setdiff(names(findings), "form")]))
+
+  if (is.null(substances)) {
+    sub_stay  <- adm_keys
+    sub_code  <- rep("J01CA04", n_stays)
+    sub_days  <- rep(0L, n_stays)
+  } else {
+    substances <- tibble::as_tibble(substances)
+    sub_stay   <- as.integer(substances$stay)
+    sub_code   <- if ("substance_code" %in% names(substances))
+      substances$substance_code else rep("J01CA04", nrow(substances))
+    sub_days   <- as.integer(
+      if ("days" %in% names(substances)) substances$days
+      else rep(0L, nrow(substances)))
+  }
+  sub_index <- ave(sub_stay, sub_stay, FUN = seq_along)
+
+  make_test_ds(
+    metadata                = md,
+    patients                = make_test_patients(n_pat,
+                                                 department_key = pat_dep),
+    enrollments             = make_test_enrollments(
+      n_stays, patient_keys = stays$patient_key,
+      department_key = stays$department_key,
+      country_key = stays$department_key),
+    events                  = events,
+    admissionData           = make_test_admission_data(adm_keys),
+    surveillanceEndData     = do.call(
+      make_test_surveillance_end_data,
+      c(list(event_keys = end_keys, patient_days = as.integer(stays$patient_days)),
+        stats::setNames(lapply(day_cols, \(col) stays[[col]]), day_cols))),
+    sepsisData              = form_data("bsi", make_test_sepsis_data),
+    necData                 = form_data("nec", make_test_nec_data),
+    pneumoniaData           = form_data("hap", make_test_pneumonia_data),
+    ssiData                 = form_data("ssi", make_test_ssi_data),
+    substanceDays           = make_test_substance_days(
+      n_stays + sub_stay, index = sub_index,
+      substance_code = sub_code, days = sub_days),
+    infectiousAgentFindings = iaf)
+}
+
+# Golden scenario of the interval wiring: five departments, nineteen patients,
+# twenty stays, 1490 patient-days. Department 1: four patients of 100, 120,
+# 80 and 100 days, each with 10 central venous catheter days and 20 antibiotic
+# days (400 patient-days, 40 cvc, 80 ab). Department 2: nine patients of 40
+# days each with 4 cvc and 10 ab days (360, 36, 90). Department 3: one patient
+# on two stays of 60 and 40 days with 20 ab days each, then patients of 50 and
+# 70 days with 15 and 25 ab days (220, 0 cvc, 80 ab). Department 4: patients of
+# 300 and 10 days with 5 and 10 ab days (310, 0 cvc, 15 ab). Department 5: one
+# patient of 200 days on antibiotics for all of them (200, 0 cvc, 200 ab, a
+# department figure of 100%). `departments` keeps only the listed
+# departments' stays, standing on its own. The variant "spread" holds six bsi
+# forms, one on each of six patients in four departments; "clustered" holds
+# the same six on the first patient's single stay; both variants share every
+# total, so only the clustering of episodes within patients differs.
+make_cluster_interval_test_ds <- function(departments = 1:5,
+                                          variant = c("spread", "clustered")) {
+  variant <- rlang::arg_match(variant)
+  stays <- tibble::tribble(
+    ~patient_key, ~department_key, ~patient_days, ~cvc_days, ~ab_days,
+    1L, 1L, 100L, 10L,  20L,
+    2L, 1L, 120L, 10L,  20L,
+    3L, 1L,  80L, 10L,  20L,
+    4L, 1L, 100L, 10L,  20L,
+    5L, 2L,  40L,  4L,  10L,
+    6L, 2L,  40L,  4L,  10L,
+    7L, 2L,  40L,  4L,  10L,
+    8L, 2L,  40L,  4L,  10L,
+    9L, 2L,  40L,  4L,  10L,
+   10L, 2L,  40L,  4L,  10L,
+   11L, 2L,  40L,  4L,  10L,
+   12L, 2L,  40L,  4L,  10L,
+   13L, 2L,  40L,  4L,  10L,
+   14L, 3L,  60L,  0L,  20L,
+   14L, 3L,  40L,  0L,  20L,
+   15L, 3L,  50L,  0L,  15L,
+   16L, 3L,  70L,  0L,  25L,
+   17L, 4L, 300L,  0L,   5L,
+   18L, 4L,  10L,  0L,  10L,
+   19L, 5L, 200L,  0L, 200L)
+  stays <- stays[stays$department_key %in% departments, ]
+  forms <- if (variant == "spread")
+    tibble::tribble(~event_type_key, ~stay,
+                    "bsi",  1L, "bsi",  5L, "bsi",  8L,
+                    "bsi", 11L, "bsi", 14L, "bsi", 20L)
+    else
+      tibble::tribble(~event_type_key, ~stay,
+                      "bsi", 1L, "bsi", 1L, "bsi", 1L,
+                      "bsi", 1L, "bsi", 1L, "bsi", 1L)
+  make_clustered_calc_test_ds(stays, forms = forms)
+}
+
+# The substance-day sibling of the interval golden: the same five departments,
+# nineteen patients and 1490 patient-days, with amoxicillin (Access, J01CA04)
+# standing on every stay's antibiotic days, sparfloxacin (Watch, J01MA09)
+# only in department 1 at 20 days per stay, and tedizolid (Reserve, J01DI03)
+# only on department 5's stay, on all of its 200 patient-days — a full share
+# for that department. The sums per substance: amoxicillin 465 days,
+# sparfloxacin 80, tedizolid 200.
+make_cluster_interval_abx_test_ds <- function(departments = 1:5) {
+  stays <- tibble::tribble(
+    ~patient_key, ~department_key, ~patient_days, ~cvc_days, ~ab_days,
+    1L, 1L, 100L, 10L,  20L,
+    2L, 1L, 120L, 10L,  20L,
+    3L, 1L,  80L, 10L,  20L,
+    4L, 1L, 100L, 10L,  20L,
+    5L, 2L,  40L,  4L,  10L,
+    6L, 2L,  40L,  4L,  10L,
+    7L, 2L,  40L,  4L,  10L,
+    8L, 2L,  40L,  4L,  10L,
+    9L, 2L,  40L,  4L,  10L,
+   10L, 2L,  40L,  4L,  10L,
+   11L, 2L,  40L,  4L,  10L,
+   12L, 2L,  40L,  4L,  10L,
+   13L, 2L,  40L,  4L,  10L,
+   14L, 3L,  60L,  0L,  20L,
+   14L, 3L,  40L,  0L,  20L,
+   15L, 3L,  50L,  0L,  15L,
+   16L, 3L,  70L,  0L,  25L,
+   17L, 4L, 300L,  0L,   5L,
+   18L, 4L,  10L,  0L,  10L,
+   19L, 5L, 200L,  0L, 200L)
+  stays <- stays[stays$department_key %in% departments, ]
+  substances <- dplyr::bind_rows(
+    tibble::tibble(stay = seq_len(nrow(stays)),
+                   substance_code = "J01CA04",
+                   days = stays$ab_days),
+    tibble::tibble(stay = which(stays$department_key == 1L),
+                   substance_code = "J01MA09",
+                   days = 20L),
+    tibble::tibble(stay = which(stays$department_key == 5L),
+                   substance_code = "J01DI03",
+                   days = stays$patient_days[stays$department_key == 5L]))
+  make_clustered_calc_test_ds(stays, substances = substances)
+}
+
+# Every pooled table but the two on operations, on `n_dep` departments of one
+# pattern: two patients, the first with days of every factor, one infection of
+# each type with every device, half the follow-ups finding a secondary BSI, and
+# infectious agents of which half the MRSA results are missing. The days grow
+# with the department, so that the departments differ.
+make_reference_interval_ds <- function(n_dep) {
+  dep <- seq_len(n_dep)
+  first <- as.integer(rbind(20L + dep, 0L))
+  stays <- tibble::tibble(
+    patient_key = seq_len(2L * n_dep), department_key = rep(dep, each = 2L),
+    patient_days = 60L, cvc_days = first, pvc_days = first, inv_days = first,
+    niv_days = first, vs_days = 2L * first, ab_days = 10L,
+    human_milk_days = first, kangaroo_care_days = first,
+    probiotic_days = first)
+  form <- tibble::tribble(
+    ~event_type_key, ~dev_ass, ~sec_bsi, ~no_pos_culture,
+    "bsi", "1", NA,  FALSE,
+    "bsi", "2", NA,  TRUE,
+    "hap", "1", "1", NA,
+    "hap", "2", "0", NA,
+    "nec", NA,  "1", NA,
+    "nec", NA,  "0", NA,
+    "ssi", NA,  "1", NA,
+    "ssi", NA,  "0", NA)
+  n_form <- nrow(form)
+  forms <- form[rep(seq_len(n_form), n_dep), ]
+  # The first department has its infections in one patient, the others in both.
+  forms$stay <- rep(2L * dep - 1L, each = n_form) +
+    ifelse(rep(dep, each = n_form) > 1L, rep_len(0:1, n_form), 0L)
+  findings <- tibble::tribble(
+    ~form, ~pathogen_key, ~secondary_bsi, ~`3gcr`, ~car, ~cor, ~mrsa, ~vre,
+    1L, 1807L, FALSE, "yes", "yes", "no",  NA,    NA,
+    3L, 934L,  FALSE, NA,    NA,    NA,    "yes", NA,
+    3L, 1807L, TRUE,  "yes", "yes", "no",  NA,    NA,
+    4L, 2345L, FALSE, NA,    NA,    NA,    NA,    "no",
+    5L, 1807L, TRUE,  "yes", "yes", "no",  NA,    NA,
+    7L, 1807L, FALSE, "no",  "no",  "yes", NA,    NA,
+    7L, 1807L, TRUE,  "no",  "no",  "yes", NA,    NA,
+    8L, 934L,  FALSE, NA,    NA,    NA,    NA,    NA)
+  findings <- purrr::map(dep, \(d)
+    dplyr::mutate(findings, form = .data$form + (d - 1L) * n_form)) |>
+    purrr::list_rbind()
+  make_clustered_calc_test_ds(
+    stays, forms = forms, findings = findings,
+    substances = tibble::tibble(
+      stay = seq_len(2L * n_dep),
+      substance_code = rep(c("J01CA04", "J01DH02"), n_dep),
+      days = 10L))
+}
 
 # The empty form-data, findings, and notes slots every make_test_ds() starts
 # from, in its slot order. They depend on nothing a call passes, so each worker
@@ -3424,10 +4070,12 @@ make_ssi_department_ds <- function() {
 # procedures, which passes the minimum cell of §13.10.4 for the overall row:
 # at least 16 procedures, from at least 3 departments, none holding more than
 # half (16 of 40), and the department beyond the two largest reaching at least
-# 10% of the largest one's count (12 against 1.6). The stored design effect
-# rests on the patients' clustering, which the department count leaves as it is.
-make_ssi_network_ds <- function() {
-  dept <- rep(c(1L, 2L, 3L), times = c(8L, 6L, 6L))
+# 10% of the largest one's count (12 against 1.6). Three departments are too few
+# for an interval and a stored design effect (§13.1.4); `dept` gives each
+# patient's department, and `make_ssi_five_department_network_ds()` puts four
+# patients in each of five, whose rows store the patients' effect.
+make_ssi_network_ds <- function(dept = rep(c(1L, 2L, 3L),
+                                           times = c(8L, 6L, 6L))) {
   make_test_ds(
     patients = make_test_patients(20, department_key = dept),
     enrollments = make_test_enrollments(20, department_key = dept),
@@ -3444,6 +4092,8 @@ make_ssi_network_ds <- function() {
       41:60, infection_type = attrib_ssi_type(rep("1", 20L)),
       infection_present = rep(FALSE, 20L)))
 }
+make_ssi_five_department_network_ds <- function()
+  make_ssi_network_ds(rep(1:5, each = 4L))
 
 # One completed stay per case: its procedure code and department, its admission
 # and surveillance-end forms; `ssi_cases` names the cases whose stay carries a
@@ -3505,6 +4155,36 @@ make_ssi_min_ds <- function(code, department, ssi_cases = integer()) {
       infection_present = rep(FALSE, ssi_n)))
 }
 
+# The two tables on operations, on `n_dep` departments of 8 patients: 6 of them
+# with a procedure of the abdominal group each, one of these with an SSI.
+make_reference_surgery_ds <- function(n_dep) {
+  ds <- make_ssi_min_ds(
+    code = rep("PAK.FC.AA", 8L * n_dep),
+    department = rep(seq_len(n_dep), each = 8L),
+    ssi_cases = 8L * seq_len(n_dep))
+  not_operated <- ds$events$event_key[ds$events$event_type_key == "pro" &
+                                        ds$events$patient_key %% 8L %in% 1:2]
+  ds$surgeryData <- ds$surgeryData[
+    !ds$surgeryData$event_key %in% not_operated, ]
+  ds$events <- ds$events[!ds$events$event_key %in% not_operated, ]
+  ds
+}
+
+# The 16 tables with a pooled interval that `calculate`, one of the two
+# calculations, makes on `n_dep` departments: those on operations from
+# `make_reference_surgery_ds()`, the others from `make_reference_interval_ds()`.
+calculate_interval_tables <- function(calculate, n_dep, ...) {
+  tables <- calculate(make_reference_interval_ds(n_dep), use_cache = FALSE, ...)
+  surgical <- calculate(make_reference_surgery_ds(n_dep), use_cache = FALSE, ...)
+  for (slot in c("surgery_rate_table", "ssi_rate_table"))
+    tables[[slot]] <- surgical[[slot]]
+  tables <- tables[vapply(
+    tables, \(slot) is.data.frame(slot) &&
+      any(grepl("ci_lower", names(slot))), logical(1))]
+  testthat::expect_length(tables, 16L)
+  tables
+}
+
 # Neurosurgery (16 procedures), abdominal (10) and inguinal (6) over three
 # departments: the overall row and the neurosurgery row meet the minimum, the
 # abdominal and inguinal rows do not, and their union does without holding
@@ -3518,4 +4198,18 @@ make_pool_ds <- function() {
                    rep(1L, 5L), rep(2L, 3L), rep(3L, 2L),
                    rep(1L, 3L), rep(2L, 2L), rep(3L, 1L)),
     ssi_cases = c(17L, 18L, 22L, 27L, 30L))
+}
+
+# The pool of make_pool_ds() over five departments, enough for the pooled row
+# to have an interval and store its design effect: the same procedures per
+# group, of which the pooled abdominal and inguinal ones fall 5, 3, 3, 3, and 2
+# to the departments. Two patients of department 1 and one of each other
+# department have two SSIs, so that the pool's 12 come from all five.
+make_five_department_pool_ds <- function() {
+  make_ssi_min_ds(
+    code = c(rep("MAA.FA.AA", 16L), rep("PAK.FC.AA", 10L), rep("PAM.MK.AA", 6L)),
+    department = c(rep(1:5, c(4L, 3L, 3L, 3L, 3L)),
+                   rep(1:5, c(3L, 2L, 2L, 2L, 1L)),
+                   rep(1:5, c(2L, 1L, 1L, 1L, 1L))),
+    ssi_cases = rep(c(17L, 20L, 22L, 24L, 27L, 32L), each = 2L))
 }

@@ -174,6 +174,27 @@ get_surgery_counts <- function(x, group_cols = NULL, use_cache = TRUE) {
       ~ dplyr::if_else(is.na(.x), 0L, as.integer(.x))))
 }
 
+# The stays with a surveillance-end form, one row each: the patient record's
+# columns, the stay's own hierarchy keys under their stay-leg names, and the
+# form's day counts with the substance-days of the AWaRe categories beside them.
+.stay_day_counts <- function(x, use_cache = TRUE) {
+  x$patients |>
+    dplyr::inner_join(
+      .enrollment_hierarchy_cols(x$enrollments) |>
+        dplyr::select(
+          c("patient_key", !tidyselect::any_of(names(x$patients)))) |>
+        dplyr::inner_join(
+          x$events |>
+            dplyr::select("enrollment_key", "event_key") |>
+            dplyr::inner_join(
+              .join_aware_days(
+                x$surveillanceEndData,
+                get_aware_days(x, use_cache)),
+              dplyr::join_by("event_key")),
+          dplyr::join_by("enrollment_key")),
+      dplyr::join_by("patient_key"))
+}
+
 get_risk_time <- function(x, group_cols = NULL, use_cache = TRUE) {
   if(is.null(group_cols))
     cache_key <- "risk_time"
@@ -196,45 +217,30 @@ get_risk_time <- function(x, group_cols = NULL, use_cache = TRUE) {
   .assert_reference_import_columns(x, fn_name = "get_risk_time",
                                    call = environment())
 
-  enrollments <- .enrollment_hierarchy_cols(x$enrollments)
-  x$patients |>
+  .stay_day_counts(x, use_cache) |>
     dplyr::mutate(
       bw50 = bw50(.data$birth_weight),
       bw125 = bw125(.data$birth_weight),
       bw250 = bw250(.data$birth_weight),
       bw500 = bw500(.data$birth_weight),
       comp_gw = as.integer(.data$total_gestation_days / 7)) |>
-    dplyr::inner_join(
-      enrollments |>
-        dplyr::select(
-          c(
-            "patient_key",
-            !tidyselect::any_of(c(names(x$patients))))
-        ) |>
-        dplyr::inner_join(
-          x$events |>
-            dplyr::select("enrollment_key", "event_key") |>
-            dplyr::inner_join(
-              .join_aware_days(
-                x$surveillanceEndData,
-                get_aware_days(x, use_cache)),
-              dplyr::join_by("event_key")),
-          dplyr::join_by("enrollment_key")),
-      dplyr::join_by("patient_key")) |>
     dplyr::group_by(dplyr::across(tidyselect::all_of(group_cols))) |>
     dplyr::summarise(
       # The total sums the days of the stays that record them; a total built
       # from the blanks of stays that have forms stands missing (§13.2). With
       # no forms there is nothing recorded and nothing missing: the sum of no
-      # days is the known 0. The other day columns keep the plain sum, where
-      # only a blank of their own leaves such a total missing.
+      # days is the known 0. Every other day column takes the same rule: a stay
+      # whose form left the count of a factor blank leaves the group's total of
+      # it (§13.1.6), and only a group whose every stay did stands missing.
       patient_days = if (dplyr::n() > 0L && all(is.na(.data$patient_days)))
         NA_integer_
       else
         sum(.data$patient_days, na.rm = TRUE),
       dplyr::across(
         !tidyselect::any_of(c("patient_days", "total_gestation_days")) &
-          tidyselect::ends_with("_days"), sum),
+          tidyselect::ends_with("_days"),
+        ~ if (dplyr::n() > 0L && all(is.na(.x))) NA_integer_
+          else sum(.x, na.rm = TRUE)),
       .groups = "drop") |>
     dplyr::mutate(
       dplyr::across(
@@ -252,6 +258,39 @@ get_risk_time <- function(x, group_cols = NULL, use_cache = TRUE) {
 # Callers pass a vector whose own total is known and positive, so one
 # entry at least stands known.
 .known_day_totals <- function(m) m[!is.na(m)]
+
+# The factor-day aggregates of the usage table: per group (the columns
+# `group_cols`) and factor, `n_days`, the days the stays recorded for it, and
+# `day_den`, the patient-days of exactly those stays that answered its count.
+# The usage rows divide factor-days by patient-days, and the stay whose form
+# left a factor's count blank leaves that row with its patient-days too
+# (§13.1.6), which a grouped total of `get_risk_time()` cannot tell because it
+# pairs every day column with the whole patient-days total. The stays of blank
+# patient-days leave as well: a stay of no knowable risk time enters no
+# denominator (§13.2). A form holds every factor's column, so every group
+# holds every factor, at 0 days over 0 where none of its stays answered.
+.usage_factor_day_aggregates <- function(x, group_cols, use_cache = TRUE) {
+  cache_key <- paste0("usage_factor_day_aggregates.",
+                      paste(group_cols, collapse = "."))
+  if (use_cache && !is.null(r <- get_cached(x, cache_key)))
+    return(r)
+  .stay_day_counts(x, use_cache) |>
+    dplyr::filter(!is.na(.data$patient_days)) |>
+    dplyr::select(
+      tidyselect::all_of(group_cols), "patient_days",
+      tidyselect::ends_with("_days") &
+        !tidyselect::any_of("total_gestation_days")) |>
+    tidyr::pivot_longer(
+      cols = !tidyselect::all_of(c(group_cols, "patient_days")),
+      names_to = "factor",
+      values_to = "days") |>
+    dplyr::mutate(factor = stringr::str_remove(.data$factor, "_days$")) |>
+    dplyr::summarise(
+      n_days = sum(.data$days, na.rm = TRUE),
+      day_den = sum(.data$patient_days[!is.na(.data$days)]),
+      .by = tidyselect::all_of(c(group_cols, "factor"))) |>
+    cache(x, cache_key)
+}
 
 # The stored day columns of the eight exposure factors the reports' table of
 # exposed patients counts, in that table's order. The Access, Watch, and

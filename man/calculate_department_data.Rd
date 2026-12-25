@@ -4,7 +4,12 @@
 \alias{calculate_department_data}
 \title{Calculate a NeoIPC department report data set}
 \usage{
-calculate_department_data(x, use_cache = TRUE, ref = NULL)
+calculate_department_data(
+  x,
+  use_cache = TRUE,
+  ref = NULL,
+  sparse_threshold = 16L
+)
 }
 \arguments{
 \item{x}{The neoipcr_ds object containing the data}
@@ -24,6 +29,12 @@ coordinate could hide a withheld effect from the ladder. A reference whose
 import bounds birth weight or gestational
 age is refused too, naming the bound, as §13.1.4 item 4 needs the design
 effect the reference stores over its whole range.}
+
+\item{sparse_threshold}{A whole number of at least 1, the effective count or
+denominator below which a row's figure is flagged sparse (API design
+§13.1.2); a lesser one is refused. Stored in the dataset's metadata, so
+every table this dataset builds and every \code{\link[=get_benchmark_data]{get_benchmark_data()}} over it
+test the same threshold; it defaults to 16.}
 }
 \value{
 A NeoIPC department report data set
@@ -80,9 +91,11 @@ infection rate of API design §13.10. Where \code{ref} is given, each row's inte
 follows §13.1.4 item 4's ladder: a row keeps its own design effect where it
 rests on 8 or more degrees of freedom; below that it widens its interval to at
 least the design effect the reference's \code{ssi_rate_table} stored for the row,
-or takes that effect outright where its own cannot be estimated; where that
-effect is withheld in the reference, by its §13.10.4 control or a
-\code{withhold_cells()} mark on the effect, the effect item 4 stands in
+or takes that effect outright where its own cannot be estimated; where the
+reference holds that effect back, by its §13.10.4 control, by a
+\code{withhold_cells()} mark on the effect, because fewer than 5 departments
+contribute to the row, or because its infections, where it has any, come from
+fewer than 5, the effect item 4 puts in
 its place (that of a pooled row naming the row's own name or the group above
 it, else of the nearest standing ancestor); and 1 where none of these stands.
 Without \code{ref} the table keeps each row's own design effect or 1, as
