@@ -1918,6 +1918,86 @@ test_that("a withheld index with non-character coordinate columns is refused at 
                class = "neoipcr_malformed_withheld_index")
 })
 
+test_that("a naming column that holds codes is refused, and one of missing values alone is not", {
+  # A code in the column that names a mark's row, or an entry's, matches no
+  # row: the withheld figure would pass the check, and a figure blanked before
+  # would read as the reference's 0 in the benchmark.
+  own <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
+  ref <- calculate_reference_data(make_calc_test_ds(), use_cache = FALSE)
+  ref <- withhold_cells(ref, "incidence_density_rate_table", keys = c(inf = "bsi"))
+  coded <- function(slot, column) {
+    ref[[slot]][[column]] <- as.integer(factor(ref[[slot]][[column]]))
+    ref[[slot]][[column]][1] <- 1L
+    ref
+  }
+  damaged <- list(
+    list(coded("withheld", "key_column"), "neoipcr_malformed_withheld_index"),
+    list(coded("withheld", "key_value"), "neoipcr_malformed_withheld_index"),
+    list(coded("table_contributors", "abr"), "neoipcr_malformed_contributors_slot"),
+    list(coded("table_contributors", "row"), "neoipcr_malformed_contributors_slot"))
+  for (case in damaged) {
+    expect_error(neoipcr:::check_neoipcr_rep_ds(case[[1]]), class = case[[2]])
+    expect_error(write_json(case[[1]]), class = case[[2]])
+    expect_error(suppressWarnings(
+      get_benchmark_data(own = own, ref = case[[1]])), class = case[[2]])
+  }
+  # JSON gives a column without any name back as a logical one.
+  unkeyed <- withhold_cells(
+    calculate_reference_data(make_calc_test_ds(), use_cache = FALSE),
+    "incidence_density_rate_table")
+  unkeyed$withheld <- unkeyed$withheld[is.na(unkeyed$withheld$key_column), ]
+  expect_gt(nrow(unkeyed$withheld), 0L)
+  unkeyed$withheld$key_column <- NA
+  unkeyed$withheld$key_value <- NA
+  unkeyed$table_contributors$abr <- NA
+  expect_no_error(neoipcr:::check_neoipcr_rep_ds(unkeyed))
+})
+
+test_that("the benchmark refuses a damaged contributors slot whatever the marks name", {
+  # A mark of one figure names no entry, and a dataset may carry no mark at all:
+  # the slot rides into the benchmark either way.
+  sound <- calculate_reference_data(make_calc_test_ds(), use_cache = FALSE)
+  marked <- withhold_cells(sound, "incidence_density_rate_table",
+                           part = "pooled", keys = c(inf = "bsi"))
+  for (ds in list(sound, marked)) {
+    slot <- ds$table_contributors
+    for (damage in list(
+      within(slot, table[1] <- NA_character_), within(slot, table[1] <- ""),
+      slot[, c("abr", "table", "row", "n_departments", "n_patients")],
+      as.list(slot))) {
+      ds$table_contributors <- damage
+      expect_error(suppressWarnings(get_benchmark_data(own = ds)),
+                   class = "neoipcr_malformed_contributors_slot")
+    }
+  }
+})
+
+test_that("an empty slot of any shape reads as an absent one", {
+  # An empty list is what a slot without rows becomes on its way through JSON.
+  sound <- calculate_reference_data(make_calc_test_ds(), use_cache = FALSE)
+  for (empty in list(list(), sound$table_contributors[0L, ])) {
+    ds <- sound
+    ds$table_contributors <- empty
+    ds$withheld <- if (is.data.frame(empty)) ds$withheld[0L, ] else empty
+    expect_no_error(neoipcr:::check_neoipcr_rep_ds(ds))
+    bench <- suppressWarnings(get_benchmark_data(own = ds))
+    expect_length(bench$table_contributors, 0L)
+    expect_length(bench$withheld, 0L)
+  }
+})
+
+test_that("a mark over a figure or a count that the dataset lacks writes nothing in its place", {
+  ds <- calculate_reference_data(make_calc_test_ds(), use_cache = FALSE)
+  for (slot in c("birth_weight_figure", "n_enrollments")) {
+    expect_true(slot %in% names(ds))
+    lacking <- ds
+    lacking[[slot]] <- NULL
+    lacking$withheld <- neoipcr:::withheld_mark(NULL, slot)
+    blanked <- neoipcr:::.withheld_blank_index(lacking, lacking$withheld)
+    expect_identical(names(blanked), names(lacking))
+  }
+})
+
 test_that("a repeated keyless mark of a withheld figure or count records no second cell", {
   # The keyless coordinate the first mark wrote answers the same query again:
   # a figure withheld whole, marked again whole or as one of its pieces, and a
