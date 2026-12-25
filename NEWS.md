@@ -49,8 +49,24 @@ section above it for the next changes.
   import repaired and then left out: records outside the reporting period, enrolments that are not
   completed and were not asked for, and the records of removed patients. No count changes, since both
   the `reconciliationSummary` and an edition's recount of it counted the held records alone.
-* `enrollment_notes` of an import at the pseudonymized enrolment tier with `include_test_data = TRUE`
-  now says in `isTest` which notes belong to a test unit, where it held `NA` for every note.
+* The test-unit marker `isTest` now rides the `patients`, `enrollments`, and `events` tables at
+  every tier, the pseudonymized one included, whenever `include_test_data` is set — a unit's test
+  status names no patient — so a pseudonymized dataset can still tell test records apart and drop
+  them. Tables that reach those parents through their key (the per-event-type data, the findings,
+  substance days, and the notes) inherit the marker there instead of carrying it directly, so
+  `enrollment_notes` of an import at the pseudonymized enrolment tier with `include_test_data =
+  TRUE` no longer has an `isTest` column of its own, which held `NA` for every note.
+  The marker now rests on the test units themselves — membership in the `TEST_UNITS` org-unit
+  group of the whole instance or the `IsTestunit` attribute of a department within the
+  account's capture units — and answers `TRUE` or `FALSE` for every kept record: a kept
+  record that stands at a unit outside the departments the import reads (at one that a
+  `department_filter` leaves out, or at one that is no department — an enrolment at such
+  a unit is kept only where no department key is asked for, as ever) has the marker of
+  its own unit, where it held `NA`, and a unit in neither source reads `FALSE`.
+  `assert_data_protection()` now refuses an import whose kept fact table lost the marker
+  or holds an `NA` in it.
+* `import_dhis2()` reads an instance whose org-unit group `TEST_UNITS` has no member. It stopped with
+  an error on a missing column `id`, whatever `include_test_data` said.
 * `dhis2_dataset_options()` now refuses `include_deleted = TRUE` wherever a
   kept entity sits at the pseudonymized tier, and the two surgery-table
   builders now check the tiers they read at their entry. A pseudonymized
