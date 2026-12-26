@@ -6678,6 +6678,15 @@ test_that("a hospital flagged IsTestunit marks every department beneath it as a 
     as.character(flagged$metadata$departments$code),
     c("DEPT_01", "DEPT_02", "DEPT_03"))
   expect_true(all(flagged$metadata$departments$isTest))
+
+  # With the test units left out again, the flagged hospital leaves with its
+  # departments: assemble_metadata() keeps only hospitals that still have a
+  # department, so the flagged unit never stands in the hospitals alone.
+  m3 <- new_dhis2_mock(fx)
+  httr2::local_mocked_responses(m3$mock)
+  without <- import_dhis2(test_conn(), fanout_opts(
+    include_department = "full", include_hospital = "full"))
+  expect_equal(nrow(without$metadata$hospitals), 0L)
 })
 
 test_that("a department whose own unit and ancestors carry no flag stays test-free", {
