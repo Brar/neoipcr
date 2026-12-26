@@ -1367,12 +1367,6 @@ test_that("the backstop passes a dataset that holds no entry of the marked table
     table = "usage_density_rate_table", abr = NA_character_, row = "total",
     n_departments = NA_integer_, n_patients = NA_integer_)
   expect_no_error(neoipcr:::.assert_withheld_cells_blank(ds))
-  # A damaged slot entry whose `table` is `NA` names no table and does not
-  # refuse the mark.
-  ds$table_contributors <- tibble::tibble(
-    table = NA_character_, abr = NA_character_, row = "total",
-    n_departments = NA_integer_, n_patients = NA_integer_)
-  expect_no_error(neoipcr:::.assert_withheld_cells_blank(ds))
 })
 
 test_that(".assert_benchmark_cells_blank refuses a benchmark whose carried contributors frame shows a marked figure", {

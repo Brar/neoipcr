@@ -14,6 +14,21 @@ section above it for the next changes.
 
 # neoipcr (development version)
 
+* A malformed `table_contributors` slot is now refused on read, as a malformed
+  withheld index already is. The reporting-dataset check and the write-time
+  backstop reach a withheld mark's contributors entry through the slot's `table`
+  column, so a slot that lost that column, or rows whose table names were lost,
+  read as one holding no entries at all and let a mark pass with its entry
+  unchecked while the entry's number stood. A non-empty slot that is not the
+  data frame the package writes, whose columns `table`, `abr`, or `row` hold codes
+  instead of names, or that holds a row naming no table, now aborts with class
+  `neoipcr_malformed_contributors_slot` in `withhold_cells()`, at the
+  reporting-dataset check, at `write_json()`, and in `get_benchmark_data()`,
+  marked or not; the withheld index reader now refuses codes in its naming
+  columns the same way, with class `neoipcr_malformed_withheld_index`. A dataset
+  holding no slot — a file saved before it existed — reads as it always did, and
+  so does one whose slot has no rows, which `get_benchmark_data()` stopped on
+  where it was an empty list.
 * The new rule 74, a warning the validation pass keeps the patient for, flags each day count that a
   completed surveillance-end form leaves blank among the eight the usage tables read: CVC, PVC, INV,
   NIV, antibiotic, human milk, probiotic, and kangaroo care days. The form makes them compulsory, so a
