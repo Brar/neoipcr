@@ -293,8 +293,8 @@ test_that("rule 75 skips without a warning when a judged column is absent", {
 })
 
 test_that("rule 75 takes an admission without a form for a blank one only where no filter took the form", {
-  without_form <- function(include_ineligible = FALSE, filtered = NULL) {
-    ds <- answered_ds()
+  without_form <- function(include_ineligible = FALSE, filtered = NULL, blank = character()) {
+    ds <- answered_ds(blank)
     ds$admissionData <- ds$admissionData[0, ]
     ds$metadata$dataset_options$include_ineligible_patients <- include_ineligible
     ds$filteredAdmissions <- filtered
@@ -305,6 +305,8 @@ test_that("rule 75 takes an admission without a form for a blank one only where 
   expect_equal(without_form(filtered = key(integer())), "adm_type")
   expect_equal(without_form(include_ineligible = TRUE), "adm_type")
   # NEOIPC-PERMANENT(dataset-format): see .filtered_admission_keys(). A dataset
-  # stored without the slot cannot tell the two cases apart.
+  # stored without the slot cannot tell the two cases apart. Its other forms are
+  # judged all the same.
   expect_equal(without_form(), character())
+  expect_equal(without_form(blank = "bsi_dev_ass"), "bsi_dev_ass")
 })

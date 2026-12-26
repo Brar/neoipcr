@@ -1720,7 +1720,10 @@ the number of departments that enter them (§13.1.6) and how many of them record
   implant or primary closure, counts in its group and in no stratum. A blank implant, a blank revision, and a blank
   "infection present at surgery" are read as No in the SSI rate, and a blank reason for the end of surveillance as no
   death. A blank admission type moves no figure of its own, but the onset rules (§13.3) then count the stay from day of
-  life 1 and can remove an infection of an older infant.
+  life 1 and can remove an infection of an older infant. A completed form that stores no value, or infectious agents
+  alone, leaves all its answers blank, and three kinds of it count otherwise: such a procedure voids no attribution, such
+  an SSI stands in no SSI rate, and the stay of such an admission form is not kept but leaves every import without
+  `include_invalid_patients = TRUE`.
 - A patient is a patient record of 1 department, so an infant whom 2 departments register counts twice in a reference
   dataset.
 

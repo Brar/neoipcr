@@ -1174,14 +1174,20 @@ validation_summary <- function(findings)
 #'   infection rate and to rule 48.
 #'
 #' The forms make these answers compulsory, so a blank reached the dataset around
-#' them, as one of rule 74 does. A completed form that stores no value leaves
-#' them all blank, but an admission form that the import's eligibility filter
-#' took out is not judged. A stated No, 0, "not tested", or "no follow-up" is an
-#' answer. The rule is a warning: the pass keeps the patient, and the
+#' them, as one of rule 74 does. A stated No, 0, "not tested", or "no follow-up"
+#' is an answer. The rule is a warning: the pass removes nothing for it, and the
 #' query lets the team complete the form. The other compulsory answers, which no
 #' figure reads, are not judged: the day of life on the infection forms, a
 #' procedure's description, ASA score, duration, and endoscopic flag, and a
 #' pneumonia's imaging findings and respiratory support.
+#'
+#' A completed form that stores no value, or infectious agents alone, has no row
+#' in its table and leaves all its answers blank. Three kinds of such a form
+#' count otherwise than one with a blank answer: a procedure voids no
+#' attribution, a surgical site infection stands in no surgical site infection
+#' rate, and an admission form takes its stay out of every import without
+#' `include_invalid_patients = TRUE`. An admission form that the import's
+#' eligibility filter took out is not judged.
 #'
 #' Rules 59 to 61 hold a completed infection form to the case definition the
 #' client checks when the form is completed and without which it refuses to
