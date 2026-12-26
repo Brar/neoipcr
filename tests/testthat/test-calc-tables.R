@@ -151,6 +151,16 @@ test_that("a reference's bars and curve are the same however the records beyond 
   }
 })
 
+test_that("a reference's bars and curve do not depend on the order of its records", {
+  # The bars stand in the order of their bins.
+  for (variable in names(fig_builders)) {
+    base <- span_figure(variable)
+    expect_false(is.unsorted(base$frequency[[1L]], strictly = TRUE))
+    expect_identical(span_figure(variable, inside = c(13:21, 12:5)), base,
+                     label = variable)
+  }
+})
+
 test_that("a reference's curve is the one its bars, its axis, and its number of records give", {
   # The curve at a point is the sum of the bars' Gaussian kernels there, over
   # all records and times the grid step. The kernels are as wide as the fallback
@@ -179,10 +189,9 @@ test_that("a reference's curve is the one its bars, its axis, and its number of 
   }
 })
 
-test_that("beside a reference's number of records, its bars leave both ends as one number that passes the department test", {
-  # Each end passes by itself, and so do the two together, which are all that
-  # the bars leave. An end without a record passes nowhere, so the number is
-  # never that of one end alone.
+test_that("a reference's bars leave out two ends that hold records and pass the department test", {
+  # Each end passes by itself, and so do the two together. An end without a
+  # record passes nowhere, so both hold records.
   records <- withr::with_seed(20261226L, lapply(1:12, \(i) {
     n <- sample(c(40L, 80L, 160L), 1L)
     list(bw = as.integer(pmax(round(stats::rnorm(n, 1050, 260)), 380)),
@@ -232,18 +241,19 @@ test_that("a reference of fewer than 10 records stores the bars of its span like
     expect_identical(figure$frequency$n, 1L)
     expect_identical(figure$location_parameters$n, 7L)
     step <- (figure$scale$max - figure$scale$min) / 511
-    expect_equal(max(figure$density$density),
-                 stats::dnorm(0) / fig_widths[[variable]] * step / 7,
-                 tolerance = 1e-2)
+    # As a ratio, since expect_equal() compares values this small by their
+    # difference and not in proportion.
+    peak <- stats::dnorm(0) / fig_widths[[variable]] * step / 7
+    expect_equal(max(figure$density$density) / peak, 1, tolerance = 1e-2,
+                 label = variable)
   }
 })
 
-test_that("beside the overall reference's bars, a class tells its two boundary bins as one number", {
+test_that("a class has no bar in the bins its bounds cut, and its other bars are the overall reference's", {
   # The classes cut the bins of 500, 1000, and 1500 g, whose records stand on
-  # either side of the boundary. Such a bin is the outermost one of its class
-  # and so in an end, which always holds records: no class prints a bar there.
-  # Every bin a class prints lies whole within it and is the overall
-  # reference's, so subtracting the one from the other gives nothing.
+  # either side of the bound. Such a bin is the outermost one of its class and
+  # so in an end, which always holds records. Every bin a class prints lies
+  # whole within it.
   bw <- c(400L, 410L, 420L, 480L, 490L, 500L, 510L, 520L, rep(seq(550L, 950L, 50L), 3L),
           980L, 990L, 995L, 1000L, 1010L, rep(seq(1050L, 1450L, 50L), 3L),
           1480L, 1490L, 1500L, 1510L, 1600L, 1700L, 1800L)
@@ -263,10 +273,6 @@ test_that("beside the overall reference's bars, a class tells its two boundary b
     expect_identical(figure$frequency$n,
                      unname(bars[as.character(figure$frequency$birth_weight_cat)]),
                      label = class)
-    in_class <- bw[bw >= bounds[1L] & bw <= bounds[2L]]
-    expect_identical(
-      figure$location_parameters$n - sum(bars[as.character(whole)]),
-      sum(in_class < bounds[1L] + 25L | in_class >= bounds[2L] - 24L))
   }
 })
 

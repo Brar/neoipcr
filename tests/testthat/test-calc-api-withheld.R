@@ -451,30 +451,42 @@ test_that("a department's bars tell the number of records beside withheld parame
     nrow(withhold_cells(own, "birth_weight_figure")$birth_weight_figure$frequency), 0L)
 })
 
-test_that("a reference stored without bars joins, is withheld, and is written like one with them", {
-  # NEOIPC-PERMANENT(dataset-format): a reference dataset can be stored without
-  # the bars of its figures. Such a figure lacks a piece, and nothing of the
-  # other three.
+test_that("a reference's bars join beside a department's, each row naming its dataset", {
   ds <- make_calc_test_ds()
   own <- calculate_department_data(ds, use_cache = FALSE)
   ref <- calculate_reference_data(ds, use_cache = FALSE)
-  # A reference's bars join beside the department's, each row naming its dataset.
-  with_bars <- ref
-  for (slot in c("birth_weight_figure", "gestational_age_figure")) {
-    expect_true("frequency" %in% names(ref[[slot]]), label = slot)
-    with_bars[[slot]]$frequency <- own[[slot]]$frequency[1L, ]
-    expect_identical(
-      get_benchmark_data(own = own, ref = with_bars)[[slot]]$frequency$dataset,
-      c(rep("own", nrow(own[[slot]]$frequency)), "ref"), label = slot)
-    ref[[slot]]$frequency <- NULL
-  }
-  expect_no_error(neoipcr:::check_neoipcr_rep_ds(ref))
-  joined <- expect_no_warning(get_benchmark_data(own = own, ref = ref))
-  written <- jsonlite::fromJSON(write_json(ref), simplifyVector = FALSE)
-  for (slot in c("birth_weight_figure", "gestational_age_figure")) {
-    expect_identical(unique(joined[[slot]]$frequency$dataset), "own", label = slot)
-    expect_identical(joined[[slot]]$location_parameters$dataset, c("own", "ref"),
+  for (slot in c("birth_weight_figure", "gestational_age_figure"))
+    ref[[slot]]$frequency <- own[[slot]]$frequency[1L, ]
+  joined <- get_benchmark_data(own = own, ref = ref)
+  for (slot in c("birth_weight_figure", "gestational_age_figure"))
+    expect_identical(joined[[slot]]$frequency$dataset,
+                     c(rep("own", nrow(own[[slot]]$frequency)), "ref"),
                      label = slot)
+})
+
+test_that("a reference stored without bars is read, written, and withheld, and joins neither figure", {
+  # NEOIPC-PERMANENT(dataset-format): a reference dataset stored under version 2
+  # of the figures' definitions lacks the bars, and nothing of the other three
+  # pieces.
+  ds <- make_calc_test_ds()
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  slots <- c("birth_weight_figure", "gestational_age_figure")
+  stamps <- ref$metadata$rate_definitions
+  stamps$version[stamps$table %in% slots] <- 2L
+  ref$metadata$rate_definitions <- stamps
+  for (slot in slots)
+    ref[[slot]]$frequency <- NULL
+  expect_no_error(neoipcr:::check_neoipcr_rep_ds(ref))
+  joined <- benchmark_warnings(get_benchmark_data(own = own, ref = ref))
+  expect_length(joined$warnings, 1L)
+  expect_identical(joined$value$not_comparable,
+                   tibble::tibble(table = slots, dataset = "ref"))
+  written <- jsonlite::fromJSON(write_json(ref), simplifyVector = FALSE)
+  for (slot in slots) {
+    for (piece in names(own[[slot]]))
+      expect_identical(unique(joined$value[[slot]][[piece]]$dataset), "own",
+                       label = paste(slot, piece))
     expect_named(written[[slot]], c("density", "location_parameters", "scale"))
     withheld <- withhold_cells(ref, slot)
     expect_named(withheld[[slot]], c("density", "location_parameters", "scale"))

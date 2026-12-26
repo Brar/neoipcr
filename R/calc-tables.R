@@ -236,11 +236,10 @@ get_gestational_age_figure_data <- function(x, reference = FALSE) {
 # `centres` holds the centre of every record's bin, `records` the rows the
 # department tests read, `width` the bins' width, and `from` and `to` the axis.
 #
-# The curve, its bandwidth included, is computed from the bars alone, so beside
-# them it tells nothing of the records beyond the trim points: the figure's
-# number of records leaves their total, and each of the two ends passes the
-# department test (§13.10.4) by itself. Nothing computed from all the records
-# may enter it but their number, which sets its height.
+# The curve, its bandwidth included, is computed from the bars alone. Of the
+# records beyond the trim points, only what the figure tells anyway may enter
+# it: the two points, between which it stands, the axis, whose grid it stands
+# on, and the number of all the records, which sets its height.
 .reference_bars_and_curve <- function(centres, records, width, from, to) {
   trim <- .density_trim_points(
     records, sort(unique(c(centres - width / 2, centres + width / 2))))

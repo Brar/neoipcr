@@ -3049,13 +3049,13 @@ class hold only its class's infants, which the legend says. A 1-week bin holds a
 26+0 to 26+6, as the protocol counts gestational age and its eligibility (below 32 weeks, up to 31+6), so that the bars
 of a Partner Report over a gestational-age range hold only its range's infants. The marks, the density curve, and the
 reference's bars print only where the figure counts at least 10 patient records, those with its variable recorded, a
-curve over few infants peaking at each one's value; from 10, a mark can still equal an unnamed infant's value, as the median of an odd number
-of records does, which the edition accepts, as it accepts a quartile equal to an unnamed department's count (§13.2), for
-a department's own marks, which only its Partner Report prints, and for a mark of the reference only where the bin it
-falls in holds infants of at least 3 departments, so that a department leaving out its own infants there still has those
-of 2 others left — at least 2 infants of 2 other departments, since one infant with stays in both is one infant.
-Elsewhere a mark of the reference prints rounded to its bin, to the nearest 50 g or the completed week, since the bars
-give each bin's count and a mark in the bin of a lone infant would give its exact value.
+curve over few infants peaking at each one's value; from 10, a mark can still equal an unnamed infant's value, as the
+median of an odd number of records does, which the edition accepts, as it accepts a quartile equal to an unnamed
+department's count (§13.2), for a department's own marks, which only its Partner Report prints, and for a mark of the
+reference only where the bin it falls in holds infants of at least 3 departments, so that a department leaving out its
+own infants there still has those of 2 others left — at least 2 infants of 2 other departments, since one infant with
+stays in both is one infant. Elsewhere a mark of the reference prints rounded to its bin, to the nearest 50 g or the
+completed week, since the bars give each bin's count and a mark in the bin of a lone infant would give its exact value.
 
 A department's bars, which give each value to within 50 g or 1 week, print in its Partner Report wherever its figure
 prints, beside the reference's curve and box plot. A department's own curve is computed from its exact values with a
@@ -3072,15 +3072,16 @@ curve is computed from the bars alone, its bandwidth included, which is at least
 Its height is over all `n` records of the figure. What the figure tells of the infants is this:
 
 1. Between the trim points, the bars give each bin's count, a lone infant's count of 1 among them, also where the
-   infants of a run of bins are those of only 1 or 2 departments, which the edition accepts (§13.11.2). The curve adds
-   nothing to the bars.
-2. Beyond the trim points, `n` less the bars' sum gives the records of both ends as 1 number, never those of 1 end
-   alone, since an end without a record passes no department test. How the records lie there decides the trim points
-   and the axis (item 3), and nothing else of the bars and the curve. The quartiles and the mean, which are those of
-   all the records, can tell about how the number divides between the 2 ends. That gives nothing away, since each end
-   passes the department test by itself and its number of records could print.
-3. The axis runs from the edges of the outermost bins, not from the exact extremes, which would place the lightest or
-   the heaviest infant within half a bin, so that no figure singles out an infant closer than its bin.
+   infants of a run of bins are those of only 1 or 2 departments, which the edition accepts (§13.11.2).
+2. The curve begins and ends at the trim points. The bars alone do not always show these, as where the bin beside one
+   holds no record. The curve adds nothing else to the bars.
+3. Beyond the trim points, the figure tells how many records the 2 ends hold together, and it can tell how many each
+   holds, since its quartiles and mean are those of all the records. That gives nothing away: both ends hold records
+   and pass the department test each by itself, so that each one's number could print. How the records lie in an end
+   decides the trim points and the axis, and nothing else of the bars and the curve.
+4. The axis runs from the edges of the outermost bins, not from the exact extremes, which would place the lightest or
+   the heaviest infant within half a bin, so that no figure by itself singles out an infant closer than its bin. Where
+   the bounds of a birth-weight class cut a bin, 2 reports together can (§13.11.2).
 
 Both curves stand on the scale of mass per grid point: each value is the estimate's density times the grid step, the
 difference of two adjacent stored `x`, a reference's as a share of all its records, so the values of either curve sum
@@ -3148,17 +3149,24 @@ other's patient records and patient-days and, to within a bin, its infants' valu
 report's figures, which print in every case, give the counts per bin of a class's birth weights or a range's
 gestational ages between their own trim points, and a range's patient records as their sum, where only 1 or 2
 departments contribute to them, which the edition accepts, as the opening of this section says, and the methods texts
-say so. A birth-weight class cuts the bins of its 2 bounds, whose other infants lie in the neighbouring class. As the
-outermost bins of its figure, they lie beyond its trim points, so that a class's report prints no bar there, and beside
-the overall report's bars its number of records gives the infants on its side of both bounds as 1 number. A per-class
-report compares a department with patients like its own at the price of statistical power: with fewer departments and patients, its intervals widen, more
-quartiles fail the display test, and more rows carry the flag or are withheld, which the methods texts say. It prints a
-pooled figure only where at least 3 departments contribute to the figure's denominator, none contributing more than half
-of it and the departments beyond the 2 largest together at least 10% of the largest one's part (§13.10.4), since a
-pooled figure from 1 or 2 departments shows their own rates, and so that neither of the 2 largest can attribute the
-others' events to 1 department. Where the departments with days of a device or factor, or those with patients exposed to
-it, fail this rule, the report withholds every figure of it, its associated infection rate (§13.4), its exposure rate
-(§13.6.1), and its share of patients exposed and mean days (§13.6.2), since these give one another back, and, of the
+say so. Beside the overall report, a per-class report can tell 2 things more of its infants, which the edition accepts
+as well:
+
+1. how many of them lie beyond a trim point of the overall figure, where that point falls within the class or range,
+   which can be the infants of a single week or 50 g bin;
+2. for a birth-weight class, how many of them lie on its side of its bounds, which cut the bins of 500, 1000, and
+   1500 g. An infant there can so be placed to within 25 g, closer than its bin. The class's own figure prints no bar
+   in these bins, since their records lie beyond its trim points.
+
+A per-class report compares a department with patients like its own at the price of statistical power: with fewer
+departments and patients, its intervals widen, more quartiles fail the display test, and more rows carry the flag or
+are withheld, which the methods texts say. It prints a pooled figure only where at least 3 departments contribute to the
+figure's denominator, none contributing more than half of it and the departments beyond the 2 largest together at least
+10% of the largest one's part (§13.10.4), since a pooled figure from 1 or 2 departments shows their own rates, and so
+that neither of the 2 largest can attribute the others' events to 1 department. Where the departments with days of a
+device or factor, or those with patients exposed to it, fail this rule, the report withholds every figure of it, its
+associated infection rate (§13.4), its exposure rate (§13.6.1), and its share of patients exposed and mean days
+(§13.6.2), since these give one another back, and, of the
 further rows that would give it back, the one with the fewest days of those printing a day in the report, such as INV
 or any ventilatory support beside NIV — a member showing no day there counts among those printing, since its none row
 gives nothing back, and is never itself the further row;

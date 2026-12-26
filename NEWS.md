@@ -456,8 +456,8 @@ section above it for the next changes.
   extremes do not help to compare a department with the reference by eye. The curve is
   computed from these counts alone, from birth weights in their 50 g bin and
   gestational ages in their completed week, with a bandwidth of at least one bin, so
-  it no longer peaks at a lone infant's exact value and tells nothing beyond the
-  counts; its height is over all the figure's records.
+  it no longer peaks at a lone infant's exact value; its height is over all the
+  figure's records.
   A reference mark keeps its exact value only where the bin it falls in holds infants
   of at least 3 departments and otherwise prints at its bin, and the axis runs from
   the edges of the outermost bins, never from the exact extremes, which would place
