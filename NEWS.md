@@ -258,8 +258,9 @@ section above it for the next changes.
   a department's own figure takes added in `design_effect`
   (§13.1.4 item 4): `NA` wherever that estimate does not stand — a row
   holds no procedures, or nothing can be estimated — or the row has fewer than
-  12 infections, or these lie in fewer than five departments or more than half
-  of them in one, the estimated effect at one decimal, rounded up, elsewhere. The overall row takes the quartiles of the overall rate over the
+  12 infections, or these lie in fewer than five departments, or more than half
+  of them in one while nothing else tells that they lie in five, the estimated
+  effect at one decimal, rounded up, elsewhere. The overall row takes the quartiles of the overall rate over the
   departments (API design §13.10.3): `q1` to `q3` of the departments' own
   overall rates per 100 procedures, with their order-statistic intervals
   (§13.1.4 item 1), the departments entering at 5 procedures and §13.1.1's
@@ -1128,10 +1129,12 @@ section above it for the next changes.
 * A small department's figures take the network's design effect (API design §13.1.4, item 4). A
   reference stores beside each figure how strongly the row's events or days cluster within patients,
   `design_effect` under the figure's prefix or suffix. It stands at one decimal, rounded up, and only
-  where the row has at least 12 events in at least five departments, none of them with more than half,
-  and for a share as many units without an event, spread alike, since an effect of fewer would tell a
-  department how the others' events split. The denominator has to reach 16 infections, detections, or
-  patients operated on, or in a row over days 16 patients, but for the surgical site infection rate. A reference
+  where the row has at least 12 events in at least five departments, and for a share as many units
+  without an event in as many. Where one department has more than half of these, it stands only if the
+  reference tells in another way that they lie in at least five departments, since it would otherwise
+  tell this department how the others' events split. The denominator has to reach 16 infections,
+  detections, or patients operated on, or in a row over days 16 patients, but for the surgical site
+  infection rate. A reference
   over a birth-weight class or a gestational-age range stores none. Given that reference as `ref`,
   `calculate_department_data()` gives the effect to every figure whose own rests on fewer than 8
   degrees of freedom, a 0, a share of 100 per cent, and a single patient's figure included, in place
@@ -1142,7 +1145,8 @@ section above it for the next changes.
   figures the effects, and `get_benchmark_data()` gives a 0 it fills in the same effect from that reference, or
   from the only one over the whole range it is given; with neither, the 0 takes what it takes without a
   reference. A table
-  accessor asked for a reference's table without its quartiles leaves the effects out as well.
+  accessor asked for a reference's table without its quartiles leaves the effects out as well, and one
+  that builds a table from an import gives none but for `get_ref_ssi_rate_table()`.
   Without `ref` nothing changes, and a reference stored without these columns supplies none.
 * A dataset saved with its cache no longer answers a table builder from that cache where another
   version of the package, whose cached values differ, filled it: the figures are computed again.

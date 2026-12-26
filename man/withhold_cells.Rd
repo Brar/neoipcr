@@ -63,7 +63,13 @@ reference row that stands blanked figureless, so its count is never read as
 the zero of a row the reference lacks. A row the SSI cascade took reads
 alike with a row the reference lacks: the take removes a row only once its
 counts of the other infection types all stand at 0, so the zeros the join
-fills are true for it, and the withheld index names no removed row either.
+fills are true for it, and the withheld index names no removed row either. A
+calculated reference stores some design effects only because a number of
+departments, in this row or in one of any table that counts the same events or
+some of them, tells that at least 5 departments have these (§13.1.4 item 4),
+and such an effect would still tell so. A caller who marks a number of
+departments, or a row that holds one, after the calculation therefore marks
+the \code{design_effect} of all these rows as well.
 }
 \details{
 A mark of the SSI rate table's overall row, or of the whole table, carries

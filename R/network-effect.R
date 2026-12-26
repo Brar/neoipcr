@@ -43,45 +43,86 @@
 # denominator of each patient of `patient`, `family` the figure's own, and
 # `over_days` whether the denominator counts days. It is `NA` where the
 # denominator stays below the minimum, where the events, or, for a share, the
-# units without one, are too few or too much in 1 department
-# (.effect_may_stand()), and where nothing can be estimated, as from a 0 or a
+# units without one, are too few or lie in too few departments
+# (.effect_has_events()), and where nothing can be estimated, as from a 0 or a
 # share of 100%. The conditions are on the events and not on the denominator
 # because an effect tells how the events split over the patients who have one,
-# the more surely the more patients have none (§13.1.4 item 4).
+# the more surely the more patients have none (§13.1.4 item 4). Beside it stand
+# the 2 columns by which .settle_network_effects() decides whether the reference
+# stores it: whether 1 department has more than half of the events, and of a
+# share's units without one.
 .network_design_effect <- function(y, w, patient, estimation, family,
                                    over_days) {
+  none <- tibble::tibble(design_effect = NA_real_, design_effect_uneven = NA,
+                         design_effect_rest_uneven = NA)
   entered <- !is.na(w) & w > 0
   y <- y[entered]
   w <- w[entered]
   if (anyNA(y) ||
       (if (over_days) length(w) else sum(w)) < .network_effect_minimum)
-    return(NA_real_)
+    return(none)
   department <- estimation$department[
     match(patient[entered], estimation$patient)]
   by_department <- function(v) as.numeric(tapply(v, department, sum))
-  if (!.effect_may_stand(by_department(y)) ||
-      (family == "binomial" && !.effect_may_stand(by_department(w - y))))
-    return(NA_real_)
+  events <- by_department(y)
+  rest <- if (family == "binomial") by_department(w - y)
+  if (!.effect_has_events(events) ||
+      (!is.null(rest) && !.effect_has_events(rest)))
+    return(none)
   estimate <- .design_effect(y, w, family = family)
-  if (identical(estimate$status, "ok"))
-    .stored_design_effect(estimate$effect)
-  else
-    NA_real_
+  if (!identical(estimate$status, "ok"))
+    return(none)
+  tibble::tibble(
+    design_effect = .stored_design_effect(estimate$effect),
+    design_effect_uneven = .effect_is_uneven(events),
+    design_effect_rest_uneven = !is.null(rest) && .effect_is_uneven(rest))
 }
 
-# The reference table `tbl` of the dataset `x` with the effects of its figures,
-# read from the own edition that `build` gives of the same dataset. `by` names
-# the key columns. A row or a figure for which that edition holds no effect
-# column has none. A dataset over a class or range has no effect at all: no
-# department takes one from it (assert_whole_range_reference()), and beside the
-# effect of the whole network it would tell that of the patients outside it.
-.with_network_effects <- function(tbl, x, by, build) {
+# The reference tables `tables` of the dataset `x`, a named list, with the
+# columns of .network_design_effect() for each of their figures, read from the
+# edition that each table's builder gives of the same dataset over its patients.
+# The surgical site infection table brings its own (.ssi_rate_ci()). A dataset
+# over a class or range has no effect at all: no department takes one from it
+# (assert_whole_range_reference()), and beside the effect of the whole network it
+# would tell that of the patients outside it.
+.with_network_effects <- function(tables, x) {
   if (.import_has_range_bound(x))
-    return(tbl)
+    return(tables)
   x$metadata$network <- .network_estimation(x)
-  estimated <- build(x)
-  columns <- names(estimated)[.is_network_effect_column(names(estimated))]
-  dplyr::left_join(tbl, estimated[c(by, columns)], by = by, na_matches = "na")
+  of_agents <- function(build, slots)
+    purrr::imap(as.list(stats::setNames(names(slots), slots)), \(rows, slot)
+                \() build(x, include_quartiles = FALSE, rows = rows))
+  estimates <- c(
+    list(
+      usage_density_rate_table = \()
+        get_usage_density_rate_table(x, include_quartiles = FALSE),
+      antibiotic_utilization_table = \()
+        get_antibiotic_utilization_table(x, include_quartiles = FALSE),
+      surgery_rate_table = \() get_surgery_rate_table(x),
+      incidence_density_rate_table = \()
+        get_incidence_density_rate_table(x, include_quartiles = FALSE),
+      dev_ass_incidence_density_rate_table = \()
+        get_dev_ass_incidence_density_rate_table(x, include_quartiles = FALSE),
+      secondary_bsi_rate_table = \()
+        get_secondary_bsi_rate_table(x, include_quartiles = FALSE),
+      infectious_agent_detection_rate_per_inf_type_table = \()
+        get_infectious_agent_detection_rate_per_inf_type_table(
+          x, include_quartiles = FALSE),
+      resistance_test_rate_table = \()
+        get_resistance_test_rate_table(x, include_quartiles = FALSE)),
+    of_agents(get_infectious_agent_detection_rate_per_agent_table,
+              infectious_agent_detection_table_names),
+    of_agents(get_abr_infection_rate_table, abr_infection_rate_table_names),
+    of_agents(get_infectious_agent_resistance_rate_table,
+              infectious_agent_resistance_rate_table_names))
+  for (slot in names(estimates)) {
+    estimated <- estimates[[slot]]()
+    columns <- names(estimated)[.is_network_effect_column(names(estimated))]
+    at <- match(.effect_rows(tables[[slot]], slot),
+                .effect_rows(estimated, slot))
+    tables[[slot]][columns] <- estimated[at, columns]
+  }
+  tables
 }
 
 # What a department's figures take from the reference dataset `ref`: its tables
@@ -183,8 +224,9 @@
 #    between without;
 # 3. `NA` where nothing stands, for what the figure takes without a reference.
 # The reference holds a row's effect back where too few departments contribute to
-# it or have its events, where the denominator stays below the minimum, and
-# where it withholds the row. A 0 or a share of 100% from enough departments over
+# it or have its events, where these are too few or lie mostly in 1, where the
+# denominator stays below the minimum, and where it withholds the row. A 0 or a
+# share of 100% from enough departments over
 # a sufficient denominator has no effect to hold back: the reference gives it
 # without an interval, though not for its few departments. The denominator is
 # `total`, which counts infections or detections, and in a density of resistant
