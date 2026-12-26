@@ -255,11 +255,12 @@ section above it for the next changes.
   effect while the few-patients flag and the contributing-patient count stand
   at FALSE and NA as in every other reference table — with the
   patient-clustering design effect
-  a department's own figure takes as its fallback added in `design_effect`
+  a department's own figure takes added in `design_effect`
   (§13.1.4 item 4): `NA` wherever that estimate does not stand — a row
-  holds no procedures, or nothing can be estimated — or the row's infections
-  come from fewer than five departments, the estimated effect at one decimal,
-  rounded up, elsewhere. The overall row takes the quartiles of the overall rate over the
+  holds no procedures, or nothing can be estimated — or the row has fewer than
+  12 infections, or these lie in fewer than five departments, or more than half
+  of them in one while nothing else tells that they lie in five, the estimated
+  effect at one decimal, rounded up, elsewhere. The overall row takes the quartiles of the overall rate over the
   departments (API design §13.10.3): `q1` to `q3` of the departments' own
   overall rates per 100 procedures, with their order-statistic intervals
   (§13.1.4 item 1), the departments entering at 5 procedures and §13.1.1's
@@ -277,11 +278,11 @@ section above it for the next changes.
   row's interval rests on the design effect of its own SSIs clustering in its
   patients; where the call is given a whole-range reference dataset through its
   new `ref` argument, a row keeps that own effect at 8 degrees of freedom or more
-  and, below that, widens its interval to at least the effect the reference
-  stored for the row, or takes that effect outright where its own cannot be
-  estimated, falling back to the effect that stands in place of one that the
-  reference's §13.10.4 control blanked or that the row's few departments left
-  out, or to 1 where neither stands (§13.1.4 item 4); without a `ref` it keeps each row's own effect or 1. A reference
+  and otherwise takes the reference's, as every table's figures do (below), the
+  effect that stands in place of one that the
+  reference's §13.10.4 control blanked or that the row's few infections or
+  departments left out coming from a pooled row or the row above; without a `ref` it keeps each
+  row's own effect or 1. A reference
   dataset whose import bounds birth weight or gestational age is refused, naming
   the bound, as §13.1.4 item 4 needs the design effect the reference stores for a
    row over its whole range. A department dataset that keeps a cancelled stay or a
@@ -311,17 +312,17 @@ section above it for the next changes.
    unaffected.
 * Where the reference's §13.10.4 control blanks a row's stored effect, or fewer
   than five departments contribute to the row, or its infections, where it has
-  any, come from fewer than five, the department rows of
+  any, do not let the effect stand, the department rows of
   `calculate_department_data()` no longer fall back to 1: a
   row whose own name, or the name of the group above it, a pooled row lists in
   `pooled_groups` takes that pooled row's effect — its counts went into the
   pool with the group's — and any other such row the effect of the nearest
   row above it whose own stands — a stratum or remainder that of its group row,
-  failing which the overall row's — and 1 stands only where none of these does
-  (§13.1.4 item 4). Because that fallback changes what a build answers for a
+  failing which the overall row's — and what it takes without a reference where
+  none of these stands (§13.1.4 item 4). Because that fallback changes what a build answers for a
   reference that holds a row's effect back, the department build's cache key now
   carries the reference table's `pooled_groups`, the rows whose few departments
-  hold the effect back, and the coordinates of its withheld rows beside its published effects. The fallback answers any coverage of the
+  or infections hold the effect back, and the coordinates of its withheld rows beside its published effects. The fallback answers any coverage of the
   row's effect in the reference's withheld index — the control's whole-row
   marks and a `withhold_cells()` mark on `design_effect` alike — and the build
   refuses a reference whose stored index is malformed
@@ -1055,7 +1056,8 @@ section above it for the next changes.
   limit passes the measure's whole; a row that counts days per measure, an AWaRe category or an
   ATC5 group header, takes the exact Poisson (gamma) interval on effective days, which can pass it.
   A rate whose numerator counts events takes a design effect of 1 where it has none of its own to
-  rest on, so its 0 keeps the exact Poisson interval over its raw exposure.
+  rest on and no reference gives it the network's, so its 0 then keeps the exact Poisson interval over
+  its raw exposure.
   A pooled 0, a full pooled share, a share whose days exceed their denominator, and a pool of fewer
   than five departments store no limits, say so with `no_interval`, and are always flagged. A stay
   whose patient-days are unknown now leaves every figure that divides by days, and with it its known
@@ -1101,6 +1103,28 @@ section above it for the next changes.
   `neoipcr_benchmark_thresholds_differ`, reads a dataset calculated before the argument existed at
   16, joins datasets that share only counts, which carry no flag, whatever their thresholds, and
   gives the threshold of its tables as its element `sparse_threshold`.
+* A small department's figures take the network's design effect (API design §13.1.4, item 4). A
+  reference stores beside each figure how strongly the row's events or days cluster within patients,
+  `design_effect` under the figure's prefix or suffix. It stands at one decimal, rounded up, and only
+  where the row has at least 12 events in at least five departments, and for a share as many units
+  without an event in as many. Where one department has more than half of these, it stands only if the
+  reference tells in another way that they lie in at least five departments, since it would otherwise
+  tell this department how the others' events split. The denominator has to reach 16 infections,
+  detections, or patients operated on, or in a row over days 16 patients, but for the surgical site
+  infection rate. A reference
+  over a birth-weight class or a gestational-age range stores none. Given that reference as `ref`,
+  `calculate_department_data()` gives the effect to every figure whose own rests on fewer than 8
+  degrees of freedom, a 0, a share of 100 per cent, and a single patient's figure included, in place
+  of the figure's own, and where the reference holds it back or lacks the row, as that of an infectious
+  agent which no other department found, that of the row above; a department's
+  dataset over a class or range takes the effects over all patients too. A department's 0 thus no longer reads as if its events
+  were independent. The result names in `metadata$network_effects` the reference that offered its
+  figures the effects, and `get_benchmark_data()` gives a 0 it fills in the same effect from that reference, or
+  from the only one over the whole range it is given; with neither, the 0 takes what it takes without a
+  reference. A table
+  accessor asked for a reference's table without its quartiles leaves the effects out as well, and one
+  that builds a table from an import gives none but for `get_ref_ssi_rate_table()`.
+  Without `ref` nothing changes, and a reference stored without these columns supplies none.
 * A dataset saved with its cache no longer answers a table builder from that cache where another
   version of the package, whose cached values differ, filled it: the figures are computed again.
 * The department quartiles of these tables take the order-statistic interval: between the rates of
