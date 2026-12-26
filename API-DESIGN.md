@@ -1620,7 +1620,15 @@ department's figure, and a zero's upper limit (§13.1.3), while its quartiles ta
 No lower limit is printed below its measure's minimum, an open one of a quartile included: 0, but 1 for the operations
 per patient operated on (§13.9.3) and the mean days per exposed patient (§13.6.2), and 100 per 100 infections for the
 Total of the infectious agents detected (§13.8.3), measures in which every unit of the denominator holds at least 1 of
-the numerator. Since the true value never lies below the minimum, the cut keeps every interval's coverage.
+the numerator. Since the true value never lies below the minimum, the cut keeps every interval's coverage. For the same
+reason, no upper limit of that Total is printed above the infectious agents that a form can name, one per slot: 300 per
+100 infections for primary sepsis/BSI and for NEC, whose forms have 3 slots, and 600 for pneumonia, for SSI, and for all
+types together, since the forms of these 2 types have 3 for the infection and 3 for a secondary BSI. The slots are
+counted from the data elements in the import's metadata, which every import holds. A dataset whose metadata lack those of
+a type keeps the limit as calculated, that of the type and that of all types together, since the most is then unknown,
+and no limit is cut below its figure.
+Without this cut, 2 infections of 2 infants in a row for which the reference stores no design effect (item 4) would have
+the upper limit 7,960.5, on 1 degree of freedom.
 
 The pooled interval of item 2 takes 7 steps, over the G departments that contribute to it, those with a positive
 denominator of the row but those that §13.8.5 leaves out, department i having yᵢ events over its denominator wᵢ (days or
@@ -2427,9 +2435,9 @@ each row has a column for each type: primary sepsis/BSI, pneumonia, NEC, and SSI
 
 | Measure | Counted | Over | Scale | Interval | Flag | Quartiles |
 | --- | --- | --- | --- | --- | --- | --- |
-| Total | infectious agents recorded, each once per infection, primary and secondary-BSI slots together, `Id`s 0 and 3561 and codes the list lacks included | microbiologically confirmed infections, those confirmed by `Id`s 0 and 3561 or codes the list lacks included | per 100 infections, at least 100 | gamma | effective count < 16 | ≥ 5 confirmed infections |
+| Total | infectious agents recorded, each once per infection, primary and secondary-BSI slots together, `Id`s 0 and 3561 and codes the list lacks included | microbiologically confirmed infections, those confirmed by `Id`s 0 and 3561 or codes the list lacks included | per 100 infections, at least 100 | gamma, at most 600 (§13.1.4) | effective count < 16 | ≥ 5 confirmed infections |
 | Row other than the Total | confirmed infections with at least 1 infectious agent of the row's node | confirmed infections with at least 1 infectious agent in the tree, which leaves out an infection confirmed only by `Id`s 0 or 3561 or codes the list lacks | % | Clopper-Pearson | effective denominator < 16 | ≥ 5 such infections, at 0 without the row's infectious agents |
-| Type columns | as the row, among the type's infections; in the Total row, infectious agents per 100 confirmed infections of the type | as the row, among the type's infections | % (Total: per 100 infections, at least 100) | Clopper-Pearson (Total: gamma) | effective denominator < 16 (Total: effective count < 16) | none; the column for all types keeps them |
+| Type columns | as the row, among the type's infections; in the Total row, infectious agents per 100 confirmed infections of the type | as the row, among the type's infections | % (Total: per 100 infections, at least 100) | Clopper-Pearson (Total: gamma, at most 300 for primary sepsis/BSI and NEC and 600 for pneumonia and SSI) | effective denominator < 16 (Total: effective count < 16) | none; the column for all types keeps them |
 
 Each row counts infections, as NEO-KISS, the neonatal component of KISS (§13.3), counts the infections per group of
 infectious agents, so that a row gives the share of the infections in which an infectious agent of its node was found.

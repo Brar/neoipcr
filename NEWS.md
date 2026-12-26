@@ -26,6 +26,12 @@ section above it for the next changes.
   class or gestational-age range has no such slot: a class holds no such record by its bounds, and beside
   a range's number of patient records the count would give away the size of a birth-weight figure that the
   range withholds. For the same reason, `withhold_cells()` withholds the count with that figure.
+* The infectious agents per 100 confirmed infections, the Total of the table of the infectious agents
+  detected, no longer have an upper confidence limit above what a form can name: 300 for primary
+  sepsis/BSI and NEC, and 600 for pneumonia, SSI, and all types together. With few infections, the limit
+  could lie above it: at 7,960.5 for 2 infections of 2 infants in a type for which the reference stores no
+  design effect. No figure and no lower limit changes. The number of slots comes from the import's
+  metadata.
 * `dhis2_dataset_options()` now refuses a surveillance-end bound that is
   neither a date holding a whole day, a string written as YYYY-MM-DD, nor
   `NULL`: a missing bound filtered every enrolment out and a longer one
