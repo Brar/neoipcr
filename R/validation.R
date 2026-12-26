@@ -1153,7 +1153,8 @@ validation_summary <- function(findings)
 #'   stay from day of life 1, so that an infection on the third day of an older
 #'   infant's stay leaves as an early one;
 #' - `pro_main_procedure_code`, without which and without a side code the
-#'   procedure counts nowhere;
+#'   procedure counts nowhere, and voids the attribution of a surgical site
+#'   infection in its window to an earlier procedure (see rules 70 to 72);
 #' - `pro_wound_class`, `pro_implant` and `pro_primary_closure`, without which a
 #'   procedure stands in no infection-risk stratum, the last two for a clean wound
 #'   alone;
@@ -1173,8 +1174,10 @@ validation_summary <- function(findings)
 #'   infection rate and to rule 48.
 #'
 #' The forms make these answers compulsory, so a blank reached the dataset around
-#' them, as one of rule 74 does. A stated No, 0, "not tested", or "no follow-up"
-#' is an answer. The rule is a warning: the pass keeps the patient, and the
+#' them, as one of rule 74 does. A completed form that stores no value leaves
+#' them all blank, but an admission form that the import's eligibility filter
+#' took out is not judged. A stated No, 0, "not tested", or "no follow-up" is an
+#' answer. The rule is a warning: the pass keeps the patient, and the
 #' query lets the team complete the form. The other compulsory answers, which no
 #' figure reads, are not judged: the day of life on the infection forms, a
 #' procedure's description, ASA score, duration, and endoscopic flag, and a

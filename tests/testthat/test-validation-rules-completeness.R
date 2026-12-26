@@ -291,3 +291,20 @@ test_that("rule 75 skips without a warning when a judged column is absent", {
     expect_null(result)
   }
 })
+
+test_that("rule 75 takes an admission without a form for a blank one only where no filter took the form", {
+  without_form <- function(include_ineligible = FALSE, filtered = NULL) {
+    ds <- answered_ds()
+    ds$admissionData <- ds$admissionData[0, ]
+    ds$metadata$dataset_options$include_ineligible_patients <- include_ineligible
+    ds$filteredAdmissions <- filtered
+    named_answers(neoipcr:::validation_rule_75(ds, NULL))
+  }
+  key <- \(event_key) tibble::tibble(event_key = event_key)
+  expect_equal(without_form(filtered = key(1L)), character())
+  expect_equal(without_form(filtered = key(integer())), "adm_type")
+  expect_equal(without_form(include_ineligible = TRUE), "adm_type")
+  # NEOIPC-PERMANENT(dataset-format): see .filtered_admission_keys(). A dataset
+  # stored without the slot cannot tell the two cases apart.
+  expect_equal(without_form(), character())
+})

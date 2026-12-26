@@ -192,3 +192,72 @@ test_that("a validated import warns of each blank answer and keeps the patient",
     expect_equal(counted$n_removed, 0L)
   }
 })
+
+# Stays whose admission form the eligibility filter meets: of an infant
+# transferred on day of life 130 and on day 120, one stored on day 130 without its
+# type, and a completed form that stores nothing.
+late_admissions <- function() {
+  admitted <- function(patient, dept, form) {
+    stay <- tier_stay(patient, dept, "2024-01-02", 20L)
+    stay$forms[[1L]] <- form
+    stay
+  }
+  list(
+    admitted("LATE", 1L, tier_form("adm", 1L, type = "3", dol = 130L)),
+    admitted("LAST", 2L, tier_form("adm", 1L, type = "3", dol = 120L)),
+    admitted("LATE_UNTYPED", 3L, tier_form("adm", 1L, dol = 130L)),
+    admitted("EMPTY", 4L, tier_form("adm", 1L)))
+}
+
+# The patients, by their ids, whose admission form the findings of rule 75 call
+# untyped.
+untyped_patients <- function(findings, ds) {
+  findings <- findings[findings$rule_id == 75L, ]
+  untyped <- vapply(findings$context, \(context) context$item == "adm_type", logical(1))
+  sort(as.character(ds$patients$patient_id[
+    match(findings$patient_key[untyped], ds$patients$patient_key)]))
+}
+
+test_that("an admission form the eligibility filter takes out is no form without an answer", {
+  fixtures <- tier_fixtures(late_admissions())
+  opts <- function(...) tier_opts(
+    "full", patient_columns = c("id", "birth_weight", "gestational_age"), ...)
+
+  # The dataset that keeps what the pass would remove, judged afterwards: under
+  # the default eligibility, the forms of day 130 are gone and their events are
+  # not, and only the form that stores nothing leaves its answer blank.
+  kept <- import_tier(opts(include_invalid_patients = TRUE), fixtures)
+  expect_equal(nrow(kept$enrollments), 4L)
+  expect_equal(untyped_patients(neoipcr::validate(kept), kept), "PAT_EMPTY")
+  filtered <- kept$events$enrollment_key[
+    match(kept$filteredAdmissions$event_key, kept$events$event_key)]
+  expect_setequal(
+    as.character(kept$patients$patient_id[match(
+      kept$enrollments$patient_key[match(filtered, kept$enrollments$enrollment_key)],
+      kept$patients$patient_key)]),
+    c("PAT_LATE", "PAT_LATE_UNTYPED"))
+
+  # With the ineligible patients asked for, the late form without its type stays
+  # and is one that lacks it.
+  all_ages <- import_tier(
+    opts(include_invalid_patients = TRUE, include_ineligible_patients = TRUE), fixtures)
+  expect_equal(untyped_patients(neoipcr::validate(all_ages), all_ages),
+               c("PAT_EMPTY", "PAT_LATE_UNTYPED"))
+  expect_null(all_ages$filteredAdmissions)
+
+  # The import's own pass finds the same at both tiers and counts it. It drops
+  # the stays without an admission form, so that no event of a filtered form is
+  # left to name.
+  for (tier in c("full", "pseudo")) {
+    passed <- import_tier(tier_opts(tier, include_invalid_patients = FALSE), fixtures)
+    counted <- passed$validationSummary[passed$validationSummary$rule_id %in% 75L, ]
+    expect_equal(counted$n_warned, 1L)
+    expect_equal(nrow(passed$enrollments), 1L)
+    expect_equal(nrow(passed$filteredAdmissions), 0L)
+    passed <- import_tier(
+      tier_opts(tier, include_invalid_patients = FALSE,
+                include_ineligible_patients = TRUE), fixtures)
+    counted <- passed$validationSummary[passed$validationSummary$rule_id %in% 75L, ]
+    expect_equal(counted$n_warned, 2L)
+  }
+})

@@ -4803,7 +4803,9 @@ test_that("import_dhis2 leaves an ineligible readmission's carried SSI out of th
     pass_opts(surveillance_end_to = as.Date("2024-02-28"),
               include_ineligible_patients = FALSE))
   # The period that covers the stay counts the period's own SSI once; the
-  # ineligible readmission left with the orphan removal and is no carried row.
+  # ineligible readmission left with the orphan removal and is no carried row. Its
+  # admission form states every answer, so no finding asks for one.
+  expect_equal(nrow(covering$validationResults), 0L)
   expect_equal(ssi_count(covering), 1L)
   expect_false(any(covering$ssiAttribution$from_other_period))
 })

@@ -138,6 +138,23 @@ validation_rule_11 <- function(x, exceptions)
   ssi = c("infection_type", "sec_bsi", "infection_present"),
   end = "reason")
 
+# The admission events whose form the import's eligibility filter took out of `x`
+# (`filter_admissions()`). Their events stay, so that a rule that starts from the
+# events meets them like the event of a form that stores no value.
+.filtered_admission_keys <- function(x)
+{
+  if (isTRUE(x$metadata$dataset_options$include_ineligible_patients))
+    return(integer())
+  if (!is.null(x$filteredAdmissions))
+    return(x$filteredAdmissions$event_key)
+  # NEOIPC-PERMANENT(dataset-format): never remove this branch. A dataset stored
+  # before the slot existed outlives every version of this package and does not
+  # tell the two kinds of events apart, so neither is judged; without the branch
+  # each of its late admissions would read as a form without an answer.
+  setdiff(x$events$event_key[x$events$event_type_key == "adm"],
+          x$admissionData$event_key)
+}
+
 # Find completed forms that leave a compulsory answer blank which the analyses
 # read, one finding per answer. A blank is no denial, but a figure that reads it
 # can only leave the infection or the procedure out or take it for one. The
@@ -145,10 +162,13 @@ validation_rule_11 <- function(x, exceptions)
 # table (`bsi_dev_ass`), since two of the columns stand on several forms. The
 # form asks for each answer before it can be completed, so a blank reached the
 # dataset around it, as rule 74's do. A completed form without a row in its table
-# leaves every answer blank.
+# leaves every answer blank, but for an admission form that the eligibility filter
+# took out of the dataset.
 validation_rule_75 <- function(x, exceptions)
 {
   check_neoipcr_ds(x)
+  x$events <- x$events |>
+    dplyr::filter(!(.data$event_key %in% .filtered_admission_keys(x)))
   forms <- c(.event_data_slot, adm = "admissionData", end = "surveillanceEndData")
   absent <- purrr::imap(.compulsory_answers, \(answers, type)
     sprintf("%s$%s", forms[[type]], setdiff(answers, names(x[[forms[[type]]]])))) |>
