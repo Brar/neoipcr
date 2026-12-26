@@ -2852,7 +2852,9 @@ get_infectious_agent_detection_rate_per_inf_type_table <- function(
 #'  Total) or the infections (every other row) counted; `total`, the
 #'  denominator; `pooled`, the rate per 100, `NA` without a denominator, with
 #'  its interval, the gamma interval for the Total and Clopper-Pearson's for the
-#'  others; `n_total_only`, on the Total only; and, for each infection type
+#'  others, the Total's limits lying between 100 and the infectious agents that
+#'  100 forms can name in their slots, as the import's metadata give these (API
+#'  design §13.1.4); `n_total_only`, on the Total only; and, for each infection type
 #'  (`bsi`, `hap`, `nec`, and `ssi`), the same measures under a `_<type>` suffix
 #'  - `n_<type>`, `total_<type>`, `pooled_<type>`, `ci_lower_<type>`, and the
 #'  rest - without quartiles.
@@ -2896,6 +2898,15 @@ get_infectious_agent_detection_rate_per_agent_table <- function(
   agent_minimum <- .measure_minimum("agents_per_infection")
   for (col in grep("^ci_lower(_|$)", names(total), value = TRUE))
     total[[col]] <- .cut_ci_lower(total[[col]], agent_minimum)
+  # Nor is its upper limit printed above the infectious agents that a form of the
+  # type can name, one per slot, and, over all types, the form with the most of
+  # them; where the slots of one type are unknown, so is the most over all types.
+  slots <- .infectious_agent_slot_counts(x)
+  for (type in names(slots)) {
+    col <- paste0("ci_upper_", type)
+    total[[col]] <- .cut_ci_upper(total[[col]], 100 * slots[[type]])
+  }
+  total$ci_upper <- .cut_ci_upper(total$ci_upper, 100 * max(slots))
   node_rows <- .infectious_agent_rate_columns(
     d$rows,
     keys = d$layout["node_id"],

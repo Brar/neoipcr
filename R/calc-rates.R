@@ -454,6 +454,28 @@ infectious_agent_table_layout <- 1L
 # rows and columns.
 infectious_agent_infection_types <- c("bsi", "hap", "nec", "ssi")
 
+# The most infectious agents that a form of each infection type can name, one for
+# each of its slots, the primary and the secondary-BSI ones together, as the data
+# elements in the metadata of `x` give them. The import reads the findings through
+# the same data elements, whatever tier it takes, so no infection names more. `Inf`
+# for a type whose slots the metadata do not hold, as in a dataset built without
+# them: its most is unknown, and no limit is cut at a guess. A slot's resistance,
+# source, and name are data elements of their own, whose codes go on after its
+# number.
+.infectious_agent_slot_counts <- function(x) {
+  codes <- unique(x[["metadata"]][["dataElements"]][["code"]])
+  vapply(
+    stats::setNames(nm = infectious_agent_infection_types),
+    \(type) {
+      n <- sum(stringr::str_detect(
+        as.character(codes),
+        sprintf("^NEOIPC_%s_(SEC_BSI_)?PATHOGEN_\\d+$", toupper(type))),
+        na.rm = TRUE)
+      if (n > 0L) as.numeric(n) else Inf
+    },
+    numeric(1))
+}
+
 # The counts behind the detection rates per infectious agent, over the
 # reporting groups (`rows = "groups"`) or over the full ontology
 # (`rows = "ontology"`): every infectious agent counted once per infection,

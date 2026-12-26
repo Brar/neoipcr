@@ -3289,6 +3289,89 @@ test_that("the Total counts every infectious agent once per infection, those out
   }
 })
 
+# `ds` with the data elements of the forms' slots for infectious agents in its
+# metadata, as an import has them: 3 for a primary sepsis/BSI, 3 for the
+# secondary BSI of a NEC, and 3 of each kind for a pneumonia and an SSI. A slot's
+# resistance and name are data elements of their own and no slots.
+with_agent_slots <- function(ds) {
+  slots <- c(paste0(c("BSI", "HAP", "SSI"), "_PATHOGEN"),
+             paste0(c("HAP", "NEC", "SSI"), "_SEC_BSI_PATHOGEN"))
+  codes <- c(paste0("NEOIPC_", rep(slots, each = 3L), "_", 1:3),
+             "NEOIPC_BSI_PATHOGEN_1_MRSA", "NEOIPC_SSI_PATHOGEN_2_NAME",
+             "NEOIPC_BSI_DEV_ASS")
+  ds$metadata$dataElements <- tibble::tibble(
+    dataElement = as.character(seq_along(codes)), code = codes)
+  neoipcr:::new_cache(ds)
+}
+
+test_that("a department's Total ends at the most infectious agents that a form can name", {
+  # Two patients with one infection of each type each, one infectious agent in
+  # every infection: nothing varies between them, so the 1 degree of freedom
+  # alone widens each interval.
+  ds <- make_clustered_calc_test_ds(
+    tibble::tibble(patient_key = 1:2, department_key = 1L, patient_days = 30L),
+    forms = tibble::tibble(
+      stay = rep(1:2, each = 4L),
+      event_type_key = rep(c("bsi", "hap", "nec", "ssi"), 2L),
+      microbiological_test_result = rep(c(NA, "1", NA, NA), 2L),
+      sec_bsi = rep(c(NA, "0", "1", "0"), 2L),
+      infection_type = rep(c(NA, NA, NA, "1"), 2L),
+      organisms_superf = rep(c(NA, NA, NA, "1"), 2L)),
+    findings = tibble::tibble(
+      form = 1:8, pathogen_key = 1807L,
+      secondary_bsi = rep(c(FALSE, FALSE, TRUE, FALSE), 2L)))
+  most <- c(ci_upper = 600, ci_upper_bsi = 300, ci_upper_hap = 600,
+            ci_upper_nec = 300, ci_upper_ssi = 600)
+  for (rows in c("groups", "ontology")) {
+    of <- function(x) get_infectious_agent_detection_rate_per_agent_table(
+      x, use_cache = FALSE, include_quartiles = FALSE, rows = rows)
+    uncut <- of(ds)
+    cut <- of(with_agent_slots(ds))
+    expect_equal(unlist(cut[1L, names(most)]), most)
+    # Without the forms' data elements, no most is known and none is taken.
+    expect_equal(uncut$total_ssi[[1L]], 2L)
+    expect_equal(uncut$ci_upper_ssi[[1L]], neoipcr:::.wired_rate_figure(
+      c(1, 1), c(1, 1), multiplier = 100, role = "own", family = "poisson",
+      basis = "count")$ci_upper)
+    expect_gt(uncut$ci_upper_ssi[[1L]], 7900)
+    # Where they hold one type's alone, the others and all types keep theirs.
+    one_type <- with_agent_slots(ds)
+    one_type$metadata$dataElements <- dplyr::filter(
+      one_type$metadata$dataElements,
+      stringr::str_detect(.data$code, "_BSI_PATHOGEN_") &
+        !stringr::str_detect(.data$code, "_SEC_"))
+    kept <- of(one_type)
+    expect_equal(kept$ci_upper_bsi[[1L]], 300)
+    others <- setdiff(names(most), "ci_upper_bsi")
+    expect_equal(kept[1L, others], uncut[1L, others])
+    # The cut moves nothing else, of the Total or of any other row.
+    cut[1L, names(most)] <- uncut[1L, names(most)]
+    expect_equal(cut, uncut)
+  }
+})
+
+test_that("a reference's Total ends there too, and keeps a limit below", {
+  pooled <- function(per_department) {
+    ds <- make_infection_calc_test_ds(
+      forms = tibble::tibble(event_type_key = "bsi",
+                             department_key = rep(1:5, each = per_department)),
+      findings = tibble::tibble(form = seq_len(5L * per_department),
+                                pathogen_key = 1807L))
+    list(uncut = get_infectious_agent_detection_rate_per_agent_table(
+           ds, use_cache = FALSE)[1L, ],
+         cut = get_infectious_agent_detection_rate_per_agent_table(
+           with_agent_slots(ds), use_cache = FALSE)[1L, ])
+  }
+  few <- pooled(1L)
+  expect_gt(few$uncut$ci_upper_bsi, 300)
+  expect_equal(few$cut$ci_upper_bsi, 300)
+  # The column over all types ends at the most of any type, here not reached.
+  expect_equal(few$cut$ci_upper, few$uncut$ci_upper)
+  more <- pooled(4L)
+  expect_lt(more$uncut$ci_upper_bsi, 300)
+  expect_equal(more$cut, more$uncut)
+})
+
 test_that("over the reporting groups, the summary block and the group tree count infections, a parent's included", {
   r <- get_infectious_agent_detection_rate_per_agent_table(
     golden_ds, use_cache = FALSE, include_quartiles = FALSE)
