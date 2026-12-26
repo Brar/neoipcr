@@ -1710,6 +1710,14 @@ the number of departments that enter them (§13.1.6) and how many of them record
   the blank count, of usage and for a device of its infections, cannot count it, nor can those of any ventilatory
   support without the INV-days or NIV-days (§13.1.4 item 5), and the Validation Reports query each blank count (rule
   74); a stated 0 is a count, no blank.
+- A completed form that leaves another compulsory answer blank is kept as well, and the Validation Reports query each
+  one that the analyses read (rule 75). A sepsis or pneumonia without its device association counts for no device; a
+  blank secondary-BSI item counts as "no follow-up", and a pneumonia without its test result, or an SSI without its
+  type, as not tested, the SSI in no depth row. A procedure without a code counts nowhere, and one without its wound
+  class, or a clean one without its implant or primary closure, in its group and in no stratum. A blank implant, a blank
+  revision, and a blank "infection present at surgery" are read as No in the SSI rate, and a blank reason for the end of
+  surveillance as no death. A blank admission type moves no figure of its own, but the onset rules (§13.3) then count
+  the stay from day of life 1 and can remove an infection of an older infant.
 - A patient is a patient record of 1 department, so an infant whom 2 departments register counts twice in a reference
   dataset.
 

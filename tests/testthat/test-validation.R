@@ -1,7 +1,7 @@
 # Tests for R/validation.R — validate() orchestrator and validation_rules registry.
 
 test_that("validation_rules registry gives every rule an id, a level and a function", {
-  expect_equal(length(neoipcr:::validation_rules), 73L)
+  expect_equal(length(neoipcr:::validation_rules), 74L)
   for (entry in neoipcr:::validation_rules) {
     expect_true(all(c("id", "level", "fun") %in% names(entry)))
     expect_true(is.integer(entry$id))
@@ -69,6 +69,10 @@ test_that("validation_rules registry gives every rule an id, a level and a funct
   # The blank day counts are the surveillance-end form's.
   expect_equal(unname(levels["74"]), "enrollment")
   expect_equal(neoipcr:::.rule_event_types(74L), "end")
+  # The other blank answers stand on every form.
+  expect_equal(unname(levels["75"]), "event")
+  expect_equal(neoipcr:::.rule_event_types(75L),
+               c("adm", "pro", "bsi", "nec", "ssi", "hap", "end"))
   # Only the rules that measure an enrolment's age take the reference date.
   dated <- vapply(neoipcr:::validation_rules, \(r) isTRUE(r$dated), logical(1))
   expect_equal(neoipcr::validation_rule_ids()[dated], c(43L, 44L))
@@ -118,7 +122,7 @@ test_that("validation_rule_ids is exported and lists the registry in order", {
   namespace <- readLines(system.file("NAMESPACE", package = "neoipcr"))
   expect_true("export(validation_rule_ids)" %in% namespace)
   # Rule 16 is retired, and the ids skip those not in use.
-  expect_identical(neoipcr::validation_rule_ids(), c(1:15, 17:74L))
+  expect_identical(neoipcr::validation_rule_ids(), c(1:15, 17:75L))
   expect_true("export(validation_rule_context_fields)" %in% namespace)
   fields <- neoipcr::validation_rule_context_fields()
   expect_identical(names(fields), as.character(neoipcr::validation_rule_ids()))
@@ -140,6 +144,7 @@ test_that("validation_rule_ids is exported and lists the registry in order", {
   # The birth-weight query names no field: the finding is the missing value.
   expect_identical(fields[["73"]], character())
   expect_identical(fields[["74"]], "count")
+  expect_identical(fields[["75"]], "item")
   expect_setequal(fields[["3"]], c("enrolledAt", "occurredAt"))
   expect_setequal(fields[["20"]], c("index", "secondary_bsi", "name"))
 })
@@ -152,10 +157,11 @@ test_that("validation_rule_severities is exported and marks the warning rules", 
   expect_identical(names(severities), as.character(neoipcr::validation_rule_ids()))
   # Rule 73 queries a missing birth weight without removing the record: the
   # infants it finds stay in every report but those of a birth-weight class.
-  # Rule 74 asks for a blank day count, beside which the form's others stand.
+  # Rules 74 and 75 ask for a blank day count and for another blank answer,
+  # beside which the form's others stand.
   expect_identical(names(severities)[severities == "warning"],
                     c("43", "44", "54", "64", "65", "66", "67", "68", "69",
-                      "70", "71", "72", "73", "74"))
+                      "70", "71", "72", "73", "74", "75"))
   expect_true(all(severities[severities != "warning"] == "error"))
   # Rule 54's pairs that prove a mistake are rule 62's, an error.
   expect_identical(severities[["62"]], "error")
@@ -184,7 +190,8 @@ rule_3_flagged_ds <- function()
       enrollment_keys = 1L,
       patient_keys    = 1L,
       event_type_keys = "adm",
-      occurredAt = as.Date("2024-01-02")))
+      occurredAt = as.Date("2024-01-02")),
+    admissionData = make_test_admission_data(1L))
 
 test_that("validate returns a zero-row tibble on consistent data", {
   result <- neoipcr::validate(clean_ds())

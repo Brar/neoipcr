@@ -84,7 +84,7 @@ writeLines(x, con, sep = "\n", useBytes = TRUE)
 | `R/validation-rules-enrollment.R` | Rules 1, 2, 17, 25, 26, 43, 44, and 48: the enrolment lifecycle (missing forms, overlaps, enrolments left open, an enrolment after the patient's death) |
 | `R/validation-rules-admission.R` | Rules 45–47: the admission form's day of life and type against the eligibility window and the patient's earlier enrolments |
 | `R/validation-rules-dates.R` | Rules 3, 4, and 12–15: date consistency |
-| `R/validation-rules-completeness.R` | Rules 5–11: form completion |
+| `R/validation-rules-completeness.R` | Rules 5–11 and 75: form completion, and the compulsory answers a completed form leaves blank |
 | `R/validation-rules-surgical.R` | Rules 19, 22–24, and 66–72: surgical procedure validation, the codes of the surgery form, and what the SSI attribution could not settle |
 | `R/validation-rules-surveillance-end.R` | Rules 18, 21, 51–54, 62, 63, and 74: surveillance-end consistency (the patient days, the cumulative counts against them, the antibiotic substance slots) and blank day counts |
 | `R/validation-rules-pathogens.R` | Rule 20: infectious-agent name resolution, a finding recorded as the unknown infectious agent, with the free-text name entered for it |

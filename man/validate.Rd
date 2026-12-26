@@ -49,8 +49,8 @@ rules are selected.}
 \value{
 A tibble with one row per finding — a flagged record, or one of
 the several findings a rule records on one record: for rule 17 one of
-the two enrolments of an overlapping pair, for rules 51 to 54, 62, 63, and
-74 one per count, slot, pair of slots, or substance: \code{rule_id};
+the two enrolments of an overlapping pair, for rules 51 to 54, 62, 63, 74,
+and 75 one per count, slot, pair of slots, substance, or answer: \code{rule_id};
 \code{patient_key}, \code{enrollment_key} and
 \code{event_key}, each naming the record the finding refers to at that level
 and \code{NA} where there is none (an enrolment-level rule that compared a
@@ -123,8 +123,9 @@ concerns (rules 7, 12, 27–30 and 59 sepsis, 8, 13, 35–38 and 60 necrotizing
 enterocolitis, 9, 14 and 31–34 pneumonia, 10, 15, 22–24, 39 and 40 surgical
 procedures, 11, 19, 41, 42, 61 and 70 to 72 surgical site infections, 20
 and 49 any infection, 50 sepsis or pneumonia, 55 necrotizing enterocolitis,
-pneumonia or a surgical site infection; rules 70 to 72 name the SSI event
-itself, the procedures they ask about travel in the context). An
+pneumonia or a surgical site infection, 64 and 75 any form; rules 70 to 72
+name the SSI event itself, the procedures they ask about travel in the
+context). An
 enrolment-level rule that compares a form carries that form's event on its
 finding, so a document shows the finding on the form; a record for such a
 rule may name that form's type and date as well, or leave them empty, and
@@ -352,6 +353,42 @@ other counts stand, while the usage and device-associated figures of the
 blank count cannot count the stay, nor can those of any ventilatory support
 without the days of either ventilation.
 
+Rule 75 flags each other compulsory answer that a completed form leaves blank
+and that the analyses read, one finding per answer, \code{item} naming it by the
+form's event type and the column of the form's table:
+\itemize{
+\item \code{adm_type}, the admission type, without which rules 29, 33, and 37 count the
+stay from day of life 1, so that an infection on the third day of an older
+infant's stay leaves as an early one;
+\item \code{pro_main_procedure_code}, without which and without a side code the
+procedure counts nowhere;
+\item \code{pro_wound_class}, \code{pro_implant} and \code{pro_primary_closure}, without which a
+procedure stands in no infection-risk stratum, the last two for a clean wound
+alone;
+\item \code{pro_implant} and \code{pro_revision_procedure}, whose blank the attribution of
+the surgical site infections takes for a No;
+\item \code{bsi_dev_ass} and \code{hap_dev_ass}, the device association of a sepsis or
+pneumonia, without which the infection counts for no device;
+\item \code{nec_sec_bsi}, \code{hap_sec_bsi} and \code{ssi_sec_bsi}, the follow-up for a secondary
+bloodstream infection, whose blank counts as "no follow-up";
+\item \code{hap_microbiological_test_result}, without which a pneumonia counts as not
+tested and the infectious agents from its respiratory tract for nothing;
+\item \code{ssi_infection_type}, without which a surgical site infection counts at no
+depth and as not tested;
+\item \code{ssi_infection_present}, whose blank is taken for a No, so that an infection
+present at surgery counts in the rate;
+\item \code{end_reason}, without which a death stays unknown to the surgical site
+infection rate and to rule 48.
+}
+
+The forms make these answers compulsory, so a blank reached the dataset around
+them, as one of rule 74 does. A stated No, 0, "not tested", or "no follow-up"
+is an answer. The rule is a warning: the pass keeps the patient, and the
+query lets the team complete the form. The other compulsory answers, which no
+figure reads, are not judged: the day of life on the infection forms, a
+procedure's description, ASA score, duration, and endoscopic flag, and a
+pneumonia's imaging findings and respiratory support.
+
 Rules 59 to 61 hold a completed infection form to the case definition the
 client checks when the form is completed and without which it refuses to
 complete it, so a form they flag reached the dataset around that check:
@@ -377,7 +414,7 @@ infection form that does not meet the definition of the depth it records,
 \code{infection_type} being that depth (1 superficial incisional, 2 deep
 incisional, 3 organ/space). A form that records no depth is not flagged:
 the client judges it against none of the three definitions, the depth
-being a compulsory value of the form, which no rule checks.
+being a compulsory value of the form, whose blank rule 75 flags.
 
 Rules 64 and 65 compare a record's department with its stay's, and both
 are warnings that remove nothing: the counts already answer to the stay's
@@ -476,6 +513,7 @@ holds it, and only where no window does it is warning 72's case.\tabular{lll}{
    72 \tab \code{event_key} \tab \code{procedure_description}, \code{procedure_code} — one row per procedure form whose window holds the infection \cr
    73 \tab \code{patient_key} \tab none \cr
    74 \tab \code{enrollment_key} \tab \code{count} — one finding per blank count \cr
+   75 \tab \code{event_key} \tab \code{item} — one finding per blank answer \cr
 }
 }
 
