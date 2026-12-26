@@ -448,14 +448,16 @@ section above it for the next changes.
   stays, which `get_benchmark_data()` joins suffixed like the department
   count.
 * The reference dataset's birth-weight and gestational-age figures now protect the
-  individual infant (§13.11.1). Their density curve is
-  computed from birth weights in their 50 g bin and gestational ages in their
-  completed week, with a bandwidth of at least one bin, so it no longer peaks at a
-  lone infant's exact value; it is stored and drawn only between the two points
-  nearest its ends beyond which each tail holds records of at least 3 departments,
-  none more than half and those beyond the two largest together at least 10% of the
-  largest one's part (§13.10.4), and not at all where no such span remains, since
-  individual extremes do not help to compare a department with the reference by eye.
+  individual infant (§13.11.1). Their counts per bin (`frequency`) and their density
+  curve are stored only between the two points nearest the figure's ends beyond which
+  each tail holds records of at least 3 departments, none more than half and those
+  beyond the two largest together at least 10% of the largest one's part (§13.10.4),
+  and not at all where no record lies between two such points, since individual
+  extremes do not help to compare a department with the reference by eye. The curve is
+  computed from these counts alone, from birth weights in their 50 g bin and
+  gestational ages in their completed week, with a bandwidth of at least one bin, so
+  it no longer peaks at a lone infant's exact value and tells nothing beyond the
+  counts; its height is over all the figure's records.
   A reference mark keeps its exact value only where the bin it falls in holds infants
   of at least 3 departments and otherwise prints at its bin, and the axis runs from
   the edges of the outermost bins, never from the exact extremes, which would place
@@ -464,14 +466,13 @@ section above it for the next changes.
   grid step, the difference of the two stored `x` next to it, so a report turns a
   value into a count per bin by the department's records times the bin width over
   the grid step, and each curve stands at its true height beside the department's
-  counts, its values summing, below one, to the mass of the interval its grid
-  points cover. A department computes its curve with a bandwidth of at least one
+  counts, its values summing below one. A department computes its curve with a bandwidth of at least one
   bin's, as the reference does, so a run of near-equal records keeps the curve
   within the height of their bars, and records all sharing one value keep it
   visible above that value instead of flattening far below its bar. The version
-  of both figures' rate definitions rises to 2: the
-  counts came into `location_parameters`, the reference dataset dropped its
-  `frequency` piece, and both curves now stand on the mass on their grid
+  of both figures' rate definitions rises to 3: the
+  counts came into `location_parameters`, the reference's counts per bin and curve
+  leave its ends out, and both curves now stand on the mass on their grid
   points, so `get_benchmark_data()` joins neither figure across datasets
   calculated on either side of these changes.
   A department's own figure keeps its curve from exact
@@ -498,8 +499,8 @@ section above it for the next changes.
   naming the function the caller wrote. Before, the refusal surfaced from the internal
    `get_risk_time()` these reach and named it rather than the getter.
 * The reference birth-weight and gestational-age figures now take a record whose
-  stay carries no department: its value draws the density curve, extends the
-  axis, and counts in `n`, and only the department tests of the trim and the
+  stay carries no department: its value stands in the counts per bin and the
+  density curve like any other, extends the axis, and counts in `n`, and only the department tests of the trim and the
   marks drop it, never counted as a department of its own: the build's counts of
   departments leave such a stay out, while its totals hold the record. The whole reference
   build completes over such stays as long as none of them counts a procedure,
