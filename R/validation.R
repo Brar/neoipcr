@@ -810,6 +810,20 @@ validation_summary <- function(findings)
 #' call it directly on a dataset imported with `include_invalid_patients =
 #' TRUE` to see which records would be flagged and why.
 #'
+#' No rule judges a cancelled stay or a deleted record, or counts one as another
+#' or an earlier stay of its patient, where the dataset holds them
+#' (`include_cancelled_enrollments` and `include_deleted` on
+#' [dhis2_dataset_options()]): `validate()` runs the rules over the records
+#' without these and what is keyed to them, as the import's pass does, and
+#' leaves `x` as it is. A patient whose every stay was cancelled has an
+#' enrolment, and so gets no finding, not even rule 1's, where the import read
+#' the cancelled stays: where it was asked for them or for the open ones
+#' (`include_incomplete = "enrollments"`), or ran its validation pass. An import
+#' with `include_unenrolled_patients = TRUE` and `include_invalid_patients =
+#' TRUE` that asks for neither reads completed stays only. A patient who has
+#' none, but an open or a cancelled one, then arrives like one never enrolled,
+#' and rule 1 flags the record.
+#'
 #' A finding is data, never prose: the rule id, the keys that identify the
 #' record, and the values the rule compared. The sentence a reader sees is
 #' the consumer's, composed from the context fields listed below, so that it
@@ -838,7 +852,8 @@ validation_summary <- function(findings)
 #'  either the list a user writes, as [read_validation_exceptions()] returns
 #'  it, or its resolved key form as [resolve_validation_exceptions()] returns
 #'  it (`rule_id`, `patient_key`, `enrollment_key`, `event_key`). `NULL`
-#'  exempts nothing.
+#'  exempts nothing, and neither does a record that names a cancelled stay,
+#'  which no rule flags; [validation_exception_usage()] shows it.
 #' @param as_of The date the data was read, a `Date`, against which rules 43
 #'  and 44 measure how long an enrolment has been open; `NULL` (the default)
 #'  takes the calendar day of the DHIS2 server's own clock when the import
@@ -996,9 +1011,8 @@ validation_summary <- function(findings)
 #' an exception keeps counts as a base like any infection that passes, so the
 #' infection after it is judged from that repeat's date; the excepted repeat
 #' itself stays unreported. Rules 19 and 49, and warnings 70 to 72, read
-#' only completed forms of enrolments that are not cancelled: a form not
-#' yet completed, or on a cancelled stay, is neither judged nor a base nor
-#' a window.
+#' only completed forms: a form not yet completed is neither judged nor a
+#' base nor a window.
 #' Rule 50 flags a device-associated sepsis or
 #' pneumonia on an enrolment whose completed surveillance-end form counts no
 #' day of that device, `device` being `cvc`, `pvc`, `niv` or `inv` and
@@ -1293,6 +1307,10 @@ validate <- function(x, rules = NULL, exceptions = NULL, as_of = NULL)
   # direct call needs the same, so a dataset kept with `include_deleted`
   # answers as one imported without it.
   x <- .drop_deleted_records(x)
+  # Nor does it judge a cancelled stay or build on one: these leave the copy here,
+  # once for every rule, so that a dataset that holds them answers as one whose
+  # import read them and left them out.
+  x <- .drop_cancelled_records(x)
 
   ids <- validation_rule_ids()
   if (!is.null(rules)) {

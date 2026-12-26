@@ -32,7 +32,8 @@ that omits either.}
 either the list a user writes, as \code{\link[=read_validation_exceptions]{read_validation_exceptions()}} returns
 it, or its resolved key form as \code{\link[=resolve_validation_exceptions]{resolve_validation_exceptions()}} returns
 it (\code{rule_id}, \code{patient_key}, \code{enrollment_key}, \code{event_key}). \code{NULL}
-exempts nothing.}
+exempts nothing, and neither does a record that names a cancelled stay,
+which no rule flags; \code{\link[=validation_exception_usage]{validation_exception_usage()}} shows it.}
 
 \item{as_of}{The date the data was read, a \code{Date}, against which rules 43
 and 44 measure how long an enrolment has been open; \code{NULL} (the default)
@@ -80,6 +81,19 @@ on severities below);
 call it directly on a dataset imported with \code{include_invalid_patients = TRUE} to see which records would be flagged and why.
 }
 \details{
+No rule judges a cancelled stay or a deleted record, or counts one as another
+or an earlier stay of its patient, where the dataset holds them
+(\code{include_cancelled_enrollments} and \code{include_deleted} on
+\code{\link[=dhis2_dataset_options]{dhis2_dataset_options()}}): \code{validate()} runs the rules over the records
+without these and what is keyed to them, as the import's pass does, and
+leaves \code{x} as it is. A patient whose every stay was cancelled has an
+enrolment, and so gets no finding, not even rule 1's, where the import read
+the cancelled stays: where it was asked for them or for the open ones
+(\code{include_incomplete = "enrollments"}), or ran its validation pass. An import
+with \code{include_unenrolled_patients = TRUE} and \code{include_invalid_patients = TRUE} that asks for neither reads completed stays only. A patient who has
+none, but an open or a cancelled one, then arrives like one never enrolled,
+and rule 1 flags the record.
+
 A finding is data, never prose: the rule id, the keys that identify the
 record, and the values the rule compared. The sentence a reader sees is
 the consumer's, composed from the context fields listed below, so that it
@@ -210,9 +224,8 @@ infection forms; an undated event is not placed in the sequence. A repeat
 an exception keeps counts as a base like any infection that passes, so the
 infection after it is judged from that repeat's date; the excepted repeat
 itself stays unreported. Rules 19 and 49, and warnings 70 to 72, read
-only completed forms of enrolments that are not cancelled: a form not
-yet completed, or on a cancelled stay, is neither judged nor a base nor
-a window.
+only completed forms: a form not yet completed is neither judged nor a
+base nor a window.
 Rule 50 flags a device-associated sepsis or
 pneumonia on an enrolment whose completed surveillance-end form counts no
 day of that device, \code{device} being \code{cvc}, \code{pvc}, \code{niv} or \code{inv} and
