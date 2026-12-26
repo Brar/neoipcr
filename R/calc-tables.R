@@ -2901,12 +2901,16 @@ get_infectious_agent_detection_rate_per_agent_table <- function(
   # Nor is its upper limit printed above the infectious agents that a form of the
   # type can name, one per slot, and, over all types, the form with the most of
   # them; where the slots of one type are unknown, so is the most over all types.
+  # No limit is cut below its figure, whatever slots the metadata name.
   slots <- .infectious_agent_slot_counts(x)
-  for (type in names(slots)) {
-    col <- paste0("ci_upper_", type)
-    total[[col]] <- .cut_ci_upper(total[[col]], 100 * slots[[type]])
+  suffixes <- c("", paste0("_", names(slots)))
+  most <- 100 * c(max(slots), slots)
+  for (i in seq_along(suffixes)) {
+    col <- paste0("ci_upper", suffixes[[i]])
+    figure <- total[[paste0("pooled", suffixes[[i]])]]
+    total[[col]] <- .cut_ci_upper(total[[col]],
+                                  max(most[[i]], figure, na.rm = TRUE))
   }
-  total$ci_upper <- .cut_ci_upper(total$ci_upper, 100 * max(slots))
   node_rows <- .infectious_agent_rate_columns(
     d$rows,
     keys = d$layout["node_id"],

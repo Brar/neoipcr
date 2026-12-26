@@ -1625,7 +1625,8 @@ reason, no upper limit of that Total is printed above the infectious agents that
 100 infections for primary sepsis/BSI and for NEC, whose forms have 3 slots, and 600 for pneumonia, for SSI, and for all
 types together, since the forms of these 2 types have 3 for the infection and 3 for a secondary BSI. The slots are
 counted from the data elements in the import's metadata, which every import holds. A dataset whose metadata lack those of
-a type keeps the limit as calculated, that of the type and that of all types together, since the most is then unknown.
+a type keeps the limit as calculated, that of the type and that of all types together, since the most is then unknown,
+and no limit is cut below its figure.
 Without this cut, 2 infections of 2 infants in a row for which the reference stores no design effect (item 4) would have
 the upper limit 7,960.5, on 1 degree of freedom.
 

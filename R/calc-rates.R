@@ -456,12 +456,14 @@ infectious_agent_infection_types <- c("bsi", "hap", "nec", "ssi")
 
 # The most infectious agents that a form of each infection type can name, one for
 # each of its slots, the primary and the secondary-BSI ones together, as the data
-# elements in the metadata of `x` give them. The import reads the findings through
-# the same data elements, whatever tier it takes, so no infection names more. `Inf`
-# for a type whose slots the metadata do not hold, as in a dataset built without
-# them: its most is unknown, and no limit is cut at a guess. A slot's resistance,
-# source, and name are data elements of their own, whose codes go on after its
-# number.
+# elements in the metadata of `x` give them, which every tier of the import holds.
+# A slot is told by the shape of its code, `NEOIPC_<type>_PATHOGEN_<n>` or
+# `NEOIPC_<type>_SEC_BSI_PATHOGEN_<n>`; its resistance, source, and name are data
+# elements whose codes go on after the number. The import is less strict and reads a
+# finding from any code with `PATHOGEN_<n>` in it, so a slot whose code had another
+# shape would be read and not counted here. `Inf` for a type whose slots the metadata
+# do not hold, as in a dataset built without them: its most is unknown, and no limit
+# is cut at a guess.
 .infectious_agent_slot_counts <- function(x) {
   codes <- unique(x[["metadata"]][["dataElements"]][["code"]])
   vapply(

@@ -3292,7 +3292,8 @@ test_that("the Total counts every infectious agent once per infection, those out
 # `ds` with the data elements of the forms' slots for infectious agents in its
 # metadata, as an import has them: 3 for a primary sepsis/BSI, 3 for the
 # secondary BSI of a NEC, and 3 of each kind for a pneumonia and an SSI. A slot's
-# resistance and name are data elements of their own and no slots.
+# resistance and name are data elements of their own and no slots, and a data
+# element that stands twice is one slot.
 with_agent_slots <- function(ds) {
   slots <- c(paste0(c("BSI", "HAP", "SSI"), "_PATHOGEN"),
              paste0(c("HAP", "NEC", "SSI"), "_SEC_BSI_PATHOGEN"))
@@ -3300,7 +3301,8 @@ with_agent_slots <- function(ds) {
              "NEOIPC_BSI_PATHOGEN_1_MRSA", "NEOIPC_SSI_PATHOGEN_2_NAME",
              "NEOIPC_BSI_DEV_ASS")
   ds$metadata$dataElements <- tibble::tibble(
-    dataElement = as.character(seq_along(codes)), code = codes)
+    dataElement = as.character(seq_along(codes)), code = codes)[
+      c(seq_along(codes), 1L), ]
   neoipcr:::new_cache(ds)
 }
 
@@ -3350,26 +3352,54 @@ test_that("a department's Total ends at the most infectious agents that a form c
   }
 })
 
-test_that("a reference's Total ends there too, and keeps a limit below", {
-  pooled <- function(per_department) {
-    ds <- make_infection_calc_test_ds(
-      forms = tibble::tibble(event_type_key = "bsi",
-                             department_key = rep(1:5, each = per_department)),
-      findings = tibble::tibble(form = seq_len(5L * per_department),
-                                pathogen_key = 1807L))
-    list(uncut = get_infectious_agent_detection_rate_per_agent_table(
-           ds, use_cache = FALSE)[1L, ],
-         cut = get_infectious_agent_detection_rate_per_agent_table(
-           with_agent_slots(ds), use_cache = FALSE)[1L, ])
+test_that("a reference's Total ends there too in every column, and keeps a limit below", {
+  total_row <- function(ds) get_infectious_agent_detection_rate_per_agent_table(
+    ds, use_cache = FALSE)[1L, ]
+  # In each of 5 departments, `each` infections of every one of `types`, naming
+  # `agents` infectious agents each, a NEC in the slots of its secondary BSI.
+  records <- function(types, agents = 3L, each = 1L) {
+    forms <- tidyr::expand_grid(department_key = 1:5, event_type_key = types,
+                                nr = seq_len(each)) |>
+      dplyr::mutate(
+        microbiological_test_result =
+          dplyr::if_else(.data$event_type_key == "hap", "1", NA),
+        sec_bsi = dplyr::if_else(.data$event_type_key == "nec", "1", "0"),
+        infection_type = dplyr::if_else(.data$event_type_key == "ssi", "1", NA),
+        organisms_superf = .data$infection_type,
+        nr = NULL)
+    make_infection_calc_test_ds(
+      forms,
+      tidyr::expand_grid(form = seq_len(nrow(forms)), index = seq_len(agents)) |>
+        dplyr::mutate(
+          pathogen_key = c(1807L, 934L, 6L)[.data$index],
+          secondary_bsi = forms$event_type_key[.data$form] == "nec"))
   }
-  few <- pooled(1L)
-  expect_gt(few$uncut$ci_upper_bsi, 300)
-  expect_equal(few$cut$ci_upper_bsi, 300)
-  # The column over all types ends at the most of any type, here not reached.
-  expect_equal(few$cut$ci_upper, few$uncut$ci_upper)
-  more <- pooled(4L)
-  expect_lt(more$uncut$ci_upper_bsi, 300)
-  expect_equal(more$cut, more$uncut)
+
+  every_type <- records(c("bsi", "hap", "nec", "ssi"))
+  uncut <- total_row(every_type)
+  cut <- total_row(with_agent_slots(every_type))
+  most <- c(ci_upper_bsi = 300, ci_upper_hap = 600, ci_upper_nec = 300,
+            ci_upper_ssi = 600)
+  expect_true(all(unlist(uncut[names(most)]) > most))
+  expect_equal(unlist(cut[names(most)]), most)
+  # With every slot of a sepsis filled, the figure reaches its limit.
+  expect_equal(cut$pooled_bsi, 300)
+  # Over all types, the most of any type, which these do not reach.
+  expect_equal(cut$ci_upper, uncut$ci_upper)
+  one_type <- records("hap")
+  expect_gt(total_row(one_type)$ci_upper, 600)
+  expect_equal(total_row(with_agent_slots(one_type))$ci_upper, 600)
+
+  # Metadata that name fewer slots than the infections fill put no limit below
+  # the figure.
+  fewer <- with_agent_slots(every_type)
+  fewer$metadata$dataElements <- dplyr::filter(
+    fewer$metadata$dataElements, stringr::str_detect(.data$code, "PATHOGEN_1$"))
+  expect_equal(total_row(fewer)$ci_upper_bsi, 300)
+
+  below <- records("bsi", agents = 1L, each = 4L)
+  expect_lt(total_row(below)$ci_upper_bsi, 300)
+  expect_equal(total_row(with_agent_slots(below)), total_row(below))
 })
 
 test_that("over the reporting groups, the summary block and the group tree count infections, a parent's included", {
