@@ -209,7 +209,8 @@ filter_for_calculation <- function(x) {
       dplyr::semi_join(x$enrollments, dplyr::join_by("enrollment_key"))
   for (slot in c("admissionData", "surveillanceEndData", "sepsisData",
                  "necData", "pneumoniaData", "surgeryData", "ssiData",
-                 "infectiousAgentFindings", "substanceDays", "eventNotes"))
+                 "infectiousAgentFindings", "substanceDays", "eventNotes",
+                 "filteredAdmissions"))
     if (slot %in% names(x) && "event_key" %in% names(x[[slot]]) &&
         "event_key" %in% names(x$events))
       x[[slot]] <- x[[slot]] |>
@@ -619,7 +620,8 @@ apply_postfilter <- function(x)
   event_child_tbls <- c(
     "admissionData", "surveillanceEndData", "sepsisData", "necData",
     "pneumoniaData", "surgeryData", "ssiData",
-    "infectiousAgentFindings", "substanceDays", "eventNotes")
+    "infectiousAgentFindings", "substanceDays", "eventNotes",
+    "filteredAdmissions")
   for (t in event_child_tbls) {
     if ("event_key" %in% names(x[[t]]) &&
         "event_key" %in% names(x$events))
@@ -847,7 +849,7 @@ apply_postfilter <- function(x)
     "admissionData", "surveillanceEndData", "sepsisData", "necData",
     "pneumoniaData", "surgeryData", "ssiData",
     "infectiousAgentFindings", "unknownPathogenNames", "substanceDays",
-    "eventNotes", "enrollment_notes", "ssiAttribution")
+    "eventNotes", "filteredAdmissions", "enrollment_notes", "ssiAttribution")
   md_tbls <- c("worldBankClasses", "countries", "hospitals", "departments")
 
   c(

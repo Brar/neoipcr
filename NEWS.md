@@ -14,6 +14,16 @@ section above it for the next changes.
 
 # neoipcr (development version)
 
+* The new rule 75, a warning the validation pass keeps the patient for, flags each compulsory answer that
+  a completed form leaves blank and that the analyses read: the admission type; a procedure's main code,
+  wound class, implant, primary closure, and revision; the device association of a sepsis or pneumonia;
+  the secondary-BSI item of a NEC, pneumonia, or SSI; the pneumonia's test result; the SSI's type and
+  whether it was present at surgery; and the reason for the end of surveillance. The figures leave such an
+  infection or procedure out or take the blank for a No, and no rule said so. The forms make these answers
+  compulsory, so a blank stands only on a form imported around them or completed before the form asked.
+  The finding names the answer (`item`, as `bsi_dev_ass`), one finding per blank answer. The blank day
+  counts stay with rules 18 and 74. An admission form that the eligibility filter took out is not judged:
+  the dataset now names the events of these forms in `filteredAdmissions`, by key alone.
 * `validate()` now judges no cancelled stay and counts none as another or an earlier stay of its patient,
   as the import's validation pass already did. On a dataset imported with
   `include_cancelled_enrollments = TRUE` and `include_invalid_patients = TRUE` it found fault with

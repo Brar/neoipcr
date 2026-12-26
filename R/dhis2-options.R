@@ -369,10 +369,11 @@
 #'     patient, whether or not a reporting period keeps it: the admission's
 #'     type is then what is wrong, which validation rule 47 reports where the
 #'     dataset holds both enrolments. An admission form without a type, to
-#'     which the client assigns day 1 as well, is left as stored: under the
-#'     default options one stored above day 120 is then dropped by the
-#'     admission filter (see `include_ineligible_patients`) with no finding,
-#'     since no validation rule checks a missing admission type;
+#'     which the client assigns day 1 as well, is left as stored, and
+#'     validation rule 75 warns of the missing type; under the default options
+#'     one stored above day 120 is dropped before by the admission filter (see
+#'     `include_ineligible_patients`), with no finding, since the filter runs
+#'     ahead of the pass;
 #'  2. on an enrolment reconciliation 1 repaired, the day of life of an
 #'     infection or procedure form that the client derived from the stored
 #'     admission value, or that is missing, is derived again from day 1;
