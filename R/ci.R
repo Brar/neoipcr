@@ -1209,14 +1209,14 @@ bootstrap_quantile_ci <- function(events, exposure,
   }
   if (is.list(network))
     # The network's effect of the row, beside the figure of its patients.
-    return(dplyr::mutate(
+    return(dplyr::bind_cols(
       .wired_rate_figure(
         y, w, multiplier = multiplier, role = role, cluster = cluster,
         counts_days = counts_days,
         effective_count_patients = effective_count_patients,
         counts_patients_once = counts_patients_once, family = family,
         basis = basis, threshold = threshold, totals = totals),
-      design_effect = .network_design_effect(
+      .network_design_effect(
         y, w, cluster, network, family = family, over_days = over_days)))
   # A cluster of unknown denominator enters nothing. The count and the rate
   # stand on every other cluster's events, those of a cluster at a denominator
@@ -1459,13 +1459,11 @@ reference_interval_minimum_departments <- 5L
 #' @noRd
 design_effect_minimum_events <- 12L
 
-#' Whether a reference may store a row's design effect, by the row's events
+#' Whether a row has the events that a stored design effect needs
 #'
-#' That an effect stands tells every reader that the conditions of storing one
-#' hold, whatever its value: of 5 events in at least 5 departments, each has
-#' exactly 1. So the events have to be so many, and so spread, that not even the
-#' department with the most of them, which knows its own, can tell how the
-#' others' split (§13.1.4, item 4).
+#' At least 12 of them, in at least 5 departments (§13.1.4, item 4). That an
+#' effect stands tells every reader so, whatever its value: of 5 events in at
+#' least 5 departments, each has exactly 1.
 #'
 #' @param events Numeric vector. The row's events in each department, without
 #'   those that belong to none: a patient's with stays in several departments,
@@ -1474,12 +1472,22 @@ design_effect_minimum_events <- 12L
 #' @returns A logical scalar.
 #'
 #' @noRd
-.effect_may_stand <- function(events) {
-  events <- events[events > 0]
-  length(events) >= reference_interval_minimum_departments &&
-    sum(events) >= design_effect_minimum_events &&
-    max(events) <= sum(events) / 2
-}
+.effect_has_events <- function(events)
+  sum(events > 0) >= reference_interval_minimum_departments &&
+    sum(events) >= design_effect_minimum_events
+
+#' Whether 1 department has more than half of a row's events
+#'
+#' An effect of such a row tells this department that the others are at least 4,
+#' and so, where they have 4 events, that each has 1. The reference stores it
+#' only where it tells their number anyway ([.settle_network_effects()]).
+#'
+#' @inheritParams .effect_has_events
+#'
+#' @returns A logical scalar.
+#'
+#' @noRd
+.effect_is_uneven <- function(events) max(events) > sum(events) / 2
 
 #' The zero-row shape of [.wired_rate_figure()]'s columns
 #'

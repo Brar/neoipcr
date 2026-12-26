@@ -27,6 +27,21 @@ section above it for the next changes.
   day, YYYY-MM-DD strings, and `NULL` behave as they did. A
   `surveillance_end_from` after its `surveillance_end_to`, which gave an empty
   dataset without a word, is refused with the same class.
+* A malformed `table_contributors` slot is now refused on read, as a malformed
+  withheld index already is. The reporting-dataset check and the write-time
+  backstop reach a withheld mark's contributors entry through the slot's `table`
+  column, so a slot that lost that column, or rows whose table names were lost,
+  read as one holding no entries at all and let a mark pass with its entry
+  unchecked while the entry's number stood. A non-empty slot that is not the
+  data frame the package writes, whose columns `table`, `abr`, or `row` hold codes
+  instead of names, or that holds a row naming no table, now aborts with class
+  `neoipcr_malformed_contributors_slot` in `withhold_cells()`, at the
+  reporting-dataset check, at `write_json()`, and in `get_benchmark_data()`,
+  marked or not; the withheld index reader now refuses codes in its naming
+  columns the same way, with class `neoipcr_malformed_withheld_index`. A dataset
+  holding no slot — a file saved before it existed — reads as it always did, and
+  so does one whose slot has no rows, which `get_benchmark_data()` stopped on
+  where it was an empty list.
 * The new rule 74, a warning the validation pass keeps the patient for, flags each day count that a
   completed surveillance-end form leaves blank among the eight the usage tables read: CVC, PVC, INV,
   NIV, antibiotic, human milk, probiotic, and kangaroo care days. The form makes them compulsory, so a
@@ -271,8 +286,9 @@ section above it for the next changes.
   a department's own figure takes added in `design_effect`
   (§13.1.4 item 4): `NA` wherever that estimate does not stand — a row
   holds no procedures, or nothing can be estimated — or the row has fewer than
-  12 infections, or these lie in fewer than five departments or more than half
-  of them in one, the estimated effect at one decimal, rounded up, elsewhere. The overall row takes the quartiles of the overall rate over the
+  12 infections, or these lie in fewer than five departments, or more than half
+  of them in one while nothing else tells that they lie in five, the estimated
+  effect at one decimal, rounded up, elsewhere. The overall row takes the quartiles of the overall rate over the
   departments (API design §13.10.3): `q1` to `q3` of the departments' own
   overall rates per 100 procedures, with their order-statistic intervals
   (§13.1.4 item 1), the departments entering at 5 procedures and §13.1.1's
@@ -532,9 +548,12 @@ section above it for the next changes.
   records lie. The dataset check and `write_json()` then refuse a
   dataset whose index marks a cell that still holds a value, so a suppressed count
   cannot leave the package through a stored or serialized dataset. A dataset whose index is of another shape, or holds a row without its cell, table, or part, is refused (class `neoipcr_malformed_withheld_index`) rather than read as marking nothing. `get_benchmark_data()`
-  keeps a withheld reference row figureless, so its absent count is never read as the
-  zero of a row the reference lacks. A dataset serialized before the slot existed
-  carries no index and is accepted without one.
+  keeps a withheld reference row that stands blanked figureless, so its absent count
+  is never read as the zero of a row the reference lacks; a row the SSI cascade
+  took reads, on the contrary, as a row the reference never printed, for its counts
+  of the other infection types stood at 0 — which is what the join's zeros say. A
+  dataset serialized before the slot existed carries no index and is accepted
+  without one.
 * A withheld SSI cell of the SSI rate table now carries the edition's other SSI
   figures with it (§13.10.4): a table-level or an overall-row mark of
   `ssi_rate_table` through `withhold_cells()` marks and blanks the SSI rows of
@@ -545,13 +564,26 @@ section above it for the next changes.
   detected — beside them the columns over all infection types of those tables,
   the measures `n`, `total`, `pooled`, `ci_lower`, and `ci_upper`, the quartiles
   `q1` to `q3` with their intervals, `quartile_departments`, and `n_total_only`.
-  Every
-  row of either version of the table of the infectious agents detected whose
-  `n_bsi`, `n_hap`, and `n_nec` all stand recorded at 0 is taken whole: such a
-  node states an SSI with that infectious agent by standing at all, so its row
-  leaves the detection table and the index records it as removed under the part
-  `row_removed`, told apart from the caller's row-wide mark, which keeps the
-  rows the cascade left standing blanked. Whenever the overall cell stands
+  Every row of either version of the table of the infectious agents detected
+  whose `n_bsi`, `n_hap`, and `n_nec` all stand recorded at 0 is taken whole:
+  once the withheld part is blank nothing tells such a row from one that
+  stood on SSI detections alone, and it would state an SSI with that
+   infectious agent by standing at all, so its row leaves the detection table
+   and the index records the take under no keys and the part `row_removed` —
+   naming the taken rows would name the agents the cascade withholds — told
+   apart from the caller's row-wide mark, which keeps the rows the cascade
+    left standing blanked. The record of each detection table the cascade
+    touches stands on every cascade, whether or not a row left, so that its
+    presence says nothing of the take: an edition whose withheld SSIs grew
+    only agents the other infections grew as well, or none at all, records the
+    same index as one whose SSIs grew agents of their own. The check that no
+    mark covers a value reads that condition from the standing table: a table
+    carrying a keyless `row_removed` record and any row whose three counts all
+    stand recorded at 0 is refused (`neoipcr_withheld_value`), a table recorded
+    as removed whole is refused wherever any row of it stands, and a keyed
+    `row_removed` coordinate is refused outright, as keys on a removal would
+    name the taken agents. Whenever the overall cell
+    stands
   withheld, the two resistance-rate tables — `infectious_agent_resistance_rate_table`
   and its ontology version — the two antibiotic-resistance infection tables —
   `abr_infection_rate_table` and its ontology version — and
@@ -566,11 +598,15 @@ section above it for the next changes.
   both versions of the resistance-rate table with the block's denominator
   `total`, rate `pooled`, and interval `ci_lower` and `ci_upper`, and every
   figure of the completeness table, are gone with the rows, their coordinates
-  covered by the whole-table cells. A benchmark keeps such a taken reference row figureless in
-  every reference column of its row, and a whole-removed reference table
-  figureless in every row:
+  covered by the whole-table cells. In a benchmark a row the cascade took reads
+  as a row the reference never printed: its other infection types show the
+  join's zeros, which like every 0 of a reference have no interval and are true
+  of the taken row, because the take removes only a row whose three counts stood
+  at 0. Its SSI and all-types columns stand missing, marked on every row alike.
+  Neither the figures nor the withheld index tell the taken row apart. A whole-removed
+  reference table stays figureless in every row:
   the department's own figures show with no reference figure
-  beside them, never the zero a join would read into an absent row. A table the
+  beside them, not with the zeros that the join gives an emptied table. A table the
   edition removes whole counts, for the benchmark, as carried rather than absent,
   so its reference columns join and stand missing instead of the table leaving
   the join. A mark
@@ -578,7 +614,10 @@ section above it for the next changes.
   slot or column the dataset lacks gains no coordinate, and a mark of a
   coordinate the index already covers is absorbed, recording nothing — a row
   the take removed, a table removed whole, and a whole-table mark beside an
-  earlier whole-table mark of the same table alike — while a repeated full-key
+  earlier whole-table mark of the same table alike — a keyed mark so absorbed
+  warning with the class of a coordinate that names no row, the same words the
+  refusal speaks, so the warning cannot tell a mistyped key from a taken row —
+  while a repeated full-key
   mark of the overall cell records its coordinate again and starts no second
   cascade. Marking the overall
   cell, or the whole table, over any mark of the infectious-agent tables the
@@ -1118,10 +1157,12 @@ section above it for the next changes.
 * A small department's figures take the network's design effect (API design §13.1.4, item 4). A
   reference stores beside each figure how strongly the row's events or days cluster within patients,
   `design_effect` under the figure's prefix or suffix. It stands at one decimal, rounded up, and only
-  where the row has at least 12 events in at least five departments, none of them with more than half,
-  and for a share as many units without an event, spread alike, since an effect of fewer would tell a
-  department how the others' events split. The denominator has to reach 16 infections, detections, or
-  patients operated on, or in a row over days 16 patients, but for the surgical site infection rate. A reference
+  where the row has at least 12 events in at least five departments, and for a share as many units
+  without an event in as many. Where one department has more than half of these, it stands only if the
+  reference tells in another way that they lie in at least five departments, since it would otherwise
+  tell this department how the others' events split. The denominator has to reach 16 infections,
+  detections, or patients operated on, or in a row over days 16 patients, but for the surgical site
+  infection rate. A reference
   over a birth-weight class or a gestational-age range stores none. Given that reference as `ref`,
   `calculate_department_data()` gives the effect to every figure whose own rests on fewer than 8
   degrees of freedom, a 0, a share of 100 per cent, and a single patient's figure included, in place
@@ -1132,7 +1173,8 @@ section above it for the next changes.
   figures the effects, and `get_benchmark_data()` gives a 0 it fills in the same effect from that reference, or
   from the only one over the whole range it is given; with neither, the 0 takes what it takes without a
   reference. A table
-  accessor asked for a reference's table without its quartiles leaves the effects out as well.
+  accessor asked for a reference's table without its quartiles leaves the effects out as well, and one
+  that builds a table from an import gives none but for `get_ref_ssi_rate_table()`.
   Without `ref` nothing changes, and a reference stored without these columns supplies none.
 * A dataset saved with its cache no longer answers a table builder from that cache where another
   version of the package, whose cached values differ, filled it: the figures are computed again.

@@ -2198,6 +2198,92 @@ make_ssi_cascade_ssi_agent_calc_ds <- function() {
   make_infection_calc_test_ds(forms, findings, patient_days = c(100L, 120L))
 }
 
+# The SSI-only cascade fixture with the second SSI grown by
+# Klebsiella pneumoniae (390) instead of Staphylococcus epidermidis (810):
+# 390 is detected in the HAP forms as in the SSI-only variant, so it stands
+# beside its HAP count, while 810 is detected nowhere at all — its row never
+# stands in this edition. The take of §13.10.4 therefore removes one infectious
+# agent fewer than the SSI-only variant's: the Staphylococcus epidermidis row
+# this edition never had, and beside it the same Staphylococcus aureus row with
+# its clade above. The infections and their counts per type are the SSI-only
+# variant's; only the second SSI's agent moves.
+make_ssi_cascade_ssi_agent_alt_calc_ds <- function() {
+  forms <- tibble::tibble(
+    event_type_key = c("bsi", "bsi", "bsi", "bsi", "nec", "nec",
+                       "hap", "hap", "ssi", "ssi"),
+    department_key = c(1L, 2L, 1L, 2L, 1L, 2L, 1L, 2L, 1L, 2L),
+    sec_bsi = c(NA, NA, NA, NA, "0", "0", "1", "1", "0", "0"),
+    microbiological_test_result = c(NA, NA, NA, NA, NA, NA, "1", "1", NA, NA),
+    infection_type = c(rep(NA, 8), "1", "2"),
+    organisms_superf = c(rep(NA, 8), "1", "-1"),
+    organisms_deep = c(rep(NA, 8), "-1", "1"),
+    organisms_organ = NA_character_,
+    no_pos_culture = c(FALSE, FALSE, FALSE, FALSE, NA, NA, NA, NA, FALSE, FALSE))
+  findings <- tibble::tibble(
+    form = 1:10,
+    pathogen_key = c(1807L, 1807L, 1807L, 1807L, 2345L, 1865L,
+                     390L, 390L, 934L, 390L),
+    `3gcr` = c("yes", "no", "no", "yes", "not_tested", NA,
+               "no", "yes", "yes", "no"),
+    mrsa = c(NA, NA, NA, NA, NA, NA, NA, NA, "yes", NA))
+  make_infection_calc_test_ds(forms, findings, patient_days = c(100L, 120L))
+}
+
+# The SSI cascade fixture with both SSIs grown by an infectious agent the other
+# infections grew as well: the two SSI forms carry 390, the HAP agent, so no
+# infectious agent of this edition stands on SSI detections alone and the take
+# of §13.10.4 removes no row. The staphylococci are detected nowhere, so no
+# row of theirs ever stands. The mrsa answers move off the SSIs: their result
+# would grow a category row beside the surviving 390 the SSI-only variant's
+# take carries away with the row it hides. The eight other forms and their
+# resistance answers are the SSI-only variant's.
+make_ssi_cascade_shared_agent_calc_ds <- function() {
+  forms <- tibble::tibble(
+    event_type_key = c("bsi", "bsi", "bsi", "bsi", "nec", "nec",
+                       "hap", "hap", "ssi", "ssi"),
+    department_key = c(1L, 2L, 1L, 2L, 1L, 2L, 1L, 2L, 1L, 2L),
+    sec_bsi = c(NA, NA, NA, NA, "0", "0", "1", "1", "0", "0"),
+    microbiological_test_result = c(NA, NA, NA, NA, NA, NA, "1", "1", NA, NA),
+    infection_type = c(rep(NA, 8), "1", "2"),
+    organisms_superf = c(rep(NA, 8), "1", "-1"),
+    organisms_deep = c(rep(NA, 8), "-1", "1"),
+    organisms_organ = NA_character_,
+    no_pos_culture = c(FALSE, FALSE, FALSE, FALSE, NA, NA, NA, NA, FALSE, FALSE))
+  findings <- tibble::tibble(
+    form = 1:10,
+    pathogen_key = c(1807L, 1807L, 1807L, 1807L, 2345L, 1865L,
+                     390L, 390L, 390L, 390L),
+    `3gcr` = c("yes", "no", "no", "yes", "not_tested", NA,
+               "no", "yes", "yes", "no"),
+    mrsa = rep(NA_character_, 10))
+  make_infection_calc_test_ds(forms, findings, patient_days = c(100L, 120L))
+}
+
+# The SSI cascade fixture without any SSI: the eight non-SSI forms of the
+# SSI-only variant alone, so the edition prints no SSI detections at all. The
+# withheld overall cell of its SSI rate table starts the cascade of §13.10.4
+# the same way; the take finds no row, since nothing grew in an SSI.
+make_ssi_cascade_no_ssi_calc_ds <- function() {
+  forms <- tibble::tibble(
+    event_type_key = c("bsi", "bsi", "bsi", "bsi", "nec", "nec",
+                       "hap", "hap"),
+    department_key = c(1L, 2L, 1L, 2L, 1L, 2L, 1L, 2L),
+    sec_bsi = c(NA, NA, NA, NA, "0", "0", "1", "1"),
+    microbiological_test_result = c(NA, NA, NA, NA, NA, NA, "1", "1"),
+    infection_type = rep(NA_character_, 8),
+    organisms_superf = rep(NA_character_, 8),
+    organisms_deep = rep(NA_character_, 8),
+    organisms_organ = NA_character_,
+    no_pos_culture = c(FALSE, FALSE, FALSE, FALSE, NA, NA, NA, NA))
+  findings <- tibble::tibble(
+    form = 1:8,
+    pathogen_key = c(1807L, 1807L, 1807L, 1807L, 2345L, 1865L,
+                     390L, 390L),
+    `3gcr` = c("yes", "no", "no", "yes", "not_tested", NA, "no", "yes"),
+    mrsa = rep(NA_character_, 8))
+  make_infection_calc_test_ds(forms, findings, patient_days = c(100L, 120L))
+}
+
 # The SSI cascade fixture with the mrsa detections standing on SSI detections
 # alone while no infectious agent is SSI-only: 934 carries its mrsa result on
 # both SSIs, one sepsis carries 934 mrsa-negative, and the other three sepsis
