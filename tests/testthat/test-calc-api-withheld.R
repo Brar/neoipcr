@@ -1998,6 +1998,40 @@ test_that("a mark over a figure or a count that the dataset lacks writes nothing
   }
 })
 
+test_that("the guard refuses a removal the index records under keys", {
+  # Only the SSI cascade writes a removed-row record, and it writes every one
+  # under no keys: keys on a removal would name the very nodes the cascade
+  # withholds, through the index. No live code mints such a coordinate, but a
+  # hand-built or restored index could, and the check that runs wherever a
+  # calculated dataset is checked and serialized refuses it before it leaves.
+  ref <- calculate_reference_data(make_calc_test_ds(), use_cache = FALSE)
+  bad <- ref
+  bad$withheld <- neoipcr:::withheld_mark(
+    bad$withheld, "infectious_agent_detection_rate_per_agent_table",
+    part = neoipcr:::.withheld_removed_row_part,
+    keys = c(node_id = "LPSN|species/staphylococcus-aureus",
+             group = "Gram-positive cocci"))
+  expect_error(neoipcr:::.assert_withheld_cells_blank(bad),
+               class = "neoipcr_withheld_value")
+  # The refusal reads the coordinate, not the slot it names: the same key on a
+  # figure, and on a table the dataset does not even hold, state a taken node
+  # just as plainly, so both stand refused wherever they land.
+  own_fig <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
+  own_fig$withheld <- neoipcr:::withheld_mark(
+    own_fig$withheld, "birth_weight_figure",
+    part = neoipcr:::.withheld_removed_row_part,
+    keys = c(node_id = "LPSN|species/staphylococcus-aureus"))
+  expect_error(neoipcr:::.assert_withheld_cells_blank(own_fig),
+               class = "neoipcr_withheld_value")
+  bad_absent <- ref
+  bad_absent$withheld <- neoipcr:::withheld_mark(
+    bad_absent$withheld, "ssi_rate_per_site_table",
+    part = neoipcr:::.withheld_removed_row_part,
+    keys = c(site = "deep_incisional"))
+  expect_error(neoipcr:::.assert_withheld_cells_blank(bad_absent),
+               class = "neoipcr_withheld_value")
+})
+
 test_that("a repeated keyless mark of a withheld figure or count records no second cell", {
   # The keyless coordinate the first mark wrote answers the same query again:
   # a figure withheld whole, marked again whole or as one of its pieces, and a

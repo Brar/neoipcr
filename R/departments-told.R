@@ -89,6 +89,19 @@
   dplyr::if_else(outer == row, NA, outer)
 }
 
+# Whether the figure of each row of `tbl` is a share, as the builder of the table
+# estimates it: a rate has no units without an event.
+.effect_shares <- function(tbl, slot)
+  rep_len(switch(
+    slot,
+    usage_density_rate_table = !tbl$factor %in% aware_levels,
+    antibiotic_utilization_table = tbl$row_type == "substance",
+    surgery_rate_table = , ssi_rate_table = ,
+    incidence_density_rate_table = ,
+    dev_ass_incidence_density_rate_table = FALSE,
+    if (slot %in% infectious_agent_detection_table_names) !is.na(tbl$node_id)
+    else !slot %in% abr_infection_rate_table_names), nrow(tbl))
+
 # The name of a set of departments: those with an event (`of` "events"), a unit
 # ("units"), or a unit without an event ("rest") of a figure in the rows `row`.
 .effect_set <- function(slot, row, of = "events", prefix = "", suffix = "")
@@ -114,9 +127,16 @@
 # events or units that the outer alone counts, so that 2 rows of the same count
 # tell of the same departments.
 #
-# The relations between tables hold but for what the validation finds: a stay
-# without patient-days, which the tables over these leave out, and a test result
-# for a resistance that the infectious agent cannot have.
+# A number can be too high by the department of a record that breaks what the
+# protocol and the validation ask for, on which the relations between tables
+# rest, and the usage rows' own numbers on the first:
+# 1. a stay has patient-days, without which the tables over these leave it out;
+# 2. a substance is entered with its days;
+# 3. a test result stands only for a resistance that the infectious agent can
+#    have;
+# 4. the department that records an SSI is that of its procedure, at which the
+#    surgical site infection table counts it, since an SSI of an infant operated
+#    on elsewhere is not eligible.
 .departments_told <- function(ds) {
   least <- reference_interval_minimum_departments
   most <- function(...) pmax(..., 0, na.rm = TRUE)
@@ -149,23 +169,24 @@
     n <- as.numeric(tbl[[events]])
     n_units <- if (is.na(units)) rep(NA_real_, nrow(tbl))
       else as.numeric(tbl[[units]])
+    share <- .effect_shares(tbl, slot)
     stands <- least * !is.na(column("design_effect"))
     entering <- column("entering_departments")
     # The antibiotics' shares of the patient-days stand per 1000.
     whole <- if (slot == drugs) 1000 else 100
     below_whole <- purrr::map2(
-      c("q1", "q2", "q3"), quartile_probs, \(quartile, share)
-      (column(quartile) < whole) * (floor((entering - 1) * share) + 1))
+      c("q1", "q2", "q3"), quartile_probs, \(quartile, prob)
+      (column(quartile) < whole) * (floor((entering - 1) * prob) + 1))
     of <- \(of) .effect_set(slot, .effect_rows(tbl, slot), of, prefix, suffix)
     tibble::tibble(
       set = c(of("events"), of("units"), of("rest")),
-      n = c(n, n_units, n_units - n),
+      n = c(n, n_units, dplyr::if_else(share, n_units - n, NA)),
       told = c(
         most(entering - column("zero_departments"), stands),
         most(column("quartile_departments"),
              least * (!is.na(column("pooled")) &
                         column("few_departments") %in% 0)),
-        rlang::exec(most, !!!below_whole, stands)))
+        share * rlang::exec(most, !!!below_whole, stands)))
   }) |>
     purrr::list_rbind(
       ptype = tibble::tibble(set = character(), n = double(), told = double()))
@@ -266,14 +287,16 @@
            .effect_set(density, c("bsi", "bsi", "hap"))),
     nested(units_of(secondary)(rows_of(secondary)),
            infections(rows_of(secondary))),
-    nested(units_of(testing)(rows_of(testing)), infections(rows_of(testing))),
+    same(.effect_set(testing, rows_of(testing), "units", prefix = "tested_"),
+         infections(rows_of(testing))),
     same(.effect_set(testing, rows_of(testing), prefix = "tested_"),
          units_of(testing)(rows_of(testing))),
     nested(.effect_set("ssi_rate_table", "overall"), infections("ssi")),
     # A sepsis by a recognized pathogen can name none, if it is among those whose
-    # infectious agent the list cannot classify.
+    # infectious agent the list cannot classify, which the sepses' row counts.
     nested(.effect_set(density, "bsi_recognized"), .effect_set(testing, "bsi"),
-           but = sum(ds[[density]]$n_agent_unclassified, na.rm = TRUE)),
+           but = ds[[density]]$n_agent_unclassified[
+             match("bsi", ds[[density]]$inf)] %||% NA),
     nested(.effect_set(density, "bsi_commensal"), .effect_set(testing, "bsi")),
     nested(.effect_set(density, "bsi_clinical"),
            .effect_set(testing, "bsi", "rest")),
@@ -372,7 +395,9 @@
 # that at least 5 departments have these events or units (.departments_told()).
 # One that stands tells so itself, and may thereby let that of another row stand,
 # so that the rows are gone through until none is added. The 2 columns, which
-# would tell what an effect is held back for, leave.
+# would tell what an effect is held back for, leave, and with them their
+# coordinates in the index of withheld cells: where the reference withholds the
+# overall surgical site infection rate, it marks each column of the SSIs by name.
 .settle_network_effects <- function(ds) {
   least <- reference_interval_minimum_departments
   figures <- .network_effect_figures()
@@ -414,8 +439,14 @@
       break
     stands <- more
   }
+  is_working <- \(names) grepl("(^|_)design_effect(_rest)?_uneven(_|$)", names)
   for (slot in unique(figures$slot[held]))
-    settled[[slot]] <- settled[[slot]][
-      !grepl("(^|_)design_effect(_rest)?_uneven(_|$)", names(settled[[slot]]))]
+    settled[[slot]] <- settled[[slot]][!is_working(names(settled[[slot]]))]
+  index <- settled[["withheld"]]
+  if (!is.null(index)) {
+    index <- index[!is_working(index$part), ]
+    index$cell <- match(index$cell, unique(index$cell))
+    settled[["withheld"]] <- index
+  }
   settled
 }
