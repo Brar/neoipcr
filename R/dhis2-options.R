@@ -338,11 +338,11 @@
 #' @param include_cancelled_enrollments Include the enrolments the team
 #'  cancelled, `CANCELLED`, and their events, into the dataset. A cancelled
 #'  stay is close to a deleted one, so the import leaves it out by default.
-#'  Where the import's validation pass runs it judges no cancelled stay
-#'  whatever this option names, and a calculation refuses a dataset that still
-#'  carries one with a `neoipcr_unmet_import_options` error, so this option
-#'  serves the callers that read the cancelled stay itself rather than
-#'  calculate over it.
+#'  Neither the import's validation pass nor [validate()] on the dataset judges
+#'  a cancelled stay or builds on one, whatever this option names, and a
+#'  calculation refuses a dataset that still carries one with a
+#'  `neoipcr_unmet_import_options` error, so this option serves the callers
+#'  that read the cancelled stay itself rather than judge or calculate over it.
 #' @param include_notes Include notes into the dataset. Possible values are
 #'  "enrollments" and "events"
 #' @param include_deleted Include deleted records into the dataset. The

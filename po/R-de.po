@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: neoipcr 0.1.0\n"
 "Report-Msgid-Bugs-To: https://github.com/NeoIPC/neoipcr/issues\n"
-"POT-Creation-Date: 2026-12-26 13:10+0100\n"
+"POT-Creation-Date: 2026-12-26 16:56+0100\n"
 "PO-Revision-Date: 2025-05-27 16:54+0200\n"
 "Last-Translator: Brar Piening <brar.piening@charite.de>\n"
 "Language-Team: NeoIPC-Support <NeoIPC-Support@charite.de>\n"
@@ -901,7 +901,7 @@ msgstr ""
 msgid "%s must be %s, %s, or a data frame of exception records."
 msgstr ""
 
-#: R/import-dhis2.R:214 R/validation-exceptions.R:286
+#: R/import-dhis2.R:214 R/validation-exceptions.R:287
 msgid ""
 "An exception list needs a department tier: its records are matched within "
 "their department."
@@ -921,11 +921,11 @@ msgid ""
 "record's department with its stay's."
 msgstr ""
 
-#: R/import-dhis2.R:255 R/validation-exceptions.R:295
+#: R/import-dhis2.R:255 R/validation-exceptions.R:296
 msgid "The exception list needs %s when more than one department is imported."
 msgstr ""
 
-#: R/import-dhis2.R:261 R/validation-exceptions.R:301
+#: R/import-dhis2.R:261 R/validation-exceptions.R:302
 msgid "Add the column, or narrow the import to one department with %s."
 msgstr ""
 
@@ -1355,152 +1355,152 @@ msgstr ""
 msgid "Line %d has %s where the header has %s."
 msgstr ""
 
-#: R/validation-exceptions.R:89 R/validation-exceptions.R:354
+#: R/validation-exceptions.R:89 R/validation-exceptions.R:355
 msgid "Missing column: %s."
 msgstr ""
 
-#: R/validation-exceptions.R:91 R/validation-exceptions.R:356
+#: R/validation-exceptions.R:91 R/validation-exceptions.R:357
 msgid "Missing columns: %s."
 msgstr ""
 
-#: R/validation-exceptions.R:92 R/validation-exceptions.R:357
+#: R/validation-exceptions.R:92 R/validation-exceptions.R:358
 msgid ""
 "An exception record carries %s (and %s when more than one department is "
 "imported)."
 msgstr ""
 
-#: R/validation-exceptions.R:207
+#: R/validation-exceptions.R:208
 msgid ""
 "An exception list with department codes is narrowed to the dataset's "
 "departments by their codes, which this dataset does not carry."
 msgstr ""
 
-#: R/validation-exceptions.R:208 R/validation-exceptions.R:308
+#: R/validation-exceptions.R:209 R/validation-exceptions.R:309
 msgid "Import with %s."
 msgstr ""
 
-#: R/validation-exceptions.R:256 R/validation.R:562
+#: R/validation-exceptions.R:257 R/validation.R:562
 msgid "%s must be a data frame of exception records."
 msgstr ""
 
-#: R/validation-exceptions.R:270
+#: R/validation-exceptions.R:271
 msgid ""
 "An exception list is matched by patient id, which this dataset does not "
 "carry."
 msgstr ""
 
-#: R/validation-exceptions.R:271
+#: R/validation-exceptions.R:272
 msgid "Import with %s and %s in %s, or pass the list to the import as %s."
 msgstr ""
 
-#: R/validation-exceptions.R:287
+#: R/validation-exceptions.R:288
 msgid "This dataset carries no departments."
 msgstr ""
 
-#: R/validation-exceptions.R:288
+#: R/validation-exceptions.R:289
 msgid "Import with %s (one department) or %s."
 msgstr ""
 
-#: R/validation-exceptions.R:307
+#: R/validation-exceptions.R:308
 msgid ""
 "An exception list for more than one department is matched by department "
 "code, which this dataset does not carry."
 msgstr ""
 
-#: R/validation-exceptions.R:352 R/validation.R:725
+#: R/validation-exceptions.R:353 R/validation.R:725
 msgid "Got %s."
 msgstr ""
 
-#: R/validation-exceptions.R:364 R/validation-exceptions.R:366
+#: R/validation-exceptions.R:365 R/validation-exceptions.R:367
 msgid "%s is not a %s"
 msgstr ""
 
-#: R/validation-exceptions.R:369 R/validation-exceptions.R:373
+#: R/validation-exceptions.R:370 R/validation-exceptions.R:374
 msgid "%s is not %s"
 msgstr ""
 
-#: R/validation-exceptions.R:371
+#: R/validation-exceptions.R:372
 msgid "%s is empty on some record"
 msgstr ""
 
-#: R/validation-exceptions.R:376
+#: R/validation-exceptions.R:377
 msgid ""
 "%s is empty on some record (fill it on every record, or leave it empty "
 "throughout for a single-department list)"
 msgstr ""
 
-#: R/validation-exceptions.R:379
+#: R/validation-exceptions.R:380
 msgid "%s outside %s or %s"
 msgstr ""
 
-#: R/validation-exceptions.R:382
+#: R/validation-exceptions.R:383
 msgid ""
 "%s and %s not both set or both %s (an enrolment-level record has neither)"
 msgstr ""
 
-#: R/validation-exceptions.R:386
+#: R/validation-exceptions.R:387
 msgid "An exception list's columns must be of the types the records join on."
 msgstr ""
 
-#: R/validation-exceptions.R:393
+#: R/validation-exceptions.R:394
 msgid "An exception record is written at the level of the rule it names."
 msgstr ""
 
-#: R/validation-exceptions.R:395
+#: R/validation-exceptions.R:396
 msgid "The %s section of %s lists each rule's level and event types."
 msgstr ""
 
-#: R/validation-exceptions.R:435
+#: R/validation-exceptions.R:436
 msgid "`%s` is not %s"
 msgstr ""
 
-#: R/validation-exceptions.R:437
+#: R/validation-exceptions.R:438
 msgid "`%s` is empty or not a whole number on some record"
 msgstr ""
 
-#: R/validation-exceptions.R:439
+#: R/validation-exceptions.R:440
 msgid "`%s` names rules that do not exist: %s"
 msgstr ""
 
-#: R/validation-exceptions.R:473
+#: R/validation-exceptions.R:474
 msgid "rule %s concerns the patient alone: its records leave %s empty"
 msgstr ""
 
-#: R/validation-exceptions.R:475
+#: R/validation-exceptions.R:476
 msgid "rules %s concern the patient alone: their records leave %s empty"
 msgstr ""
 
-#: R/validation-exceptions.R:481
+#: R/validation-exceptions.R:482
 msgid "rule %s is recorded on the enrolment or an event: its records name %s"
 msgstr ""
 
-#: R/validation-exceptions.R:484
+#: R/validation-exceptions.R:485
 msgid ""
 "rules %s are recorded on the enrolment or an event: their records name %s"
 msgstr ""
 
-#: R/validation-exceptions.R:490
+#: R/validation-exceptions.R:491
 msgid "rule %s is not recorded on an event: its records leave %s and %s empty"
 msgstr ""
 
-#: R/validation-exceptions.R:493
+#: R/validation-exceptions.R:494
 msgid ""
 "rules %s are not recorded on an event: their records leave %s and %s empty"
 msgstr ""
 
-#: R/validation-exceptions.R:499
+#: R/validation-exceptions.R:500
 msgid "rule %s is recorded on an event: its records name %s and %s"
 msgstr ""
 
-#: R/validation-exceptions.R:502
+#: R/validation-exceptions.R:503
 msgid "rules %s are recorded on an event: their records name %s and %s"
 msgstr ""
 
-#: R/validation-exceptions.R:508
+#: R/validation-exceptions.R:509
 msgid "rule %s does not concern the %s its records name"
 msgstr ""
 
-#: R/validation-exceptions.R:510
+#: R/validation-exceptions.R:511
 msgid "rules %s do not concern the %s their records name"
 msgstr ""
 
@@ -1565,33 +1565,33 @@ msgstr ""
 msgid "It carries no %s attribute."
 msgstr ""
 
-#: R/validation.R:1283
+#: R/validation.R:1291
 msgid ""
 "`validate()` reads deleted records from the patient table, which the "
 "pseudonymized patient tier does not carry."
 msgstr ""
 
-#: R/validation.R:1285
+#: R/validation.R:1293
 msgid "Re-import via %s with %s at %s, or with %s unset."
 msgstr ""
 
-#: R/validation.R:1301
+#: R/validation.R:1313
 msgid "%s must be a vector of whole numbers naming validation rules."
 msgstr ""
 
-#: R/validation.R:1307
+#: R/validation.R:1319
 msgid "%s names validation rules that do not exist."
 msgstr ""
 
-#: R/validation.R:1309
+#: R/validation.R:1321
 msgid "Unknown rule id: %s."
 msgstr ""
 
-#: R/validation.R:1311
+#: R/validation.R:1323
 msgid "Unknown rule ids: %s."
 msgstr ""
 
-#: R/validation.R:1312
+#: R/validation.R:1324
 msgid "The rules are numbered %d to %d; see %s."
 msgstr ""
 
