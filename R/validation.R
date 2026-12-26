@@ -811,12 +811,18 @@ validation_summary <- function(findings)
 #' TRUE` to see which records would be flagged and why.
 #'
 #' No rule judges a cancelled stay or a deleted record, or counts one as another
-#' or an earlier stay of its patient, whether or not the dataset holds them
+#' or an earlier stay of its patient, where the dataset holds them
 #' (`include_cancelled_enrollments` and `include_deleted` on
 #' [dhis2_dataset_options()]): `validate()` runs the rules over the records
 #' without these and what is keyed to them, as the import's pass does, and
-#' leaves `x` as it is. A patient whose every stay was cancelled gets no finding
-#' at all, not even rule 1's, since such a patient has an enrolment.
+#' leaves `x` as it is. A patient whose every stay was cancelled has an
+#' enrolment, and so gets no finding, not even rule 1's, where the import read
+#' the cancelled stays: where it was asked for them or for the open ones
+#' (`include_incomplete = "enrollments"`), or ran its validation pass. An import
+#' with `include_unenrolled_patients = TRUE` and `include_invalid_patients =
+#' TRUE` that asks for neither reads completed stays only. A patient who has
+#' none, but an open or a cancelled one, then arrives like one never enrolled,
+#' and rule 1 flags the record.
 #'
 #' A finding is data, never prose: the rule id, the keys that identify the
 #' record, and the values the rule compared. The sentence a reader sees is
@@ -1302,8 +1308,8 @@ validate <- function(x, rules = NULL, exceptions = NULL, as_of = NULL)
   # answers as one imported without it.
   x <- .drop_deleted_records(x)
   # Nor does it judge a cancelled stay or build on one: these leave the copy here,
-  # once for every rule, so that a dataset kept with
-  # `include_cancelled_enrollments` answers as one imported without it too.
+  # once for every rule, so that a dataset that holds them answers as one whose
+  # import read them and left them out.
   x <- .drop_cancelled_records(x)
 
   ids <- validation_rule_ids()

@@ -18,8 +18,8 @@ section above it for the next changes.
   as the import's validation pass already did. On a dataset imported with
   `include_cancelled_enrollments = TRUE` and `include_invalid_patients = TRUE` it found fault with
   sound records: a stay beside a cancelled one (rules 17, 47, and 48), and a form still open on a
-  cancelled stay (rule 5). A patient whose every stay was cancelled gets no finding, and the dataset
-  keeps its cancelled stays.
+  cancelled stay (rule 5). In such a dataset, which keeps its cancelled stays, a patient whose every
+  stay was cancelled gets no finding.
 * Both calculated datasets now carry `n_patients_without_birth_weight`, the number of patient records
   without a recorded birth weight, which fall in no birth-weight class; `get_benchmark_data()` joins it
   like the other counts, and gives none for a dataset stored without it. A dataset over a birth-weight

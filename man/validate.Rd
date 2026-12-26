@@ -82,12 +82,17 @@ call it directly on a dataset imported with \code{include_invalid_patients = TRU
 }
 \details{
 No rule judges a cancelled stay or a deleted record, or counts one as another
-or an earlier stay of its patient, whether or not the dataset holds them
+or an earlier stay of its patient, where the dataset holds them
 (\code{include_cancelled_enrollments} and \code{include_deleted} on
 \code{\link[=dhis2_dataset_options]{dhis2_dataset_options()}}): \code{validate()} runs the rules over the records
 without these and what is keyed to them, as the import's pass does, and
-leaves \code{x} as it is. A patient whose every stay was cancelled gets no finding
-at all, not even rule 1's, since such a patient has an enrolment.
+leaves \code{x} as it is. A patient whose every stay was cancelled has an
+enrolment, and so gets no finding, not even rule 1's, where the import read
+the cancelled stays: where it was asked for them or for the open ones
+(\code{include_incomplete = "enrollments"}), or ran its validation pass. An import
+with \code{include_unenrolled_patients = TRUE} and \code{include_invalid_patients = TRUE} that asks for neither reads completed stays only. A patient who has
+none, but an open or a cancelled one, then arrives like one never enrolled,
+and rule 1 flags the record.
 
 A finding is data, never prose: the rule id, the keys that identify the
 record, and the values the rule compared. The sentence a reader sees is
