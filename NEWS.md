@@ -14,6 +14,23 @@ section above it for the next changes.
 
 # neoipcr (development version)
 
+* `bootstrap_quantile_ci()` is removed. No table and no report took an interval from it: the intervals of
+  the departments' quartiles are order-statistic ones, and each table carries its own.
+* The options of a dataset that `import_dhis2()` returns now keep an exception list only where
+  `include_patient` and `include_department` are both `"full"`, and hold `"exception_list_applied"` in its
+  place elsewhere. The list names patients by their id and departments by their code, and beside
+  pseudonymized departments it stayed in the options with these codes. The import applies the list as
+  before, and nothing in the package reads it back from a dataset.
+* The rule that publishes a reference report from 5 departments on, and those that decide what the report
+  of a birth-weight class or gestational-age range withholds, count a stay without a department as none.
+  They counted all such stays together as one more department. A part whose only days are those of such
+  stays no longer ends the calculation with an internal error. No figure calculated from an import
+  changes: the calculation drops such a stay by the import's table of departments, so that only a dataset
+  assembled without that table can hold one.
+* The help of `neoipcr_log_config()` says that the query trace names the enrolments by their DHIS2 ids
+  where the import filters by department or trial, whatever `include_dhis2_ids` asks for, and that of
+  `dhis2_dataset_options()` that the returned dataset names the departments of a `department_filter` at
+  every department tier.
 * The new rule 75, a warning the validation pass keeps the patient for, flags each compulsory answer that
   a completed form leaves blank and that the analyses read: the admission type; a procedure's main code,
   wound class, implant, primary closure, and revision; the device association of a sepsis or pneumonia;

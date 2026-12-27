@@ -518,6 +518,28 @@ test_that("an import returns the enrolments and events at the tier asked for, ea
   }
 })
 
+test_that("the returned options keep an exception list only where the dataset itself returns what the list names", {
+  # The list names a patient and that patient's department by its code. The
+  # import applies it at every tier, and either value stands in the returned
+  # dataset at its own full tier alone.
+  fixtures <- tier_fixtures(.tier_defective_stays())
+  figures <- network_import("full")$validationSummary
+  for (patient in c("full", "pseudo")) for (department in c("full", "pseudo")) {
+    label <- paste("patients", patient, "and departments", department)
+    ds <- import_tier(
+      tier_opts(patient, include_department = department), fixtures)
+    expect_identical(
+      ds$metadata$dataset_options$include_invalid_patients,
+      if (patient == "full" && department == "full") tier_exceptions()
+      else "exception_list_applied",
+      label = label)
+    expect_identical(
+      c("PAT_R20X", "DEPT_02") %in% held_values(ds),
+      c(patient, department) == "full", label = label)
+    expect_identical(ds$validationSummary, figures, label = label)
+  }
+})
+
 test_that("validate() asks for the full tiers on a dataset a validated pseudonymized import returned", {
   # The pass judged on the full records; the dataset no longer carries what a
   # second one would read.

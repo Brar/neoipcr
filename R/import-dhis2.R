@@ -638,17 +638,20 @@ import_dhis2 <- function(
   admissionData <- read_event_data(
     events_raw, metadata$.events_internal_map, metadata, dataset_options, "adm")
 
-  # A dataset below the full patient tier is shareable without the patient id,
-  # so the exception list it echoes back is the marker, not the patient ids the
-  # list holds: the schema reads those only to resolve the list to record keys,
-  # and neither the pseudonymized nor the no-patient tier returns those ids, so
-  # the options must not carry them back. Only the full tier keeps the list. The
-  # department filter is the caller's own input and echoes unchanged.
+  # An exception list names patients by their id and departments by their code.
+  # The import reads both to resolve the list, at every tier, but a dataset
+  # returns the ids at the full patient tier alone, whatever `patient_columns`
+  # selects, and the codes at the full department tier alone. So the options it
+  # carries keep the list only where both tiers are full, and the marker
+  # elsewhere: a code beside the pseudonymized key of its department would
+  # undo that tier. The department filter is the caller's own input and echoes
+  # unchanged.
   metadata$dataset_options <-
-    if (dataset_options$include_patient != "full")
-      serializable_dataset_options(dataset_options, keep_department_filter = TRUE)
-    else
+    if (dataset_options$include_patient == "full" &&
+        dataset_options$include_department == "full")
       dataset_options
+    else
+      serializable_dataset_options(dataset_options, keep_department_filter = TRUE)
 
   # The notes are matched to their enrolment on the DHIS2 enrolment id,
   # which the internal map always carries and the public enrolments only

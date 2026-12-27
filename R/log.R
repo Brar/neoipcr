@@ -11,6 +11,9 @@
 #'   `NULL` (the default) the level is read from the `NEOIPC_LOG_LEVEL`
 #'   environment variable, falling back to `"normal"`. neoipcr's per-request
 #'   query trace is emitted at `DEBUG`, so `"verbose"` or `"debug"` reveals it.
+#'   The trace holds the address of every request, and with a
+#'   `department_filter` or a `trial_filter` these addresses name the
+#'   enrolments by their DHIS2 ids, whatever `include_dhis2_ids` asks for.
 #'
 #' @details
 #' neoipcr is silent by default: it logs only at `DEBUG`/`TRACE`, and the
