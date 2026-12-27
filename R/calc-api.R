@@ -468,7 +468,11 @@ calculate_unwithheld_reference_data <- function(x, edition = NULL,
           if (!is.null(edition_bounds))
             list(effective_analysis_period_is_whole_range_import = TRUE),
           list(countries = get_countries_with_wb_class(x),
-               sparse_threshold = sparse_threshold))),
+               sparse_threshold = sparse_threshold),
+          # The numbers that a report's note names where a row of the surgical
+          # site infection table lies below them (`below_interval_minimum`).
+          if (!is.null(tables$ssi_rate_table))
+            list(ssi_rate_interval_minimum = ssi_rate_interval_minimum))),
       tables),
     class = c("neoipcr_ref_ds", "neoipcr_rep_ds", "list"))
   # The cells the reference SSI rate table suppressed are recorded and blanked
@@ -2908,7 +2912,7 @@ rate_definition_versions <- c(
   patients_exposed_table = 1L,
   antibiotic_utilization_table = 1L,
   surgery_rate_table = 1L,
-  ssi_rate_table = 2L,
+  ssi_rate_table = 3L,
   incidence_density_rate_table = 1L,
   dev_ass_incidence_density_rate_table = 1L,
   n_infections = 1L,

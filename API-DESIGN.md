@@ -253,7 +253,7 @@ counts in no period. Every SSI figure — the per-infectious-agent figures inclu
 
 **Delta from §4.2**:
 
-- The engine columns of §4.2 stand here too but `effective_value` and `ci_df`, which a reference does not store, and its limits stand at 1 decimal (§13.1.4 item 2); what changes besides is the clustering: every figure pools over the departments and takes the reference's role of §13.1.4, whose `few_departments` tells a figure without an interval for its fewer than 5 departments from one whose uncertainty cannot be estimated.
+- The engine columns of §4.2 stand here too but `effective_value` and `ci_df`, which a reference does not store, and its limits stand at 1 decimal (§13.1.4 item 2); what changes besides is the clustering: every figure pools over the departments and takes the reference's role of §13.1.4, whose `few_departments` tells a figure without an interval for its fewer than 5 departments from one whose uncertainty cannot be estimated. `ssi_rate_table` carries `below_interval_minimum` besides, `TRUE` where a row of at least 5 departments has too few departments or procedures for an interval (§13.1.4 item 2), and always `FALSE` in a department's dataset; `metadata$ssi_rate_interval_minimum` states the 2 numbers, `departments` and `procedures`, in every reference dataset that stores the table.
 - Every result table gains `q1`, `q2`, `q3` (25th / 50th / 75th percentiles of department-level rates); `ssi_rate_table` gains them on its overall row alone (below).
 - `ssi_rate_table` stands in either edition (§13.10). In a reference dataset it is the surgical site infection rate of the whole network: its quartiles stand on the overall rate alone (§13.10.3), the departments' own overall rates with at least 5 procedures entering, with `design_effect` added besides — the CR2 design effect of the row's SSIs clustering in the network's patients, which a department's own figure takes as its fallback, at 1 decimal, rounded up, and which stores none where that estimate does not stand or the row's SSIs are too few, lie in too few departments, or lie mostly in 1 (§13.1.4 item 4). In a department dataset (§13.10) it is that department's own rate over the same rows and measures but without the `design_effect` column and without the quartiles: a row's interval rests on its own patient-clustering effect, or, where `calculate_department_data()` is given a whole-range reference dataset, on what §13.1.4 item 4 gives it — the row keeps its own effect at 8 or more degrees of freedom, takes the reference's effect for the row below that and where its own cannot be estimated, and falls back to what it takes without a reference where the reference stores none or takes the standing pooled or ancestor effect in place of one that the reference's §13.10.4 control withheld or that the row's few SSIs or departments left out (§13.1.4 item 4). A reference whose own import bounds birth weight or gestational age is refused too, as a figure takes the effect that a reference stores over its whole range.
 - Their order-statistic intervals §13.1.4 gives are stored with `q1_ci_lower` / `q1_ci_upper` / `q2_ci_lower` / `q2_ci_upper` / `q3_ci_lower` / `q3_ci_upper`, an open side `NA` with its flag among `q1_ci_lower_open` to `q3_ci_upper_open`, the note `q1_zero_note`, the counts `zero_departments` and `entering_departments`, and, in the tables that give them, `quartile_departments`.
@@ -1356,8 +1356,9 @@ sample size (Parker JD, Talih M, Malec DJ, et al. National Center for Health Sta
 proportions. *Vital Health Stat 2*. 2017;(175)), but at 16 rather than its 30 and without its limits on the interval's
 width: where that standard withholds a proportion, these reports flag it, and its interval shows its width. A figure
 without a design effect of its own tests the counts its interval takes (§13.1.4); a pooled figure to which fewer than 5
-departments contribute, a pooled 0 or share of 100%, a share whose days exceed its denominator, and a row without any
-denominator, which have no interval (§13.1.4), are always flagged; and the share followed up for a secondary BSI
+departments contribute, a pooled rate of surgical site infections below the minimum of its interval, a pooled 0 or share
+of 100%, a share whose days exceed its denominator, and a row without any denominator, which have no interval (§13.1.4),
+are always flagged; and the share followed up for a secondary BSI
 (§13.5), which has no interval, tests its denominator. The mean days per exposed patient is the one ratio flagged on its
 effective number of exposed patients instead: a department's count of exposed patients, who are its clusters and so
 independent, and for a pooled figure from at least 5 departments that count divided by a design effect for the
@@ -1384,7 +1385,9 @@ Two further flags speak of the design effect:
 The tables neoipcr returns carry the flags beside every figure but the share followed up for a secondary BSI, beside
 which its denominator stands: `no_interval`, `sparse_data`, `df_low`, and `few_patients`, and `few_departments`, which
 tells a pooled figure that has no interval because fewer than 5 departments contribute from one whose uncertainty cannot
-be estimated from the data. It is set only where the row has a figure, and never in a department's own table. A
+be estimated from the data. The table of the surgical site infections carries `below_interval_minimum` besides, which
+tells a pooled rate to which at least 5 departments contribute, but too few departments or procedures for an interval
+(§13.1.4, item 2). It is set only where the row has a figure, and never in a department's own table. A
 department's table stores besides the effective number the sparse-data flag tests (`effective_value`), the degrees of
 freedom of a design effect that the steps of §13.1.4 estimate from the figure's own clusters (`ci_df`), and the number
 of its patients that contribute a positive denominator of the row (`n_contributing_patients`). A reference has neither
@@ -1460,6 +1463,13 @@ department's figure, and a zero's upper limit (§13.1.3), while its quartiles ta
    has 1 event over 4 of the row's denominator, the limits of 5 events over 16 in 5 departments would single out 80 of the
    181 ways in which the other departments' counts can lie, and those of 6 over 20, 112 of 696. In whole percents, they
    single out 2 and none, and an interval of 5% to 71% reads the same as one of 5.4% to 70.9%.
+
+   The rate of surgical site infections (§13.10.3) has an interval only in a row to which at least 8 departments and at
+   least 100 procedures contribute, each row judged by its own, so that single departments' counts stay protected, and
+   where such a row carries the sparse-data flag, its limits have 1 decimal below 10 and at most 2 digits from there on,
+   rounded outwards as well. A row below that minimum keeps its counts and its rate, is flagged, and says so in
+   `below_interval_minimum`, unless fewer than 5 departments contribute, which `few_departments` says; the reference
+   dataset states the 2 numbers in its metadata (`ssi_rate_interval_minimum`), and a note gives them.
 
    The 5 departments and the rounding protect the interval alone; the quartiles beside it tell more and need 15
    departments (§13.1.1).
@@ -2739,7 +2749,7 @@ and the code does not yet hold.
 | The cascade by which a withheld overall cell withholds the edition's other SSI figures (§13.10.4) | Built into `withhold_cells()`: a table-level or overall-row mark of `ssi_rate_table` marks and blanks the figures §13.10.4 names on the stored dataset, takes whole the rows §13.10.4 names in the detection tables where all the other infection types' counts stand at 0, and removes the two resistance-rate tables, the two antibiotic-resistance infection tables, and the completeness table whole on every such mark, marking every contributors entry of the two detection tables and the whole-table entries of the per-infection-type and secondary-BSI tables with the overall cell (§13.1.6); the reference table's own suppression sets the cascade off, as `calculate_reference_data()` runs the suppressed cells through `withhold_cells()` |
 | The per-department edition, on the network's design effect and a design effect of 1 without a reference (§13.1.4 item 4) | Built: `calculate_department_data()` carries it, a row keeping its own effect at 8 degrees of freedom or more and otherwise taking the reference's, the effect that stands in place of one the reference's §13.10.4 control withheld or the row's few SSIs or departments left out, or what it takes without a reference where none of these stands |
 | The reports' print parameter for the groups and strata (§13.10.2) | The reports' to add, not this table's code |
-| The §13.1.2 per-figure columns beside the measure — the effective count, its design effect's degrees of freedom, the contributing patients, and the flags for few degrees of freedom and few patients | Built for both editions: a dataset row divides its SSIs by the patient effect its interval rests on and carries that effective count, the degrees of freedom of its own effect, the contributing-patient count, and the few-patients flag; the reference row divides by the departments' effect its interval rests on and stores the flags alone, `few_departments` among them, with `few_patients` and `n_contributing_patients` at FALSE and `NA` as in every other reference table; the sparse flag tests the effective count against the dataset's sparse-data threshold (§13.1.2) |
+| The §13.1.2 per-figure columns beside the measure — the effective count, its design effect's degrees of freedom, the contributing patients, and the flags for few degrees of freedom and few patients | Built for both editions: a dataset row divides its SSIs by the patient effect its interval rests on and carries that effective count, the degrees of freedom of its own effect, the contributing-patient count, and the few-patients flag; the reference row divides by the departments' effect its interval rests on and stores the flags alone, `few_departments` and `below_interval_minimum` among them, with `few_patients` and `n_contributing_patients` at FALSE and `NA` as in every other reference table; the sparse flag tests the effective count against the dataset's sparse-data threshold (§13.1.2) |
 
 #### §13.10.1. Numerator, Denominator, and Attribution
 
@@ -2890,8 +2900,8 @@ is a ratio of SSIs to procedures, so its flag tests the effective count of SSIs.
 procedures, the rate with its interval, and the SSIs present at surgery; it prints the procedures, although the tables
 otherwise leave denominators unprinted, since every openly published cell that holds procedures holds at least 16 of
 them. The reference edition intervals each row as a pooled figure: its counts are divided by the CR2 design effect of
-their clustering in the departments, and a row with fewer than 5 contributing departments or a pooled 0 leaves no
-interval, not even the zero's upper limit the dataset edition prints (§13.1.3 and §13.1.4 item 2).
+their clustering in the departments, and a row with fewer than 8 contributing departments or 100 procedures or with a
+pooled 0 has no interval, not even the zero's upper limit the dataset edition prints (§13.1.3 and §13.1.4 item 2).
 
 #### §13.10.4. Minimum Cell
 

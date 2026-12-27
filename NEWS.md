@@ -366,7 +366,8 @@ section above it for the next changes.
 * `get_ref_ssi_rate_table()` adds the reference edition of that table: the same
   rows and measures of the whole network, every row intervalled as a pooled
   figure on the CR2 design effect of its counts' clustering in the departments
-  — no interval where fewer than five departments contribute to the row or none
+  — no interval where fewer than 8 departments or 100 procedures contribute to
+  the row, so that single departments' counts stay protected, or none
   can be estimated (§13.1.4 item 2), its flags following that departments'
   effect while the few-patients flag and the contributing-patient count stand
   at FALSE and NA as in every other reference table — with the
@@ -385,9 +386,15 @@ section above it for the next changes.
   table carries the class
   `neoipcr_tbl_ssi_ref` stacked on `neoipcr_tbl_ssi`, so consumers can select
   the edition alone while every reader of the rate table's class sees it too.
+  A row below the 8 departments or 100 procedures keeps its counts and its rate,
+  is flagged sparse, and is marked in `below_interval_minimum`, unless fewer than
+  five departments contribute, which `few_departments` marks. The limits of a row
+  flagged sparse stand at one decimal below 10 and at no more than two digits
+  from there on, rounded outwards.
   An import below one of the tiers its cells read is refused as for the dataset
   edition, naming `get_ref_ssi_rate_table()`. `calculate_reference_data()` now
-  carries it as the `ssi_rate_table` slot of the reference dataset.
+  carries it as the `ssi_rate_table` slot of the reference dataset, whose
+  `metadata$ssi_rate_interval_minimum` states the two numbers.
 * `calculate_department_data()` now carries the department's own `ssi_rate_table`
   (§13.10), the surgical site infection rate of one department over the rows and
   measures of the dataset edition and without its `design_effect` column. Each

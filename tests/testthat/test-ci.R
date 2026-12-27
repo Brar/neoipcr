@@ -1260,10 +1260,15 @@ test_that("a reference's limits are rounded outwards, one that has their precisi
                c(0, 5.3, 5.4, NA), tolerance = 1e-12)
   expect_equal(neoipcr:::.stored_upper_limit(c(0.0463, 70.91, 0.1 + 0.2, NA)),
                c(0.1, 71, 0.3, NA), tolerance = 1e-12)
-  expect_equal(neoipcr:::.stored_lower_limit(c(5.9, 0.57 * 100, 0), whole = TRUE),
+  expect_equal(neoipcr:::.stored_lower_limit(c(5.9, 0.57 * 100, 0), "whole"),
                c(5, 57, 0), tolerance = 1e-12)
-  expect_equal(neoipcr:::.stored_upper_limit(c(70.1, 100), whole = TRUE),
+  expect_equal(neoipcr:::.stored_upper_limit(c(70.1, 100), "whole"),
                c(71, 100), tolerance = 1e-12)
+  # At most 2 digits: 1 decimal below 10, and whole tens from 100 on.
+  expect_equal(neoipcr:::.stored_lower_limit(c(0, 0.19, 5.39, 12.9, 57, 157, NA), "digits"),
+               c(0, 0.1, 5.3, 12, 57, 150, NA), tolerance = 1e-12)
+  expect_equal(neoipcr:::.stored_upper_limit(c(0, 0.11, 9.91, 9.97, 10.1, 99.2, 131, NA), "digits"),
+               c(0, 0.2, 10, 10, 11, 100, 140, NA), tolerance = 1e-12)
 })
 
 test_that("a sparse share's limits stand in whole percents, a rate's and a share's of days at 1 decimal", {

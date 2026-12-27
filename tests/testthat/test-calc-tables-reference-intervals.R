@@ -1,6 +1,7 @@
 # What a reference stores of its pooled intervals (§13.1.4 items 2 and 4): none
 # from fewer than 5 contributing departments, with a flag that names this
-# reason; from 5 on the limits at 1 decimal, those of a share flagged sparse in
+# reason; from 5 on, but for the rate of surgical site infections, which needs
+# more, the limits at 1 decimal, those of a share flagged sparse in
 # whole percents, rounded outwards, without the effective value and the
 # degrees of freedom behind them; and a design effect at 1 decimal, rounded up.
 
@@ -63,17 +64,21 @@ test_that("from 5 departments on a reference stores its limits at 1 decimal, and
   for (slot in names(figures)) {
     rows <- purrr::list_rbind(figures[[slot]])
     expect_false(any(rows$few_departments), label = slot)
-    expect_true(any(!is.na(rows$ci_lower)), label = slot)
+    # The rate of surgical site infections needs more departments than 5.
+    expect_identical(any(!is.na(rows$ci_lower)), slot != "ssi_rate_table",
+                     label = slot)
     limits <- c(rows$ci_lower, rows$ci_upper)
     expect_equal(limits, round(limits, 1), tolerance = 1e-12, label = slot)
   }
   ssi <- tables$ssi_rate_table
+  expect_identical(ssi$below_interval_minimum, !is.na(ssi$pooled))
   expect_false(is.na(ssi$design_effect[ssi$row_kind == "overall"]))
 })
 
 test_that("a share flagged sparse stores its limits in whole percents, every other figure at 1 decimal", {
   # The rates over days and the ratios, whose limits keep 1 decimal whatever
-  # their flag says. In the tables of the infectious agents detected, the Total
+  # their flag says, but for the rate of surgical site infections, which has no
+  # limits from 5 departments. In the tables of the infectious agents detected, the Total
   # is one as well: it counts infectious agents per 100 infections. The usage
   # table's row of the Access share is a share.
   rates <- c("usage_density_rate_table pooled",
@@ -350,7 +355,8 @@ test_that("a stored design effect singles out few patterns of the patients' proc
 
 test_that("a surgical site infection row stores its design effect only where 5 departments have an SSI", {
   # Six departments of 4 patients with 1 procedure each, 3 SSIs on the first
-  # patient of the departments given. Both rows have their interval.
+  # patient of the departments given. Both rows have enough departments for an
+  # effect, whatever an interval needs.
   overall <- function(departments) {
     row <- get_ref_ssi_rate_table(make_ssi_min_ds(
       rep("PAK.FC.AA", 24L), rep(1:6, each = 4L),
@@ -359,12 +365,11 @@ test_that("a surgical site infection row stores its design effect only where 5 d
   }
   five <- overall(1:5)
   expect_equal(five$n_ssi, 15L)
-  expect_false(is.na(five$ci_upper))
+  expect_false(five$few_departments)
   # Five patients of 24 with 3 SSIs each: 2.761 by the 7 steps of §13.1.4.
   expect_equal(five$design_effect, 2.8)
   four <- overall(1:4)
   expect_equal(four$n_ssi, 12L)
-  expect_false(is.na(four$ci_upper))
   expect_false(four$few_departments)
   expect_true(is.na(four$design_effect))
 })

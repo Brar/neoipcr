@@ -4399,7 +4399,7 @@ make_pool_ds <- function() {
 }
 
 # The pool of make_pool_ds() over five departments, enough for the pooled row
-# to have an interval and store its design effect: the same procedures per
+# to store its design effect: the same procedures per
 # group, of which the pooled abdominal and inguinal ones fall 5, 3, 3, 3, and 2
 # to the departments. Two patients of department 1 and one of each other
 # department have two SSIs, so that the pool's 12 come from all five.

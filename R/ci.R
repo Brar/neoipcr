@@ -1011,7 +1011,8 @@ wilson_ci_cols <- function(x, n, scale = 1, conf.level = 0.95) {
 #' carries no interval - a 0, a share that reaches or passes its whole, a
 #' pool of fewer than [reference_interval_minimum_departments] departments, a
 #' figure whose sums overflow or whose
-#' working variance leaves no design effect estimable - stores no limits and
+#' working variance leaves no design effect estimable, a row below the
+#' `minimum` of its table - stores no limits and
 #' is always flagged; a department's own 0 or full share keeps an interval
 #' over its fallback or network effect, while a department's share that
 #' passes its whole stores no limits as a pooled one does, since no printed
@@ -1047,6 +1048,10 @@ wilson_ci_cols <- function(x, n, scale = 1, conf.level = 0.95) {
 #'   its denominator where they are not the clusters' sums, as for a patient
 #'   with stays in 2 departments, who counts once in the row and in each
 #'   department's cluster.
+#' @param minimum `NULL`, or for a table whose reference's intervals have a
+#'   minimum of their own the least number of contributing departments and the
+#'   least denominator of a row with an interval, a list of 2
+#'   ([ssi_rate_interval_minimum]).
 #' @param family `"binomial"` for a share of days, `"poisson"` for a
 #'   measure that counts days per denominator, as §13.1.4 gives them.
 #' @param basis `"count"` or `"denominator"`, required. The quantity §13.1.2
@@ -1069,7 +1074,8 @@ wilson_ci_cols <- function(x, n, scale = 1, conf.level = 0.95) {
                                family = c("poisson", "binomial"),
                                basis,
                                threshold = 16,
-                               totals = NULL) {
+                               totals = NULL,
+                               minimum = NULL) {
   role <- rlang::arg_match(role)
   family <- rlang::arg_match(family)
   basis <- rlang::arg_match(basis, c("count", "denominator"))
@@ -1106,7 +1112,8 @@ wilson_ci_cols <- function(x, n, scale = 1, conf.level = 0.95) {
     # figure from, and the row says so rather than guessing over the rest.
     return(.wired_figure_row(role, n_contrib = n_contrib,
                              no_interval = TRUE, threshold = threshold,
-                             counts_patients_once = counts_patients_once))
+                             counts_patients_once = counts_patients_once,
+                             below_minimum = if (!is.null(minimum)) FALSE))
 
   de <- if (any(entered))
     .design_effect(y[entered], w[entered], family = family)
@@ -1145,6 +1152,13 @@ wilson_ci_cols <- function(x, n, scale = 1, conf.level = 0.95) {
     no_interval <- !ok || is_full || exceeds ||
       n_contrib < reference_interval_minimum_departments
   }
+  # The table's own minimum gives the reason wherever the departments are not
+  # too few for any reference's interval, which `few_departments` says.
+  below_minimum <- if (!is.null(minimum))
+    role == "reference" &&
+      n_contrib >= reference_interval_minimum_departments &&
+      (n_contrib < minimum[[1L]] || S < minimum[[2L]])
+  no_interval <- no_interval || isTRUE(below_minimum)
 
   if (no_interval) {
     lower <- NA_real_
@@ -1173,7 +1187,8 @@ wilson_ci_cols <- function(x, n, scale = 1, conf.level = 0.95) {
     effective = effective, df = df, n_contrib = n_contrib,
     no_interval = no_interval, threshold = threshold,
     counts_patients_once = counts_patients_once,
-    is_share = family == "binomial" && basis == "denominator")
+    is_share = family == "binomial" && basis == "denominator",
+    below_minimum = below_minimum)
 }
 
 #' The stored row of one wired figure
@@ -1211,6 +1226,11 @@ wilson_ci_cols <- function(x, n, scale = 1, conf.level = 0.95) {
 #'   whose flag tests its effective denominator, no share of patient-days:
 #'   where it is flagged sparse, a reference stores its limits in whole
 #'   percents.
+#' @param below_minimum Logical scalar for a table whose reference's intervals
+#'   have a minimum of their own ([ssi_rate_interval_minimum]), and `NULL` for
+#'   any other: whether the row lies below it, which it then says in
+#'   `below_interval_minimum`. The limits of such a table's sparse row have at
+#'   most 2 digits.
 #'
 #' @returns A one-row tibble.
 #'
@@ -1220,7 +1240,7 @@ wilson_ci_cols <- function(x, n, scale = 1, conf.level = 0.95) {
                               df = NA_real_, n_contrib, no_interval,
                               threshold = 16, counts_patients_once = FALSE,
                               without_interval_by_rule = FALSE,
-                              is_share = FALSE) {
+                              is_share = FALSE, below_minimum = NULL) {
   own <- identical(role, "own")
   # From few departments, a reference's flags speak of nothing but their number
   # (§13.1.2): raised by the numbers of a measure without an interval by rule,
@@ -1236,16 +1256,19 @@ wilson_ci_cols <- function(x, n, scale = 1, conf.level = 0.95) {
     counts_patients_once = counts_patients_once,
     no_interval = no_interval && !without_interval_by_rule,
     threshold = threshold)
+  precision <- if (!flags$sparse_data) "decimal"
+    else if (is_share) "whole"
+    else if (!is.null(below_minimum)) "digits"
+    else "decimal"
   tibble::new_tibble(c(
     list(pooled = pooled,
-         ci_lower = if (own) lower else
-           .stored_lower_limit(lower, whole = is_share && flags$sparse_data),
-         ci_upper = if (own) upper else
-           .stored_upper_limit(upper, whole = is_share && flags$sparse_data)),
+         ci_lower = if (own) lower else .stored_lower_limit(lower, precision),
+         ci_upper = if (own) upper else .stored_upper_limit(upper, precision)),
     if (own) list(effective_value = as.numeric(effective), ci_df = df),
     list(no_interval = no_interval,
-         few_departments = !own && .few_departments(pooled, n_contrib),
-         sparse_data = flags$sparse_data,
+         few_departments = !own && .few_departments(pooled, n_contrib)),
+    if (!is.null(below_minimum)) list(below_interval_minimum = below_minimum),
+    list(sparse_data = flags$sparse_data,
          df_low = flags$df_low,
          few_patients = flags$few_patients,
          n_contributing_patients =
@@ -1260,6 +1283,16 @@ wilson_ci_cols <- function(x, n, scale = 1, conf.level = 0.95) {
 #'
 #' @noRd
 reference_interval_minimum_departments <- 5L
+
+#' What an interval of a reference's rate of surgical site infections needs
+#'
+#' Each row of the table has an interval only from both, over its own
+#' contributing departments and procedures: below them, an interval does not
+#' keep single departments' counts protected (§13.1.4, item 2). A reference
+#' dataset states them in its metadata, so that a report can name them.
+#'
+#' @noRd
+ssi_rate_interval_minimum <- list(departments = 8L, procedures = 100L)
 
 #' Whether a reference's row stands without an interval for its few departments
 #'
@@ -1293,22 +1326,31 @@ reference_interval_minimum_departments <- 5L
 #' interval is narrower than calculated or leaves its own figure out. The inner
 #' rounding keeps a product a binary fraction leaves a hair beside a tenth from
 #' being moved to the next one. A share whose row is flagged sparse has whole
-#' percents, since in so small a row 1 decimal still singles many splits out.
+#' percents, since in so small a row 1 decimal still singles many splits out,
+#' and the rate of surgical site infections, which is no share, has at most 2
+#' digits there.
 #'
 #' @param x Numeric vector.
-#' @param whole Logical scalar. Whether the limits stand in whole percents.
+#' @param precision `"decimal"` for 1 decimal, `"whole"` for whole percents, or
+#'   `"digits"` for 1 decimal below 10 and 2 digits from there on.
 #'
 #' @returns A numeric vector.
 #'
 #' @noRd
-.stored_lower_limit <- function(x, whole = FALSE) {
-  steps <- if (whole) 1 else 10
+.stored_lower_limit <- function(x, precision = "decimal") {
+  steps <- .limit_steps(x, precision)
   floor(round(x * steps, 6)) / steps
 }
-.stored_upper_limit <- function(x, whole = FALSE) {
-  steps <- if (whole) 1 else 10
+.stored_upper_limit <- function(x, precision = "decimal") {
+  steps <- .limit_steps(x, precision)
   ceiling(round(x * steps, 6)) / steps
 }
+# The steps to a unit at which each limit in `x` stands.
+.limit_steps <- function(x, precision)
+  switch(precision,
+         decimal = 10,
+         whole = 1,
+         digits = 10^base::pmin(1, 1 - floor(log10(x))))
 
 #' The precision at which a reference stores a design effect
 #'

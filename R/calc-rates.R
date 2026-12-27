@@ -2330,7 +2330,8 @@ quartile_minimum_departments <- 15L
 # intervals every row as a pooled figure: `dept` holds the same grid by
 # (row key, department), and the row's counts are divided by the CR2 design
 # effect of their clustering in the departments, with no interval from fewer
-# than 5 contributing departments, over a pooled 0, or on a degenerate estimate
+# than 5 contributing departments, below the minimum of
+# [ssi_rate_interval_minimum], over a pooled 0, or on a degenerate estimate
 # (item 2). Beside the figure it returns `design_effect`, the
 # patient-clustering estimate as [.stored_design_effect()] stores it, `NA`
 # where there is none or the row's SSIs are too few or lie in too few
@@ -2365,7 +2366,8 @@ quartile_minimum_departments <- 15L
   if (nrow(rows) == 0L)
     return(dplyr::select(
       .wired_figure_row(if (is.null(dept)) "own" else "reference",
-                        n_contrib = 0L, no_interval = TRUE)[0L, ],
+                        n_contrib = 0L, no_interval = TRUE,
+                        below_minimum = FALSE)[0L, ],
       !"pooled"))
 
   if (!is.null(dept))
@@ -2383,6 +2385,7 @@ quartile_minimum_departments <- 15L
       .wired_rate_figure(
         departments$n_ssi, departments$n_procedures,
         totals = c(rows$n_ssi[[i]], rows$n_procedures[[i]]),
+        minimum = ssi_rate_interval_minimum,
         multiplier = 100, role = "reference", family = "poisson",
         basis = "count", threshold = threshold) |>
         dplyr::mutate(
@@ -2400,7 +2403,7 @@ quartile_minimum_departments <- 15L
     n_procedures <- rows$n_procedures[[i]]
     if (n_procedures == 0L)
       return(.wired_figure_row("own", n_contrib = 0L, no_interval = TRUE,
-                               threshold = threshold))
+                               threshold = threshold, below_minimum = FALSE))
     patients <- of_key(clusters, i)
     own <- patient_effect(patients)
     # The network's effect for the row (§13.1.4 item 4): the reference's own,
@@ -2422,7 +2425,8 @@ quartile_minimum_departments <- 15L
     .wired_figure_row(
       "own", pooled = n_ssi / n_procedures * 100, lower = ci$lower,
       upper = ci$upper, effective = n_ssi / d, df = own$df,
-      n_contrib = nrow(patients), no_interval = FALSE, threshold = threshold)
+      n_contrib = nrow(patients), no_interval = FALSE, threshold = threshold,
+      below_minimum = FALSE)
   }) |>
     purrr::list_rbind() |>
     dplyr::select(!"pooled")
