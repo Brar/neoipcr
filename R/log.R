@@ -87,7 +87,8 @@ neoipcr_log_threshold <- function(verbosity)
 # `req` is the request that `x` answers, which a caller gives whose address
 # names enrolments. Another address can have answered it after a redirect, and
 # can repeat the request's own in any form, so of that address only the host
-# and the path are logged. Without `req`, the answer's address is logged.
+# and the path are logged, the path too without the enrolments' ids. Without
+# `req`, the answer's address is logged.
 #
 # `x` is either an httr2 response or an httr2 error object: the
 # parallel-perform sites that use `on_error = "continue"` pass one carrying
@@ -102,7 +103,8 @@ log_dhis2_request <- function(x, endpoint, n_rows = NULL, req = NULL)
   status <- tryCatch(httr2::resp_status(resp), error = function(e) NA_integer_)
   url <- if (is.null(req)) answered else req$url
   other <- if (is.na(answered) || identical(answered, url)) "" else
-    paste0(" answered by ", .url_host_and_path(answered))
+    paste0(" answered by ",
+           .without_url_enrolments(.url_host_and_path(answered), url))
   n_enrolments <- length(.url_enrolments(url))
   if (n_enrolments > 0L)
     url <- httr2::url_modify_query(url, enrollments = NULL)

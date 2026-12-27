@@ -602,8 +602,9 @@ test_that("the error of a refused event request names no enrolment, even where t
   }
 })
 
-test_that("the error of an answer that is no valid JSON quotes nothing of it", {
-  # The parser's own error quotes the text around the fault.
+test_that("the error of an answer that cannot be read quotes nothing of it", {
+  # The parser's own error quotes the text around the fault. A login or proxy
+  # page can answer in the server's place, and an answer can be empty.
   reads <- c(metadata = "metadata", organisationUnits = "organisationUnits",
              trackedEntities = "tracker/trackedEntities",
              enrollments = "tracker/enrollments", events = "tracker/events")
@@ -616,17 +617,36 @@ test_that("the error of an answer that is no valid JSON quotes nothing of it", {
       fixtures$metadata <- sub("^\\{", '{"users":[{"username":"neoipc_user"}],', fixtures$metadata)
     at <- regexpr(held[[read]], fixtures[[read]], fixed = TRUE)
     expect_gt(at, 0L)
-    fixtures[[read]] <- substr(fixtures[[read]], 1L, at + nchar(held[[read]]) + 1L)
+    cut_off <- substr(fixtures[[read]], 1L, at + nchar(held[[read]]) + 1L)
     m <- new_dhis2_mock(fixtures)
-    cnd <- expect_error(httr2::with_mocked_responses(m$mock, import_dhis2(
-      dhis2_connection_options(session_id = "test", hostname = "dhis2.example.org"),
-      tier_opts("full"))))
-    expect_match(
-      conditionMessage(cnd),
-      sprintf("DHIS2 %s returned a JSON response that does not parse (HTTP 200).", reads[[read]]),
-      fixed = TRUE)
-    expect_null(cnd$parent)
-    expect_no_match(paste(format(cnd), collapse = "\n"), held[[read]], fixed = TRUE)
+    # Import with the answer to `read` replaced by `body` of the type `type`.
+    refusal <- function(body, type) {
+      answered <- function(req) {
+        resp <- m$mock(req)
+        if (endsWith(httr2::url_parse(req$url)$path, reads[[read]])) {
+          resp$body <- charToRaw(body)
+          resp$headers[["Content-Type"]] <- type
+        }
+        resp
+      }
+      cnd <- expect_error(httr2::with_mocked_responses(answered, import_dhis2(
+        dhis2_connection_options(session_id = "test", hostname = "dhis2.example.org"),
+        tier_opts("full"))))
+      expect_null(cnd$parent)
+      expect_no_match(paste(format(cnd), collapse = "\n"), held[[read]], fixed = TRUE)
+      conditionMessage(cnd)
+    }
+    said <- \(what) sprintf(paste("DHIS2 %s returned", what), reads[[read]])
+    # The number of bytes tells an answer that was cut off from a wrong one.
+    expect_match(refusal(cut_off, "application/json"),
+                 said(paste0("a JSON response that does not parse (HTTP 200, ",
+                             nchar(cut_off, "bytes"), " bytes).")),
+                 fixed = TRUE)
+    expect_match(refusal(paste0("<html>", held[[read]], "</html>"), "text/html;charset=UTF-8"),
+                 said("a response that is not JSON (HTTP 200, content type text/html)."),
+                 fixed = TRUE)
+    expect_match(refusal("", "application/json"), said("an empty response (HTTP 200)."),
+                 fixed = TRUE)
   }
 })
 

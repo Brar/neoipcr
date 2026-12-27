@@ -110,16 +110,28 @@ get_metadata <- function(d2_req_base, user_info, dataset_options)
 # The parsed JSON body of `resp`, the answer to a read of `endpoint`. A body
 # that does not parse is refused without the parser's own error, which quotes
 # the text around the fault and so what the body holds of patients, records,
-# or accounts: neither the message nor a parent condition gives it.
+# or accounts: neither the message nor a parent condition gives it. The
+# number of bytes tells an answer that was cut off from a wrong one.
 .dhis2_json <- function(resp, endpoint)
 {
-  httr2::resp_check_content_type(
-    resp, valid_types = "application/json", valid_suffix = "json")
+  status <- httr2::resp_status(resp)
+  if (!httr2::resp_has_body(resp))
+    rlang::abort(
+      gettextf("DHIS2 %s returned an empty response (HTTP %d).", endpoint, status),
+      call = NULL)
+  # A login or proxy page that answers in the server's place comes here.
+  tryCatch(
+    httr2::resp_check_content_type(
+      resp, valid_types = "application/json", valid_suffix = "json"),
+    error = \(cnd) rlang::abort(
+      gettextf("DHIS2 %s returned a response that is not JSON (HTTP %d, content type %s).",
+               endpoint, status, httr2::resp_content_type(resp)),
+      call = NULL))
   tryCatch(
     httr2::resp_body_json(resp),
     error = \(cnd) rlang::abort(
-      gettextf("DHIS2 %s returned a JSON response that does not parse (HTTP %d).",
-               endpoint, httr2::resp_status(resp)),
+      gettextf("DHIS2 %s returned a JSON response that does not parse (HTTP %d, %d bytes).",
+               endpoint, status, length(httr2::resp_body_raw(resp))),
       call = NULL))
 }
 

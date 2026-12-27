@@ -228,7 +228,7 @@ test_that("read_validation_exceptions names the column and the line of a value t
   bad_date$ENROLMENT_DATE <- "PAT_1"
   message <- refusal(bad_date)
   expect_match(message, "`ENROLMENT_DATE` holds 2 values that cannot be read as a date.", fixed = TRUE)
-  expect_match(message, "See line 2 of the file.", fixed = TRUE)
+  expect_match(message, "The first is on line 2 of the file.", fixed = TRUE)
   expect_no_match(message, "PAT_1", fixed = TRUE)
 
   bad_rule <- exception_rows()
@@ -240,7 +240,7 @@ test_that("read_validation_exceptions names the column and the line of a value t
   bad_rule$RULE_ID[1] <- "PAT_1"
   message <- refusal(bad_rule)
   expect_match(message, "`RULE_ID` holds 2 values that cannot be read as a whole number.", fixed = TRUE)
-  expect_match(message, "See line 2 of the file.", fixed = TRUE)
+  expect_match(message, "The first is on line 2 of the file.", fixed = TRUE)
   expect_no_match(message, "PAT_1", fixed = TRUE)
 
   # A patient's id can be a number too, which names no rule.
@@ -253,7 +253,7 @@ test_that("read_validation_exceptions names the column and the line of a value t
   no_rule$RULE_ID[1] <- "4711"
   message <- refusal(no_rule)
   expect_match(message, "`RULE_ID` holds 2 rule ids that do not exist.", fixed = TRUE)
-  expect_match(message, "See line 2 of the file.", fixed = TRUE)
+  expect_match(message, "The first is on line 2 of the file.", fixed = TRUE)
   expect_no_match(message, "4711", fixed = TRUE)
 })
 
@@ -276,26 +276,49 @@ test_that("read_validation_exceptions counts the lines of the file as an editor 
                "Line 3 has 3 fields where the header has 6 columns.", fixed = TRUE)
 })
 
-test_that("read_validation_exceptions refuses a last row with the wrong number of fields in a file that does not end its last line", {
-  # readr alone leaves such a row out where it is short, and says of neither
+test_that("read_validation_exceptions reads the last row whatever ends the lines and whether the last one is ended", {
+  # Excel's "CSV (Macintosh)" ends the lines in CR alone. Without the end of
+  # the last line, readr leaves a short last row out and says of no last row
   # that it does not fit.
-  read_unended <- function(...) {
-    path <- withr::local_tempfile(fileext = ".csv")
-    writeBin(charToRaw(paste(c(...), collapse = "\n")), path)
-    tryCatch(neoipcr::read_validation_exceptions(path), error = identity)
-  }
   good <- "3,PAT_1,2024-01-01,,,"
-  for (fields in c(3L, 7L)) {
-    bad <- paste0("3,PAT_1,2024-01-01", strrep(",", fields - 3L))
-    cnd <- read_unended(commented_header, good, bad)
-    expect_s3_class(cnd, "neoipcr_invalid_exception_list")
-    expect_match(conditionMessage(cnd),
-                 sprintf("Line 3 has %d fields where the header has 6 columns.", fields),
-                 fixed = TRUE)
+  for (eol in c("\n", "\r\n", "\r")) for (ended in c(TRUE, FALSE)) {
+    label <- paste("lines ended by", encodeString(eol),
+                   if (ended) "with" else "without", "the last end")
+    read_lines_of <- function(...) {
+      path <- withr::local_tempfile(fileext = ".csv")
+      writeBin(charToRaw(paste0(paste(c(...), collapse = eol), if (ended) eol)), path)
+      tryCatch(neoipcr::read_validation_exceptions(path), error = identity)
+    }
+    expect_identical(
+      read_lines_of(commented_header, good, "12,PAT_2,2024-01-01,BSI,2024-01-06,")$NEOIPC_PATIENT_ID,
+      c("PAT_1", "PAT_2"), label = label)
+    # An empty line and spaces are no row.
+    expect_identical(
+      read_lines_of(commented_header, "", good, "", "  ")$NEOIPC_PATIENT_ID,
+      "PAT_1", label = label)
+    # A cell's own line end can be an LF, whatever ends the lines.
+    expect_identical(
+      read_lines_of(commented_header, paste0(good, "\"reviewed\ntwice\""), good)$COMMENT,
+      c("reviewed\ntwice", NA), label = label)
+    for (fields in c(3L, 7L)) {
+      bad <- paste0("3,PAT_1,2024-01-01", strrep(",", fields - 3L))
+      cnd <- read_lines_of(commented_header, "", good, bad)
+      expect_s3_class(cnd, "neoipcr_invalid_exception_list")
+      expect_match(conditionMessage(cnd),
+                   sprintf("Line 4 has %d fields where the header has 6 columns.", fields),
+                   fixed = TRUE, label = label)
+    }
   }
-  # A last row that fits is read, and spaces after it are no row.
-  expect_equal(nrow(read_unended(commented_header, good, good)), 2L)
-  expect_equal(nrow(read_unended(commented_header, good, "  ")), 1L)
+})
+
+test_that("read_validation_exceptions leaves no copy of the list behind", {
+  # Read lazily, a file stays open on Windows, which then keeps it.
+  withr::local_options(readr.read_lazy = TRUE)
+  path <- withr::local_tempfile(fileext = ".csv")
+  writeBin(charToRaw(paste0(commented_header, "\n3,PAT_1,2024-01-01,,,\nx,PAT_1,2024-01-01,,,")), path)
+  before <- list.files(tempdir(), all.files = TRUE)
+  expect_error(neoipcr::read_validation_exceptions(path), class = "neoipcr_invalid_exception_list")
+  expect_setequal(list.files(tempdir(), all.files = TRUE), before)
 })
 
 test_that("read_validation_exceptions names the right line beside stray quotation marks", {
@@ -321,6 +344,8 @@ test_that("read_validation_exceptions names the record where a quoted field span
   spanning <- "3,PAT_1,2024-01-01,,,\"reviewed\n\ntwice\""
   expect_match(refusal_of_lines(commented_header, spanning, "x,PAT_1,2024-01-01,,,"),
                "See record 2 of the file, not counting the header.", fixed = TRUE)
+  expect_match(refusal_of_lines(commented_header, spanning, rep("x,PAT_1,2024-01-01,,,", 2L)),
+               "The first is record 2 of the file, not counting the header.", fixed = TRUE)
   expect_match(
     refusal_of_lines(commented_header, spanning, "3,PAT_1,2024-01-01"),
     "Record 2, not counting the header, has 3 fields where the header has 6 columns.",

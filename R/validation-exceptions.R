@@ -60,14 +60,13 @@ read_validation_exceptions <- function(path)
       i = gettext("Save it as CSV in the UTF-8 encoding.")),
       class = "neoipcr_invalid_exception_list")
 
-  # In a file that does not end its last line, vroom, which reads for readr,
-  # reports no wrong number of fields in the last record and leaves a record
-  # with too few of them out. A copy that ends the line is read instead.
-  ended <- path
-  if (length(bytes) > 0L && bytes[length(bytes)] != charToRaw("\n")) {
-    ended <- tempfile(fileext = ".csv")
-    on.exit(unlink(ended), add = TRUE)
-    writeBin(c(bytes, charToRaw("\n")), ended)
+  # The file is read from a copy where its line ends are not what readr needs.
+  text <- .with_readable_line_ends(bytes)
+  source <- path
+  if (!identical(text, bytes)) {
+    source <- tempfile(fileext = ".csv")
+    on.exit(unlink(source), add = TRUE)
+    writeBin(text, source)
   }
 
   # Every column arrives as text and is parsed below, where a value that
@@ -75,23 +74,26 @@ read_validation_exceptions <- function(path)
   # coerce a whole column silently on the first bad row. Its parsing problems
   # are read off `problems()` rather than left as the warning it also raises.
   # The names are repaired in silence: in a file without its header, the first
-  # record stands in the header's place, and readr's message would show it.
+  # record stands in the header's place, and readr's message would show it. The
+  # file is never read lazily, since that keeps it open, and Windows deletes no
+  # open file: the copy would stay.
   ex <- suppressWarnings(readr::read_csv(
-    ended,
+    source,
     col_types = readr::cols(.default = readr::col_character()),
     name_repair = "unique_quiet",
     show_col_types = FALSE,
-    progress = FALSE))
+    progress = FALSE,
+    lazy = FALSE))
   ragged <- readr::problems(ex)
   if (nrow(ragged) > 0L) {
     # The counts are taken here rather than from readr's own English
     # "<n> columns" strings, so that the sentence translates as a whole;
     # count_fields() numbers the records as problems() does, the header first.
     row <- ragged$row[1] - 1L
-    fields <- readr::count_fields(ended, readr::tokenizer_csv())[row + 1L]
+    fields <- readr::count_fields(source, readr::tokenizer_csv())[row + 1L]
     row_has <- sprintf(ngettext(fields, "%d field", "%d fields"), fields)
     header_has <- sprintf(ngettext(ncol(ex), "%d column", "%d columns"), ncol(ex))
-    line <- .record_line(ended, row, nrow(ex))
+    line <- .record_line(source, row, nrow(ex))
     rlang::abort(c(
       header,
       x = if (is.na(line))
@@ -122,7 +124,7 @@ read_validation_exceptions <- function(path)
     n <- length(rows)
     if (n == 0L)
       return(invisible(NULL))
-    line <- .record_line(ended, rows[1], nrow(ex))
+    line <- .record_line(source, rows[1], nrow(ex))
     rlang::abort(c(
       header,
       x = sprintf(switch(what,
@@ -137,9 +139,15 @@ read_validation_exceptions <- function(path)
           "`%s` holds %d rule ids that do not exist.")),
         column, n),
       i = if (is.na(line))
-            gettextf("See record %d of the file, not counting the header.", rows[1])
+            sprintf(ngettext(n,
+              "See record %d of the file, not counting the header.",
+              "The first is record %d of the file, not counting the header."),
+              rows[1])
           else
-            gettextf("See line %d of the file.", line)),
+            sprintf(ngettext(n,
+              "See line %d of the file.",
+              "The first is on line %d of the file."),
+              line)),
       class = "neoipcr_invalid_exception_list")
   }
   parse <- function(values, parser, column, what) {
@@ -158,6 +166,28 @@ read_validation_exceptions <- function(path)
   check_exception_list(ex, header)
 }
 
+# The bytes of a CSV file with line ends that vroom, which reads for readr,
+# reads in full. Where the last line is not ended, vroom reports no wrong
+# number of fields in the last record and leaves a record with too few of them
+# out. Where the lines end in CR alone, as in Excel's "CSV (Macintosh)", it
+# takes an empty line for a record and can lose another. So the last line is
+# ended, and in a file whose first line ends in CR alone each such CR becomes
+# an LF, which leaves every line its number.
+.with_readable_line_ends <- function(bytes)
+{
+  cr <- charToRaw("\r")
+  lf <- charToRaw("\n")
+  if (length(bytes) == 0L)
+    return(bytes)
+  lone_cr <- bytes == cr & c(bytes[-1L], as.raw(0L)) != lf
+  line_ends <- which(lone_cr | bytes == lf)
+  if (length(line_ends) > 0L && lone_cr[line_ends[1]])
+    bytes[lone_cr] <- lf
+  if (bytes[length(bytes)] != lf)
+    bytes <- c(bytes, lf)
+  bytes
+}
+
 # The line of the CSV file `path` that holds the record `row`, of the `n_rows`
 # that readr read below the header, or `NA` where the lines do not tell. readr
 # leaves out a line without content, so that each record holds one line where
@@ -166,7 +196,8 @@ read_validation_exceptions <- function(path)
 # settles which lines it spans, since a mark can also be a field's own text.
 .record_line <- function(path, row, n_rows)
 {
-  with_content <- grep("[^ \t]", readr::read_lines(path, progress = FALSE))
+  with_content <- grep(
+    "[^ \t]", readr::read_lines(path, progress = FALSE, lazy = FALSE))
   if (length(with_content) == n_rows + 1L) with_content[row + 1L] else NA_integer_
 }
 

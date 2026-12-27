@@ -35,9 +35,10 @@ section above it for the next changes.
   addresses of its event requests. Where a redirect has another address answer, the trace gives its host
   and path alone. The error of a refused request leaves these ids out where the server's answer repeats the
   address.
-* The error of a metadata, organisation-unit, or tracker answer that is no valid JSON names the endpoint
-  and the status, no longer the text around the fault, which can hold the ids of patients and their
-  records or the names of accounts.
+* The error of a metadata, organisation-unit, or tracker answer that does not parse as JSON names the
+  endpoint, the status, and the number of bytes, no longer the text around the fault, which can hold the
+  ids of patients and their records or the names of accounts. An empty answer and one of another content
+  type, such as a login page, are told by the endpoint and the status as well.
 * `read_validation_exceptions()` names a value that it cannot read, and a rule id that does not exist, by
   the column and the line, no longer by the value, which is a patient's id in a list whose columns are
   shifted. The line counts the empty lines before it, as an editor does, also where a row has the wrong
@@ -46,7 +47,8 @@ section above it for the next changes.
   first record.
 * `read_validation_exceptions()` refuses a last row with the wrong number of fields also in a file that
   does not end its last line. A row with too few of them was left out there without a word, so that its
-  exception exempted nothing.
+  exception exempted nothing. An empty line in a file whose lines end in CR alone, as Excel's "CSV
+  (Macintosh)" writes them, is left out as in any other file.
 * The help of `dhis2_dataset_options()` says that the returned dataset names the departments of a
   `department_filter` at every department tier.
 * The new rule 75, a warning the validation pass keeps the patient for, flags each compulsory answer that

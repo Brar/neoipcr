@@ -77,25 +77,30 @@ test_that("the trace of a filtered import names no patient, enrolment, or event"
 
 test_that("the trace names no enrolment where another address answers", {
   # A login service that a request is sent on to can carry the address of the
-  # request in its own, in a parameter that the package does not know.
-  m <- new_dhis2_mock(tier_fixtures(), honour_fields = TRUE)
-  sent_on <- function(req) {
-    resp <- m$mock(req)
-    if (grepl("/tracker/events", req$url, fixed = TRUE))
-      resp$url <- paste0("https://login.example.org/sso/check?back=",
-                         utils::URLencode(req$url, reserved = TRUE, repeated = TRUE))
-    resp
-  }
-  lines <- filtered_import_lines(sent_on)
+  # request in its own, in a parameter that the package does not know or in
+  # the path.
+  for (carries in c("check?back=", "back/")) {
+    m <- new_dhis2_mock(tier_fixtures(), honour_fields = TRUE)
+    sent_on <- function(req) {
+      resp <- m$mock(req)
+      if (grepl("/tracker/events", req$url, fixed = TRUE))
+        resp$url <- paste0("https://login.example.org/sso/", carries,
+                           utils::URLencode(req$url, reserved = TRUE, repeated = TRUE))
+      resp
+    }
+    lines <- filtered_import_lines(sent_on)
 
-  line <- grep("DHIS2 events: status=200", lines, fixed = TRUE, value = TRUE)
-  expect_length(line, 1L)
-  # The request's own address, the number of its enrolments, and of the
-  # address that answered the host and the path.
-  expect_match(line, "https://dhis2.example.org/api/tracker/events?", fixed = TRUE)
-  expect_match(line, " enrolments=[0-9]+")
-  expect_match(line, " answered by https://login.example.org/sso/check( |$)")
-  expect_no_match(lines, "ENR_", fixed = TRUE)
+    line <- grep("DHIS2 events: status=200", lines, fixed = TRUE, value = TRUE)
+    expect_length(line, 1L)
+    # The request's own address, the number of its enrolments, and of the
+    # address that answered the host and the path.
+    expect_match(line, "https://dhis2.example.org/api/tracker/events?", fixed = TRUE)
+    expect_match(line, " enrolments=[0-9]+")
+    expect_match(line, paste0(" answered by https://login.example.org/sso/",
+                              sub("?back=", "", carries, fixed = TRUE)), fixed = TRUE)
+    expect_no_match(line, "?back=", fixed = TRUE)
+    expect_no_match(lines, "ENR_", fixed = TRUE)
+  }
 })
 
 test_that("log_dhis2_request accepts an httr2 error object (failed request)", {

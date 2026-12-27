@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: neoipcr 0.1.0\n"
 "Report-Msgid-Bugs-To: https://github.com/NeoIPC/neoipcr/issues\n"
-"POT-Creation-Date: 2026-12-27 13:57+0100\n"
+"POT-Creation-Date: 2026-12-27 14:29+0100\n"
 "PO-Revision-Date: 2025-05-27 16:54+0200\n"
 "Last-Translator: Brar Piening <brar.piening@charite.de>\n"
 "Language-Team: NeoIPC-Support <NeoIPC-Support@charite.de>\n"
@@ -735,15 +735,25 @@ msgstr ""
 msgid "DHIS2 %s (%s) returned HTTP %s."
 msgstr ""
 
-#: R/dhis2-metadata.R:121
-msgid "DHIS2 %s returned a JSON response that does not parse (HTTP %d)."
+#: R/dhis2-metadata.R:120
+msgid "DHIS2 %s returned an empty response (HTTP %d)."
 msgstr ""
 
-#: R/dhis2-metadata.R:166
+#: R/dhis2-metadata.R:127
+msgid ""
+"DHIS2 %s returned a response that is not JSON (HTTP %d, content type %s)."
+msgstr ""
+
+#: R/dhis2-metadata.R:133
+msgid ""
+"DHIS2 %s returned a JSON response that does not parse (HTTP %d, %d bytes)."
+msgstr ""
+
+#: R/dhis2-metadata.R:178
 msgid "the %s test-unit lookup for capture unit %s"
 msgstr ""
 
-#: R/dhis2-metadata.R:573
+#: R/dhis2-metadata.R:585
 msgid "Invalid DHIS2 metadata. The %s tracked-entity type is missing."
 msgstr ""
 
@@ -877,7 +887,7 @@ msgstr ""
 msgid "%s must be %s, %s, or a data frame of exception records."
 msgstr ""
 
-#: R/import-dhis2.R:221 R/validation-exceptions.R:332
+#: R/import-dhis2.R:221 R/validation-exceptions.R:363
 msgid ""
 "An exception list needs a department tier: its records are matched within "
 "their department."
@@ -897,11 +907,11 @@ msgid ""
 "record's department with its stay's."
 msgstr ""
 
-#: R/import-dhis2.R:262 R/validation-exceptions.R:341
+#: R/import-dhis2.R:262 R/validation-exceptions.R:372
 msgid "The exception list needs %s when more than one department is imported."
 msgstr ""
 
-#: R/import-dhis2.R:268 R/validation-exceptions.R:347
+#: R/import-dhis2.R:268 R/validation-exceptions.R:378
 msgid "Add the column, or narrow the import to one department with %s."
 msgstr ""
 
@@ -1327,168 +1337,160 @@ msgstr ""
 msgid "Save it as CSV in the UTF-8 encoding."
 msgstr ""
 
-#: R/validation-exceptions.R:98
+#: R/validation-exceptions.R:100
 msgid "Record %d, not counting the header, has %s where the header has %s."
 msgstr ""
 
-#: R/validation-exceptions.R:101
+#: R/validation-exceptions.R:103
 msgid "Line %d has %s where the header has %s."
 msgstr ""
 
-#: R/validation-exceptions.R:109 R/validation-exceptions.R:400
+#: R/validation-exceptions.R:111 R/validation-exceptions.R:431
 msgid "Missing column: %s."
 msgstr ""
 
-#: R/validation-exceptions.R:111 R/validation-exceptions.R:402
+#: R/validation-exceptions.R:113 R/validation-exceptions.R:433
 msgid "Missing columns: %s."
 msgstr ""
 
-#: R/validation-exceptions.R:112 R/validation-exceptions.R:403
+#: R/validation-exceptions.R:114 R/validation-exceptions.R:434
 msgid ""
 "An exception record carries %s (and %s when more than one department is "
 "imported)."
 msgstr ""
 
-#: R/validation-exceptions.R:140
-msgid "See record %d of the file, not counting the header."
-msgstr ""
-
-#: R/validation-exceptions.R:142
-msgid "See line %d of the file."
-msgstr ""
-
-#: R/validation-exceptions.R:253
+#: R/validation-exceptions.R:284
 msgid ""
 "An exception list with department codes is narrowed to the dataset's "
 "departments by their codes, which this dataset does not carry."
 msgstr ""
 
-#: R/validation-exceptions.R:254 R/validation-exceptions.R:354
+#: R/validation-exceptions.R:285 R/validation-exceptions.R:385
 msgid "Import with %s."
 msgstr ""
 
-#: R/validation-exceptions.R:302 R/validation.R:565
+#: R/validation-exceptions.R:333 R/validation.R:565
 msgid "%s must be a data frame of exception records."
 msgstr ""
 
-#: R/validation-exceptions.R:316
+#: R/validation-exceptions.R:347
 msgid ""
 "An exception list is matched by patient id, which this dataset does not "
 "carry."
 msgstr ""
 
-#: R/validation-exceptions.R:317
+#: R/validation-exceptions.R:348
 msgid "Import with %s and %s in %s, or pass the list to the import as %s."
 msgstr ""
 
-#: R/validation-exceptions.R:333
+#: R/validation-exceptions.R:364
 msgid "This dataset carries no departments."
 msgstr ""
 
-#: R/validation-exceptions.R:334
+#: R/validation-exceptions.R:365
 msgid "Import with %s (one department) or %s."
 msgstr ""
 
-#: R/validation-exceptions.R:353
+#: R/validation-exceptions.R:384
 msgid ""
 "An exception list for more than one department is matched by department "
 "code, which this dataset does not carry."
 msgstr ""
 
-#: R/validation-exceptions.R:398 R/validation.R:731
+#: R/validation-exceptions.R:429 R/validation.R:731
 msgid "Got %s."
 msgstr ""
 
-#: R/validation-exceptions.R:410 R/validation-exceptions.R:412
+#: R/validation-exceptions.R:441 R/validation-exceptions.R:443
 msgid "%s is not a %s"
 msgstr ""
 
-#: R/validation-exceptions.R:415 R/validation-exceptions.R:419
+#: R/validation-exceptions.R:446 R/validation-exceptions.R:450
 msgid "%s is not %s"
 msgstr ""
 
-#: R/validation-exceptions.R:417
+#: R/validation-exceptions.R:448
 msgid "%s is empty on some record"
 msgstr ""
 
-#: R/validation-exceptions.R:422
+#: R/validation-exceptions.R:453
 msgid ""
 "%s is empty on some record (fill it on every record, or leave it empty "
 "throughout for a single-department list)"
 msgstr ""
 
-#: R/validation-exceptions.R:425
+#: R/validation-exceptions.R:456
 msgid "%s outside %s or %s"
 msgstr ""
 
-#: R/validation-exceptions.R:428
+#: R/validation-exceptions.R:459
 msgid ""
 "%s and %s not both set or both %s (an enrolment-level record has neither)"
 msgstr ""
 
-#: R/validation-exceptions.R:432
+#: R/validation-exceptions.R:463
 msgid "An exception list's columns must be of the types the records join on."
 msgstr ""
 
-#: R/validation-exceptions.R:439
+#: R/validation-exceptions.R:470
 msgid "An exception record is written at the level of the rule it names."
 msgstr ""
 
-#: R/validation-exceptions.R:441
+#: R/validation-exceptions.R:472
 msgid "The %s section of %s lists each rule's level and event types."
 msgstr ""
 
-#: R/validation-exceptions.R:483
+#: R/validation-exceptions.R:514
 msgid "`%s` is not %s"
 msgstr ""
 
-#: R/validation-exceptions.R:485
+#: R/validation-exceptions.R:516
 msgid "`%s` is empty or not a whole number on some record"
 msgstr ""
 
-#: R/validation-exceptions.R:487
+#: R/validation-exceptions.R:518
 msgid "`%s` names a rule that does not exist, first on record %d"
 msgstr ""
 
-#: R/validation-exceptions.R:521
+#: R/validation-exceptions.R:552
 msgid "rule %s concerns the patient alone: its records leave %s empty"
 msgstr ""
 
-#: R/validation-exceptions.R:523
+#: R/validation-exceptions.R:554
 msgid "rules %s concern the patient alone: their records leave %s empty"
 msgstr ""
 
-#: R/validation-exceptions.R:529
+#: R/validation-exceptions.R:560
 msgid "rule %s is recorded on the enrolment or an event: its records name %s"
 msgstr ""
 
-#: R/validation-exceptions.R:532
+#: R/validation-exceptions.R:563
 msgid ""
 "rules %s are recorded on the enrolment or an event: their records name %s"
 msgstr ""
 
-#: R/validation-exceptions.R:538
+#: R/validation-exceptions.R:569
 msgid "rule %s is not recorded on an event: its records leave %s and %s empty"
 msgstr ""
 
-#: R/validation-exceptions.R:541
+#: R/validation-exceptions.R:572
 msgid ""
 "rules %s are not recorded on an event: their records leave %s and %s empty"
 msgstr ""
 
-#: R/validation-exceptions.R:547
+#: R/validation-exceptions.R:578
 msgid "rule %s is recorded on an event: its records name %s and %s"
 msgstr ""
 
-#: R/validation-exceptions.R:550
+#: R/validation-exceptions.R:581
 msgid "rules %s are recorded on an event: their records name %s and %s"
 msgstr ""
 
-#: R/validation-exceptions.R:556
+#: R/validation-exceptions.R:587
 msgid "rule %s does not concern the %s its records name"
 msgstr ""
 
-#: R/validation-exceptions.R:558
+#: R/validation-exceptions.R:589
 msgid "rules %s do not concern the %s their records name"
 msgstr ""
 
@@ -1656,6 +1658,16 @@ msgstr[1] ""
 
 msgid "`%s` holds %d rule id that does not exist."
 msgid_plural "`%s` holds %d rule ids that do not exist."
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "See record %d of the file, not counting the header."
+msgid_plural "The first is record %d of the file, not counting the header."
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "See line %d of the file."
+msgid_plural "The first is on line %d of the file."
 msgstr[0] ""
 msgstr[1] ""
 
