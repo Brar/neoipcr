@@ -212,23 +212,74 @@ test_that("read_validation_exceptions keeps the columns of a file without record
   expect_equal(nrow(neoipcr::resolve_validation_exceptions(ds, ex)), 0L)
 })
 
-test_that("read_validation_exceptions names a value that does not parse", {
+test_that("read_validation_exceptions names the column and the line of a value that does not parse, not the value", {
+  # In a list whose columns are shifted, the value is a patient's id.
+  refusal <- function(rows) {
+    cnd <- rlang::catch_cnd(neoipcr::read_validation_exceptions(write_exception_csv(rows)))
+    expect_true(inherits(cnd, "neoipcr_invalid_exception_list"))
+    conditionMessage(cnd)
+  }
   bad_date <- exception_rows()
-  bad_date$EVENT_DATE[2] <- "06.01.2024"
-  cnd <- rlang::catch_cnd(neoipcr::read_validation_exceptions(write_exception_csv(bad_date)))
-  expect_true(inherits(cnd, "neoipcr_invalid_exception_list"))
-  expect_match(conditionMessage(cnd), "EVENT_DATE.*06\\.01\\.2024")
-  expect_match(conditionMessage(cnd), "holds 1 value that cannot be read as a date")
+  bad_date$EVENT_DATE[2] <- "PAT_1"
+  message <- refusal(bad_date)
+  expect_match(message, "`EVENT_DATE` holds 1 value that cannot be read as a date, on line 3.",
+               fixed = TRUE)
+  expect_no_match(message, "PAT_1", fixed = TRUE)
+  bad_date$ENROLMENT_DATE <- "PAT_1"
+  message <- refusal(bad_date)
+  expect_match(
+    message,
+    "`ENROLMENT_DATE` holds 2 values that cannot be read as a date, the first on line 2.",
+    fixed = TRUE)
+  expect_no_match(message, "PAT_1", fixed = TRUE)
+
   bad_rule <- exception_rows()
-  bad_rule$RULE_ID[1] <- "three"
-  cnd <- rlang::catch_cnd(neoipcr::read_validation_exceptions(write_exception_csv(bad_rule)))
-  expect_true(inherits(cnd, "neoipcr_invalid_exception_list"))
-  expect_match(conditionMessage(cnd), "RULE_ID.*three")
-  expect_match(conditionMessage(cnd), "holds 1 value that cannot be read as a whole number")
-  # The count is the number of values that do not parse, in the plural from two.
-  bad_rule$RULE_ID[2] <- "twelve"
-  cnd <- rlang::catch_cnd(neoipcr::read_validation_exceptions(write_exception_csv(bad_rule)))
-  expect_match(conditionMessage(cnd), "holds 2 values that cannot be read as a whole number: three, twelve")
+  bad_rule$RULE_ID[2] <- "PAT_1"
+  message <- refusal(bad_rule)
+  expect_match(message, "`RULE_ID` holds 1 value that cannot be read as a whole number, on line 3.",
+               fixed = TRUE)
+  expect_no_match(message, "PAT_1", fixed = TRUE)
+  bad_rule$RULE_ID[1] <- "PAT_1"
+  message <- refusal(bad_rule)
+  expect_match(
+    message,
+    "`RULE_ID` holds 2 values that cannot be read as a whole number, the first on line 2.",
+    fixed = TRUE)
+  expect_no_match(message, "PAT_1", fixed = TRUE)
+
+  # A patient's id can be a number too, which names no rule.
+  no_rule <- exception_rows()
+  no_rule$RULE_ID[2] <- "4711"
+  message <- refusal(no_rule)
+  expect_match(message, "`RULE_ID` holds 1 rule id that does not exist, on line 3.", fixed = TRUE)
+  expect_no_match(message, "4711", fixed = TRUE)
+  no_rule$RULE_ID[1] <- "4711"
+  message <- refusal(no_rule)
+  expect_match(message, "`RULE_ID` holds 2 rule ids that do not exist, the first on line 2.",
+               fixed = TRUE)
+  expect_no_match(message, "4711", fixed = TRUE)
+})
+
+test_that("read_validation_exceptions counts the lines of the file as an editor does", {
+  header <- "RULE_ID,NEOIPC_PATIENT_ID,ENROLMENT_DATE,EVENT_TYPE,EVENT_DATE,COMMENT"
+  refusal <- function(...) {
+    path <- withr::local_tempfile(fileext = ".csv")
+    writeBin(charToRaw(paste0(paste(c(...), collapse = "\n"), "\n")), path)
+    conditionMessage(expect_error(
+      neoipcr::read_validation_exceptions(path), class = "neoipcr_invalid_exception_list"))
+  }
+  # readr leaves out a line without content, before the header too.
+  expect_match(refusal("", header, "3,PAT_1,2024-01-01,,,", "", "  ", "x,PAT_1,2024-01-01,,,"),
+               "on line 6.", fixed = TRUE)
+  # A quoted field can hold line ends, and an empty line between them.
+  expect_match(refusal(header, "3,PAT_1,2024-01-01,,,\"reviewed\n\ntwice\"", "x,PAT_1,2024-01-01,,,"),
+               "on line 5.", fixed = TRUE)
+  # A quotation mark inside a field that opens with none belongs to its text.
+  expect_match(refusal(header, "3,PAT_1,2024-01-01,,,a 5\" tube", "x,PAT_1,2024-01-01,,,"),
+               "on line 3.", fixed = TRUE)
+  # The line of a row with the wrong number of fields is counted alike.
+  expect_match(refusal(header, "", "3,PAT_1,2024-01-01"),
+               "Line 3 has 3 fields where the header has 6 columns.", fixed = TRUE)
 })
 
 test_that("read_validation_exceptions refuses a rule id no rule carries", {
@@ -236,7 +287,7 @@ test_that("read_validation_exceptions refuses a rule id no rule carries", {
   rows$RULE_ID[1] <- "99"
   expect_error(
     neoipcr::read_validation_exceptions(write_exception_csv(rows)),
-    regexp = "99",
+    regexp = "RULE_ID",
     class = "neoipcr_invalid_exception_list")
   rows$RULE_ID[1] <- ""
   expect_error(
@@ -723,11 +774,13 @@ test_that("resolve_validation_exceptions checks the list's shape", {
     class = "neoipcr_invalid_exception_list")
   # A rule id that names no rule, or is not a whole number, is refused as
   # `validate(rules =)` refuses it, rather than exempting nothing in silence.
-  expect_error(
+  # The refusal names the record, not the number, which can be a patient's id.
+  refusal <- conditionMessage(expect_error(
     neoipcr::resolve_validation_exceptions(
-      resolvable_ds(), written_exceptions() |> dplyr::mutate(RULE_ID = c(3L, 99L, 1L))),
-    regexp = "99",
-    class = "neoipcr_invalid_exception_list")
+      resolvable_ds(), written_exceptions() |> dplyr::mutate(RULE_ID = c(3L, 4711L, 4712L))),
+    class = "neoipcr_invalid_exception_list"))
+  expect_match(refusal, "`RULE_ID` names a rule that does not exist, first on record 2", fixed = TRUE)
+  expect_no_match(refusal, "471")
   expect_error(
     neoipcr::resolve_validation_exceptions(
       resolvable_ds(), written_exceptions() |> dplyr::mutate(RULE_ID = c(3, 1.5, 1))),

@@ -519,9 +519,9 @@ test_that("an import returns the enrolments and events at the tier asked for, ea
 })
 
 test_that("the returned options keep an exception list only where the dataset itself returns what the list names", {
-  # The list names a patient and that patient's department by its code. The
-  # import applies it at every tier, and either value stands in the returned
-  # dataset at its own full tier alone.
+  # The list names a patient by the id and a department by its code. The import
+  # applies it at every tier, and either value stands in the returned dataset
+  # at its own full tier alone.
   fixtures <- tier_fixtures(.tier_defective_stays())
   figures <- network_import("full")$validationSummary
   for (patient in c("full", "pseudo")) for (department in c("full", "pseudo")) {
@@ -538,6 +538,53 @@ test_that("the returned options keep an exception list only where the dataset it
       c(patient, department) == "full", label = label)
     expect_identical(ds$validationSummary, figures, label = label)
   }
+})
+
+test_that("a filtered import of departments without any stay returns a dataset without stays", {
+  # A filtered import asks for the events of the enrolments it read. Without
+  # an enrolment it asks for none: a request that names none would be answered
+  # with the events of every department the account reaches.
+  fixtures <- tier_fixtures(list())
+  import <- function(tier, validated, ...) {
+    m <- new_dhis2_mock(fixtures, honour_fields = TRUE)
+    ds <- httr2::with_mocked_responses(m$mock, import_dhis2(
+      dhis2_connection_options(session_id = "test", hostname = "dhis2.example.org"),
+      tier_opts(tier, include_invalid_patients = !validated, ...)))
+    list(ds = ds, event_requests = sum(grepl("/tracker/events", m$urls(), fixed = TRUE)))
+  }
+  columns <- function(ds) lapply(ds[vapply(ds, is.data.frame, logical(1))], names)
+  for (tier in c("full", "pseudo")) for (validated in c(TRUE, FALSE)) {
+    label <- paste(tier, if (validated) "with" else "without", "the pass")
+    expect_no_warning(
+      filtered <- import(tier, validated, department_filter = "DEPT_02"))
+    expect_identical(filtered$event_requests, 0L, label = label)
+    ds <- filtered$ds
+    expect_identical(
+      c(nrow(ds$patients), nrow(ds$enrollments), nrow(ds$events)),
+      c(0L, 0L, 0L), label = label)
+    # Its tables have the columns of an unfiltered import that finds no stay.
+    expect_identical(columns(ds), columns(import(tier, validated)$ds), label = label)
+    own <- calculate_department_data(ds, use_cache = FALSE)
+    expect_identical(as.integer(own$n_patients$total), 0L, label = label)
+    expect_no_error(get_benchmark_data(own = own))
+  }
+})
+
+test_that("the error of a refused event request names no enrolment, even where the answer repeats the address", {
+  fixtures <- tier_fixtures()
+  fixtures$events <- \(req) as.character(jsonlite::toJSON(
+    list(httpStatusCode = 400L, message = paste("Refused:", req$url)),
+    auto_unbox = TRUE))
+  m <- new_dhis2_mock(fixtures, status = list(events = 400L))
+  refusal <- conditionMessage(expect_error(
+    httr2::with_mocked_responses(m$mock, import_dhis2(
+      dhis2_connection_options(session_id = "test", hostname = "dhis2.example.org"),
+      tier_opts("full", department_filter = "DEPT_02"))),
+    "tracker/events returned HTTP 400"))
+  expect_true(any(grepl("enrollments=ENR_", m$urls(), fixed = TRUE)))
+  # The answer itself is still shown.
+  expect_match(refusal, "Refused:", fixed = TRUE)
+  expect_no_match(refusal, "ENR_", fixed = TRUE)
 })
 
 test_that("validate() asks for the full tiers on a dataset a validated pseudonymized import returned", {

@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: neoipcr 0.1.0\n"
 "Report-Msgid-Bugs-To: https://github.com/NeoIPC/neoipcr/issues\n"
-"POT-Creation-Date: 2026-12-27 12:03+0100\n"
+"POT-Creation-Date: 2026-12-27 13:13+0100\n"
 "PO-Revision-Date: 2025-05-27 16:54+0200\n"
 "Last-Translator: Brar Piening <brar.piening@charite.de>\n"
 "Language-Team: NeoIPC-Support <NeoIPC-Support@charite.de>\n"
@@ -727,7 +727,7 @@ msgstr ""
 msgid "DHIS2 %s (%s) could not be performed: %s"
 msgstr ""
 
-#: R/dhis2-metadata.R:104 R/import-dhis2.R:448
+#: R/dhis2-metadata.R:104 R/import-dhis2.R:449
 msgid "unknown"
 msgstr ""
 
@@ -873,13 +873,13 @@ msgstr ""
 msgid "%s must be %s, %s, or a data frame of exception records."
 msgstr ""
 
-#: R/import-dhis2.R:221 R/validation-exceptions.R:287
+#: R/import-dhis2.R:221 R/validation-exceptions.R:317
 msgid ""
 "An exception list needs a department tier: its records are matched within "
 "their department."
 msgstr ""
 
-#: R/import-dhis2.R:222 R/import-dhis2.R:239 R/validation-exceptions.R:45
+#: R/import-dhis2.R:222 R/import-dhis2.R:239 R/validation-exceptions.R:46
 msgid "%s is \"%s\"."
 msgstr ""
 
@@ -893,11 +893,11 @@ msgid ""
 "record's department with its stay's."
 msgstr ""
 
-#: R/import-dhis2.R:262 R/validation-exceptions.R:296
+#: R/import-dhis2.R:262 R/validation-exceptions.R:326
 msgid "The exception list needs %s when more than one department is imported."
 msgstr ""
 
-#: R/import-dhis2.R:268 R/validation-exceptions.R:302
+#: R/import-dhis2.R:268 R/validation-exceptions.R:332
 msgid "Add the column, or narrow the import to one department with %s."
 msgstr ""
 
@@ -923,88 +923,88 @@ msgid ""
 "see."
 msgstr ""
 
-#: R/import-dhis2.R:450
+#: R/import-dhis2.R:451
 msgid ""
 "DHIS2 %s returned HTTP %s.\n"
 "Response body:\n"
 "%s"
 msgstr ""
 
-#: R/import-dhis2.R:1440
+#: R/import-dhis2.R:1444
 msgid "DHIS2 version %s is outside neoipcr's supported range."
 msgstr ""
 
-#: R/import-dhis2.R:1442
+#: R/import-dhis2.R:1446
 msgid "Supported DHIS2 lines: %s."
 msgstr ""
 
-#: R/import-dhis2.R:1445
+#: R/import-dhis2.R:1449
 msgid ""
 "Reading an unsupported server is unverified: it may fail outright, or return "
 "incomplete data without reporting an error."
 msgstr ""
 
-#: R/import-dhis2.R:1637 R/import-dhis2.R:1657
+#: R/import-dhis2.R:1641 R/import-dhis2.R:1661
 msgid "The import could not read the DHIS2 tracked-entity read limit."
 msgstr ""
 
-#: R/import-dhis2.R:1638
+#: R/import-dhis2.R:1642
 msgid ""
 "The read of the %s setting met HTTP 403, which DHIS2 itself does not answer "
 "for this setting; a proxy in front of it or a future build might answer it."
 msgstr ""
 
-#: R/import-dhis2.R:1640
+#: R/import-dhis2.R:1644
 msgid ""
 "An unpaged tracked-entity read cut off at the server's limit would go "
 "unnoticed."
 msgstr ""
 
-#: R/import-dhis2.R:1659
+#: R/import-dhis2.R:1663
 msgid "The read of the %s setting met %s."
 msgstr ""
 
-#: R/import-dhis2.R:1662
+#: R/import-dhis2.R:1666
 msgid "The answer to the %s setting held no whole number."
 msgstr ""
 
-#: R/import-dhis2.R:1664 R/import-dhis2.R:1695 R/import-dhis2.R:1704
+#: R/import-dhis2.R:1668 R/import-dhis2.R:1699 R/import-dhis2.R:1708
 msgid ""
 "The import cannot tell whether its tracked-entity read was cut off at the "
 "server's limit, and never imports one that may be truncated. Retry the "
 "import."
 msgstr ""
 
-#: R/import-dhis2.R:1692
+#: R/import-dhis2.R:1696
 msgid ""
 "The tracked-entity read returned exactly the server's limit of %s rows, and "
 "the verification read met %s."
 msgstr ""
 
-#: R/import-dhis2.R:1702
+#: R/import-dhis2.R:1706
 msgid ""
 "The tracked-entity read returned exactly the server's limit of %s rows, and "
 "the verification read answered with a body the check could not read."
 msgstr ""
 
-#: R/import-dhis2.R:1720
+#: R/import-dhis2.R:1724
 msgid ""
 "The DHIS2 answer to the tracked-entity limit probe carried no usable total."
 msgstr ""
 
-#: R/import-dhis2.R:1721
+#: R/import-dhis2.R:1725
 msgid ""
 "The check whether an unpaged tracked-entity read was cut off at the server's "
 "limit is skipped."
 msgstr ""
 
-#: R/import-dhis2.R:1727
+#: R/import-dhis2.R:1731
 msgid ""
 "The tracked-entity read returned exactly the server's limit of %s rows, but "
 "the server counts %s in the import's scope: the read is truncated."
 msgstr ""
 
-#: R/import-dhis2.R:1730
+#: R/import-dhis2.R:1734
 msgid ""
 "Raise the server's %s setting, or narrow the import, for instance with %s, "
 "and import again."
@@ -1306,173 +1306,173 @@ msgid ""
 "the dataset."
 msgstr ""
 
-#: R/validation-exceptions.R:44
+#: R/validation-exceptions.R:45
 #, fuzzy
 msgid "The validation exception file does not exist."
 msgstr "Ausführung der Validierungsregel %i fehlgeschlagen."
 
-#: R/validation-exceptions.R:48
+#: R/validation-exceptions.R:49
 msgid "The validation exception file \"%s\" does not hold exception records."
 msgstr ""
 
-#: R/validation-exceptions.R:57
+#: R/validation-exceptions.R:58
 msgid "The file is not UTF-8 text."
 msgstr ""
 
-#: R/validation-exceptions.R:58
+#: R/validation-exceptions.R:59
 msgid "Save it as CSV in the UTF-8 encoding."
 msgstr ""
 
-#: R/validation-exceptions.R:81
+#: R/validation-exceptions.R:82
 msgid "Line %d has %s where the header has %s."
 msgstr ""
 
-#: R/validation-exceptions.R:89 R/validation-exceptions.R:355
+#: R/validation-exceptions.R:91 R/validation-exceptions.R:385
 msgid "Missing column: %s."
 msgstr ""
 
-#: R/validation-exceptions.R:91 R/validation-exceptions.R:357
+#: R/validation-exceptions.R:93 R/validation-exceptions.R:387
 msgid "Missing columns: %s."
 msgstr ""
 
-#: R/validation-exceptions.R:92 R/validation-exceptions.R:358
+#: R/validation-exceptions.R:94 R/validation-exceptions.R:388
 msgid ""
 "An exception record carries %s (and %s when more than one department is "
 "imported)."
 msgstr ""
 
-#: R/validation-exceptions.R:208
+#: R/validation-exceptions.R:238
 msgid ""
 "An exception list with department codes is narrowed to the dataset's "
 "departments by their codes, which this dataset does not carry."
 msgstr ""
 
-#: R/validation-exceptions.R:209 R/validation-exceptions.R:309
+#: R/validation-exceptions.R:239 R/validation-exceptions.R:339
 msgid "Import with %s."
 msgstr ""
 
-#: R/validation-exceptions.R:257 R/validation.R:565
+#: R/validation-exceptions.R:287 R/validation.R:565
 msgid "%s must be a data frame of exception records."
 msgstr ""
 
-#: R/validation-exceptions.R:271
+#: R/validation-exceptions.R:301
 msgid ""
 "An exception list is matched by patient id, which this dataset does not "
 "carry."
 msgstr ""
 
-#: R/validation-exceptions.R:272
+#: R/validation-exceptions.R:302
 msgid "Import with %s and %s in %s, or pass the list to the import as %s."
 msgstr ""
 
-#: R/validation-exceptions.R:288
+#: R/validation-exceptions.R:318
 msgid "This dataset carries no departments."
 msgstr ""
 
-#: R/validation-exceptions.R:289
+#: R/validation-exceptions.R:319
 msgid "Import with %s (one department) or %s."
 msgstr ""
 
-#: R/validation-exceptions.R:308
+#: R/validation-exceptions.R:338
 msgid ""
 "An exception list for more than one department is matched by department "
 "code, which this dataset does not carry."
 msgstr ""
 
-#: R/validation-exceptions.R:353 R/validation.R:731
+#: R/validation-exceptions.R:383 R/validation.R:731
 msgid "Got %s."
 msgstr ""
 
-#: R/validation-exceptions.R:365 R/validation-exceptions.R:367
+#: R/validation-exceptions.R:395 R/validation-exceptions.R:397
 msgid "%s is not a %s"
 msgstr ""
 
-#: R/validation-exceptions.R:370 R/validation-exceptions.R:374
+#: R/validation-exceptions.R:400 R/validation-exceptions.R:404
 msgid "%s is not %s"
 msgstr ""
 
-#: R/validation-exceptions.R:372
+#: R/validation-exceptions.R:402
 msgid "%s is empty on some record"
 msgstr ""
 
-#: R/validation-exceptions.R:377
+#: R/validation-exceptions.R:407
 msgid ""
 "%s is empty on some record (fill it on every record, or leave it empty "
 "throughout for a single-department list)"
 msgstr ""
 
-#: R/validation-exceptions.R:380
+#: R/validation-exceptions.R:410
 msgid "%s outside %s or %s"
 msgstr ""
 
-#: R/validation-exceptions.R:383
+#: R/validation-exceptions.R:413
 msgid ""
 "%s and %s not both set or both %s (an enrolment-level record has neither)"
 msgstr ""
 
-#: R/validation-exceptions.R:387
+#: R/validation-exceptions.R:417
 msgid "An exception list's columns must be of the types the records join on."
 msgstr ""
 
-#: R/validation-exceptions.R:394
+#: R/validation-exceptions.R:424
 msgid "An exception record is written at the level of the rule it names."
 msgstr ""
 
-#: R/validation-exceptions.R:396
+#: R/validation-exceptions.R:426
 msgid "The %s section of %s lists each rule's level and event types."
 msgstr ""
 
-#: R/validation-exceptions.R:436
+#: R/validation-exceptions.R:468
 msgid "`%s` is not %s"
 msgstr ""
 
-#: R/validation-exceptions.R:438
+#: R/validation-exceptions.R:470
 msgid "`%s` is empty or not a whole number on some record"
 msgstr ""
 
-#: R/validation-exceptions.R:440
-msgid "`%s` names rules that do not exist: %s"
+#: R/validation-exceptions.R:472
+msgid "`%s` names a rule that does not exist, first on record %d"
 msgstr ""
 
-#: R/validation-exceptions.R:474
+#: R/validation-exceptions.R:506
 msgid "rule %s concerns the patient alone: its records leave %s empty"
 msgstr ""
 
-#: R/validation-exceptions.R:476
+#: R/validation-exceptions.R:508
 msgid "rules %s concern the patient alone: their records leave %s empty"
 msgstr ""
 
-#: R/validation-exceptions.R:482
+#: R/validation-exceptions.R:514
 msgid "rule %s is recorded on the enrolment or an event: its records name %s"
 msgstr ""
 
-#: R/validation-exceptions.R:485
+#: R/validation-exceptions.R:517
 msgid ""
 "rules %s are recorded on the enrolment or an event: their records name %s"
 msgstr ""
 
-#: R/validation-exceptions.R:491
+#: R/validation-exceptions.R:523
 msgid "rule %s is not recorded on an event: its records leave %s and %s empty"
 msgstr ""
 
-#: R/validation-exceptions.R:494
+#: R/validation-exceptions.R:526
 msgid ""
 "rules %s are not recorded on an event: their records leave %s and %s empty"
 msgstr ""
 
-#: R/validation-exceptions.R:500
+#: R/validation-exceptions.R:532
 msgid "rule %s is recorded on an event: its records name %s and %s"
 msgstr ""
 
-#: R/validation-exceptions.R:503
+#: R/validation-exceptions.R:535
 msgid "rules %s are recorded on an event: their records name %s and %s"
 msgstr ""
 
-#: R/validation-exceptions.R:509
+#: R/validation-exceptions.R:541
 msgid "rule %s does not concern the %s its records name"
 msgstr ""
 
-#: R/validation-exceptions.R:511
+#: R/validation-exceptions.R:543
 msgid "rules %s do not concern the %s their records name"
 msgstr ""
 
@@ -1628,13 +1628,21 @@ msgid_plural "%d columns"
 msgstr[0] ""
 msgstr[1] ""
 
-msgid "`%s` holds %d value that cannot be read as a whole number: %s."
-msgid_plural "`%s` holds %d values that cannot be read as a whole number: %s."
+msgid "`%s` holds %d value that cannot be read as a whole number, on line %d."
+msgid_plural ""
+"`%s` holds %d values that cannot be read as a whole number, the first on "
+"line %d."
 msgstr[0] ""
 msgstr[1] ""
 
-msgid "`%s` holds %d value that cannot be read as a date: %s."
-msgid_plural "`%s` holds %d values that cannot be read as a date: %s."
+msgid "`%s` holds %d value that cannot be read as a date, on line %d."
+msgid_plural ""
+"`%s` holds %d values that cannot be read as a date, the first on line %d."
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "`%s` holds %d rule id that does not exist, on line %d."
+msgid_plural "`%s` holds %d rule ids that do not exist, the first on line %d."
 msgstr[0] ""
 msgstr[1] ""
 

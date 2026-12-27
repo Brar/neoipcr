@@ -27,10 +27,19 @@ section above it for the next changes.
   stays no longer ends the calculation with an internal error. No figure calculated from an import
   changes: the calculation drops such a stay by the import's table of departments, so that only a dataset
   assembled without that table can hold one.
-* The help of `neoipcr_log_config()` says that the query trace names the enrolments by their DHIS2 ids
-  where the import filters by department or trial, whatever `include_dhis2_ids` asks for, and that of
-  `dhis2_dataset_options()` that the returned dataset names the departments of a `department_filter` at
-  every department tier.
+* `import_dhis2()` with a `department_filter` or a `trial_filter` now returns a dataset without stays
+  where the server holds no enrolment for these departments, as an import without such a filter does. It
+  ended with R's error that the first argument must be a vector.
+* The query trace that `neoipcr_log_config()` reveals holds the number of the enrolments a request names,
+  no longer their DHIS2 ids, which an import with a `department_filter` or a `trial_filter` sends in the
+  addresses of its event requests. The error of a refused request leaves these ids out where the server's
+  answer repeats the address.
+* `read_validation_exceptions()` names a value that it cannot read, and a rule id that does not exist, by
+  the column and the line, no longer by the value, which is a patient's id in a list whose columns are
+  shifted. The line counts the empty lines before it, as an editor does, also where a row has the wrong
+  number of fields. Where a list is no file, an unknown rule id is named by its record.
+* The help of `dhis2_dataset_options()` says that the returned dataset names the departments of a
+  `department_filter` at every department tier.
 * The new rule 75, a warning the validation pass keeps the patient for, flags each compulsory answer that
   a completed form leaves blank and that the analyses read: the admission type; a procedure's main code,
   wound class, implant, primary closure, and revision; the device association of a sepsis or pneumonia;

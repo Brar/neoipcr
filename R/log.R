@@ -11,9 +11,9 @@
 #'   `NULL` (the default) the level is read from the `NEOIPC_LOG_LEVEL`
 #'   environment variable, falling back to `"normal"`. neoipcr's per-request
 #'   query trace is emitted at `DEBUG`, so `"verbose"` or `"debug"` reveals it.
-#'   The trace holds the address of every request, and with a
-#'   `department_filter` or a `trial_filter` these addresses name the
-#'   enrolments by their DHIS2 ids, whatever `include_dhis2_ids` asks for.
+#'   The trace holds the address of every request, but no id of a patient, an
+#'   enrolment, or an event: where a request names enrolments, as with a
+#'   `department_filter` or a `trial_filter`, it holds their number.
 #'
 #' @details
 #' neoipcr is silent by default: it logs only at `DEBUG`/`TRACE`, and the
@@ -52,12 +52,33 @@ neoipcr_log_threshold <- function(verbosity)
     logger::INFO)
 }
 
-# Log a single DHIS2 request as URL + HTTP status + row count ONLY.
+# The ids of the enrolments that the address `url` names. An import that filters
+# by department or trial asks for the events of the enrolments it read, each in
+# an `enrollments` parameter; no other request names a record of a patient.
+.url_enrolments <- function(url)
+{
+  if (is.na(url))
+    return(character())
+  query <- httr2::url_parse(url)$query
+  as.character(unlist(query[names(query) == "enrollments"], use.names = FALSE))
+}
+
+# `text` without the ids of the enrolments that the address `url` names: an
+# answer that refuses a request can repeat its address.
+.without_url_enrolments <- function(text, url)
+{
+  for (id in .url_enrolments(url))
+    text <- gsub(id, "[...]", text, fixed = TRUE)
+  text
+}
+
+# Log a single DHIS2 request as URL + HTTP status + counts ONLY.
 #
 # Data-protection boundary (GDPR): DHIS2 responses carry surveillance data, so
 # this helper must never log a response body. It records only the request URL
 # (no credentials — auth travels in a redacted header or a cookie, never the
-# URL), the HTTP status, and an optional row count of the parsed result.
+# URL), with the number of the enrolments it names in place of their ids, the
+# HTTP status, and an optional row count of the parsed result.
 #
 # `x` is either an httr2 response or an httr2 error object: the
 # parallel-perform sites that use `on_error = "continue"` pass one carrying
@@ -70,11 +91,15 @@ log_dhis2_request <- function(x, endpoint, n_rows = NULL)
   resp <- if (rlang::is_error(x)) x$resp else x
   url <- tryCatch(httr2::resp_url(resp), error = function(e) NA_character_)
   status <- tryCatch(httr2::resp_status(resp), error = function(e) NA_integer_)
+  n_enrolments <- length(.url_enrolments(url))
+  if (n_enrolments > 0L)
+    url <- httr2::url_modify_query(url, enrollments = NULL)
+  enrolments <- if (n_enrolments > 0L) paste0(" enrolments=", n_enrolments) else ""
   rows <- if (is.null(n_rows)) "" else paste0(" rows=", n_rows)
   logger::log_debug(
-    "DHIS2 {endpoint}: status={status} {url}{rows}",
-    endpoint = endpoint, status = status, url = url, rows = rows,
-    namespace = "neoipcr")
+    "DHIS2 {endpoint}: status={status} {url}{enrolments}{rows}",
+    endpoint = endpoint, status = status, url = url, enrolments = enrolments,
+    rows = rows, namespace = "neoipcr")
 }
 
 # Package load hook: configure neoipcr's logger namespace. Per logger's package

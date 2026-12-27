@@ -442,7 +442,8 @@ import_dhis2 <- function(
         resp <- err$resp
         body <- tryCatch(
           httr2::resp_body_string(resp),
-          error = \(e) conditionMessage(err))
+          error = \(e) conditionMessage(err)) |>
+          .without_url_enrolments(err$request$url)
         status <- tryCatch(
           httr2::resp_status(resp),
           error = \(e) gettext("unknown"))
@@ -476,7 +477,10 @@ import_dhis2 <- function(
     trackedEntities_raw <- parse_resp(resps[[1]])
     enrollments_raw <- parse_resp(resps[[2]])
 
-    enrollment_uids <- unique(enrollments_raw$enrollment)
+    # An answer without any enrolment has no columns. It then leaves no chunk
+    # and so no event request, since one that names no enrolment would ask
+    # for every event the account reaches.
+    enrollment_uids <- as.character(unique(enrollments_raw[["enrollment"]]))
     chunks <- .enrolment_chunks(enrollment_uids)
     logger::log_debug(
       "DHIS2 tracker: issuing {length(chunks)} event requests over {length(enrollment_uids)} enrolment(s)",
