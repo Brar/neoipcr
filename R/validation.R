@@ -364,7 +364,10 @@ validation_rules <- list(
   list(id = 73L, level = "patient", severity = "warning", context = character(),
        fun = validation_rule_73),
   list(id = 74L, level = "enrollment", event_types = "end", severity = "warning",
-       context = "count", fun = validation_rule_74))
+       context = "count", fun = validation_rule_74),
+  list(id = 75L, level = "event",
+       event_types = c("adm", "pro", "bsi", "nec", "ssi", "hap", "end"),
+       severity = "warning", context = "item", fun = validation_rule_75))
 
 # How long an enrolment may stay active after its enrolment date before
 # rules 43 and 44 question it. A neonatal stay past four months is
@@ -644,11 +647,14 @@ validation_rule_context_fields <- function()
 #' untouched — a patient with no recorded birth weight beside a recorded
 #' gestational age, which leaves that patient out of the reports of a
 #' birth-weight class while the overall and gestational-age reports keep it
-#' (rule 73), and a surveillance-end form with a blank day count, for which the
+#' (rule 73), a surveillance-end form with a blank day count, for which the
 #' usage and device-associated figures of that count cannot count the stay
-#' while the stay's other counts stand (rule 74). The slots of one substance adding up to more days
-#' than the form's antibiotic or patient days prove a mistake, and are an error
-#' (rules 62 and 63).
+#' while the stay's other counts stand (rule 74), and a form that leaves
+#' another compulsory answer blank, for which a figure that reads the answer
+#' leaves the infection or the procedure out or takes the blank for a No
+#' (rule 75). The slots of one substance adding up to more days than the form's
+#' antibiotic or patient days prove a mistake, and are an error (rules 62 and
+#' 63).
 #'
 #' @returns A character vector named by rule id, in the order of
 #'  [validation_rule_ids()], each element `"error"` or `"warning"`.
@@ -674,7 +680,7 @@ validation_rule_severities <- function()
 #' (`n_flagged`) and the exempted findings concern (`n_exempted`). A rule's
 #' record kind is the level the "Context fields" section of [validate()]
 #' names for it, so a rule that records several findings on one record, as
-#' rules 51 to 54 and 74 do, counts that record once. These are the counts
+#' rules 51 to 54, 74, and 75 do, counts that record once. These are the counts
 #' [import_dhis2()] stores as `validationSummary`, which splits the flagged
 #' records by severity ([validation_rule_severities()]): those an error
 #' flagged and the pass removed (`n_removed`) — rules 19, 29, 30, 33, 34,
@@ -867,8 +873,8 @@ validation_summary <- function(findings)
 #'
 #' @returns A tibble with one row per finding — a flagged record, or one of
 #'  the several findings a rule records on one record: for rule 17 one of
-#'  the two enrolments of an overlapping pair, for rules 51 to 54, 62, 63, and
-#'  74 one per count, slot, pair of slots, or substance: `rule_id`;
+#'  the two enrolments of an overlapping pair, for rules 51 to 54, 62, 63, 74,
+#'  and 75 one per count, slot, pair of slots, substance, or answer: `rule_id`;
 #'  `patient_key`, `enrollment_key` and
 #'  `event_key`, each naming the record the finding refers to at that level
 #'  and `NA` where there is none (an enrolment-level rule that compared a
@@ -910,8 +916,9 @@ validation_summary <- function(findings)
 #' enterocolitis, 9, 14 and 31–34 pneumonia, 10, 15, 22–24, 39 and 40 surgical
 #' procedures, 11, 19, 41, 42, 61 and 70 to 72 surgical site infections, 20
 #' and 49 any infection, 50 sepsis or pneumonia, 55 necrotizing enterocolitis,
-#' pneumonia or a surgical site infection; rules 70 to 72 name the SSI event
-#' itself, the procedures they ask about travel in the context). An
+#' pneumonia or a surgical site infection, 64 and 75 any form; rules 70 to 72
+#' name the SSI event itself, the procedures they ask about travel in the
+#' context). An
 #' enrolment-level rule that compares a form carries that form's event on its
 #' finding, so a document shows the finding on the form; a record for such a
 #' rule may name that form's type and date as well, or leave them empty, and
@@ -1139,6 +1146,50 @@ validation_summary <- function(findings)
 #' blank count cannot count the stay, nor can those of any ventilatory support
 #' without the days of either ventilation.
 #'
+#' Rule 75 flags each other compulsory answer that a completed form leaves blank
+#' and that the analyses read, one finding per answer, `item` naming it by the
+#' form's event type and the column of the form's table:
+#' - `adm_type`, the admission type, without which rules 29, 33, and 37 count the
+#'   stay from day of life 1, so that an infection on the third day of an older
+#'   infant's stay leaves as an early one;
+#' - `pro_main_procedure_code`, without which and without a side code the
+#'   procedure counts nowhere, and voids the attribution of a surgical site
+#'   infection in its window to an earlier procedure (see rules 70 to 72);
+#' - `pro_wound_class`, `pro_implant` and `pro_primary_closure`, without which a
+#'   procedure stands in no infection-risk stratum, the last two for a clean wound
+#'   alone;
+#' - `pro_implant` and `pro_revision_procedure`, whose blank the attribution of
+#'   the surgical site infections takes for a No;
+#' - `bsi_dev_ass` and `hap_dev_ass`, the device association of a sepsis or
+#'   pneumonia, without which the infection counts for no device;
+#' - `nec_sec_bsi`, `hap_sec_bsi` and `ssi_sec_bsi`, the follow-up for a secondary
+#'   bloodstream infection, whose blank counts as "no follow-up";
+#' - `hap_microbiological_test_result`, without which a pneumonia counts as not
+#'   tested and the infectious agents from its respiratory tract for nothing;
+#' - `ssi_infection_type`, without which a surgical site infection counts at no
+#'   depth and as not tested;
+#' - `ssi_infection_present`, whose blank is taken for a No, so that an infection
+#'   present at surgery counts in the rate;
+#' - `end_reason`, without which a death stays unknown to the surgical site
+#'   infection rate and to rule 48.
+#'
+#' The forms make these answers compulsory, so a blank reached the dataset around
+#' them, as one of rule 74 does. A stated No, 0, "not tested", or "no follow-up"
+#' is an answer. The rule is a warning: the pass removes nothing for it, and the
+#' query lets the team complete the form. The other compulsory answers, which no
+#' figure reads, are not judged: the day of life on the infection forms, a
+#' procedure's description, ASA score, duration, and endoscopic flag, and a
+#' pneumonia's imaging findings and respiratory support.
+#'
+#' A completed form that stores no value, or infectious agents alone, has no row
+#' in its table and leaves all its answers blank. Some figures and rules read a
+#' missing row otherwise than a blank answer. For instance, a procedure without
+#' one neither holds a surgical site infection in its window nor voids an
+#' attribution; a surgical site infection without one stands in no surgical site
+#' infection rate; and an admission form without one takes its stay out of every
+#' import without `include_invalid_patients = TRUE`. An admission form that the
+#' import's eligibility filter took out is not judged.
+#'
 #' Rules 59 to 61 hold a completed infection form to the case definition the
 #' client checks when the form is completed and without which it refuses to
 #' complete it, so a form they flag reached the dataset around that check:
@@ -1164,7 +1215,7 @@ validation_summary <- function(findings)
 #' `infection_type` being that depth (1 superficial incisional, 2 deep
 #' incisional, 3 organ/space). A form that records no depth is not flagged:
 #' the client judges it against none of the three definitions, the depth
-#' being a compulsory value of the form, which no rule checks.
+#' being a compulsory value of the form, whose blank rule 75 flags.
 #'
 #' Rules 64 and 65 compare a record's department with its stay's, and both
 #' are warnings that remove nothing: the counts already answer to the stay's
@@ -1265,6 +1316,7 @@ validation_summary <- function(findings)
 #' | 72 | `event_key` | `procedure_description`, `procedure_code` — one row per procedure form whose window holds the infection |
 #' | 73 | `patient_key` | none |
 #' | 74 | `enrollment_key` | `count` — one finding per blank count |
+#' | 75 | `event_key` | `item` — one finding per blank answer |
 #'
 #' @family validation
 #' @export
