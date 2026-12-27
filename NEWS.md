@@ -14,6 +14,43 @@ section above it for the next changes.
 
 # neoipcr (development version)
 
+* `bootstrap_quantile_ci()` is removed. No table and no report took an interval from it: the intervals of
+  the departments' quartiles are order-statistic ones, and each table carries its own.
+* The options of a dataset that `import_dhis2()` returns now keep an exception list only where
+  `include_patient` and `include_department` are both `"full"`, and hold `"exception_list_applied"` in its
+  place elsewhere. The list names patients by their id and departments by their code, and beside
+  pseudonymized departments it stayed in the options with these codes. The import applies the list as
+  before, and nothing in the package reads it back from a dataset.
+* The rule that publishes a reference report from 5 departments on, and those that decide what the report
+  of a birth-weight class or gestational-age range withholds, count a stay without a department as none.
+  They counted all such stays together as one more department, as `n_departments` of
+  `calculate_department_data()` did. A part whose only days are those of such stays no longer ends the
+  calculation with an internal error. No figure calculated from an import changes: the import drops such a
+  stay by its table of departments, so that only a dataset assembled otherwise can hold one.
+* `import_dhis2()` with a `department_filter` or a `trial_filter` now returns a dataset without stays
+  where the server holds no enrolment for these departments, as an import without such a filter does. It
+  ended with R's error that the first argument must be a vector.
+* The query trace that `neoipcr_log_config()` reveals holds the number of the enrolments a request names,
+  no longer their DHIS2 ids, which an import with a `department_filter` or a `trial_filter` sends in the
+  addresses of its event requests. Where a redirect has another address answer, the trace gives its host
+  and path alone. The error of a refused request leaves these ids out where the server's answer repeats the
+  address.
+* The error of a metadata, organisation-unit, or tracker answer that does not parse as JSON names the
+  endpoint, the status, and the number of bytes, no longer the text around the fault, which can hold the
+  ids of patients and their records or the names of accounts. An empty answer and one of another content
+  type, such as a login page, are told by the endpoint and the status as well.
+* `read_validation_exceptions()` names a value that it cannot read, and a rule id that does not exist, by
+  the column and the line, no longer by the value, which is a patient's id in a list whose columns are
+  shifted. The line counts the empty lines before it, as an editor does, also where a row has the wrong
+  number of fields. Where a quoted field of the file spans lines, the message names the record, as it does
+  for an unknown rule id in a list that is no file. A file without its header no longer has readr print its
+  first record.
+* `read_validation_exceptions()` refuses a last row with the wrong number of fields also in a file that
+  does not end its last line. A row with too few of them was left out there without a word, so that its
+  exception exempted nothing. An empty line in a file whose lines end in CR alone, as Excel's "CSV
+  (Macintosh)" writes them, is left out as in any other file.
+* The help of `dhis2_dataset_options()` says that the returned dataset names the departments of a
+  `department_filter` at every department tier.
 * The new rule 75, a warning the validation pass keeps the patient for, flags each compulsory answer that
   a completed form leaves blank and that the analyses read: the admission type; a procedure's main code,
   wound class, implant, primary closure, and revision; the device association of a sepsis or pneumonia;
