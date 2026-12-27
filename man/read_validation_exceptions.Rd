@@ -21,7 +21,8 @@ of fields or a value that does not parse, names a rule
 outside \code{\link[=validation_rule_ids]{validation_rule_ids()}}, or holds a record written at another
 level than its rule's, is an error of class
 \code{neoipcr_invalid_exception_list}. Its message gives the column and the
-line of a value it refuses, never the value, which can be a patient's id.
+line of a value it refuses, or the record where a quoted field of the file
+spans lines, never the value, which can be a patient's id.
 }
 \description{
 Reads the records a data manager has reviewed and wants kept despite the

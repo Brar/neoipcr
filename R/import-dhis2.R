@@ -427,15 +427,32 @@ import_dhis2 <- function(
     enrollments = get_enrollments_request(
       te_enrl_req, read_options, metadata$programId))
 
-  # Issue one parallel batch, trace each response (URL + status only) before
-  # the error check so a failed sibling request is still logged, and abort on
-  # any HTTP error with the response body. With on_error = "continue", failed
-  # requests come back as error objects (class httr2_error), not responses.
+  parse_resp <- \(resp, endpoint) {
+    tbl <- .dhis2_json(resp, paste0("tracker/", endpoint)) |>
+      tibble::tibble() |>
+      tidyr::unnest_longer(1)
+    if (nrow(tbl) == 0 || ncol(tbl) == 0)
+      return(tibble::tibble())
+    tbl <- tidyr::unnest_wider(tbl, 1)
+    # An event response whose events all hold empty `dataValues` arrays
+    # leaves that column logical, not the list of per-event value rows the
+    # readers' unnests expect; empty rows then read as valueless forms.
+    if ("dataValues" %in% names(tbl) && !rlang::is_bare_list(tbl$dataValues))
+      tbl$dataValues <- rep(list(NULL), nrow(tbl))
+    tbl
+  }
+
+  # Issue one parallel batch and give the table of each answer. Each response
+  # is traced (URL + status only) before the error check so a failed sibling
+  # request is still logged, and any HTTP error aborts with the response body.
+  # With on_error = "continue", failed requests come back as error objects
+  # (class httr2_error), not responses.
   perform_batch <- function(reqs, endpoints) {
     if (length(reqs) == 0L) return(list())
     resps <- reqs |>
       httr2::req_perform_parallel(progress = FALSE, on_error = "continue")
-    for (i in seq_along(resps)) log_dhis2_request(resps[[i]], endpoints[[i]])
+    for (i in seq_along(resps))
+      log_dhis2_request(resps[[i]], endpoints[[i]], req = reqs[[i]])
     for (i in seq_along(resps)) {
       if (rlang::is_error(resps[[i]])) {
         err <- resps[[i]]
@@ -452,30 +469,15 @@ import_dhis2 <- function(
           paste0("tracker/", endpoints[i]), status, body))
       }
     }
-    resps
-  }
-
-  parse_resp <- \(resp) {
-    tbl <- httr2::resp_body_json(resp) |>
-      tibble::tibble() |>
-      tidyr::unnest_longer(1)
-    if (nrow(tbl) == 0 || ncol(tbl) == 0)
-      return(tibble::tibble())
-    tbl <- tidyr::unnest_wider(tbl, 1)
-    # An event response whose events all hold empty `dataValues` arrays
-    # leaves that column logical, not the list of per-event value rows the
-    # readers' unnests expect; empty rows then read as valueless forms.
-    if ("dataValues" %in% names(tbl) && !rlang::is_bare_list(tbl$dataValues))
-      tbl$dataValues <- rep(list(NULL), nrow(tbl))
-    tbl
+    lapply(seq_along(resps), \(i) parse_resp(resps[[i]], endpoints[[i]]))
   }
 
   if (by_enrolments) {
     # The events cannot be asked for beside the patients and stays: they ride
     # on the enrolments this first batch reads.
-    resps <- perform_batch(te_enrl_reqs, names(te_enrl_reqs))
-    trackedEntities_raw <- parse_resp(resps[[1]])
-    enrollments_raw <- parse_resp(resps[[2]])
+    answers <- perform_batch(te_enrl_reqs, names(te_enrl_reqs))
+    trackedEntities_raw <- answers[[1]]
+    enrollments_raw <- answers[[2]]
 
     # An answer without any enrolment has no columns. It then leaves no chunk
     # and so no event request, since one that names no enrolment would ask
@@ -491,7 +493,6 @@ import_dhis2 <- function(
       read_options, metadata$programId))
     events_raw <- perform_batch(
       event_reqs, rep("events", length(event_reqs))) |>
-      purrr::map(parse_resp) |>
       purrr::list_rbind()
   } else {
     reqs <- c(
@@ -501,14 +502,13 @@ import_dhis2 <- function(
     logger::log_debug(
       "DHIS2 tracker: issuing {length(reqs)} requests ({length(reqs) - 2L} event org-unit splits)",
       namespace = "neoipcr")
-    resps <- perform_batch(
+    answers <- perform_batch(
       reqs,
       c("trackedEntities", "enrollments",
         rep("events", length(reqs) - 2L)))
-    trackedEntities_raw <- parse_resp(resps[[1]])
-    enrollments_raw <- parse_resp(resps[[2]])
-    events_raw <- resps[-(1:2)] |>
-      purrr::map(parse_resp) |>
+    trackedEntities_raw <- answers[[1]]
+    enrollments_raw <- answers[[2]]
+    events_raw <- answers[-(1:2)] |>
       purrr::list_rbind()
   }
 

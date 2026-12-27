@@ -571,20 +571,63 @@ test_that("a filtered import of departments without any stay returns a dataset w
 })
 
 test_that("the error of a refused event request names no enrolment, even where the answer repeats the address", {
-  fixtures <- tier_fixtures()
-  fixtures$events <- \(req) as.character(jsonlite::toJSON(
-    list(httpStatusCode = 400L, message = paste("Refused:", req$url)),
-    auto_unbox = TRUE))
-  m <- new_dhis2_mock(fixtures, status = list(events = 400L))
-  refusal <- conditionMessage(expect_error(
-    httr2::with_mocked_responses(m$mock, import_dhis2(
+  # As it was sent, encoded once more, escaped as JSON escapes it, and each of
+  # them cut off within an id.
+  encode <- \(url) utils::URLencode(url, reserved = TRUE, repeated = TRUE)
+  repeated <- list(
+    sent    = \(url) url,
+    encoded = encode,
+    twice   = \(url) encode(encode(url)),
+    escaped = \(url) gsub("&", "\\u0026", gsub("=", "\\u003d", url, fixed = TRUE),
+                          fixed = TRUE))
+  for (form in names(repeated)) for (cut_off in c(FALSE, TRUE)) {
+    label <- paste("the address", form, if (cut_off) "and cut off")
+    fixtures <- tier_fixtures()
+    fixtures$events <- function(req) {
+      address <- repeated[[form]](req$url)
+      if (cut_off)
+        address <- substr(address, 1L, max(gregexpr("ENR_", address, fixed = TRUE)[[1]]) + 4L)
+      paste("Refused:", address)
+    }
+    m <- new_dhis2_mock(fixtures, status = list(events = 400L))
+    refusal <- conditionMessage(expect_error(
+      httr2::with_mocked_responses(m$mock, import_dhis2(
+        dhis2_connection_options(session_id = "test", hostname = "dhis2.example.org"),
+        tier_opts("full", department_filter = "DEPT_02"))),
+      "tracker/events returned HTTP 400"))
+    expect_true(any(grepl("enrollments=ENR_", m$urls(), fixed = TRUE)))
+    # The answer itself is still shown.
+    expect_match(refusal, "Refused:", fixed = TRUE, label = label)
+    expect_no_match(refusal, "ENR_", fixed = TRUE, label = label)
+  }
+})
+
+test_that("the error of an answer that is no valid JSON quotes nothing of it", {
+  # The parser's own error quotes the text around the fault.
+  reads <- c(metadata = "metadata", organisationUnits = "organisationUnits",
+             trackedEntities = "tracker/trackedEntities",
+             enrollments = "tracker/enrollments", events = "tracker/events")
+  # What each answer holds of a person, a department, or a record.
+  held <- c(metadata = "neoipc_user", organisationUnits = "DEPT_01",
+            trackedEntities = "PAT_S01", enrollments = "ENR_S01", events = "EVT_S01_1")
+  for (read in names(reads)) {
+    fixtures <- tier_fixtures()
+    if (read == "metadata")
+      fixtures$metadata <- sub("^\\{", '{"users":[{"username":"neoipc_user"}],', fixtures$metadata)
+    at <- regexpr(held[[read]], fixtures[[read]], fixed = TRUE)
+    expect_gt(at, 0L)
+    fixtures[[read]] <- substr(fixtures[[read]], 1L, at + nchar(held[[read]]) + 1L)
+    m <- new_dhis2_mock(fixtures)
+    cnd <- expect_error(httr2::with_mocked_responses(m$mock, import_dhis2(
       dhis2_connection_options(session_id = "test", hostname = "dhis2.example.org"),
-      tier_opts("full", department_filter = "DEPT_02"))),
-    "tracker/events returned HTTP 400"))
-  expect_true(any(grepl("enrollments=ENR_", m$urls(), fixed = TRUE)))
-  # The answer itself is still shown.
-  expect_match(refusal, "Refused:", fixed = TRUE)
-  expect_no_match(refusal, "ENR_", fixed = TRUE)
+      tier_opts("full"))))
+    expect_match(
+      conditionMessage(cnd),
+      sprintf("DHIS2 %s returned a JSON response that does not parse (HTTP 200).", reads[[read]]),
+      fixed = TRUE)
+    expect_null(cnd$parent)
+    expect_no_match(paste(format(cnd), collapse = "\n"), held[[read]], fixed = TRUE)
+  }
 })
 
 test_that("validate() asks for the full tiers on a dataset a validated pseudonymized import returned", {

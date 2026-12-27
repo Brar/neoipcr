@@ -59,16 +59,43 @@ test_that("log_dhis2_request writes the number of the enrolments an address name
                fixed = TRUE)
 })
 
-test_that("the trace of a filtered import names no patient, enrolment, or event", {
-  m <- new_dhis2_mock(tier_fixtures(), honour_fields = TRUE)
-  lines <- with_captured_neoipcr_logs(
-    httr2::with_mocked_responses(m$mock, import_dhis2(
+# The log lines of a filtered import whose requests `mock` answers.
+filtered_import_lines <- function(mock)
+  with_captured_neoipcr_logs(
+    httr2::with_mocked_responses(mock, import_dhis2(
       dhis2_connection_options(session_id = "test", hostname = "dhis2.example.org"),
       tier_opts("full", department_filter = "DEPT_02"))))
+
+test_that("the trace of a filtered import names no patient, enrolment, or event", {
+  m <- new_dhis2_mock(tier_fixtures(), honour_fields = TRUE)
+  lines <- filtered_import_lines(m$mock)
 
   expect_true(any(grepl("enrollments=ENR_", m$urls(), fixed = TRUE)))
   expect_match(lines, "DHIS2 events: status=200", fixed = TRUE, all = FALSE)
   expect_no_match(lines, "\\b(ENR|TE|EVT|PAT)_")
+})
+
+test_that("the trace names no enrolment where another address answers", {
+  # A login service that a request is sent on to can carry the address of the
+  # request in its own, in a parameter that the package does not know.
+  m <- new_dhis2_mock(tier_fixtures(), honour_fields = TRUE)
+  sent_on <- function(req) {
+    resp <- m$mock(req)
+    if (grepl("/tracker/events", req$url, fixed = TRUE))
+      resp$url <- paste0("https://login.example.org/sso/check?back=",
+                         utils::URLencode(req$url, reserved = TRUE, repeated = TRUE))
+    resp
+  }
+  lines <- filtered_import_lines(sent_on)
+
+  line <- grep("DHIS2 events: status=200", lines, fixed = TRUE, value = TRUE)
+  expect_length(line, 1L)
+  # The request's own address, the number of its enrolments, and of the
+  # address that answered the host and the path.
+  expect_match(line, "https://dhis2.example.org/api/tracker/events?", fixed = TRUE)
+  expect_match(line, " enrolments=[0-9]+")
+  expect_match(line, " answered by https://login.example.org/sso/check( |$)")
+  expect_no_match(lines, "ENR_", fixed = TRUE)
 })
 
 test_that("log_dhis2_request accepts an httr2 error object (failed request)", {

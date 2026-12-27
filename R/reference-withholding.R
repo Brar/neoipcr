@@ -353,10 +353,10 @@
   .known_department_count(ends$department_key)
 }
 
-# The two forms in which the withholding counts departments. A stay without a
-# department stands as none in either (API-DESIGN.md §13.10.4). The filter of
-# every build drops such a stay by the import's table of departments, so it
-# gets here only from a dataset assembled without that table.
+# The two forms in which a dataset's departments are counted. A stay without a
+# department stands as none in either (API-DESIGN.md §13.10.4). The import
+# drops such a stay by its table of departments, so it gets here only from a
+# dataset assembled otherwise.
 
 # How many departments the keys `keys` name.
 .known_department_count <- function(keys)

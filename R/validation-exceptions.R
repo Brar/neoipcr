@@ -34,7 +34,8 @@
 #'  outside [validation_rule_ids()], or holds a record written at another
 #'  level than its rule's, is an error of class
 #'  `neoipcr_invalid_exception_list`. Its message gives the column and the
-#'  line of a value it refuses, never the value, which can be a patient's id.
+#'  line of a value it refuses, or the record where a quoted field of the file
+#'  spans lines, never the value, which can be a patient's id.
 #' @family validation
 #' @export
 read_validation_exceptions <- function(path)
@@ -59,28 +60,45 @@ read_validation_exceptions <- function(path)
       i = gettext("Save it as CSV in the UTF-8 encoding.")),
       class = "neoipcr_invalid_exception_list")
 
+  # In a file that does not end its last line, vroom, which reads for readr,
+  # reports no wrong number of fields in the last record and leaves a record
+  # with too few of them out. A copy that ends the line is read instead.
+  ended <- path
+  if (length(bytes) > 0L && bytes[length(bytes)] != charToRaw("\n")) {
+    ended <- tempfile(fileext = ".csv")
+    on.exit(unlink(ended), add = TRUE)
+    writeBin(c(bytes, charToRaw("\n")), ended)
+  }
+
   # Every column arrives as text and is parsed below, where a value that
-  # does not parse can be named; readr's own guessing would coerce a whole
-  # column silently on the first bad row. Its parsing problems are read off
-  # `problems()` rather than left as the warning it also raises.
+  # does not parse can be told by its place; readr's own guessing would
+  # coerce a whole column silently on the first bad row. Its parsing problems
+  # are read off `problems()` rather than left as the warning it also raises.
+  # The names are repaired in silence: in a file without its header, the first
+  # record stands in the header's place, and readr's message would show it.
   ex <- suppressWarnings(readr::read_csv(
-    path,
+    ended,
     col_types = readr::cols(.default = readr::col_character()),
+    name_repair = "unique_quiet",
     show_col_types = FALSE,
     progress = FALSE))
   ragged <- readr::problems(ex)
   if (nrow(ragged) > 0L) {
     # The counts are taken here rather than from readr's own English
     # "<n> columns" strings, so that the sentence translates as a whole;
-    # count_fields() numbers the records as problems() does.
-    record <- ragged$row[1]
-    fields <- readr::count_fields(path, readr::tokenizer_csv())[record]
-    line_has <- sprintf(ngettext(fields, "%d field", "%d fields"), fields)
+    # count_fields() numbers the records as problems() does, the header first.
+    row <- ragged$row[1] - 1L
+    fields <- readr::count_fields(ended, readr::tokenizer_csv())[row + 1L]
+    row_has <- sprintf(ngettext(fields, "%d field", "%d fields"), fields)
     header_has <- sprintf(ngettext(ncol(ex), "%d column", "%d columns"), ncol(ex))
+    line <- .record_line(ended, row, nrow(ex))
     rlang::abort(c(
       header,
-      x = gettextf("Line %d has %s where the header has %s.",
-                   .record_lines(path)[record], line_has, header_has)),
+      x = if (is.na(line))
+            gettextf("Record %d, not counting the header, has %s where the header has %s.",
+                     row, row_has, header_has)
+          else
+            gettextf("Line %d has %s where the header has %s.", line, row_has, header_has)),
       class = "neoipcr_invalid_exception_list")
   }
   missing_cols <- setdiff(.exception_list_cols, names(ex))
@@ -96,7 +114,7 @@ read_validation_exceptions <- function(path)
       class = "neoipcr_invalid_exception_list")
 
   # Refuse the values of `column` in the rows `rows` of `ex`, by their number
-  # and the first one's line in the file. The message names no value: where a
+  # and the first one's place in the file. The message names no value: where a
   # list's columns are shifted, a value is a patient's id. `what` picks the
   # whole sentence rather than a phrase pasted into one, since a translation
   # may need to inflect or move the phrase.
@@ -104,21 +122,24 @@ read_validation_exceptions <- function(path)
     n <- length(rows)
     if (n == 0L)
       return(invisible(NULL))
-    # The header is the file's first record.
-    line <- .record_lines(path)[rows[1] + 1L]
+    line <- .record_line(ended, rows[1], nrow(ex))
     rlang::abort(c(
       header,
       x = sprintf(switch(what,
         whole_number = ngettext(n,
-          "`%s` holds %d value that cannot be read as a whole number, on line %d.",
-          "`%s` holds %d values that cannot be read as a whole number, the first on line %d."),
+          "`%s` holds %d value that cannot be read as a whole number.",
+          "`%s` holds %d values that cannot be read as a whole number."),
         date = ngettext(n,
-          "`%s` holds %d value that cannot be read as a date, on line %d.",
-          "`%s` holds %d values that cannot be read as a date, the first on line %d."),
+          "`%s` holds %d value that cannot be read as a date.",
+          "`%s` holds %d values that cannot be read as a date."),
         rule = ngettext(n,
-          "`%s` holds %d rule id that does not exist, on line %d.",
-          "`%s` holds %d rule ids that do not exist, the first on line %d.")),
-        column, n, line)),
+          "`%s` holds %d rule id that does not exist.",
+          "`%s` holds %d rule ids that do not exist.")),
+        column, n),
+      i = if (is.na(line))
+            gettextf("See record %d of the file, not counting the header.", rows[1])
+          else
+            gettextf("See line %d of the file.", line)),
       class = "neoipcr_invalid_exception_list")
   }
   parse <- function(values, parser, column, what) {
@@ -137,22 +158,16 @@ read_validation_exceptions <- function(path)
   check_exception_list(ex, header)
 }
 
-# The line of the CSV file `path` on which each of its records begins, the
-# header's first. readr numbers the records instead: it leaves out a line
-# without content and counts a quoted field that holds line ends once.
-.record_lines <- function(path)
+# The line of the CSV file `path` that holds the record `row`, of the `n_rows`
+# that readr read below the header, or `NA` where the lines do not tell. readr
+# leaves out a line without content, so that each record holds one line where
+# the lines with content are as many as the records and the header. There are
+# more where a quoted field holds line ends, and no count of quotation marks
+# settles which lines it spans, since a mark can also be a field's own text.
+.record_line <- function(path, row, n_rows)
 {
-  lines <- readr::read_lines(path, progress = FALSE)
-  # One count for each line, `NA` where a quoted field goes on in the next. A
-  # quotation mark inside a field that opens with none, which readr takes for
-  # text, throws the counts off; every line then begins a record.
-  fields <- utils::count.fields(
-    path, sep = ",", quote = "\"", blank.lines.skip = FALSE, comment.char = "")
-  goes_on <- if (length(fields) == length(lines))
-    c(FALSE, is.na(fields)[-length(fields)])
-  else
-    logical(length(lines))
-  which(!goes_on & grepl("[^ \t]", lines))
+  with_content <- grep("[^ \t]", readr::read_lines(path, progress = FALSE))
+  if (length(with_content) == n_rows + 1L) with_content[row + 1L] else NA_integer_
 }
 
 #' Resolve an exception list onto the records of a dataset

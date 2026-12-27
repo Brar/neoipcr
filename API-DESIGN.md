@@ -3151,9 +3151,10 @@ patient records with a stay ending in the period to what it covers: the whole re
 class or range for a report of a class or range. Where a report is not published, its reference dataset is not uploaded,
 and the joint rules below count it among the parts that print nothing. In this count, and wherever a rule below asks how
 many departments there are or how large each one's part is, a stay without a department counts as none (§13.10.4), and no
-part is measured against its patient records or days, though a report that holds them holds a denominator. The filter of
-every build drops such a stay by the import's table of departments, so that it can stand only in a dataset assembled
-without that table.
+part is measured against its patient records or days, though a report that holds them holds a denominator. The import
+drops such a stay by its table of departments, so that it can stand only in a dataset assembled otherwise: there the
+overall report keeps it in its totals and pooled figures, while a report of a class or range and the joint rules below
+leave it out by that table where the dataset holds one.
 
 A report of a class or a range, a per-class report below, is the same Reference Report, rendered with its range and a
 preset of its table parameters. It prints the overview (§13.2), the case-mix figures (§13.11.1), and the tables of §13.3, §13.4, and §13.6, and leaves out those
