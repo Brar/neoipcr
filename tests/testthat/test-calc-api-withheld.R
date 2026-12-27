@@ -439,8 +439,7 @@ test_that("the birth-weight figure's mark covers the count of the records withou
 
 test_that("a department's bars tell the number of records beside withheld parameters", {
   # A part's mark blanks that part, so hiding the number of records in a
-  # department's own figure takes a mark of the whole figure. A reference stores
-  # no bars.
+  # department's own figure takes a mark of the whole figure.
   ds <- make_calc_test_ds()
   own <- calculate_department_data(ds, use_cache = FALSE)
   n <- own$birth_weight_figure$location_parameters$n
@@ -450,7 +449,51 @@ test_that("a department's bars tell the number of records beside withheld parame
   expect_identical(sum(parameters$birth_weight_figure$frequency$n), n)
   expect_identical(
     nrow(withhold_cells(own, "birth_weight_figure")$birth_weight_figure$frequency), 0L)
-  expect_null(calculate_reference_data(ds, use_cache = FALSE)$birth_weight_figure$frequency)
+})
+
+test_that("a reference's bars join beside a department's, each row naming its dataset", {
+  ds <- make_calc_test_ds()
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  for (slot in c("birth_weight_figure", "gestational_age_figure"))
+    ref[[slot]]$frequency <- own[[slot]]$frequency[1L, ]
+  joined <- get_benchmark_data(own = own, ref = ref)
+  for (slot in c("birth_weight_figure", "gestational_age_figure"))
+    expect_identical(joined[[slot]]$frequency$dataset,
+                     c(rep("own", nrow(own[[slot]]$frequency)), "ref"),
+                     label = slot)
+})
+
+test_that("a reference stored without bars is read, written, and withheld, and joins neither figure", {
+  # NEOIPC-PERMANENT(dataset-format): a reference dataset stored under version 2
+  # of the figures' definitions lacks the bars, and nothing of the other three
+  # pieces.
+  ds <- make_calc_test_ds()
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  slots <- c("birth_weight_figure", "gestational_age_figure")
+  stamps <- ref$metadata$rate_definitions
+  stamps$version[stamps$table %in% slots] <- 2L
+  ref$metadata$rate_definitions <- stamps
+  for (slot in slots)
+    ref[[slot]]$frequency <- NULL
+  expect_no_error(neoipcr:::check_neoipcr_rep_ds(ref))
+  joined <- benchmark_warnings(get_benchmark_data(own = own, ref = ref))
+  expect_length(joined$warnings, 1L)
+  expect_identical(joined$value$not_comparable,
+                   tibble::tibble(table = slots, dataset = "ref"))
+  written <- jsonlite::fromJSON(write_json(ref), simplifyVector = FALSE)
+  for (slot in slots) {
+    for (piece in names(own[[slot]]))
+      expect_identical(unique(joined$value[[slot]][[piece]]$dataset), "own",
+                       label = paste(slot, piece))
+    expect_named(written[[slot]], c("density", "location_parameters", "scale"))
+    withheld <- withhold_cells(ref, slot)
+    expect_named(withheld[[slot]], c("density", "location_parameters", "scale"))
+    expect_true(all(is.na(unlist(withheld[[slot]][c("location_parameters", "scale")]))),
+                label = slot)
+    expect_no_error(neoipcr:::check_neoipcr_rep_ds(withheld))
+  }
 })
 
 test_that("the benchmark holds no x value of a withheld figure", {

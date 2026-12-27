@@ -2265,10 +2265,10 @@ pretty_names.neoipcr_tbl_sr_ref <- function(x, ...) {
 #' lose their rows, whose x values and number would tell between which values the
 #' records lie. A mark of the birth-weight figure, whole or of its
 #' `location_parameters`, withholds `n_patients_without_birth_weight` too, which
-#' beside `n_patients` would give the number of records in the figure back. In a
-#' department's dataset, the bars of the figure's `frequency` add up to the same
-#' number, so only a mark of the whole figure hides it there; a reference stores
-#' no bars. Otherwise, a mark blanks exactly the
+#' beside `n_patients` would give the number of records in the figure back. The
+#' figure's bars and curve give that number as well (a department's bars add up
+#' to it, and a reference's curve stands at a height over all its records), so
+#' only a mark of the whole figure hides it. Otherwise, a mark blanks exactly the
 #' coordinate it is given and widens nothing to the wider row that would hide it,
 #' except that a whole-row or whole-table mark of a pooled table reaches that
 #' table's contributors entries in `table_contributors` too (§13.1.6): its
@@ -2903,8 +2903,8 @@ rate_definition_versions <- c(
   n_surgical_patients = 1L,
   n_surgical_procedures = 1L,
   n_patients_with_severe_infection = 1L,
-  birth_weight_figure = 2L,
-  gestational_age_figure = 2L,
+  birth_weight_figure = 3L,
+  gestational_age_figure = 3L,
   usage_density_rate_table = 1L,
   patients_exposed_table = 1L,
   antibiotic_utilization_table = 1L,

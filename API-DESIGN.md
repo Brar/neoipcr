@@ -222,7 +222,7 @@ counts in no period. Every SSI figure — the per-infectious-agent figures inclu
 - `validationSummary` — the imported dataset's summary (§4.1), carried verbatim; the calculation refuses a dataset without it.
 - `reconciliationSummary` — the imported dataset's reconciliation summary (§4.1), carried verbatim; `NULL` for a raw dataset written before the slot existed, which the calculation accepts because a raw dataset kept as a backup outlives the code that wrote it (`NEOIPC-PERMANENT(dataset-format)` in `assert_reconciliation_summary()`). A slot that is neither the schema's columns nor 0×0 is refused with class `neoipcr_malformed_reconciliation_summary`.
 - `withheld` — a tibble recording the coordinate of every suppressed cell and never its value: one row per key column of a keyed cell, sharing a `cell` identifier, with `table`, `part`, `key_column`, `key_value` (columns 1 to 5). A `part` names the withheld measure, is empty for a whole row that stands blanked, or is `row_removed` for a removal of the SSI cascade (§13.10.4). Every `row_removed` coordinate the cascade writes stands under no keys, and the record of each table it touches — the two detection tables among them — stands on every cascade, whether or not a row left, so that presence and absence of a record say nothing of the take: naming the taken nodes, or recording the take only where a row left, would state through the index which withheld SSIs grew an infectious agent no other infection grew. The invariant of such a coordinate is its table's holding no standing row whose counts of the other infection types all stand recorded at 0 — and, for the five tables the cascade removes whole, no row at all. A keyed `row_removed` coordinate is refused: no code writes one, and keys on a removal would name the taken nodes. The check that no mark covers a value refuses a table that holds such a row back. A non-empty index that is not a data frame, whose columns are not these five, whose `table` or `part` column is not character, whose `key_column` or `key_value` column holds neither names nor missing values alone, or that holds a row without its `cell`, `table`, or `part` is refused wherever the index is read, with class `neoipcr_malformed_withheld_index`, since such a row would otherwise leave its cell unchecked. A cell with no row key is one row with `NA` key columns; a key value left unrecorded is `NA`. `withhold_cells()` records a coordinate and blanks the cell's measures, with the coordinates and figures a mark of the SSI rate table's overall row, or of the whole table, carries with it (§13.10.4), and, for a mark of `birth_weight_figure`, whole or of its `location_parameters`, with the coordinate and the value of `n_patients_without_birth_weight` (§13.2); a freshly calculated department dataset carries the index empty (0 rows), while a calculated reference dataset already carries the cells its reference SSI rate table suppressed. A dataset serialized before the slot existed carries `NULL`, which the calculation and the benchmark accept because a file on disk outlives the code that wrote it (`NEOIPC-PERMANENT(dataset-format)`).
-- `birth_weight_figure`, `gestational_age_figure` — a case-mix figure, a list of four pieces: `density`, the curve's coordinates, in the axis column the builder names (`birth_weight` or `gestational_age`) and `density`, standing on the scale of mass per grid point: each value is the curve's density times the grid step, the difference of two adjacent `x`, so a report drawing either curve beside counts per bin turns a stored value into a count per bin by the records behind the counts times the bin width over the grid step (§13.11.1); `frequency`, the count per bin; `location_parameters`, the figure's `q1`, `q2`, `q3`, and `mean` with `n` (the records the figure reads) and `n_unrecorded` (the records left without the variable); and `scale` (`min`, `max`), the axis range. A department's dataset stores all four; a reference dataset stores no `frequency` piece (§4.3, §13.11.1).
+- `birth_weight_figure`, `gestational_age_figure` — a case-mix figure, a list of four pieces: `density`, the curve's coordinates, in the axis column the builder names (`birth_weight` or `gestational_age`) and `density`, standing on the scale of mass per grid point: each value is the curve's density times the grid step, the difference of two adjacent `x`, so a report drawing either curve beside counts per bin turns a stored value into a count per bin by the records behind the counts times the bin width over the grid step (§13.11.1); `frequency`, the count per bin; `location_parameters`, the figure's `q1`, `q2`, `q3`, and `mean` with `n` (the records the figure reads) and `n_unrecorded` (the records left without the variable); and `scale` (`min`, `max`), the axis range. Both datasets store all four, a reference's `density` and `frequency` holding only the records between its 2 trim points (§4.3, §13.11.1).
 - `n_departments`, `n_patients`, `n_enrollments`, `n_patient_days` — summary counts.
 - `n_patients_without_birth_weight` — scalar count of the patient records without a recorded birth weight; absent from a dataset over a birth-weight class or gestational-age range, for the reasons §13.2 gives, and from one stored before the slot existed.
 - `n_surgical_departments`, `n_surgical_patients`, `n_surgical_procedures` — surgery-specific counts.
@@ -260,7 +260,7 @@ counts in no period. Every SSI figure — the per-infectious-agent figures inclu
 - Every table but the exposed patients' stores the network's design effect beside its figures (§13.1.4 item 4), `design_effect` under the figure's prefix or suffix; a reference over a class or range stores none, and neither does a table that an accessor builds from an import, but for the SSI rate's. `calculate_department_data()` reads them. They are workings, which a report that prints a reference's table has to hide; `get_benchmark_data()` leaves them out but for the `design_effect` of `ssi_rate_table`, and so does a table accessor asked for a reference's table without its quartiles.
 - `secondary_bsi_rate_table` gains `followup_q1` / `followup_q2` / `followup_q3`, the quartiles of the departments' shares of infections followed up, over the departments with at least 5 infections of the type, `NA` with fewer than 15 such departments.
 - `infectious_agent_detection_rate_per_inf_type_table` also gains the departments' quartiles of the share tested, `tested_q1` / `tested_q2` / `tested_q3`, with their order-statistic intervals (`tested_q1_ci_lower` and so on) and `tested_quartile_departments`, all `NA` for `bsi`. Each share's quartiles follow the rule of §13.1.1 over the share's own denominator, a department entering with at least 5 infections in it, at 0 without the share's events.
-- The two case-mix figures differ from a department's (§4.2): a reference stores no `frequency` piece; its `density` is computed from the binned values and stored and drawn only between its 2 trim points, so it may hold no rows where no such span remains and its values sum to the mass their grid points cover, below 1 (§13.11.1); its `location_parameters` marks round to their bin except where that bin holds records of at least 3 departments (§13.11.1); and its `scale` runs from the edges of its outermost bins, not from its exact extremes.
+- The two case-mix figures differ from a department's (§4.2): a reference's `frequency` holds only the bins between its 2 trim points and its `density` is computed from these bars and stands between the same points, at a height over all `n` records, so both hold no rows where no record lies between two such points (§13.11.1); a dataset stored without the `frequency` piece stays readable (`NEOIPC-PERMANENT(dataset-format)`); its `location_parameters` marks round to their bin except where that bin holds records of at least 3 departments (§13.11.1); and its `scale` runs from the edges of its outermost bins, not from its exact extremes.
 - `metadata$dataset_options$department_filter` is the marker `"applied"` (or `NULL` for an empty filter), never the department codes; the emitted copy is asserted to name no department. `validationSummary` and `reconciliationSummary` are carried as in §4.2 — or, where an `edition` narrowed the import, they are the part's own recount rather than the whole range's (§4.1).
 - `calculate_reference_data()` takes an `edition` argument: one of the four published edition names of §13.11.2 (`"500–999 g"`, `"1000–1499 g"`, `"24–27 weeks"`, `"28–31 weeks"`, each naming its class's or range's bounds as the table there gives them), or a named list of the four range options (`birth_weight_from`, `birth_weight_to`, `gestational_age_from`, `gestational_age_to`), each a whole number within R's integer range given as an integer, a whole double, or a numeric string, or `NULL` for a side that stays unbounded, naming the birth-weight class or gestational-age range to report. An edition that bounds at least one side runs the calculation over a whole-range import narrowed to its bounds on a fresh cache, and the result states the narrowed range on its stamped options and the whole-range import's effective analysis period, with `metadata$effective_analysis_period_is_whole_range_import` beside the period: the stamped options cannot tell the edition's narrowing from one applied at the import, and a dataset without that record states its own span; a malformed `edition` aborts with class `neoipcr_invalid_edition` whatever its bounds, and so does a bound edition over an import that already carries a range bound. A run that bounds nothing — no `edition`, or a list whose named bounds all stand `NULL` — is the overall report and takes a whole-range import: over an import that carries a range bound of its own it aborts with the same class, naming the whole-range import with an `edition` as the way, since the bound the import carries and the marks §13.11.2 leaves off cannot be told apart by a reader. The empty list names none of the four range options and is a malformed `edition`, refused like any other. `calculate_unwithheld_reference_data()` takes the same `edition` and keeps accepting the import that carries its own bound: the audit compares a published dataset against what the same data would have printed, and reads the range the import states. On the options route, `dhis2_dataset_options()` refuses a bound that is negative, fractional, infinite, `NA`, no number at all, or beyond R's integers, whatever its type, and a `from` above its `to`, with class `neoipcr_invalid_range_options`.
 - The summary counts of §4.2 stand as totals alone, without quartiles or a mean over the departments (§13.2), beside `quartile_departments` of `n_patient_days`. A dataset with a range — bounds from an `edition` or from the import — stores no `n_infections`, since its report prints none of these counts and can withhold the rows that hold them (§13.11.2), and, like a department's dataset with a range, no `n_patients_without_birth_weight` (§13.2).
@@ -1983,9 +1983,9 @@ class or a gestational-age range, neither gives it, for 2 reasons:
 In a dataset over the whole range, the count adds nothing to what the dataset tells: its figure of birth weights, which
 no rule withholds there, stores the same number, `n_unrecorded`, beside its records, `n`. Whoever withholds that figure
 with `withhold_cells()`, whole or its `location_parameters`, withholds the count with it, which would otherwise give the
-figure's records back. A mark of a part blanks that part alone, so the `location_parameters` hide this number only in a
-reference: a department's figure also holds the bars of `frequency`, which add up to it, and only a mark of the whole
-figure hides it there. For a dataset without the count, one stored before the count existed included,
+figure's records back. A mark of a part blanks that part alone, so a mark of the `location_parameters` does not hide
+this number: a department's bars add up to it, a reference's curve stands beside its bars at a height over all its
+records, and only a mark of the whole figure hides it. For a dataset without the count, one stored before the count existed included,
 `get_benchmark_data()` gives none, never a 0.
 
 A reference stores no quartiles and no mean of any of these counts
@@ -3032,15 +3032,14 @@ is withheld. Each department sees its own counts, unsuppressed, in its Partner R
 #### §13.11.1. Distributions of Birth Weight and Gestational Age
 
 The internal `get_birthweight_figure_data()` and `get_gestational_age_figure_data()` fill the slots
-`birth_weight_figure` and `gestational_age_figure` of both datasets: a `density` curve, the `location_parameters` (the
-quartiles and mean, with `n` and `n_unrecorded`), and the `scale` axis range, and in a department's dataset the
-`frequency` per bin, which a reference dataset does not store. Each figure shows
-a distribution, not a rate.
+`birth_weight_figure` and `gestational_age_figure` of both datasets: a `density` curve, the `frequency` per bin, the
+`location_parameters` (the quartiles and mean, with `n` and `n_unrecorded`), and the `scale` axis range. Each figure
+shows a distribution, not a rate.
 
 | Measure | Counted | Over | Scale | Interval | Flag | Quartiles |
 | --- | --- | --- | --- | --- | --- | --- |
-| Birth weight | patient records per 50 g bin | patient records with a recorded birth weight | a department's count per bin; a density curve from 10 patient records | none | none | none; the figure marks the patients' Q₁, median, Q₃, and mean from 10 patient records |
-| Gestational age | patient records per completed week | patient records with a recorded gestational age | a department's count per bin; a density curve from 10 patient records | none | none | none; the figure marks the patients' Q₁, median, Q₃, and mean from 10 patient records |
+| Birth weight | patient records per 50 g bin | patient records with a recorded birth weight | a count per bin, the reference's between its trim points; a density curve from 10 patient records | none | none | none; the figure marks the patients' Q₁, median, Q₃, and mean from 10 patient records |
+| Gestational age | patient records per completed week | patient records with a recorded gestational age | a count per bin, the reference's between its trim points; a density curve from 10 patient records | none | none | none; the figure marks the patients' Q₁, median, Q₃, and mean from 10 patient records |
 
 Each patient record with a stay whose surveillance ended in the period counts once, whatever its number of stays; in
 the reference, a patient registered by 2 departments counts twice. Where these records serve as the counts of the
@@ -3051,11 +3050,11 @@ with stays in both is one patient, not the records of 2. Records beyond the 2 la
 of them; where parts tie for the largest or the second largest, the records beyond the 2 largest are the fewest that
 any pair of a largest and a second-largest part leaves outside.
 
-A record whose stay carries no department stands in the figure and counts as no department: its value draws the curve,
-extends the axis and counts in `n`, while the department tests of the trim and the marks leave it out, never counting it
-as a department of its own. The reference build reads such a stay the same way in its dataset counts: the record enters
-the totals, as it enters `n`, and raises neither `n_departments` nor `n_surgical_departments` nor the count of the
-departments entering the quartiles (§13.10.4).
+A record whose stay carries no department stands in the figure and counts as no department: its value stands in the
+bars and the curve like any other, extends the axis and counts in `n`, while the department tests of the trim and the
+marks leave it out, never counting it as a department of its own. The reference build reads such a stay the same way in
+its dataset counts: the record enters the totals, as it enters `n`, and raises neither `n_departments` nor
+`n_surgical_departments` nor the count of the departments entering the quartiles (§13.10.4).
 
 A 50 g bin is centred on a multiple of 50 g, so that the 1500 g bin holds 1475 to 1524 g: recorded birth weights heap at
 the class boundaries that reimbursement draws, an infant being recorded on the side of a boundary that pays more, and
@@ -3063,39 +3062,47 @@ bins centred on the round values even that heaping out. Lines at 500, 1000, and 
 bar on a line holding infants of both classes, so that the first and last bars of a Partner Report over a birth-weight
 class hold only its class's infants, which the legend says. A 1-week bin holds a completed week, the 26-week bin holding
 26+0 to 26+6, as the protocol counts gestational age and its eligibility (below 32 weeks, up to 31+6), so that the bars
-of a Partner Report over a gestational-age range hold only its range's infants. The marks and the density curve print
-only where the figure counts at least 10 patient records, those with its variable recorded, a curve over few infants
-peaking at each one's value; from 10, a mark can still equal an unnamed infant's value, as the median of an odd number
-of records does, which the edition accepts, as it accepts a quartile equal to an unnamed department's count (§13.2), for
-a department's own marks, which only its Partner Report prints, and for a mark of the reference only where the bin it
-falls in holds infants of at least 3 departments, so that a department leaving out its own infants there still has those
-of 2 others left — at least 2 infants of 2 other departments, since one infant with stays in both is one infant.
-Elsewhere a mark of the reference prints rounded to its bin, to the nearest 50 g or the completed
-week, since the curve gives back each bin's count and a mark in the bin of a lone infant would give its exact value.
+of a Partner Report over a gestational-age range hold only its range's infants. The marks, the density curve, and the
+reference's bars print only where the figure counts at least 10 patient records, those with its variable recorded, a
+curve over few infants peaking at each one's value; from 10, a mark can still equal an unnamed infant's value, as the
+median of an odd number of records does, which the edition accepts, as it accepts a quartile equal to an unnamed
+department's count (§13.2), for a department's own marks, which only its Partner Report prints, and for a mark of the
+reference only where the bin it falls in holds infants of at least 3 departments, so that a department leaving out its
+own infants there still has those of 2 others left — at least 2 infants of 2 other departments, since one infant with
+stays in both is one infant. Elsewhere a mark of the reference prints rounded to its bin, to the nearest 50 g or the
+completed week, since the bars give each bin's count and a mark in the bin of a lone infant would give its exact value.
 
 A department's bars, which give each value to within 50 g or 1 week, print in its Partner Report wherever its figure
-prints, beside the reference's curve and box plot; the reference prints no bars, and a reference dataset stores no
-counts per bin. A department's own curve is computed from its exact values with a bandwidth of at least 1 bin's
-width, since the fallback rule reads a run of near-equal records as no spread at all and gives them a curve narrower
-than the grid and many times the height of their bars. The reference's density curve is computed from birth weights
-rounded to their 50 g bin and gestational
-ages in completed weeks, with a bandwidth of at least 1 bin, since a curve from exact values peaks at a lone infant's
-exact value. It is stored and drawn only between the 2 points nearest its ends beyond which each tail holds patient
-records of at least 3 departments, none more than half and those beyond the 2 largest together at least 10% of the
-largest one's part (§13.10.4), and not at all where no such span remains, since the curve serves to compare a
-department's patients with the reference's by eye, which individual extremes do not help. That rule concerns the
-tails alone: inside the drawn span, a run of bins can hold the infants of only 1 or 2 departments, and least squares
-gives back a curve's counts per bin there, a lone infant's count of 1 among them, which the edition accepts
-(§13.11.2). The kept values of the reference curve likewise sum to the kernel mass of the kept span: that sum is a
-smoothed function of all the records, and each tail beyond the kept span passes the department test (§13.10.4), so
-the sum discloses nothing the test withholds. Both curves stand on the scale of mass per grid point: each value is
-the estimate's density times the grid step, the difference of two adjacent stored `x`, so the values of either curve
-sum to the mass of the interval they cover, below 1. A report drawing either curve beside a department's bars of
-counts per bin turns a stored value into a
-count per bin by the department's records, the bars' count, times the bin width times the value, divided by the grid
-step, which sets the curve at its true height. The reference's axis runs from the edges of its outermost bins, not from
-its exact extremes, which would place the lightest or the heaviest infant within half a bin, so that no figure singles
-out an infant closer than its bin. A per-class report prints each figure only where at least 3 departments contribute
+prints, beside the reference's curve and box plot. A department's own curve is computed from its exact values with a
+bandwidth of at least 1 bin's width, since the fallback rule reads a run of near-equal records as no spread at all and
+gives them a curve narrower than the grid and many times the height of their bars.
+
+The reference's bars and curve are stored and drawn only between its 2 trim points: the 2 points nearest its ends
+beyond which each tail holds patient records of at least 3 departments, none more than half and those beyond the 2
+largest together at least 10% of the largest one's part (§13.10.4). Where there are no 2 such points with a record
+between them, the reference stores neither, since the figure serves to compare a department's patients with the
+reference's by eye, which individual extremes do not help. The trim points are edges of bins, so they cut no bar. The
+curve is computed from the bars alone, its bandwidth included, which is at least 1 bin: from birth weights at their
+50 g bin and gestational ages in completed weeks, since a curve from exact values peaks at a lone infant's exact value.
+Its height is over all `n` records of the figure. What the figure tells of the infants is this:
+
+1. Between the trim points, the bars give each bin's count, a lone infant's count of 1 among them, also where the
+   infants of a run of bins are those of only 1 or 2 departments, which the edition accepts (§13.11.2).
+2. The curve begins and ends at the trim points. The bars alone do not always show these, as where the bin beside one
+   holds no record. The curve adds nothing else to the bars.
+3. Beyond the trim points, the figure tells how many records the 2 ends hold together, and it can tell how many each
+   holds, since its quartiles and mean are those of all the records. That gives nothing away: both ends hold records
+   and pass the department test each by itself, so that each one's number could print. How the records lie in an end
+   decides the trim points and the axis, and nothing else of the bars and the curve.
+4. The axis runs from the edges of the outermost bins, not from the exact extremes, which would place the lightest or
+   the heaviest infant within half a bin, so that no figure by itself singles out an infant closer than its bin. Where
+   the bounds of a birth-weight class cut a bin, 2 reports together can (§13.11.2).
+
+Both curves stand on the scale of mass per grid point: each value is the estimate's density times the grid step, the
+difference of two adjacent stored `x`, a reference's as a share of all its records, so the values of either curve sum
+to a mass below 1. A report drawing either curve beside bars of counts per bin turns a stored value into a count per
+bin by the number of records of the bars' dataset, times the bin width times the value, divided by the grid step, which
+sets the curve at its true height. A per-class report prints each figure only where at least 3 departments contribute
 records to it, its division's joint rule lets it, and the report prints its overview's counts (§13.11.2).
 
 #### §13.11.2. Birth-Weight Classes and Gestational-Age Ranges
@@ -3154,17 +3161,27 @@ least 3 departments contribute patient records, which a published report always 
 can withhold them, and each of its case-mix figures only where at least 3 departments contribute records to the figure,
 those with its variable recorded (§13.11.1), since with 2 each could subtract its own counts and figures and read the
 other's patient records and patient-days and, to within a bin, its infants' values of the other variable; the overall
-report's figures, which print in every case, give back the counts per bin of a class's birth weights or a range's
-gestational ages, and a range's patient records as their sum, where only 1 or 2 departments contribute to them, which
-the edition accepts, as the opening of this section says, and the methods texts say so. It compares a department with
-patients like its own at the price of statistical power: with fewer departments and patients, its intervals widen, more
-quartiles fail the display test, and more rows carry the flag or are withheld, which the methods texts say. It prints a
-pooled figure only where at least 3 departments contribute to the figure's denominator, none contributing more than half
-of it and the departments beyond the 2 largest together at least 10% of the largest one's part (§13.10.4), since a
-pooled figure from 1 or 2 departments shows their own rates, and so that neither of the 2 largest can attribute the
-others' events to 1 department. Where the departments with days of a device or factor, or those with patients exposed to
-it, fail this rule, the report withholds every figure of it, its associated infection rate (§13.4), its exposure rate
-(§13.6.1), and its share of patients exposed and mean days (§13.6.2), since these give one another back, and, of the
+report's figures, which print in every case, give the counts per bin of a class's birth weights or a range's
+gestational ages between their own trim points, and a range's patient records as their sum, where only 1 or 2
+departments contribute to them, which the edition accepts, as the opening of this section says, and the methods texts
+say so. Beside the overall report, a per-class report can tell 2 things more of its infants, which the edition accepts
+as well:
+
+1. how many of them lie beyond a trim point of the overall figure, where that point falls within the class or range,
+   which can be the infants of a single week or 50 g bin;
+2. for a birth-weight class, how many of them lie on its side of its bounds, which cut the bins of 500, 1000, and
+   1500 g. An infant there can so be placed to within 25 g, closer than its bin. The class's own figure prints no bar
+   in these bins, since their records lie beyond its trim points.
+
+A per-class report compares a department with patients like its own at the price of statistical power: with fewer
+departments and patients, its intervals widen, more quartiles fail the display test, and more rows carry the flag or
+are withheld, which the methods texts say. It prints a pooled figure only where at least 3 departments contribute to the
+figure's denominator, none contributing more than half of it and the departments beyond the 2 largest together at least
+10% of the largest one's part (§13.10.4), since a pooled figure from 1 or 2 departments shows their own rates, and so
+that neither of the 2 largest can attribute the others' events to 1 department. Where the departments with days of a
+device or factor, or those with patients exposed to it, fail this rule, the report withholds every figure of it, its
+associated infection rate (§13.4), its exposure rate (§13.6.1), and its share of patients exposed and mean days
+(§13.6.2), since these give one another back, and, of the
 further rows that would give it back, the one with the fewest days of those printing a day in the report, such as INV
 or any ventilatory support beside NIV — a member showing no day there counts among those printing, since its none row
 gives nothing back, and is never itself the further row;
