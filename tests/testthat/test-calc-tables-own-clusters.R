@@ -100,9 +100,10 @@ test_that("every sparse-data flag of a department's tables tests its stored effe
 test_that("every sparse-data flag of a reference's tables tests the dataset's threshold", {
   # A reference stores no effective value, so the flags show what they test by
   # turning: in every table, a figure clear at the smallest threshold, and none
-  # at a threshold no figure reaches.
+  # at a threshold no figure reaches. 20 departments bring the 100 procedures
+  # below which every rate of surgical site infections is flagged.
   clear_at <- function(threshold)
-    vapply(calculate_interval_tables(calculate_reference_data, 5L,
+    vapply(calculate_interval_tables(calculate_reference_data, 20L,
                                      sparse_threshold = threshold),
            \(tbl) sum(!unlist(dplyr::select(
              tbl, tidyselect::contains("sparse_data"))), na.rm = TRUE),
