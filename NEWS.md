@@ -530,7 +530,10 @@ section above it for the next changes.
   each tail holds records of at least 3 departments, none more than half and those
   beyond the two largest together at least 10% of the largest one's part (§13.10.4),
   and not at all where no record lies between two such points, since individual
-  extremes do not help to compare a department with the reference by eye. The curve is
+  extremes do not help to compare a department with the reference by eye. The report
+  of a birth-weight class shows its own infants in the bins at its bounds, and that of
+  a gestational-age range the weeks at its bounds, where these records pass this test
+  by themselves, a week only where the overall report shows it too. The curve is
   computed from these counts alone, from birth weights in their 50 g bin and
   gestational ages in their completed week, with a bandwidth of at least one bin, so
   it no longer peaks at a lone infant's exact value; its height is over all the
@@ -547,9 +550,9 @@ section above it for the next changes.
   bin's, as the reference does, so a run of near-equal records keeps the curve
   within the height of their bars, and records all sharing one value keep it
   visible above that value instead of flattening far below its bar. The version
-  of both figures' rate definitions rises to 3: the
+  of both figures' rate definitions rises to 4: the
   counts came into `location_parameters`, the reference's counts per bin and curve
-  leave its ends out, and both curves now stand on the mass on their grid
+  leave its sparse ends out, and both curves now stand on the mass on their grid
   points, so `get_benchmark_data()` joins neither figure across datasets
   calculated on either side of these changes.
   A department's own figure keeps its curve from exact

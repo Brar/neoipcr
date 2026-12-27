@@ -265,8 +265,14 @@ calculate_unwithheld_reference_data <- function(x, edition = NULL,
   # surveillance-end dates a small part holds must not shrink the period the
   # dataset states, so it is computed before the narrowing.
   effective_analysis_period <- get_effective_analysis_period(x)
+  # The weeks in the overall reference's figure of the gestational ages, for the
+  # range's own figure shows no other at its bounds (§13.11.1). They are read
+  # from that very figure, before the narrowing.
+  overall_weeks <- NULL
   if (!is.null(edition_bounds)) {
     .assert_whole_range_import(x, fn_name = fn_name, call = call)
+    overall_weeks <- get_gestational_age_figure_data(
+      x, reference = TRUE)$frequency$gestational_age_cat
     x <- .narrow_edition_import(x, edition_bounds)
   } else if (published) {
     .assert_whole_range_import(x, fn_name = fn_name, edition_bounded = FALSE,
@@ -355,7 +361,8 @@ calculate_unwithheld_reference_data <- function(x, edition = NULL,
 
   tables <- rlang::list2(
       birth_weight_figure = x|> get_birthweight_figure_data(reference = TRUE),
-      gestational_age_figure = x|> get_gestational_age_figure_data(reference = TRUE),
+      gestational_age_figure = x |> get_gestational_age_figure_data(
+        reference = TRUE, overall_weeks = overall_weeks),
       n_departments = .known_department_count(x$enrollments$department_key),
       n_patients = tibble::tibble(total = rp$n_patients),
       !!!.patients_without_birth_weight_slot(x),
@@ -2906,8 +2913,8 @@ rate_definition_versions <- c(
   n_surgical_patients = 1L,
   n_surgical_procedures = 1L,
   n_patients_with_severe_infection = 1L,
-  birth_weight_figure = 3L,
-  gestational_age_figure = 3L,
+  birth_weight_figure = 4L,
+  gestational_age_figure = 4L,
   usage_density_rate_table = 1L,
   patients_exposed_table = 1L,
   antibiotic_utilization_table = 1L,

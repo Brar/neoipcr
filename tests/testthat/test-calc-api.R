@@ -237,18 +237,19 @@ test_that("the incidence-density table is stamped at rate definitions version 1"
     own$metadata$rate_definitions$table == "incidence_density_rate_table"], 1L)
 })
 
-test_that("both case-mix figures are stamped at rate definitions version 3", {
-  # The figures' definitions stand at version 3: the counts are in
+test_that("both case-mix figures are stamped at rate definitions version 4", {
+  # The figures' definitions stand at version 4: the counts are in
   # `location_parameters`, the reference's bars and curve are over the records
-  # between its trim points, and both curves stand on the mass of their grid
-  # points; a dataset calculated on either side of these must not join for a
-  # report to draw the two curves side by side. Any further change to the
-  # figures' definitions changes this test with it.
+  # between its trim points and those of the bins that a class or range keeps at
+  # its own bounds, and both curves stand on the mass of their grid points; a
+  # dataset calculated on either side of these must not join for a report to
+  # draw the two curves side by side. Any further change to the figures'
+  # definitions changes this test with it.
   ds <- make_calc_test_ds()
   own <- calculate_department_data(ds, use_cache = FALSE)
   for (figure in c("birth_weight_figure", "gestational_age_figure"))
     expect_identical(own$metadata$rate_definitions$version[
-      own$metadata$rate_definitions$table == figure], 3L, label = figure)
+      own$metadata$rate_definitions$table == figure], 4L, label = figure)
 })
 
 test_that("both calculation functions carry both versions of the table of the infectious agents detected", {

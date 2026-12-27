@@ -1539,8 +1539,8 @@ test_that("a class report marks what §13.11.2 withholds, and its unwithheld twi
 test_that("a class report that withholds its figure of birth weights holds none of its bars", {
   # Every patient lies in one of the two classes, so the smaller one withholds
   # its counts and its figures, which the overall report's less the other's
-  # would give. The twin keeps the bars and the curve over the class's 2 records
-  # of 700 and 750 g, which lie between three of either end.
+  # would give. The twin keeps the bars and the curve over the class's records:
+  # those of 700 and 750 g, and at either bound three infants of 3 departments.
   weights <- c(505L, 510L, 515L, 700L, 750L, 980L, 985L, 990L,
                1005L, 1010L, 1015L, 1200L, 1250L, 1300L, 1480L, 1485L, 1490L)
   x <- make_clustered_calc_test_ds(tibble::tibble(
@@ -1553,7 +1553,8 @@ test_that("a class report that withholds its figure of birth weights holds none 
     x, edition = "500–999 g", use_cache = FALSE)
   figure <- twin$birth_weight_figure
   expect_identical(figure$frequency,
-                   tibble::tibble(birth_weight_cat = c(700, 750), n = c(1L, 1L)))
+                   tibble::tibble(birth_weight_cat = c(500, 700, 750, 1000),
+                                  n = c(3L, 1L, 1L, 3L)))
   expect_gt(nrow(figure$density), 0L)
   expect_true(neoipcr:::withheld_is_withheld(marked$withheld, "birth_weight_figure"))
   for (piece in c("density", "frequency"))

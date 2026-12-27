@@ -34,15 +34,22 @@ get_birthweight_figure_data <- function(x, reference = FALSE) {
     bw_scale_max <- as.integer(bw_quartiles[5] / 50L) * 50L + 100L
   }
 
-  # A reference's bars and curve hold the records between its trim points; a
+  # A reference's bars and curve hold the records between its trim points, and a
+  # class's also those of its outermost bins where these keep their bars; a
   # department's hold all of its records, the curve computed from the exact
   # values.
   density_bw <- double()
   density_val <- double()
   if (reference) {
+    options <- x$metadata$dataset_options
+    bw_centres <- bw50(birth_weight, as_factor = FALSE)
     span <- .reference_bars_and_curve(
-      bw50(birth_weight, as_factor = FALSE), ref_records, width = 50,
-      from = bw_scale_min, to = bw_scale_max)
+      bw_centres, ref_records, width = 50,
+      from = bw_scale_min, to = bw_scale_max,
+      shown = .outermost_bins_shown(
+        bw_centres, ref_records, width = 50,
+        bounded = c(!is.null(options$birth_weight_from),
+                    !is.null(options$birth_weight_to))))
     density_bw <- span$x
     density_val <- span$mass
     frequency <- rlang::set_names(span$bars, c("birth_weight_cat", "n"))
@@ -111,7 +118,11 @@ get_birthweight_figure_data <- function(x, reference = FALSE) {
   )
 }
 
-get_gestational_age_figure_data <- function(x, reference = FALSE) {
+# `overall_weeks`, for the reference of a gestational-age range that an edition
+# takes from a whole-range import, holds the middles of the weeks that the overall
+# reference's figure shows (`.outermost_bins_shown()`).
+get_gestational_age_figure_data <- function(x, reference = FALSE,
+                                            overall_weeks = NULL) {
   # Gestational age is an optional attribute (mandatory = false); the
   # distribution figure covers only patients with a recorded value. A
   # program rule guarantees birth weight or gestational age is present,
@@ -159,15 +170,23 @@ get_gestational_age_figure_data <- function(x, reference = FALSE) {
     ga_scale_max = as.integer(ga_quartiles[5] / 7L) * 7L + 14L
   }
 
-  # A reference's bars and curve hold the records between its trim points; a
+  # A reference's bars and curve hold the records between its trim points, and a
+  # range's also those of its outermost weeks where these keep their bars; a
   # department's hold all of its records, the curve computed from the exact
   # days.
   density_ga <- double()
   density_val <- double()
   if (reference) {
+    options <- x$metadata$dataset_options
+    ga_centres <- ga7(total_gestation_days)
     span <- .reference_bars_and_curve(
-      ga7(total_gestation_days), ref_records, width = 7,
-      from = ga_scale_min, to = ga_scale_max)
+      ga_centres, ref_records, width = 7,
+      from = ga_scale_min, to = ga_scale_max,
+      shown = .outermost_bins_shown(
+        ga_centres, ref_records, width = 7,
+        bounded = c(!is.null(options$gestational_age_from),
+                    !is.null(options$gestational_age_to)),
+        overall = overall_weeks))
     density_ga <- span$x
     density_val <- span$mass
     frequency <- rlang::set_names(span$bars, c("gestational_age_cat", "n"))
@@ -235,14 +254,20 @@ get_gestational_age_figure_data <- function(x, reference = FALSE) {
 # records per bin between the two trim points, and the density curve there.
 # `centres` holds the centre of every record's bin, `records` the rows the
 # department tests read, `width` the bins' width, and `from` and `to` the axis.
+# `shown` says of the lower and the upper end whether its outermost bin keeps
+# its bar (`.outermost_bins_shown()`): nothing is left out there, and the end of
+# the axis stands in place of the trim point.
 #
 # The curve, its bandwidth included, is computed from the bars alone. Of the
 # records beyond the trim points, only what the figure tells anyway may enter
 # it: the two points, between which it stands, the axis, whose grid it stands
 # on, and the number of all the records, which sets its height.
-.reference_bars_and_curve <- function(centres, records, width, from, to) {
+.reference_bars_and_curve <- function(centres, records, width, from, to,
+                                      shown = c(FALSE, FALSE)) {
   trim <- .density_trim_points(
     records, sort(unique(c(centres - width / 2, centres + width / 2))))
+  if (shown[1]) trim$lower <- from
+  if (shown[2]) trim$upper <- to
   # The trim points are edges of bins, so they cut none.
   drawn <- if (is.na(trim$lower) || is.na(trim$upper)) centres[FALSE] else
     sort(centres[centres > trim$lower & centres < trim$upper])
@@ -260,6 +285,26 @@ get_gestational_age_figure_data <- function(x, reference = FALSE) {
   # the height of the reference's bars.
   list(bars = bars, x = kept$x,
        mass = kept$y * (curve$x[2] - curve$x[1]) * length(drawn) / length(centres))
+}
+
+# Whether the outermost bin at the lower and the upper end of a reference figure
+# keeps its bar (API-DESIGN §13.11.1): at an end that the report's own class or
+# range cuts (`bounded`), where the bin's records pass the §13.10.4 department
+# test by themselves and, for the gestational ages, the overall report shows the
+# bin as well. `overall` holds the centres of the bins that report shows; it is
+# `NULL` for the birth weights, which the test alone decides, and for an import
+# with bounds of its own, beside which no overall report stands. `centres`,
+# `records`, and `width` are those of `.reference_bars_and_curve()`.
+.outermost_bins_shown <- function(centres, records, width, bounded,
+                                  overall = NULL) {
+  if (length(centres) == 0L)
+    return(c(FALSE, FALSE))
+  vapply(1:2, function(end) {
+    bin <- range(centres)[end]
+    bounded[end] && (is.null(overall) || bin %in% overall) &&
+      .tail_department_test(records[records$value >= bin - width / 2 &
+                                      records$value < bin + width / 2, ])
+  }, logical(1))
 }
 
 # The reference marks (API-DESIGN §13.11.1): Q₁, the median, Q₃ and
@@ -335,7 +380,7 @@ get_gestational_age_figure_data <- function(x, reference = FALSE) {
     records_in_region$patient_key, records_in_region$enrollment_department_key)
 }
 
-# The span of a reference's bars and curve: the two points nearest its ends at which each
+# The trim points of a reference's bars and curve: the two points nearest its ends at which each
 # tail's records pass the §13.10.4 department test, so each trimmed tail is the
 # narrowest tail that passes. The points lie on bin edges, and each bin holds its
 # first value, so a record on an edge counts in the upper tail, not the lower. The

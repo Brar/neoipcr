@@ -260,7 +260,7 @@ counts in no period. Every SSI figure — the per-infectious-agent figures inclu
 - Every table but the exposed patients' stores the network's design effect beside its figures (§13.1.4 item 4), `design_effect` under the figure's prefix or suffix; a reference over a class or range stores none, and neither does a table that an accessor builds from an import, but for the SSI rate's. `calculate_department_data()` reads them. They are workings, which a report that prints a reference's table has to hide; `get_benchmark_data()` leaves them out but for the `design_effect` of `ssi_rate_table`, and so does a table accessor asked for a reference's table without its quartiles.
 - `secondary_bsi_rate_table` gains `followup_q1` / `followup_q2` / `followup_q3`, the quartiles of the departments' shares of infections followed up, over the departments with at least 5 infections of the type, `NA` with fewer than 15 such departments.
 - `infectious_agent_detection_rate_per_inf_type_table` also gains the departments' quartiles of the share tested, `tested_q1` / `tested_q2` / `tested_q3`, with their order-statistic intervals (`tested_q1_ci_lower` and so on) and `tested_quartile_departments`, all `NA` for `bsi`. Each share's quartiles follow the rule of §13.1.1 over the share's own denominator, a department entering with at least 5 infections in it, at 0 without the share's events.
-- The two case-mix figures differ from a department's (§4.2): a reference's `frequency` holds only the bins between its 2 trim points and its `density` is computed from these bars and stands between the same points, at a height over all `n` records, so both hold no rows where no record lies between two such points (§13.11.1); a dataset stored without the `frequency` piece stays readable (`NEOIPC-PERMANENT(dataset-format)`); its `location_parameters` marks round to their bin except where that bin holds records of at least 3 departments (§13.11.1); and its `scale` runs from the edges of its outermost bins, not from its exact extremes.
+- The two case-mix figures differ from a department's (§4.2): a reference's `frequency` holds only the bins between its 2 trim points, in the figure of the variable that bounds a class or range also the outermost bins that §13.11.1 keeps, and its `density` is computed from these bars and stands over the same bins, at a height over all `n` records, so both hold no rows where no record lies between two such points (§13.11.1); a dataset stored without the `frequency` piece stays readable (`NEOIPC-PERMANENT(dataset-format)`); its `location_parameters` marks round to their bin except where that bin holds records of at least 3 departments (§13.11.1); and its `scale` runs from the edges of its outermost bins, not from its exact extremes.
 - `metadata$dataset_options$department_filter` is the marker `"applied"` (or `NULL` for an empty filter), never the department codes; the emitted copy is asserted to name no department. `validationSummary` and `reconciliationSummary` are carried as in §4.2 — or, where an `edition` narrowed the import, they are the part's own recount rather than the whole range's (§4.1).
 - `calculate_reference_data()` takes an `edition` argument: one of the four published edition names of §13.11.2 (`"500–999 g"`, `"1000–1499 g"`, `"24–27 weeks"`, `"28–31 weeks"`, each naming its class's or range's bounds as the table there gives them), or a named list of the four range options (`birth_weight_from`, `birth_weight_to`, `gestational_age_from`, `gestational_age_to`), each a whole number within R's integer range given as an integer, a whole double, or a numeric string, or `NULL` for a side that stays unbounded, naming the birth-weight class or gestational-age range to report. An edition that bounds at least one side runs the calculation over a whole-range import narrowed to its bounds on a fresh cache, and the result states the narrowed range on its stamped options and the whole-range import's effective analysis period, with `metadata$effective_analysis_period_is_whole_range_import` beside the period: the stamped options cannot tell the edition's narrowing from one applied at the import, and a dataset without that record states its own span; a malformed `edition` aborts with class `neoipcr_invalid_edition` whatever its bounds, and so does a bound edition over an import that already carries a range bound. A run that bounds nothing — no `edition`, or a list whose named bounds all stand `NULL` — is the overall report and takes a whole-range import: over an import that carries a range bound of its own it aborts with the same class, naming the whole-range import with an `edition` as the way, since the bound the import carries and the marks §13.11.2 leaves off cannot be told apart by a reader. The empty list names none of the four range options and is a malformed `edition`, refused like any other. `calculate_unwithheld_reference_data()` takes the same `edition` and keeps accepting the import that carries its own bound: the audit compares a published dataset against what the same data would have printed, and reads the range the import states. On the options route, `dhis2_dataset_options()` refuses a bound that is negative, fractional, infinite, `NA`, no number at all, or beyond R's integers, whatever its type, and a `from` above its `to`, with class `neoipcr_invalid_range_options`.
 - The summary counts of §4.2 stand as totals alone, without quartiles or a mean over the departments (§13.2), beside `quartile_departments` of `n_patient_days`. A dataset with a range — bounds from an `edition` or from the import — stores no `n_infections`, since its report prints none of these counts and can withhold the rows that hold them (§13.11.2), and, like a department's dataset with a range, no `n_patients_without_birth_weight` (§13.2).
@@ -3089,18 +3089,28 @@ The reference's bars and curve are stored and drawn only between its 2 trim poin
 beyond which each tail holds patient records of at least 3 departments, none more than half and those beyond the 2
 largest together at least 10% of the largest one's part (§13.10.4). Where there are no 2 such points with a record
 between them, the reference stores neither, since the figure serves to compare a department's patients with the
-reference's by eye, which individual extremes do not help. The trim points are edges of bins, so they cut no bar. The
-curve is computed from the bars alone, its bandwidth included, which is at least 1 bin: from birth weights at their
+reference's by eye, which individual extremes do not help. The trim points are edges of bins, so they cut no bar.
+
+In the report of a birth-weight class or gestational-age range, an end that the bounds of the figure's own variable cut
+holds no extremes. There the outermost bin keeps its bar where its records pass that test by themselves, a week only
+where the overall report shows it as well, and nothing is left out at that end. A class's bar in a bin that its bound
+cuts holds the infants on the class's side alone, whose number no other figure prints (§13.11.2). The overall report's
+weeks are those of its own figure over the same import; beside an import with bounds of its own stands no overall
+report, and the test alone decides. At every other end, one that the bounds leave open or one of the other variable's
+figure, the figure is trimmed as the overall report's is.
+
+The curve is computed from the bars alone, its bandwidth included, which is at least 1 bin: from birth weights at their
 50 g bin and gestational ages in completed weeks, since a curve from exact values peaks at a lone infant's exact value.
 Its height is over all `n` records of the figure. What the figure tells of the infants is this:
 
 1. Between the trim points, the bars give each bin's count, a lone infant's count of 1 among them, also where the
    infants of a run of bins are those of only 1 or 2 departments, which the edition accepts (§13.11.2).
-2. The curve begins and ends at the trim points. The bars alone do not always show these, as where the bin beside one
-   holds no record. The curve adds nothing else to the bars.
-3. Beyond the trim points, the figure tells how many records the 2 ends hold together, and it can tell how many each
-   holds, since its quartiles and mean are those of all the records. That gives nothing away: both ends hold records
-   and pass the department test each by itself, so that each one's number could print. How the records lie in an end
+2. The curve begins and ends at the trim points, and at the end of the axis where the outermost bin of a class or range
+   keeps its bar. The bars alone do not always show the trim points, as where the bin beside one holds no record. The
+   curve adds nothing else to the bars.
+3. Beyond the trim points, the figure tells how many records the ends left out hold together, and it can tell how many
+   each holds, since its quartiles and mean are those of all the records. That gives nothing away: each end left out
+   holds records and passes the department test by itself, so that its number could print. How the records lie in an end
    decides the trim points and the axis, and nothing else of the bars and the curve.
 4. The axis runs from the edges of the outermost bins, not from the exact extremes, which would place the lightest or
    the heaviest infant within half a bin, so that no figure by itself singles out an infant closer than its bin. Where
@@ -3183,8 +3193,9 @@ as well:
 1. how many of them lie beyond a trim point of the overall figure, where that point falls within the class or range,
    which can be the infants of a single week or 50 g bin;
 2. for a birth-weight class, how many of them lie on its side of its bounds, which cut the bins of 500, 1000, and
-   1500 g. An infant there can so be placed to within 25 g, closer than its bin. The class's own figure prints no bar
-   in these bins, since their records lie beyond its trim points.
+   1500 g. An infant there can so be placed to within 25 g, closer than its bin. The class's own figure prints a bar for
+   them where they pass the department test by themselves (§13.11.1), and the reports together can give the exact number
+   of the infants in the half of a bin at any of these bounds, a group from only 1 or 2 departments among them.
 
 A per-class report compares a department with patients like its own at the price of statistical power: with fewer
 departments and patients, its intervals widen, more quartiles fail the display test, and more rows carry the flag or

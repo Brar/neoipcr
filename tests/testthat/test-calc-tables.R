@@ -249,31 +249,57 @@ test_that("a reference of fewer than 10 records stores the bars of its span like
   }
 })
 
-test_that("a class has no bar in the bins its bounds cut, and its other bars are the overall reference's", {
+test_that("a class shows its own infants in the bins its bounds cut where they pass the department test, and its other bars are the overall reference's", {
   # The classes cut the bins of 500, 1000, and 1500 g, whose records stand on
-  # either side of the bound. Such a bin is the outermost one of its class and
-  # so in an end, which always holds records. Every bin a class prints lies
-  # whole within it.
+  # either side of the bound. Such a bin is the outermost one of its class,
+  # whose bar holds the class's infants alone; every other bin lies whole
+  # within the class.
   bw <- c(400L, 410L, 420L, 480L, 490L, 500L, 510L, 520L, rep(seq(550L, 950L, 50L), 3L),
-          980L, 990L, 995L, 1000L, 1010L, rep(seq(1050L, 1450L, 50L), 3L),
-          1480L, 1490L, 1500L, 1510L, 1600L, 1700L, 1800L)
-  ds <- make_fig_trim_ds(bw, dept = rep_len(1:7, length(bw)))
+          980L, 990L, 995L, 1000L, 1005L, 1010L, 1020L, rep(seq(1050L, 1450L, 50L), 3L),
+          1480L, 1490L, 1495L, 1500L, 1510L, 1600L, 1700L, 1800L)
+  dept <- rep_len(1:7, length(bw))
+  figure_of <- function(ds, bounds) neoipcr:::get_birthweight_figure_data(
+    neoipcr:::.narrow_edition_import(ds, bounds), reference = TRUE)
+  ds <- make_fig_trim_ds(bw, dept = dept)
   overall <- neoipcr:::get_birthweight_figure_data(ds, reference = TRUE)$frequency
   bars <- stats::setNames(overall$n, overall$birth_weight_cat)
   expect_true(all(c("500", "1000", "1500") %in% names(bars)))
-  classes <- list("500–999 g" = c(500L, 999L), "1000–1499 g" = c(1000L, 1499L))
-  for (class in names(classes)) {
-    figure <- neoipcr:::get_birthweight_figure_data(
-      neoipcr:::.narrow_edition_import(ds, neoipcr:::.reference_editions[[class]]),
-      reference = TRUE)
-    bounds <- classes[[class]]
-    whole <- seq(bounds[1L] + 50L, bounds[2L] - 49L, 50L)
-    expect_gt(nrow(figure$frequency), 0L)
-    expect_true(all(figure$frequency$birth_weight_cat %in% whole), label = class)
-    expect_identical(figure$frequency$n,
-                     unname(bars[as.character(figure$frequency$birth_weight_cat)]),
-                     label = class)
+  cut <- list("500–999 g" = c(`500` = 3L, `1000` = 3L),
+              "1000–1499 g" = c(`1000` = 4L, `1500` = 3L))
+  for (class in names(cut)) {
+    figure <- figure_of(ds, neoipcr:::.reference_editions[[class]])
+    shown <- stats::setNames(figure$frequency$n, figure$frequency$birth_weight_cat)
+    ends <- names(cut[[class]])
+    expect_identical(names(shown), as.character(seq(
+      as.numeric(ends[1]), as.numeric(ends[2]), 50)), label = class)
+    expect_identical(shown[ends], cut[[class]], label = class)
+    within <- setdiff(names(shown), ends)
+    expect_identical(shown[within], bars[within], label = class)
+    expect_equal(range(figure$density$birth_weight),
+                 c(figure$scale$min, figure$scale$max), label = class)
   }
+
+  # The class's 3 infants of 975 to 999 g lie in one department: that end takes
+  # in the bin beside it, as an end of the overall report does, and the other
+  # keeps its bar.
+  dept[bw %in% c(980L, 990L, 995L)] <- 1L
+  figure <- figure_of(make_fig_trim_ds(bw, dept = dept),
+                      neoipcr:::.reference_editions[["500–999 g"]])
+  expect_equal(range(figure$frequency$birth_weight_cat), c(500, 900))
+  expect_lt(max(figure$density$birth_weight), figure$scale$max - 50)
+
+  # An end that the range leaves open leaves out its extremes, and so does the
+  # figure of the gestational ages in a class.
+  open <- figure_of(ds, list(birth_weight_to = 999L))
+  expect_equal(max(open$frequency$birth_weight_cat), 1000)
+  expect_gt(min(open$density$birth_weight), open$scale$min)
+  weeks <- neoipcr:::get_gestational_age_figure_data(
+    neoipcr:::.narrow_edition_import(
+      make_fig_trim_ds(rep(seq(550L, 950L, 50L), each = 7L), dept = rep(1:7, 9L),
+                       ga = rep(168L + 7L * (0:8), each = 7L)),
+      neoipcr:::.reference_editions[["500–999 g"]]), reference = TRUE,
+    overall_weeks = 171.5 + 7 * (0:8))
+  expect_equal(range(weeks$frequency$gestational_age_cat), c(178.5, 220.5))
 })
 
 test_that("the figure counts the records it reads, and reads the text when the total is missing", {
@@ -638,6 +664,95 @@ test_that("a reference gestational-age curve is stored only between its trim poi
   expect_lt(min(curve$gestational_age), 241.5)
   expect_lte(max(curve$gestational_age), 262.5)
   expect_gt(max(curve$gestational_age), 255.5)
+})
+
+# A dataset of `counts` infants per completed week, from the week 22 on, each
+# week's in the departments `dept` names, or one in each of the first ones; the
+# birth weights rise with the weeks.
+make_weeks_ds <- function(counts, dept = list()) {
+  weeks <- 21L + seq_along(counts)
+  of <- lapply(seq_along(counts), \(i)
+    dept[[as.character(weeks[i])]] %||% rep_len(1:7, counts[i]))
+  week <- rep(weeks, lengths(of))
+  make_fig_trim_ds(500L + 50L * (week - 22L), dept = unlist(of), ga = week * 7L)
+}
+# The completed weeks whose bars a reference's figure of the gestational ages
+# holds: the overall one's, or a range's within an edition of the import.
+weeks_shown <- function(figure) (figure$frequency$gestational_age_cat - 3.5) / 7
+overall_weeks_figure <- function(ds)
+  neoipcr:::get_gestational_age_figure_data(ds, reference = TRUE)
+range_figure <- function(ds, bounds)
+  neoipcr:::get_gestational_age_figure_data(
+    neoipcr:::.narrow_edition_import(ds, bounds), reference = TRUE,
+    overall_weeks = overall_weeks_figure(ds)$frequency$gestational_age_cat)
+weeks_24_to_27 <- list(gestational_age_from = 24L, gestational_age_to = 27L)
+
+test_that("a range's figure of the gestational ages shows its outermost weeks where the overall report does", {
+  # Of the weeks 22 to 33, the overall report leaves out 22 and 23 together, and
+  # 33. Each other holds an infant in each of 7 departments.
+  ds <- make_weeks_ds(c(1L, 3L, rep(7L, 9L), 3L), dept = list(`33` = 4:6))
+  overall <- overall_weeks_figure(ds)
+  expect_equal(weeks_shown(overall), 24:32)
+  for (bounds in list(24:27, 28:31)) {
+    figure <- range_figure(ds, list(
+      gestational_age_from = min(bounds), gestational_age_to = max(bounds)))
+    expect_equal(weeks_shown(figure), bounds)
+    expect_identical(
+      figure$frequency$n,
+      overall$frequency$n[weeks_shown(overall) %in% bounds])
+    # The curve then runs over the whole axis.
+    expect_equal(range(figure$density$gestational_age),
+                 c(figure$scale$min, figure$scale$max))
+  }
+
+  # The other variable's figure of the range keeps leaving out its ends, as the
+  # overall report's does, and so does the end that a range leaves open.
+  weights <- neoipcr:::get_birthweight_figure_data(
+    neoipcr:::.narrow_edition_import(ds, weeks_24_to_27), reference = TRUE)
+  expect_equal(weights$frequency$birth_weight_cat, c(650, 700))
+  open <- range_figure(ds, list(gestational_age_to = 27L))
+  expect_equal(weeks_shown(open), 24:27)
+  expect_gt(min(open$density$gestational_age), open$scale$min + 7)
+})
+
+test_that("a range's figure leaves out an outermost week that does not pass the department test, or that the overall report leaves out", {
+  # 5 of the 7 infants of the week 27 lie in one department, so that the end
+  # takes in the week 26, as an end of the overall report does.
+  uneven <- make_weeks_ds(c(1L, 3L, rep(7L, 9L), 3L),
+                          dept = list(`27` = c(1, 1, 1, 1, 1, 2, 3), `33` = 4:6))
+  expect_true(27 %in% weeks_shown(overall_weeks_figure(uneven)))
+  figure <- range_figure(uneven, weeks_24_to_27)
+  expect_equal(weeks_shown(figure), 24:25)
+  expect_equal(min(figure$density$gestational_age), figure$scale$min)
+  expect_lt(max(figure$density$gestational_age), figure$scale$max - 7)
+
+  # The week 24 passes by itself, but the overall report leaves it out together
+  # with the two before it.
+  small <- make_weeks_ds(
+    c(1L, 1L, 3L, rep(7L, 9L)),
+    dept = list(`22` = 1, `23` = 1, `24` = 2:4, `27` = c(1, 1, 1, 1, 1, 2, 3)))
+  expect_equal(min(weeks_shown(overall_weeks_figure(small))), 25)
+  expect_equal(weeks_shown(range_figure(small, weeks_24_to_27)), 25)
+
+  # An import with the bounds of its own has no overall report beside it: the
+  # test alone decides.
+  bound <- neoipcr:::get_gestational_age_figure_data(
+    neoipcr:::.narrow_edition_import(small, weeks_24_to_27), reference = TRUE)
+  expect_equal(weeks_shown(bound), 24:25)
+})
+
+test_that("the reference of a gestational-age range takes the weeks that the overall reference shows", {
+  week <- rep(23:32, each = 12L)
+  ds <- make_row_test_ds(
+    rep_len(1:6, length(week)), 500L + 60L * (week - 22L),
+    gest_texts = paste0(week, "+3"))
+  ds$patients$total_gestation_days <- week * 7L + 3L
+  overall <- calculate_reference_data(ds, use_cache = FALSE)$gestational_age_figure
+  range <- calculate_reference_data(
+    ds, edition = "24–27 weeks", use_cache = FALSE)$gestational_age_figure
+  expect_equal(weeks_shown(range), 24:27)
+  expect_true(all(weeks_shown(range) %in% weeks_shown(overall)))
+  expect_identical(range$frequency$n, rep(12L, 4L))
 })
 
 test_that("a department's case-mix curves store their mass per grid point", {
