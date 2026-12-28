@@ -1626,12 +1626,11 @@ get_benchmark_data <- function(...) {
         leave_empty("ssi_rate_table", tbl, key_cols)
       } else {
         # The overall, depth, and remainder rows carry a free `level` or
-        # `parent_group` of `NA`, so the NA keys match. The two editions share
-        # the fixed row set (every procedure group stands, the empty ones at 0),
-        # so each shared row joins once; a stratum or remainder one side lacks
-        # keeps that side's measures empty, never a 0 it never reported. The
-        # join appends the rows only the new dataset holds at the bottom; the
-        # table is returned in its nested order (§13.10.4) below.
+        # `parent_group` of `NA`, so the NA keys match. Every row that one side
+        # lacks, a group of a reference with too few operating departments
+        # included, keeps that side's measures empty, never a 0 it never
+        # reported. The join appends the rows only the new dataset holds at the
+        # bottom; the table is returned in its nested order (§13.10.4) below.
         output$ssi_rate_table <- .order_ssi_rate_table(
           output$ssi_rate_table |>
             dplyr::full_join(

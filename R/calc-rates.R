@@ -3502,7 +3502,8 @@ quartile_minimum_departments <- 15L
                                         pool_group_labels, NA_character_)
     # Where only 1 or 2 departments operate, the overall row stands alone, as in
     # the table of the operations (§13.9.3), and withheld, since its procedures
-    # come from fewer departments than any cell needs.
+    # come from fewer departments than any cell needs, or 0 where no completed
+    # procedure stands behind it.
     if (operations$withheld)
       out <- out[out$key == "overall", ]
     status_of <- if (is.null(decision))

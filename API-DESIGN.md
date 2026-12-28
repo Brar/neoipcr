@@ -1562,16 +1562,10 @@ department's figure, and a zero's upper limit (§13.1.3), while its quartiles ta
    4. by an effect that stands, that at least 5 departments have the row's events and, in a share, as many units without
       one.
 
-   One row tells of another: the departments of a row are among those of the row that counts its events with others, and
-   these are more than the row's own by at most as many as there are such others, so that 2 rows of the same count have the
-   same departments. This holds within a table, for a kind and its infection type or an infectious agent and its parent,
-   and between tables that count the same events, as those of the infections associated with a device, followed up, or
-   tested. Between tables it rests on records as the protocol and the validation ask for them, so that a stay has
-   patient-days, and an SSI is recorded in the department of its procedure, since that of an infant operated on elsewhere
-   is not eligible. The numbers beside the quartiles leave out the departments with too few units. Where at least 5 of those that
-   enter have an event, they tell what an effect that stands would; where fewer have, they leave it open, and condition 3
-   holds. A department can know of more by its own records, which remains, since condition 3 goes by what the reference
-   tells everyone.
+   The package reads which rows count the same events or some of them, within a table and between tables, on records as
+   the protocol and the validation ask for them: a stay has patient-days, and an SSI is recorded in the department of its
+   procedure. Condition 3 goes by what the reference tells everyone; what a department knows by its own records is
+   accepted.
 
    An effect that stands reflects how strongly the row's events cluster in patients. It names no patient and no
    department, and it stands at 1 decimal and only under the 3 conditions, so that single departments' counts stay
@@ -2686,7 +2680,8 @@ single departments' numbers stay protected:
    minimum too (§13.10.4). A group without a surgical procedure keeps its row at 0.
 2. **where only 1 or 2 departments operate at all**, the table has no row but the overall one, which is withheld with
    the 3 surgical totals taken from it (§13.9.4). The table of the surgical site infections then has its overall row
-   alone as well, withheld by its own minimum (§13.10.4), so that neither says what these departments operate.
+   alone as well, withheld by its own minimum (§13.10.4), or 0 where no completed procedure stands behind it, so that
+   neither says what these departments operate.
 
 `get_benchmark_data()` leaves the reference's cells of a joined group empty beside a department's own, and the
 department's cells of the joined row, since a 0 would be false for either.
@@ -3007,8 +3002,8 @@ already stands withheld, the mark records nothing, and the call warns with the c
 the same words it speaks when it refuses a coordinate that names no row — words that say nothing of the take and
 cannot tell a mistyped key from a taken row. The
 Partner Report shows the department's own figures where the reference withholds them, without reference
-figures, with a note. The procedures stay printed in the surgery
-table (§13.9), so the rule protects the SSIs, not the procedures. A withheld figure is stored as withheld, and while
+figures, with a note. The surgery table (§13.9) prints the procedures by its own rule (§13.9.3), so this rule protects
+the SSIs, not the procedures. A withheld figure is stored as withheld, and while
 its row stands blanked `get_benchmark_data()` and the Partner Report keep it apart from one the reference lacks, so
 its absent count is never read as the reference's zero. A row the take removed is told apart neither in the index nor
 in the figures: the reference's side of it stays empty, as that of every row the reference does not show (§13.8.2). A
@@ -3210,10 +3205,9 @@ least 3 departments contribute patient records, which a published report always 
 can withhold them, and each of its case-mix figures only where at least 3 departments contribute records to the figure,
 those with its variable recorded (§13.11.1), since the figures of 2 would tell each about the other; the overall
 report's figures, which print in every case, give the counts per bin of a class's birth weights or a range's
-gestational ages between their own trim points, and a range's patient records as their sum, where only 1 or 2
-departments contribute to them, which the edition accepts, as the opening of this section says, and the methods texts
-say so. Beside the overall report, a per-class report can tell 3 things more of its infants, which the edition accepts
-as well:
+gestational ages between their own trim points, also where only 1 or 2 departments contribute to them, which the edition
+accepts, as the opening of this section says, and the methods texts say so. Beside the overall report, a per-class
+report can tell 3 things more of its infants, which the edition accepts as well:
 
 1. how many of them lie beyond a trim point of the overall figure, where that point falls within the class or range,
    which can be the infants of a single week or 50 g bin;

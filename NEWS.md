@@ -880,13 +880,8 @@ section above it for the next changes.
   antibiotic, its degrees of freedom are none (a share counts each patient once), its sparse flag compares
   that count with the threshold, and `few_patients` is FALSE; on a reference's side, which stores neither
   number and no contributing count, it stands without an interval and is flagged sparse. The backfill is
-  shared, so the rate of 0 also reaches the usage-density and incidence-density tables. The
-  surgery table's zero of the infants
-  operated on fills on every side, the unnamed one included, since a zero with a denominator takes
-  its row's upper limit on no other condition (§13.1.3): the backfilled row's share stands at 0, it
-  states the side's patients as its denominator, and the department side takes Clopper-Pearson's
-  upper limit of the 0 where the reference side takes none. The usage-density, incidence-density, and
-  surgery tables' rows come in fixed sets, so it fires there only where a dataset lacks a row the other
+  shared, so the rate of 0 also reaches the usage-density and incidence-density tables. The rows of
+  these two tables come in fixed sets, so it fires there only where a dataset lacks a row the other
   has, not for an unrecorded category. In a benchmark, the antibiotic table's `n_any_antibiotic`
   column counts the dataset, not the row: it reads each side's own count in every row of its side, in every
   suffix column of that side with the unmarked one included and the backfilled rows included, and 0 for a side

@@ -46,7 +46,10 @@ make_fig_trim_ds <- function(bw, dept = seq_along(bw), ga = NULL, stay = dept) {
       list(n, department_key = dept, birth_weight = bw), ga_arg)),
     enrollments = make_test_enrollments(n,
       patient_keys = seq_len(n), department_key = stay,
-      enrolledAt = rep(as.Date("2024-01-01"), n)))
+      enrolledAt = rep(as.Date("2024-01-01"), n)),
+    events = make_test_events(n, enrollment_keys = seq_len(n),
+      patient_keys = seq_len(n), department_key = stay),
+    admissionData = make_test_admission_data(seq_len(n)))
 }
 
 # The two case-mix figures' builders and the widths of their bins, by the

@@ -739,8 +739,8 @@ test_that("where nobody is told how many departments have a row's events, an eff
   for (events in 12:18)
     expect_false(gives_away(events, \(way) enough(way) && !uneven(way)),
                  label = events)
-  # Without the condition on the department with the most of them, that
-  # department can tell: with 8 of 12, that the others have 1 each.
+  # Without the condition on the department with the most of them, the rule would
+  # not hold.
   expect_true(gives_away(12L, enough))
 })
 
