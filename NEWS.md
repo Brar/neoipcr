@@ -1069,6 +1069,11 @@ section above it for the next changes.
   at least 50 of its substance-days. No target stands beside it: the World Health Organization's and the
   United Nations General Assembly's targets for the Access share concern antibiotic use in human health as a
   whole, not the care of high-risk neonates.
+* The usage-density table gains the rows of the Watch share (`watch_share`) and the Reserve share
+  (`reserve_share`) beside the Access share, in a department's dataset and in a reference: the category's
+  substance-days over all substance-days, with the interval, the flags, the quartiles, and the contributors
+  that the Access share has. The dataset of a birth-weight class or a gestational-age range withholds each
+  of them with the row of its category and wherever it withholds the Access share.
 * Every table that gives department quartiles, the surgery table's quartiles and the
   secondary-BSI table's follow-up quartiles excepted, takes them, their
   intervals, and their gate over the same departments: those whose own denominator of the row is

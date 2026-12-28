@@ -370,9 +370,11 @@ test_that("calculate_department_data usage_density_rate_table has expected struc
   expect_true("factor" %in% names(udr))
   expect_true("days" %in% names(udr))
   expect_true("rate" %in% names(udr))
-  # The table holds fourteen factors: cvc, pvc, vs, inv, niv, ab, a, w, r,
-  # nc, access_share, human_milk, probiotic, kangaroo_care.
-  expect_equal(nrow(udr), 14L)
+  expect_equal(
+    as.character(udr$factor),
+    c("cvc", "pvc", "vs", "inv", "niv", "ab", "a", "w", "r", "nc",
+      "access_share", "watch_share", "reserve_share", "human_milk", "probiotic",
+      "kangaroo_care"))
 })
 
 
@@ -446,11 +448,6 @@ test_that("the department's usage density table gives the Access share with its 
     ds, use_cache = FALSE)$usage_density_rate_table
   row <- udr[udr$factor == "access_share", ]
   expect_equal(nrow(row), 1L)
-  # The row stands after Not classified, beside the categories whose days
-  # it divides, as in the reference table.
-  expect_equal(
-    as.character(udr$factor)[udr$factor %in% c("nc", "access_share")],
-    c("nc", "access_share"))
   expect_equal(row$days, 20L)
   expect_equal(row$rate, 20)
   expect_equal(udr$days[udr$factor == "nc"], 40L)
@@ -480,6 +477,20 @@ test_that("the department's usage density table gives the Access share with its 
   expect_true(row$df_low)
   expect_true(row$sparse_data)
   expect_true(row$few_patients)
+
+  # The Watch share, 40 of the same 100 substance-days, by the same rule, and the
+  # Reserve share at 0.
+  watch <- udr[udr$factor == "watch_share", ]
+  expect_equal(watch$days, 40L)
+  expect_equal(watch$rate, 40)
+  watch_own <- neoipcr:::.design_effect(c(0, 0, 0, 0, 40), substance_days,
+                                        family = "binomial")
+  expect_true(neoipcr:::.df_below8(watch_own$df))
+  expect_equal(watch$effective_value,
+               sum(substance_days) / max(watch_own$effect, fallback))
+  reserve <- udr[udr$factor == "reserve_share", ]
+  expect_equal(reserve$days, 0L)
+  expect_equal(reserve$rate, 0)
 })
 
 test_that("the department's Access share shows 0 and 100 per cent with their Kish bounds and no substance-days without a rate", {

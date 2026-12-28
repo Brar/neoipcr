@@ -552,11 +552,12 @@ check_ds_and_try_get_table <- function(
   return(NULL)
 }
 
-# The factor value of the Access share's row: the Access substance-days over
-# all substance-days, Not classified included (API design §13.6.1). It names
-# no days column of the risk time, since the row divides one category's days by
-# all their days.
-usage_density_access_share_level <- "access_share"
+# The factor values of the rows of the Access, the Watch, and the Reserve share,
+# by the category of `aware_levels` whose substance-days each divides by all
+# substance-days, Not classified included (API design §13.6.1). They name no days
+# column of the risk time, which counts a category's days over patient-days.
+usage_density_aware_share_levels <- c(
+  a = "access_share", w = "watch_share", r = "reserve_share")
 
 # The reading §13.1.4 item 5 gives a stay whose patient-days are unknown - its
 # surveillance-end form leaves them blank, or no form of it stands - to
@@ -564,7 +565,7 @@ usage_density_access_share_level <- "access_share"
 # events, its surveillance-end forms, and the substance slots of those forms -
 # before any sum is taken, so both clustering roles divide the same figures
 # and neither the count nor the figure carries the stay's days. A figure
-# that divides no patient-days - the Access share of §13.6.1, the rows and
+# that divides no patient-days - the AWaRe shares of §13.6.1, the rows and
 # the receiving patients of §13.7 - keeps the stay's days and its patient
 # and must not be built over a copy that ran through here. Rule 18 reports
 # such a stay as an error and the import removes the flagged patient; an
@@ -729,19 +730,21 @@ usage_density_access_share_level <- "access_share"
 #' @returns A table with a row for each time dependent risk factor
 #'  (`factor`), at 0 where no stay had it, the Not classified (`nc`) row of
 #'  the substance-days its AWaRe metadata gives no category for, and the
-#'  Access share (`access_share`) of those days over all substance-days, Not
-#'  classified included, always carried; no target stands beside it, since
+#'  Access, the Watch, and the Reserve share (`access_share`, `watch_share`,
+#'  `reserve_share`) of all substance-days, Not classified included, always
+#'  carried; no target stands beside the Access share, since
 #'  the World Health Organization's and the United Nations General Assembly's
-#'  targets for the Access share cover antibiotic use in human health as a
+#'  targets for it cover antibiotic use in human health as a
 #'  whole, not the care of high-risk neonates. `n` gives the days the row
-#'  counts and `pooled` their rate per 100 patient-days, of the Access share's
+#'  counts and `pooled` their rate per 100 patient-days, of a share's
 #'  row per 100 substance-days, both over the stays whose form states the row's
 #'  days. A department's calculated dataset stores `n` as `days` and `pooled` as
 #'  `rate`. The interval is Clopper-Pearson's on effective days for the shares of
 #'  days and the gamma interval for the AWaRe rows, which count a day once for
 #'  each substance. A department enters a factor's quartiles with at least 50 of
-#'  its patient-days, at 0 where it had none of the factor's days, and the
-#'  Access share's with at least 50 of its substance-days.
+#'  its patient-days, at 0 where it had none of the factor's days, and those of
+#'  the Access, the Watch, and the Reserve share with at least 50 of its
+#'  substance-days.
 #' @export
 get_usage_density_rate_table <- function(
     x, use_cache = TRUE, include_quartiles = TRUE){
@@ -755,8 +758,8 @@ get_usage_density_rate_table <- function(
   thr <- .dataset_threshold(x)
   # §13.1.4 item 5 lets a stay of blank patient-days leave the figures this
   # table divides by patient-days, with its days; its substance-days stay in
-  # the Access share of §13.6.1, which divides substance-days by
-  # substance-days, and read those figures from `x_all`.
+  # the Access, Watch, and Reserve shares of §13.6.1, which divide substance-days
+  # by substance-days, and read those figures from `x_all`.
   x_all <- x
   x <- .without_unmeasurable_stays(x)
   risk_time <- get_risk_time(x, use_cache = use_cache)
@@ -769,9 +772,9 @@ get_usage_density_rate_table <- function(
   reference <- include_quartiles
   cluster_col <- if (reference) "enrollment_department_key" else "patient_key"
   wired_role <- if (reference) "reference" else "own"
-  # The clusters of the Access share alone, of every stay: the share divides
-  # substance-days, which a blank patient-days form does not strike (§13.6.1,
-  # §13.1.4 item 5).
+  # The clusters of the Access, Watch, and Reserve shares alone, of every stay: a
+  # share divides substance-days, which a blank patient-days form does not strike
+  # (§13.6.1, §13.1.4 item 5).
   share_clusters <- get_risk_time(
     x_all, group_cols = cluster_col, use_cache = use_cache)
   network <- .table_network(x, cache_key)
@@ -820,39 +823,39 @@ get_usage_density_rate_table <- function(
       day_figure(f, rows_f$n_days, rows_f$day_den, rows_f[[cluster_col]])
     })))
 
-  # The Access share's row beside the categories whose days it divides,
-  # wired over the same clusters as every other figure (API design §13.6.1):
-  # the departments' Access substance-days over all their substance-days in
-  # a reference table, the patients' own days in a department's own one. The
-  # row's denominator is the substance-days themselves, not patient-days.
-  # A dataset without substance-days gets no row; the levels fill below
-  # carries it at 0 then.
+  # The rows of the Access, the Watch, and the Reserve share beside the
+  # categories whose days they divide, wired over the same clusters as every
+  # other figure (API design §13.6.1): the departments' substance-days of the
+  # category over all their substance-days in a reference table, the patients'
+  # own days in a department's own one. The rows' denominator is the
+  # substance-days themselves, not patient-days. A dataset without substance-days
+  # gets no such row; the levels fill below carries them at 0 then.
   if ("a_days" %in% names(share_clusters)) {
     aware_mat <- as.matrix(share_clusters[, intersect(
       paste0(aware_levels, "_days"), names(share_clusters)), drop = FALSE])
-    access_days <- as.numeric(aware_mat[, "a_days"])
-    access_total <- rowSums(aware_mat)
-    r <- dplyr::bind_rows(
-      r,
-      dplyr::bind_cols(
-        tibble::tibble(
-          factor = usage_density_access_share_level,
-          n = as.integer(sum(access_days))),
-        .wired_rate_figure(
-          access_days, access_total, multiplier = 100, role = wired_role,
-          cluster = share_clusters[[cluster_col]],
-          network = network(list(factor = usage_density_access_share_level)),
-          counts_days = TRUE, family = "binomial", basis = "denominator",
-          threshold = thr)))
+    all_days <- rowSums(aware_mat)
+    shares <- purrr::imap(
+      usage_density_aware_share_levels, \(share, category) {
+        category_days <- as.numeric(aware_mat[, paste0(category, "_days")])
+        dplyr::bind_cols(
+          tibble::tibble(factor = share, n = as.integer(sum(category_days))),
+          .wired_rate_figure(
+            category_days, all_days, multiplier = 100, role = wired_role,
+            cluster = share_clusters[[cluster_col]],
+            network = network(list(factor = share)),
+            counts_days = TRUE, family = "binomial", basis = "denominator",
+            threshold = thr))
+      })
+    r <- dplyr::bind_rows(r, purrr::list_rbind(shares))
   }
 
   if (include_quartiles) {
     # A department enters a factor's quartiles with the minimum of that row's
     # denominator — its patient-days of the stays that answered the factor —
-    # at 0 where it holds none of the factor's days, and the Access share's
-    # with the substance-days of its forms (API design §13.6.1). Every
-    # department's forms stand in that row, a stay of blank patient-days
-    # included (§13.1.4 item 5).
+    # at 0 where it holds none of the factor's days, and those of the Access, the
+    # Watch, and the Reserve share with the substance-days of its forms (API
+    # design §13.6.1). Every department's forms stand in these rows, a stay of
+    # blank patient-days included (§13.1.4 item 5).
     departments <- dplyr::bind_rows(
       cluster_rows |>
         dplyr::mutate(
@@ -861,7 +864,7 @@ get_usage_density_rate_table <- function(
           events = .data$n_days,
           denominator = .data$day_den,
           .keep = "none"),
-      .usage_access_share_department_counts(share_clusters))
+      .usage_aware_share_department_counts(share_clusters))
     r <- r |>
       dplyr::left_join(
         .department_quartiles(departments, r, by = "factor", scale = 100,
@@ -878,7 +881,7 @@ get_usage_density_rate_table <- function(
   # the department table gives its factor. One the risk time lacks stands
   # in the table at 0.
   display_levels <- append(
-    usage_density_display_levels, usage_density_access_share_level,
+    usage_density_display_levels, unname(usage_density_aware_share_levels),
     after = match("nc", usage_density_display_levels))
   expected_levels <- union(
     display_levels, setdiff(unique(r$factor), display_levels))
@@ -1160,19 +1163,22 @@ get_patients_exposed_table <- function(
     cache(x, cache_key)
 }
 
-# The departments' rows behind the Access share's quartiles: each department's
-# Access substance-days over the substance-days on its own forms, so that the
-# row's quartiles and their entering minimum run over that denominator and not
-# over patient-days (API design §13.6.1). A department whose own
-# substance-days are 0 holds no denominator and stands out, as the zero rules
-# of the rows beside it leave it (§13.1.1, §13.1.3).
-.usage_access_share_department_counts <- function(dept_risk) {
+# The departments' rows behind the quartiles of the Access, the Watch, and the
+# Reserve share: each department's substance-days of the category over the
+# substance-days on its own forms, so that a row's quartiles and their entering
+# minimum run over that denominator and not over patient-days (API design
+# §13.6.1). A department whose own substance-days are 0 holds no denominator and
+# stands out, as the zero rules of the rows beside it leave it (§13.1.1,
+# §13.1.3).
+.usage_aware_share_department_counts <- function(dept_risk) {
   aware <- as.matrix(dept_risk[, paste0(aware_levels, "_days"), drop = FALSE])
-  tibble::tibble(
-    factor = usage_density_access_share_level,
-    department_key = dept_risk$enrollment_department_key,
-    events = aware[, "a_days"],
-    denominator = rowSums(aware))
+  purrr::list_rbind(purrr::imap(
+    usage_density_aware_share_levels,
+    \(share, category) tibble::tibble(
+      factor = share,
+      department_key = dept_risk$enrollment_department_key,
+      events = aware[, paste0(category, "_days")],
+      denominator = rowSums(aware))))
 }
 
 # The share of the patients receiving each row's substance or group, over

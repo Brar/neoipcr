@@ -1041,7 +1041,10 @@ day_denominator_columns <- c("patient_days", "vs_days",
 # the ventilatory-support members do, and the joint rule holds the categories
 # and the share across the reports to the point no rule changes a decision,
 # the share ranked by the report's denominator over all the categories' days.
-# Each category answer further holds the `access_share`: the share's decision.
+# The Watch and the Reserve share give all substance-days as well, so they leave
+# with the Access share, and each with the row of its category, whose days it
+# counts. Each category answer further holds `access_share`, the Access share's
+# decision.
 .aware_family_withheld_decisions <- function(x, division, counts_withheld) {
   cores <- lapply(aware_levels,
                   function(u) .unit_withheld_core(x, division, u, counts_withheld))
@@ -1425,7 +1428,7 @@ day_denominator_columns <- c("patient_days", "vs_days",
 # class's gestational-age figure is judged. The device-associated rates of §13.4
 # keep their own test over device-days and fall to no counts' cascade, while the
 # §13.6 block of a unit is a rate over patient-days and follows the counts, and
-# the Access share follows the whole AWaRe family; the count of patients with a
+# the AWaRe shares follow their whole family; the count of patients with a
 # severe infection leaves with the §13.3 severe-infection row it counts. The
 # numbers of patients in `table_contributors` leave wherever they would state a
 # withheld one, and the departments stay (§13.1.6). Each
@@ -1451,12 +1454,12 @@ day_denominator_columns <- c("patient_days", "vs_days",
       if (!withheld_is_withheld(ds$withheld, slot))
         ds <- withhold_cells(ds, slot)
   # The contributors of most tables are all of the report's patients, those of
-  # the device-associated table a device's exposed ones, and those of the Access
-  # share the patients exposed to an antibiotic.
+  # the device-associated table a device's exposed ones, and those of the Access,
+  # the Watch, and the Reserve share the patients exposed to an antibiotic.
   without_patients <-
     if (isTRUE(counts[[part]])) unique(ds$table_contributors$table)
   usage <- "usage_density_rate_table"
-  without_treated <- FALSE
+  without_treated <- character()
   for (figure in c("birth_weight", "gestational_age"))
     if (isTRUE(.figure_withheld_decisions(x, division, figure, counts)[[part]]))
       ds <- withhold_cells(ds, paste0(figure, "_figure"))
@@ -1501,23 +1504,25 @@ day_denominator_columns <- c("patient_days", "vs_days",
       # The usage table's other entries count all patients of the report and
       # say nothing of those with an antibiotic.
       if (u == "ab")
-        without_treated <- usage_density_access_share_level %in% densities
+        without_treated <- intersect(usage_density_aware_share_levels, densities)
     }
+    # The Access share follows the whole family, and the Watch and the Reserve
+    # share follow it, since each gives all substance-days as well. A share counts
+    # the days of its category's row and leaves with that row, too.
+    share <- unname(usage_density_aware_share_levels[u])
+    if (share %in% densities &&
+        (isTRUE(unit$access_share[[part]]) || isTRUE(unit$whole[[part]]) ||
+         isTRUE(unit$exposure[[part]])))
+      ds <- withhold_cells(
+        ds, "usage_density_rate_table", keys = c(factor = share))
   }
   for (table in without_patients)
     ds <- withhold_cells(ds, "table_contributors", part = "n_patients",
                          keys = c(table = table))
-  if (without_treated && !usage %in% without_patients)
-    ds <- withhold_cells(
-      ds, "table_contributors", part = "n_patients",
-      keys = c(table = usage, row = usage_density_access_share_level))
-  # The Access share follows the whole family, whose categories carry one shared
-  # decision alike; the Access category's is taken once for the share's row.
-  if (isTRUE(.unit_withheld_decisions(
-    x, division, aware_levels[1], counts)$access_share[[part]]) &&
-    usage_density_access_share_level %in% densities)
-    ds <- withhold_cells(
-      ds, "usage_density_rate_table",
-      keys = c(factor = usage_density_access_share_level))
+  if (!usage %in% without_patients)
+    for (share in without_treated)
+      ds <- withhold_cells(
+        ds, "table_contributors", part = "n_patients",
+        keys = c(table = usage, row = share))
   ds
 }

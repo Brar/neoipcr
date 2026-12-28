@@ -1205,13 +1205,13 @@ get_benchmark_data <- function(...) {
               ~tidyr::replace_na(.x, NA_real_))
           )
 
-        # The Access share counts substance-days over substance-days, so the
-        # rate per 100 patient-days this fill computes does not belong in its
-        # row: a side whose dataset predates the row keeps the empty state the
-        # join leaves there (API design §13.6.1).
+        # The Access, the Watch, and the Reserve share count substance-days over
+        # substance-days, so the rate per 100 patient-days this fill computes
+        # does not belong in their rows: a side whose dataset predates such a row
+        # keeps the empty state the join leaves there (API design §13.6.1).
         udr <- output$usage_density_rate_table
         share_row <- as.character(udr$factor) %in%
-          usage_density_access_share_level
+          usage_density_aware_share_levels
         # The care rows share the patient-days' whole, take Clopper-Pearson,
         # and answer to its 100 as their cap; the rows tallying substance-days
         # - the AWaRe categories and the not-classified one - aggregate days

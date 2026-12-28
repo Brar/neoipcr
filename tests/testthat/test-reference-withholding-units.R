@@ -284,6 +284,39 @@ test_that("the category withheld as a whole takes the same further row in every 
   expect_equal(unname(as.logical(access$access_share)), c(FALSE, FALSE))
 })
 
+test_that("the Watch and the Reserve share leave a class report with their category's row and with the Access share", {
+  # The network of the test above, and the same with the days of the Access and
+  # the Watch category exchanged, so that the category that no report shows is
+  # once the Watch and once the Access.
+  usage_of <- function(access, watch) {
+    x <- make_row_test_ds(1:13, birth_weights = c(rep(700L, 5), rep(1200L, 5),
+                                                  rep(300L, 3)))
+    x$substanceDays <- make_test_substance_days(
+      rep(14L + 0:12L, times = 4L),
+      substance_code = rep(c(access, watch, "J01DI03", "J01CF04"), each = 13L),
+      days = c(c(6L, 5L, 5L, 2L, 2L, 24L, 12L, 12L, 6L, 6L, 5L, 3L, 3L),
+               c(11L, 1L, 1L, 1L, 1L, 11L, 1L, 1L, 1L, 1L, 5L, 1L, 1L),
+               c(8L, 7L, 7L, 2L, 2L, 8L, 7L, 7L, 2L, 2L, 5L, 3L, 3L),
+               c(4L, 2L, 1L, 1L, 1L, 18L, 10L, 10L, 5L, 5L, 2L, 2L, 2L)))
+    calculate_reference_data(x, edition = "500–999 g",
+                             use_cache = FALSE)$usage_density_rate_table
+  }
+  rows <- c("a", "w", "r", "nc", "access_share", "watch_share", "reserve_share")
+  printed <- function(usage) {
+    usage <- usage[usage$factor %in% rows, ]
+    expect_identical(as.character(usage$factor), rows)
+    expect_identical(is.na(usage$n), is.na(usage$pooled))
+    as.character(usage$factor[!is.na(usage$n)])
+  }
+  # The Reserve row is the further one beside the Watch row. The Access share
+  # prints, and neither of the shares that count the 2 rows' days.
+  expect_identical(printed(usage_of("J01CA04", "J01XA02")),
+                   c("a", "nc", "access_share"))
+  # Without the Access row no share prints, which would give all substance-days,
+  # and so no further row leaves.
+  expect_identical(printed(usage_of("J01XA02", "J01CA04")), c("w", "r", "nc"))
+})
+
 test_that("a withheld counts report carries into the support's rows, chosen once by its days", {
   # The support's days pass in both parts and the rest holds none, so the
   # whole figures print everywhere on their own test; the 1000–1499 g counts

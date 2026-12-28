@@ -30,19 +30,21 @@ of a reference's table, whose figures stay pooled over the departments.}
 A table with a row for each time dependent risk factor
 (\code{factor}), at 0 where no stay had it, the Not classified (\code{nc}) row of
 the substance-days its AWaRe metadata gives no category for, and the
-Access share (\code{access_share}) of those days over all substance-days, Not
-classified included, always carried; no target stands beside it, since
+Access, the Watch, and the Reserve share (\code{access_share}, \code{watch_share},
+\code{reserve_share}) of all substance-days, Not classified included, always
+carried; no target stands beside the Access share, since
 the World Health Organization's and the United Nations General Assembly's
-targets for the Access share cover antibiotic use in human health as a
+targets for it cover antibiotic use in human health as a
 whole, not the care of high-risk neonates. \code{n} gives the days the row
-counts and \code{pooled} their rate per 100 patient-days, of the Access share's
+counts and \code{pooled} their rate per 100 patient-days, of a share's
 row per 100 substance-days, both over the stays whose form states the row's
 days. A department's calculated dataset stores \code{n} as \code{days} and \code{pooled} as
 \code{rate}. The interval is Clopper-Pearson's on effective days for the shares of
 days and the gamma interval for the AWaRe rows, which count a day once for
 each substance. A department enters a factor's quartiles with at least 50 of
-its patient-days, at 0 where it had none of the factor's days, and the
-Access share's with at least 50 of its substance-days.
+its patient-days, at 0 where it had none of the factor's days, and those of
+the Access, the Watch, and the Reserve share with at least 50 of its
+substance-days.
 }
 \description{
 Get the table with usage density rates of the time dependent risk factors

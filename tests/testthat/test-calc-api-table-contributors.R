@@ -895,7 +895,8 @@ test_that("a blank day count contributes to no table", {
   # pinned to must hold numbers, or the equality below could pass with both sides
   # blank.
   expect_false(any(is.na(unlist(whole[c("n_departments", "n_patients")]))))
-  other_day <- u[!(u$row %in% c("niv", "vs", "access_share")), ]
+  other_day <- u[!(u$row %in% c("niv", "vs", "access_share", "watch_share",
+                                "reserve_share")), ]
   expect_gt(nrow(other_day), 0L)
   for (i in seq_len(nrow(other_day))) {
     expect_identical(c(other_day$n_departments[i], other_day$n_patients[i]),
@@ -941,16 +942,16 @@ test_that("a blank day count contributes to no table", {
   # known department totals, 14 + 18 = 32, so every day row prints a figure
   # and counts the day family, the 2 and 2 derived above.
   urows <- contrib[contrib$table == "usage_density_rate_table" & !is.na(contrib$row), ]
-  day_rows <- urows$row != "access_share"
+  day_rows <- !urows$row %in% c("access_share", "watch_share", "reserve_share")
   expect_gt(sum(day_rows), 0L)
   expect_true(all(urows$n_departments[day_rows] == 2L))
   expect_true(all(urows$n_patients[day_rows] == 2L))
-  # The Access-share row divides substance-days, a denominator the blank
-  # leaves untouched: the fixture's five substance-days stand on patient 1's
-  # first stay in department 1, so the row counts that one department and
-  # that one patient.
-  access <- urows[urows$row == "access_share", ]
-  expect_identical(c(access$n_departments, access$n_patients), c(1L, 1L))
+  # The rows of the Access, the Watch, and the Reserve share divide
+  # substance-days, a denominator the blank leaves untouched: the fixture's five
+  # substance-days stand on patient 1's first stay in department 1, so these rows
+  # count that one department and that one patient.
+  expect_identical(urows$n_departments[!day_rows], rep(1L, 3L))
+  expect_identical(urows$n_patients[!day_rows], rep(1L, 3L))
   # The day tables read this dataset whole. With both department totals
   # known, no row is left without its denominator: the utilization table's
   # rate rows pool the one substance's 5 days over the 32 recorded
@@ -991,7 +992,7 @@ test_that("a department that records no days leaves the usage day rows on the da
     expect_identical(level(slot)$n_patients, 1L, info = slot)
   }
   urows <- contrib[contrib$table == "usage_density_rate_table" & !is.na(contrib$row), ]
-  day_rows <- urows$row != "access_share"
+  day_rows <- !urows$row %in% c("access_share", "watch_share", "reserve_share")
   expect_gt(sum(day_rows), 0L)
   expect_true(all(urows$n_departments[day_rows] == 1L))
   expect_true(all(urows$n_patients[day_rows] == 1L))
@@ -1593,26 +1594,29 @@ test_that("the completeness row's mask and the completeness counts name the same
   }
 })
 
-test_that("the usage table's Access-share row divides substance-days, not patient-days", {
-  # The Access-share row divides substance-days, so its contributors are the
-  # departments and patients holding any substance-days: neither the day family
-  # its device and milk rows divide, nor the day-or-receiving frame the whole
-  # entry pools. On `make_contributor_families_test_ds()` patient 6 alone holds a
-  # substance day and no counted day, so the Access-share row counts its one
-  # department and its one patient, the device rows count three departments and
-  # five patients, and the whole entry six patients. A row given the day family's
-  # counts would name five patients where the substance frame holds one.
+test_that("the usage table's rows of the AWaRe shares divide substance-days, not patient-days", {
+  # The rows of the Access, the Watch, and the Reserve share divide
+  # substance-days, so their contributors are the departments and patients
+  # holding any substance-days: neither the day family the table's device and
+  # milk rows divide, nor the day-or-receiving frame the whole entry pools. On
+  # `make_contributor_families_test_ds()` patient 6 alone holds a substance day
+  # and no counted day, so these rows count one department and one patient, the
+  # device rows count three departments and five patients, and the whole entry six
+  # patients. A row given the day family's counts would name five patients where
+  # the substance frame holds one.
   ds <- make_contributor_families_test_ds()
   ref <- calculate_reference_data(ds, use_cache = FALSE)
   c <- ref$table_contributors
   row_entry <- function(row)
     c[c$table == "usage_density_rate_table" & !is.na(c$row) & c$row == row, ]
-  access <- row_entry("access_share")
-  expect_identical(nrow(access), 1L)
-  expect_identical(c(access$n_departments, access$n_patients), c(1L, 1L))
+  for (row in c("access_share", "watch_share", "reserve_share")) {
+    share <- row_entry(row)
+    expect_identical(nrow(share), 1L, label = row)
+    expect_identical(c(share$n_departments, share$n_patients), c(1L, 1L),
+                     label = row)
+  }
   day <- row_entry("cvc")
   expect_identical(c(day$n_departments, day$n_patients), c(3L, 5L))
-  expect_lt(access$n_patients, day$n_patients)
 })
 
 test_that("each device row counts its own device's days, not the table's whole", {
@@ -2025,10 +2029,10 @@ test_that("a class report that withholds a device's exposed patients states them
     rep(10L, sum(entries$table == "incidence_density_rate_table")))
 })
 
-test_that("a class report that withholds the patients exposed to an antibiotic states them beneath no Access share", {
+test_that("a class report that withholds the patients exposed to an antibiotic states them beneath no AWaRe share", {
   # The same network with days of amoxicillin in place of the CVC-days. The
-  # patients who have any are the contributors of the Access share, which the
-  # class prints.
+  # patients who have any are the contributors of the Access, the Watch, and the
+  # Reserve share, which the class prints.
   calculate <- function(route)
     route(two_class_ds(few_exposed = TRUE, antibiotic = TRUE),
           edition = "500–999 g", use_cache = FALSE)
@@ -2037,18 +2041,19 @@ test_that("a class report that withholds the patients exposed to an antibiotic s
   expect_true(all(is.na(exposed$n[exposed$factor %in% "ab"])))
   usage <- ref$usage_density_rate_table
   expect_false(is.na(usage$pooled[usage$factor %in% "access_share"]))
-  entry <- function(ref, row = "access_share")
+  entry <- function(ref, row = c("access_share", "watch_share",
+                                 "reserve_share"))
     ref$table_contributors[
       ref$table_contributors$table == "usage_density_rate_table" &
         ref$table_contributors$row %in% row, ]
-  expect_identical(entry(ref)$n_patients, NA_integer_)
-  expect_identical(entry(ref)$n_departments, 5L)
+  expect_identical(entry(ref)$n_patients, rep(NA_integer_, 3L))
+  expect_identical(entry(ref)$n_departments, rep(5L, 3L))
   expect_no_error(neoipcr:::check_neoipcr_rep_ds(ref))
   # The other rows' contributors are all patients of the class.
   expect_identical(entry(ref, "cvc")$n_patients, 10L)
   # The calculation without the withholding shows the number it would state.
   bare <- calculate(calculate_unwithheld_reference_data)
-  expect_identical(entry(bare)$n_patients, 10L)
+  expect_identical(entry(bare)$n_patients, rep(10L, 3L))
   shares <- bare$patients_exposed_table
   expect_identical(
     unique(shares$n[shares$factor %in% "ab" &

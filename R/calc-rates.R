@@ -1047,7 +1047,7 @@ get_resistance_test_counts <- function(
 # rows. Every count reads the frames the table builders pool over —
 # `get_risk_time()` (patient-days, or the five device-days for the
 # device-associated table, or the substance-days beside them for the usage
-# table, whose Access share row divides substance-days),
+# table, whose AWaRe share rows divide substance-days),
 # `get_risk_population()`,
 # `get_substance_receiving_patients()`,
 # `get_infectious_agent_detection_rates()`,
@@ -1107,9 +1107,9 @@ get_resistance_test_counts <- function(
     length(unique(days$patient_key[
       days$enrollment_department_key %in% departments]))
 
-  # The usage-density table pools one row more than the day rule reaches: the
-  # Access share divides Access substance-days by all substance-days
-  # (§13.6.1), so a department with substance-days stands in that row's
+  # The usage-density table pools 3 rows more than the day rule reaches: the
+  # Access, the Watch, and the Reserve share divide substance-days by all
+  # substance-days (§13.6.1), so a department with substance-days stands in their
   # denominator beside the counted departments, and a stay with antibiotic
   # days and no patient-day, a known 0 or a blank, joins it too. The level
   # columns of the risk time hold no blanks: `get_substance_days()` sums away
@@ -1246,8 +1246,8 @@ get_resistance_test_counts <- function(
   # widest denominator its rows divide, so some rows count fewer than it: the
   # usage table's patient-day rows each hold the contributors of their own
   # denominator, the stays that answered the row's day count, while its own
-  # entry joins them with the patients holding substance-days and its
-  # Access-share row divides substance-days; the per-agent tables' node rows divide the in-tree infections
+  # entry joins them with the patients holding substance-days, which its AWaRe
+  # share rows divide; the per-agent tables' node rows divide the in-tree infections
   # while the Total and the table's own entry divide every confirmed infection;
   # the device table's per-device rows divide their device's days; the
   # secondary-BSI and per-infection-type rows count by type, and the completeness
@@ -1292,8 +1292,9 @@ get_resistance_test_counts <- function(
   # patient-days of the stays that answered that row's day count — a stay
   # whose form left the count blank leaves the row with its patient-days and
   # counts nowhere in it, and only a row whose every stay so left counts
-  # none. The Access-share row divides substance-days and carries the
-  # departments and patients that hold any substance-days. These rows are
+  # none. The rows of the Access, the Watch, and the Reserve share divide
+  # substance-days and carry the departments and patients that hold any
+  # substance-days. These rows are
   # §13.1.6's mixed-denominator per-row case (the table has no single whole
   # denominator). A table whose rows pool over one whole denominator keeps
   # carrying the table's counts under each row id.
@@ -1305,7 +1306,7 @@ get_resistance_test_counts <- function(
     tbl <- get_usage_density_rate_table(
       x, use_cache = use_cache, include_quartiles = FALSE)
     lapply(as.character(tbl$factor), \(f) {
-      if (identical(f, usage_density_access_share_level))
+      if (f %in% usage_density_aware_share_levels)
         entry("usage_density_rate_table",
               count_departments(substance$enrollment_department_key),
               length(unique(substance$patient_key)), row = f)

@@ -1466,7 +1466,7 @@ department's figure, and a zero's upper limit (§13.1.3), while its quartiles ta
 
    A share whose row carries the sparse-data flag has its limits in whole percents, rounded outwards as well, and the
    reports print them so. A share here is a figure in percent whose flag tests its effective denominator (§13.1.2), the
-   Access share and the shares of patients included, but no share of patient-days. In so small a row, 1 decimal still
+   shares of substance-days and of patients included, but no share of patient-days. In so small a row, 1 decimal still
    tells much, and nothing about the figure: for a reader whose department has 1 event over 4 of the row's denominator,
    the limits of 5 events over 16 in 5 departments would single out 80 of the 181 ways in which the other departments'
    counts can lie, and those of 6 over 20, 112 of 696. In whole percents, they single out 2 and none, and an interval of
@@ -1485,11 +1485,11 @@ department's figure, and a zero's upper limit (§13.1.3), while its quartiles ta
 
    The 5 departments and the rounding protect the interval alone; the quartiles beside it tell more and need 15
    departments (§13.1.1).
-3. **Shares of days:** a share of patient-days (§13.6.1, §13.7) and the Access share of substance-days (§13.6.1) take
-   Clopper-Pearson's interval on an effective number of days, the days divided by the design effect, so that their
-   interval never passes 100%. Kish's effective number of patients, (Σmᵢ)²/Σmᵢ², mᵢ being patient i's patient-days, or
-   for the Access share its substance-days, is what a department's figure that counts days takes without a reference
-   where nothing else gives it a design effect (item 4). A share whose days exceed its denominator, which validation
+3. **Shares of days:** a share of patient-days (§13.6.1, §13.7) and the Access, Watch, and Reserve shares of
+   substance-days (§13.6.1) take Clopper-Pearson's interval on an effective number of days, the days divided by the
+   design effect, so that their interval never passes 100%. Kish's effective number of patients, (Σmᵢ)²/Σmᵢ², mᵢ being
+   patient i's patient-days, or for a share of substance-days its substance-days, is what a department's figure that
+   counts days takes without a reference where nothing else gives it a design effect (item 4). A share whose days exceed its denominator, which validation
    flags as an error (§13.1.5) but which an exception or an import without the validation pass lets through, has no
    interval and is flagged (§13.1.2).
 4. **A department's own figure** takes its row's method on effective counts, with a design effect of at least 1 that the
@@ -1773,8 +1773,8 @@ keeps one whole-table entry, named by `table` alone (`abr` and `row` `NA`), coun
 contribute to its pooled rates, each patient record once across the table's rows. Beside it the slot carries one entry
 per row of every pooled table, each counting the departments and patients that contribute to that row's own pooled
 figure: a row that pools over the table's whole denominator carries the table's counts under its row id, and a row that
-pools over a narrower set — the usage table's Access-share row over the substance-days and its patient-day rows over the
-patient-day contributors, which the table's own entry joins with the patients holding substance-days, a device row over the days of
+pools over a narrower set — the usage table's rows of the Access, Watch, and Reserve shares over the substance-days and
+its patient-day rows over the patient-day contributors, which the table's own entry joins with the patients holding substance-days, a device row over the days of
 its device, a per-agent node row over the in-tree detections beside the every-confirmed Total, a secondary-BSI or
 per-infection-type row over its own infection type, an SSI rate row over the procedures of its own scope — its overall
 row and its three depths over every procedure, a group row over that group's procedures, a stratum or remainder row over
@@ -1795,8 +1795,8 @@ absent slot, as on a file saved before it existed, still reads as it always has;
 reads the same way whatever its columns, holding no entry that could state a number.
 
 The usage table is the one mixed-denominator case, the pooled table with no single whole denominator all its rows
-divide: a patient-day row — every row but the Access-share row, a device no less than an antibiotic, an AWaRe category,
-human milk, probiotics, or kangaroo care — divides the days of the stays that answered its day column by exactly those
+divide: a patient-day row — every row but those of the Access, Watch, and Reserve shares, a device no less than an
+antibiotic, an AWaRe category, human milk, probiotics, or kangaroo care — divides the days of the stays that answered its day column by exactly those
 stays' patient-days. A stay whose form left that count blank leaves the row with its patient-days and its days of the
 factor and contributes neither its department nor its patient to it (§13.1.4 item 5); only a row that every stay so
 leaves prints no figure and counts no contributors, `0` departments and `0` patients. In the device table such a stay
@@ -2204,8 +2204,8 @@ skin-to-skin contact.
 1 row per factor in `factor` (`cvc`, `pvc`, `vs`, `inv`, `niv`, `ab`, `a`, `w`, `r`, `human_milk`, `probiotic`, and
 `kangaroo_care`), with `n`, `pooled`, `ci_lower`, `ci_upper`, and the quartile columns (a department's table: `days`,
 `rate`, `ci_lower`, and `ci_upper`), the flags of §13.1.2, and the number of departments that enter the row's quartiles
-(§13.1.6), and a row each for the substance-days not classified and the Access share, in the reference and the
-department tables alike.
+(§13.1.6), and a row each for the substance-days not classified and the Access, the Watch, and the Reserve share
+(`access_share`, `watch_share`, and `reserve_share`), in the reference and the department tables alike.
 
 | Measure | Counted | Over | Scale | Interval | Flag | Quartiles |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -2213,7 +2213,7 @@ department tables alike.
 | Any ventilatory support; INV; NIV | days with the support, any support being INV-days plus NIV-days | patient-days | per 100 | Clopper-Pearson | effective count of days < 16 | ≥ 50 patient-days |
 | Any antibiotic | antibiotic days | patient-days | per 100 | Clopper-Pearson | effective count of days < 16 | ≥ 50 patient-days |
 | Access; Watch; Reserve; Not classified | substance-days of the category | patient-days | per 100 | gamma | effective count < 16 | ≥ 50 patient-days |
-| Access share | Access substance-days | all substance-days, Not classified included | % | Clopper-Pearson | effective denominator < 16 | ≥ 50 substance-days |
+| Access share; Watch share; Reserve share | substance-days of the category | all substance-days, Not classified included | % | Clopper-Pearson | effective denominator < 16 | ≥ 50 substance-days |
 | Human milk; Probiotics; Kangaroo care | days of the factor | patient-days | per 100 | Clopper-Pearson | effective count of days < 16 | ≥ 50 patient-days |
 
 The rows over patient-days are shares of patient-days (§13.1.4), except the Access, Watch, Reserve, and Not classified
@@ -2224,7 +2224,8 @@ its option group set `WHO_AWARE` holds the substances of each category in an opt
 `WHO_AWARE_WATCH`, or `WHO_AWARE_RESERVE`), so that the categories are those of the edition of the classification that
 the metadata carries, and `get_benchmark_data()` compares this table and the antibiotic use (§13.7) only across datasets
 whose metadata give every substance the same category (§13.1.7). A substance without an AWaRe category counts in Not
-classified, and in the Access share's denominator but not its numerator. No target stands beside the Access share: the
+classified, and in the denominator of the 3 shares but in none of their numerators, so that they add up to 100% less the
+share of Not classified. No target stands beside the Access share: the
 World Health Organization's target for 2023, at least 60% of each country's total antibiotic consumption (target 4b of
 its Thirteenth General Programme of Work), and that of the political declaration on antimicrobial resistance that the
 United Nations General Assembly adopted on 7 October 2024, at least 70% of human antibiotic use globally by 2030
@@ -3256,8 +3257,9 @@ is that row's substance-days, the other categories then printing without a furth
 no total of substance-days gives a withheld category back; and a report that withholds every category holding a day,
 and theirs together meet the rule nowhere, withholds the share as well wherever it prints the Access row, since the
 share's count then stands on exactly those withheld days and the none rows of the categories beside them protect
-nothing. A withheld row withholds every figure it prints, its counts, rate, interval, and quartiles with the note on
-their zeros, and its numbers in the contributors' statement (§13.1.6) — the
+nothing. The Watch and the Reserve share, which give all substance-days as well, are withheld wherever the Access share
+is, and each with the row of its category, whose substance-days it counts. A withheld row withholds every figure it
+prints, its counts, rate, interval, and quartiles with the note on their zeros, and its numbers in the contributors' statement (§13.1.6) — the
 statement's own whole-table entry with them where it counts the units that row
 divides, the SSI rate table's overall row and the per-agent detection-rate
 tables' `Total` row — and a text that quotes it follows it, as the
@@ -3302,7 +3304,7 @@ a class or range holds it: a report can withhold its figure of birth weights and
 number beside its patient records would then give the figure's records back (§13.2). A per-class report
 that withholds its overview's counts, which a published report does only by this rule, also withholds both case-mix
 figures, its surgical totals of §13.9.4, and every row over patient-days or patients, those of §13.3, the exposure rates of §13.6.1 over patient-days and
-substance-days, the Access share among them, and all of §13.6.2, since its figures' legends count its patient records
+substance-days, the 3 AWaRe shares among them, and all of §13.6.2, since its figures' legends count its patient records
 with the variable recorded and a row's count and rate give back its denominator wherever events occurred, a mean days
 per exposed patient thus giving back the factor's exposed patients, who come close to all its patients where nearly
 every infant has the factor, as with peripheral catheters, while the joint rule chooses a row's further report by the
@@ -3310,8 +3312,8 @@ row's own denominator; the device-associated rates (§13.4), over device-days, g
 their own tests, and the contributors' statement beneath each table it keeps gives its departments but not its patients
 (§13.1.6). The same holds in a report that withholds the exposed patients of a unit alone. Where the unit is a device, it
 holds beneath the device-associated rates, whether or not the report prints that device's own, since these patients are
-its contributors and those of the other devices bound them. Where it is antibiotics, it holds beneath the Access share,
-whose contributors are the patients with substance-days.
+its contributors and those of the other devices bound them. Where it is antibiotics, it holds beneath the Access, the
+Watch, and the Reserve share, whose contributors are the patients with substance-days.
 The joint rules of the rows and the figures then count it among the parts that do not print them, and for a device or
 factor whose rows of §13.6 it withholds so, the joint rule chooses the further reports for those rows once — by
 the known days the exposed-patients table reads of a factor and by its days otherwise — and withholds all of them

@@ -1355,10 +1355,10 @@ test_that("usage_density_rate_table CVC days match fixture", {
   expect_equal(cvc_row$n, 9L)
 })
 
-test_that("usage_density_rate_table has 14 factor rows", {
+test_that("usage_density_rate_table has 16 factor rows", {
   result <- get_usage_density_rate_table(calc_ds, use_cache = FALSE,
     include_quartiles = FALSE)
-  expect_equal(nrow(result), 14L)
+  expect_equal(nrow(result), 16L)
 })
 
 test_that("the usage density table holds the not-classified factor at 0 with its interval", {
@@ -6558,21 +6558,22 @@ test_that("on a stay split across departments, the departments' days sum to the 
   derived_days <- c(
     cvc = 3L, pvc = 2L, vs = 2L, inv = 1L, niv = 1L, ab = 5L,
     a = 3L, w = 0L, r = 0L, nc = 0L,
-    access_share = 3L,
+    access_share = 3L, watch_share = 0L, reserve_share = 0L,
     human_milk = 8L, probiotic = 6L, kangaroo_care = 4L)
   expect_equal(as.character(udr$factor), names(derived_days))
   expect_equal(udr$n, as.integer(derived_days))
   # The Access share counts its 3 Access days over the stay's 3 substance-
-  # days: 100 per cent, and no interval at 100 per cent. Its 3 substance-days
-  # fall below the 50 the row's quartiles ask for, so the department enters
-  # none of them, while it enters every row over patient-days.
+  # days: 100 per cent, and no interval at 100 per cent. The 3 substance-days
+  # fall below the 50 the quartiles of the shares ask for, so the department
+  # enters none of them, while it enters every row over patient-days.
+  shares <- c("access_share", "watch_share", "reserve_share")
+  over_days <- !udr$factor %in% shares
   expect_equal(
-    udr$pooled[udr$factor != "access_share"],
-    as.numeric(derived_days[names(derived_days) != "access_share"]))
-  expect_equal(udr$pooled[udr$factor == "access_share"], 100)
-  expect_equal(
-    udr$quartile_departments[udr$factor != "access_share"], rep(1L, 13L))
-  expect_equal(udr$quartile_departments[udr$factor == "access_share"], 0L)
+    udr$pooled[over_days],
+    as.numeric(derived_days[!names(derived_days) %in% shares]))
+  expect_equal(udr$pooled[!over_days], c(100, 0, 0))
+  expect_equal(udr$quartile_departments[over_days], rep(1L, 13L))
+  expect_equal(udr$quartile_departments[!over_days], rep(0L, 3L))
   expect_true(all(is.na(udr$q1)))
 
   # Antibiotic utilization: the substance row and the group row of no
@@ -7218,10 +7219,11 @@ test_that("the usage-density table gives the reference Access share no interval 
   t <- get_usage_density_rate_table(ds, use_cache = FALSE)
   row <- t[t$factor == "access_share", ]
   expect_equal(nrow(row), 1L)
-  # The row stands after Not classified, beside the categories whose days it
-  # divides.
-  expect_equal(as.character(t$factor)[t$factor %in% c("nc", "access_share")],
-               c("nc", "access_share"))
+  # The shares stand after Not classified, beside the categories whose days they
+  # divide.
+  expect_equal(
+    as.character(t$factor)[match("nc", t$factor) + 0:3],
+    c("nc", "access_share", "watch_share", "reserve_share"))
   expect_equal(row$n, 20L)
   expect_equal(row$pooled, 20)
   expect_true(is.na(row$ci_lower))
@@ -7363,6 +7365,57 @@ test_that("the Access share's quartiles take each department's own substance-day
     stats::qbeta(0.025, effective, whole - effective + 1) * 1000) / 10)
   expect_equal(row$ci_upper, ceiling(
     stats::qbeta(0.975, effective + 1, whole - effective) * 1000) / 10)
+})
+
+test_that("the Watch and the Reserve share follow the Access share's rules, each over the days of its own category", {
+  # The 21 departments of the test above: 18 with 100 substance-days, 15 of them
+  # with 20 days of the category and 3 with 40, and 3 with only 40, 10 of them
+  # the category's. Whichever category that is, its share is the same row, and
+  # the other 2 shares stand at 0 over the same substance-days.
+  usage_of <- function(code)
+    get_usage_density_rate_table(
+      repeat_departments(make_patient_entry_test_ds(
+        n_dep = 7L, patients_per_department = 1L, stay_days = 100L,
+        entries = tibble::tibble(
+          patient_key = rep(1:7, each = 2L),
+          substance_code = rep(c(code, "J01CF04"), 7L),
+          days = c(rep(c(20L, 80L), 5L), 40L, 60L, 10L, 30L)))),
+      use_cache = FALSE)
+  codes <- c(access_share = "J01CA04", watch_share = "J01XA02",
+             reserve_share = "J01XA03")
+  rows <- lapply(codes, \(code) {
+    t <- usage_of(code)
+    lapply(rlang::set_names(names(codes)),
+           \(share) dplyr::select(t[t$factor == share, ], !"factor"))
+  })
+  access <- rows$access_share$access_share
+  expect_equal(access$pooled, 150 / 640 * 100)
+  expect_false(is.na(access$ci_lower))
+  expect_identical(access$quartile_departments, 18L)
+  for (share in names(codes)) {
+    expect_identical(rows[[share]][[share]], access, label = share)
+    for (other in setdiff(names(codes), share)) {
+      none <- rows[[share]][[other]]
+      expect_identical(none$n, 0L, label = paste(other, "beside", share))
+      expect_equal(none$pooled, 0)
+      expect_true(none$no_interval)
+      expect_identical(none$quartile_departments, 18L)
+      expect_true(is.na(none$q1))
+    }
+  }
+
+  # With days of every category, the shares divide the same 100 substance-days.
+  mixed <- get_usage_density_rate_table(
+    make_patient_entry_test_ds(
+      n_dep = 1L, patients_per_department = 1L, stay_days = 100L,
+      entries = tibble::tibble(
+        patient_key = 1L, substance_code = c(codes, "J01CF04"),
+        days = c(20L, 35L, 5L, 40L))),
+    use_cache = FALSE)
+  shares <- mixed[mixed$factor %in% names(codes), ]
+  expect_equal(as.character(shares$factor), names(codes))
+  expect_identical(shares$n, c(20L, 35L, 5L))
+  expect_equal(shares$pooled, c(20, 35, 5))
 })
 
 test_that("a sparse Access share stores its limits in whole percents", {

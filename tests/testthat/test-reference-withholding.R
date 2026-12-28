@@ -1715,8 +1715,8 @@ test_that("each unit's rule marks its own rows, and a printed row keeps its figu
 
   # The units standing everywhere print everywhere: the fixture decides no
   # counts, so §13.2, §13.3, the figures, the surgical totals, the
-  # ventilatory support, the antibiotics and their categories, and the Access
-  # share keep their figures in both classes.
+  # ventilatory support, the antibiotics and their categories, and the AWaRe
+  # shares keep their figures in both classes.
   for (ds in list(a, b)) {
     expect_false(is.na(ds$n_patients$total))
     expect_false(is.na(ds$n_enrollments$total))
@@ -1729,7 +1729,7 @@ test_that("each unit's rule marks its own rows, and a printed row keeps its figu
     expect_false(is.null(ds$gestational_age_figure))
     expect_false(all(is.na(ds$incidence_density_rate_table$n)))
     for (u in c("cvc", "vs", "inv", "niv", "ab", "a", "w", "r", "nc",
-                "access_share"))
+                "access_share", "watch_share", "reserve_share"))
       expect_false(is.na(usage_n(ds, u)), label = u)
     expect_false(any(is.na(exposed_ns(ds, "cvc"))))
     expect_false(is.na(dev_n(ds, "cvc")))
