@@ -64,14 +64,14 @@ the rate table's own class sees this edition too.
 The reference edition of \code{\link[=get_ssi_rate_table]{get_ssi_rate_table()}}: the same rows and measures
 of the whole network, every row intervalled as a pooled figure on the CR2
 design effect of its counts' clustering in the departments, with no
-interval where fewer than five departments contribute to the row or none can
-be estimated (§13.1.4 item 2); such a row without an interval is flagged
-(§13.1.2). It adds, after the dataset edition's columns, the CR2 design
-effect of the row's SSIs clustering in the network's patients (§13.1.4
-item 4), which a department's own figure takes — a row
-of few SSIs, of SSIs in few departments, or of SSIs mostly in 1 and one the
-disclosure control below blanks hold none, the substitute item 4 gives in its
-place resolving in the department edition — and
+interval where fewer than 8 departments or 100 procedures contribute to the
+row or none can be estimated (§13.1.4 item 2); such a row without an
+interval is flagged (§13.1.2). It adds, after the dataset edition's
+columns, the CR2 design effect of the row's SSIs clustering in the
+network's patients (§13.1.4 item 4), which a department's own figure
+takes — a row of few SSIs, of SSIs in few departments, or of SSIs mostly in
+1 and one the disclosure control below blanks hold none, the substitute
+item 4 gives in its place resolving in the department edition — and
 after them the overall row's quartiles of the departments' own overall rates
 (§13.10.3): the departments that reach the five-procedure minimum enter,
 the overall row shows its quartiles where at least 15 of them enter and
