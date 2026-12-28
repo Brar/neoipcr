@@ -233,9 +233,10 @@ test_that("every result table is stamped at the version of its rate definitions"
   #      only where their rate has one and from 20 of them on;
   #   4. a reference joins the procedure groups of fewer than 3 departments;
   #   5. a reference has no row for an infectious agent of fewer than 3
-  #      departments, and gives no number of a resistance that 1 or 2 found.
+  #      departments, and gives no number of a resistance that 1 or 2 found;
+  #   6. each limit of a pooled figure takes the design effect that it has there.
   # At version 3, a reference's rate of surgical site infections has an interval
-  # only from 8 departments and 100 procedures.
+  # only from 8 departments and 100 procedures, which takes alternative 6 too.
   own <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
   stamps <- own$metadata$rate_definitions
   expected <- c(

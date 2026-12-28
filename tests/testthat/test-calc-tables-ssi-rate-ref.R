@@ -141,18 +141,17 @@ test_that("the reference pooled interval rests on the departments as its cluster
   # The department counts the interval rests on: 7 SSIs over 6 procedures in
   # department 1, 1, 2, 2, and 2 over the 3, 6, 6, and 6 procedures of the
   # next four, and none over the 25 of each other. The reference stores the
-  # limits of this sparse row at 1 decimal below 10 and as whole numbers from
-  # there on, rounded outwards.
+  # limits of this sparse row at 1 decimal below 10 and in whole tens above 100,
+  # rounded outwards.
   de <- neoipcr:::.design_effect(c(7, 1, 2, 2, 2, 0, 0, 0),
                                  c(6, 3, 6, 6, 6, 25, 25, 25),
                                  family = "poisson")
   expect_identical(de$status, "ok")
-  g <- neoipcr:::.gamma_rate_ci(14 / de$effect, 102 / de$effect,
-                               multiplier = 100)
+  g <- neoipcr:::.pooled_limits(14, 102, de$effect, "poisson", multiplier = 100)
   expect_lt(g$lower, 10)
-  expect_gt(g$upper, 10)
+  expect_gt(g$upper, 100)
   expect_equal(unname(reference$ci_lower[overall]), floor(g$lower * 10) / 10)
-  expect_equal(unname(reference$ci_upper[overall]), ceiling(g$upper))
+  expect_equal(unname(reference$ci_upper[overall]), ceiling(g$upper / 10) * 10)
 
   # The design effect the table stores is not the one its own interval rests
   # on: it is the patient-clustering effect a department's own figure takes as
@@ -317,8 +316,7 @@ test_that("the reference flag tests the SSI count divided by the departmental ef
                                  family = "poisson")
   expect_identical(de$status, "ok")
   expect_gt(de$effect, 20 / 16)
-  g <- neoipcr:::.gamma_rate_ci(20 / de$effect, 104 / de$effect,
-                               multiplier = 100)
+  g <- neoipcr:::.pooled_limits(20, 104, de$effect, "poisson", multiplier = 100)
   # The upper limit of this sparse row passes 100 and stands in whole tens.
   expect_gt(g$upper, 100)
   expect_equal(unname(reference$ci_lower[overall]), floor(g$lower * 10) / 10)
@@ -363,9 +361,9 @@ test_that("an SSI seen in another department than its procedure's joins the proc
   de <- neoipcr:::.design_effect(c(1, rep(0, 7)), c(30, rep(10, 7)),
                                  family = "poisson")
   expect_identical(de$status, "ok")
-  g <- neoipcr:::.gamma_rate_ci(1 / de$effect, 100 / de$effect,
-                               multiplier = 100)
-  expect_equal(unname(reference$ci_upper[overall]), ceiling(g$upper * 10) / 10)
+  g <- neoipcr:::.pooled_limits(1, 100, de$effect, "poisson", multiplier = 100)
+  # 10.44 in a sparse row.
+  expect_equal(unname(reference$ci_upper[overall]), ceiling(g$upper))
 
   # The fixture distinguishes the two clusterings: the SSI over department 2's
   # ten procedures against department 1's thirty and the others' ten leaves
@@ -374,9 +372,9 @@ test_that("an SSI seen in another department than its procedure's joins the proc
   de_stay <- neoipcr:::.design_effect(c(0, 1, rep(0, 6)), c(30, rep(10, 7)),
                                       family = "poisson")
   expect_identical(de_stay$status, "ok")
-  g_stay <- neoipcr:::.gamma_rate_ci(1 / de_stay$effect, 100 / de_stay$effect,
+  g_stay <- neoipcr:::.pooled_limits(1, 100, de_stay$effect, "poisson",
                                      multiplier = 100)
-  expect_false(ceiling(g$upper * 10) == ceiling(g_stay$upper * 10))
+  expect_false(ceiling(g$upper) == ceiling(g_stay$upper))
 })
 
 test_that("calculate_reference_data carries the ssi_rate_table slot", {

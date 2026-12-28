@@ -1435,6 +1435,19 @@ department's figure, and a zero's upper limit (§13.1.3), while its quartiles ta
    and for a ratio, which at a design effect of 1 is the exact Poisson interval on the counts, and Clopper-Pearson's for
    every share, a share of days included (item 3).
 
+   Each limit takes the design effect that it has there. Departments that differ alike around any figure, on the log
+   scale for a rate and on the logit scale for a share p, have a variance between them that grows with the square of the
+   rate, or of p(1 − p), so that the part of the design effect above 1 grows with the rate, or p(1 − p). A limit is
+   therefore calculated on the design effect d of the figure first, and then, where that is larger, on 1 + (d − 1)g, g
+   being the rate, or p(1 − p), at this first limit over the one at the figure, and at most 2. The upper limit of a rate
+   and the limit of a share on the side of 50% so lie further out than on d alone, and the other limit stands. With d at
+   both limits, the interval held the true rate in 91% to 95% of simulated networks of 26 departments whose rates differ
+   with a standard deviation of 1 on the log scale, nearly every miss lying below it; with this step, it holds it in 94% to
+   97%, at 10% to 35% more width, and at a standard deviation of 0.5 in 96% to 97%, at up to 10% more. A factor above 2
+   would widen the intervals of rows of a few events several times over and hold the true rate no more often. The design
+   effect enters whole, its widening included, so that both limits rest on the row's counts and this one number. Of a
+   department's own figures, only the mean days per exposed patient are calculated so (§13.6.2).
+
    The figure counts every event and all of the denominator that the row counts; only its design effect rests on the
    clusters with a positive denominator of the row, a cluster without one having nothing to divide its events by. The
    same holds for a department's own figure (item 4), whose clusters are its patients: 3 CVC-associated sepses over 110
@@ -2247,7 +2260,9 @@ patient's days, which the methods texts say.
 
 The interval of the mean days per exposed patient is that of every other ratio, on its days and its exposed patients
 divided by a design effect (§13.1.4): the clusters of the pooled figure are the departments, those of a department's own
-figure its exposed patients. No lower limit is printed below 1, since an exposed patient has at least 1 day. A reference
+figure its exposed patients. A department's own figure, too, takes each limit on the design effect that it has there
+(§13.1.4, item 2), since its patients' durations differ the more the longer they are. No lower limit is printed below 1,
+since an exposed patient has at least 1 day. A reference
 stores no design effect for this row, so that a department's figure always takes what §13.1.4 item 4 gives it without a
 reference. The flag tests the number of exposed patients and not that of their days (§13.1.2), so that a mean over few
 patients is flagged however long they were exposed.

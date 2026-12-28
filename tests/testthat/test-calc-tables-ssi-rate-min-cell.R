@@ -155,8 +155,8 @@ test_that("the pooled row's interval rests on the departments contributing to it
   dept_effect <- neoipcr:::.design_effect(c(4, 2, rep(1, 6)), c(32, 32, rep(6, 6)),
                                           family = "poisson")
   expect_identical(dept_effect$status, "ok")
-  g <- neoipcr:::.gamma_rate_ci(12 / dept_effect$effect,
-                               100 / dept_effect$effect, multiplier = 100)
+  g <- neoipcr:::.pooled_limits(12, 100, dept_effect$effect, "poisson",
+                                multiplier = 100)
   expect_lt(g$lower, 10)
   expect_gt(g$upper, 10)
   expect_equal(unname(pooled$ci_lower), floor(g$lower * 10) / 10)

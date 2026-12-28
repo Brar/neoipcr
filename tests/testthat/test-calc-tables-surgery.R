@@ -863,8 +863,8 @@ test_that("a reference's surgery figures rest on the design effect of its depart
   # Equal denominators leave the departments less one, below the eight the
   # flag tests; a change in the effect's degrees of freedom turns the row red.
   expect_equal(de$df, 4)
-  ci <- neoipcr:::.clopper_pearson_ci(30 / de$effect, 100 / de$effect,
-                                      scale = 100)
+  ci <- neoipcr:::.pooled_limits(30, 100, de$effect, "binomial",
+                                 multiplier = 100)
   expect_false(overall$no_interval_share)
   # The effective 20.9 patients are not sparse, so the limits keep 1 decimal.
   expect_equal(overall$ci_lower_share, floor(ci$lower * 10) / 10)
@@ -914,7 +914,7 @@ test_that("a reference's operations ratio takes its departments' estimable effec
   overall <- tab[tab$pro_cat == "overall", ]
   expect_equal(overall$n_patients_operated, 25L)
   expect_equal(overall$n_operations, 50L)
-  g <- neoipcr:::.gamma_rate_ci(50 / de$effect, 25 / de$effect, multiplier = 1)
+  g <- neoipcr:::.pooled_limits(50, 25, de$effect, "poisson")
   expect_equal(overall$ci_upper_operations, ceiling(g$upper * 10) / 10)
   expect_equal(overall$ci_lower_operations, max(1, floor(g$lower * 10) / 10))
   # The flags test what the reference does not store: 50 operations over the
@@ -1133,8 +1133,8 @@ test_that("a reference's category figure divides by every department holding pat
   ref <- get_ref_surgery_rate_table(ds, use_cache = FALSE)
   hernia <- ref[ref$pro_cat == "inguinal_umbilical_hernia_repair", ]
   de <- neoipcr:::.design_effect(c(4, 1, 1, 0, 0), rep(10, 5), "binomial")
-  ci <- neoipcr:::.clopper_pearson_ci(6 / de$effect, 50 / de$effect,
-                                      scale = 100)
+  ci <- neoipcr:::.pooled_limits(6, 50, de$effect, "binomial",
+                                 multiplier = 100)
   expect_equal(hernia$pooled_share, 12)
   expect_false(hernia$no_interval_share)
   # The share is sparse and its limits stand in whole percents.

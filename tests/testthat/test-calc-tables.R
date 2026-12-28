@@ -1877,8 +1877,10 @@ test_that("a department's mean days have the gamma interval on effective counts,
   # the package. A patient without a CVC-day is no exposed one.
   days <- c(1, 2, 2, 3, 4, 5, 6, 8, 10, 13, 20, 34)
   row <- mean_cvc_days(list(c(days, 0, 0)), reference = FALSE)
+  # The upper limit rests on the design effect that it has there: 24.08 in place
+  # of the 12.89 of the figure, whose limit of 17.47 is 1.94 times the mean.
   expect_equal(c(row$pooled, row$ci_lower, row$ci_upper),
-               c(9, 3.976326, 17.472344), tolerance = 1e-6)
+               c(9, 3.976326, 21.952082), tolerance = 1e-6)
   # The flag rests on the number of exposed patients, 12, as without an interval.
   expect_equal(row$effective_value, 12)
   expect_identical(
@@ -1888,24 +1890,25 @@ test_that("a department's mean days have the gamma interval on effective counts,
   # 4 patients leave 3 degrees of freedom: the larger of their own effect and of
   # that of an effective count equal to their number. The own one is larger
   # here, and its lower limit, 0.62, stands at the least mean there can be, 1.
+  # Its part above 1 doubles at the upper limit, no more.
   row <- mean_cvc_days(list(c(2, 3, 5, 14)), reference = FALSE)
-  expect_equal(c(row$ci_lower, row$ci_upper), c(1, 22.865265), tolerance = 1e-6)
+  expect_equal(c(row$ci_lower, row$ci_upper), c(1, 34.737217), tolerance = 1e-6)
   expect_true(row$df_low)
   expect_true(row$few_patients)
   # 4 alike patients: the effective count of 4.
   row <- mean_cvc_days(list(c(6, 6, 6, 6)), reference = FALSE)
-  expect_equal(c(row$ci_lower, row$ci_upper), c(1.634798, 15.362383), tolerance = 1e-6)
+  expect_equal(c(row$ci_lower, row$ci_upper), c(1.634798, 20.657088), tolerance = 1e-6)
   # 1 patient, an effective count of 1.
   row <- mean_cvc_days(list(7), reference = FALSE)
-  expect_equal(c(row$ci_lower, row$ci_upper), c(1, 39.001504), tolerance = 1e-6)
+  expect_equal(c(row$ci_lower, row$ci_upper), c(1, 61.694322), tolerance = 1e-6)
 })
 
 test_that("the pooled mean days have the gamma interval on effective counts, the departments the clusters", {
   days <- list(c(1, 4, 7), c(2, 2, 9, 11), c(3, 5), c(1, 1, 2, 6, 20), c(8, 12), c(5, 5, 6))
   row <- mean_cvc_days(days, reference = TRUE)
   expect_equal(row$pooled, 110 / 19)
-  # 4.23 and 7.73, rounded outwards as a reference stores them.
-  expect_equal(c(row$ci_lower, row$ci_upper), c(4.2, 7.8))
+  # 4.23 and 7.94, rounded outwards as a reference stores them.
+  expect_equal(c(row$ci_lower, row$ci_upper), c(4.2, 8))
   expect_false(row$no_interval)
   # 3.9 degrees of freedom.
   expect_true(row$df_low)
@@ -2142,10 +2145,11 @@ test_that("exposed mean days over equal exposure stand at the design effect's co
                         result$measure == "mean_days", ]
   # Every exposed patient shares four days, so the design effect of the patients
   # is 1: the effective number is the twenty exposed patients, and the figure is
-  # not sparse. Its interval, 2.86 to 5.45, takes the design effect of the days,
-  # 1 widened for the 4 degrees of freedom of the 5 departments.
+  # not sparse. Its interval, 2.86 to 5.60, takes the design effect of the days,
+  # 1 widened for the 4 degrees of freedom of the 5 departments, and at the upper
+  # limit the one that it has there.
   expect_equal(mean_days$pooled, 4)
-  expect_equal(c(mean_days$ci_lower, mean_days$ci_upper), c(2.8, 5.5))
+  expect_equal(c(mean_days$ci_lower, mean_days$ci_upper), c(2.8, 5.6))
   expect_false(mean_days$no_interval)
   expect_true(mean_days$df_low)
   expect_false(mean_days$sparse_data)
@@ -2189,9 +2193,9 @@ test_that("exposed mean days across differing department means flag on the effec
   # departments' far-apart means divide them below it: the flag rides the
   # effective number, not the raw count.
   expect_equal(share$n, 20L)
-  # The interval is wide: 0.70, below the least mean there can be, to 24.95.
+  # The interval is wide: 0.70, below the least mean there can be, to 38.69.
   expect_false(mean_days$no_interval)
-  expect_equal(c(mean_days$ci_lower, mean_days$ci_upper), c(1, 25))
+  expect_equal(c(mean_days$ci_lower, mean_days$ci_upper), c(1, 39))
   expect_gt(design$effect, 2)
   expect_true(mean_days$sparse_data)
   expect_true(mean_days$df_low)
@@ -3266,8 +3270,8 @@ test_that("the reference per-type table gives each share the departments' quarti
   limits <- function(y, w) {
     de <- neoipcr:::.design_effect(y, w, family = "binomial")
     expect_gt(sum(w) / de$effect, 16)
-    ci <- neoipcr:::.clopper_pearson_ci(sum(y) / de$effect, sum(w) / de$effect,
-                                        scale = 100)
+    ci <- neoipcr:::.pooled_limits(sum(y), sum(w), de$effect, "binomial",
+                                   multiplier = 100)
     c(floor(ci$lower * 10), ceiling(ci$upper * 10)) / 10
   }
   expect_equal(c(hap$ci_lower, hap$ci_upper),
@@ -5853,7 +5857,7 @@ test_that("the device-associated reference figures come from the wired engine, d
   row <- ref[ref$dev == "cvc", ]
   expect_equal(row$pooled, 30)
   de <- neoipcr:::.design_effect(1:5, rep(100, 5), family = "poisson")
-  ci <- neoipcr:::.gamma_rate_ci(15 / de$effect, 500 / de$effect,
+  ci <- neoipcr:::.pooled_limits(15, 500, de$effect, "poisson",
                                  multiplier = 1000)
   # The upper limit has 2 digits from 5 departments.
   expect_equal(c(row$ci_lower, row$ci_upper),
@@ -6777,9 +6781,9 @@ test_that("the utilization table gives the departments' quartiles of the share w
   expect_equal(group$ci_lower_share, floor(
     stats::qbeta(0.025, 3 / effect$effect,
                  90 / effect$effect - 3 / effect$effect + 1) * 1000) / 10)
-  expect_equal(group$ci_upper_share, ceiling(
-    stats::qbeta(0.975, 3 / effect$effect + 1,
-                 90 / effect$effect - 3 / effect$effect) * 1000) / 10)
+  limits <- neoipcr:::.pooled_limits(3, 90, effect$effect, "binomial",
+                                     multiplier = 100)
+  expect_equal(group$ci_upper_share, ceiling(limits$upper * 10) / 10)
 })
 
 test_that("the share's zero note rides the order-statistic interval on a row whose first quartile stands at 0", {
@@ -7372,8 +7376,9 @@ test_that("the Access share's quartiles take each department's own substance-day
   expect_false(row$sparse_data)
   expect_equal(row$ci_lower, floor(
     stats::qbeta(0.025, effective, whole - effective + 1) * 1000) / 10)
-  expect_equal(row$ci_upper, ceiling(
-    stats::qbeta(0.975, effective + 1, whole - effective) * 1000) / 10)
+  limits <- neoipcr:::.pooled_limits(450, 1920, effect$effect, "binomial",
+                                     multiplier = 100)
+  expect_equal(row$ci_upper, ceiling(limits$upper * 10) / 10)
 })
 
 test_that("the Watch and the Reserve share follow the Access share's rules, each over the days of its own category", {

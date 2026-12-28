@@ -1069,7 +1069,8 @@ get_patients_exposed_table <- function(
     mean_days <- .wired_rate_figure(
       cluster_days, cluster_patients, totals = c(days, n_exposed),
       role = role, effective_count_patients = TRUE, family = "poisson",
-      basis = "count", threshold = thr, effective = effective) |>
+      basis = "count", threshold = thr, effective = effective,
+      effect_per_limit = TRUE) |>
       dplyr::mutate(ci_lower = .cut_ci_lower(
         .data$ci_lower, .measure_minimum("mean_days_exposed")))
 

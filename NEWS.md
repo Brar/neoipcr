@@ -37,6 +37,14 @@ section above it for the next changes.
   it asks the server for only where the dataset shows the countries' names. It also runs with
   `include_hospital = "pseudo"` and with a World Bank class in a dataset without countries, both of which
   ended with an error as well.
+* The confidence intervals of a reference's pooled rates, ratios, and shares allow for departments that
+  differ more the higher the rate, or the closer the share to 50%. The upper limit of a rate and a share's
+  limit on the side of 50% lie further out, by up to 10% of the interval's width where the departments
+  differ moderately and more where they differ strongly; the other limit and the figures themselves stand.
+  Where rates differ strongly, the intervals held the true rate less often than in 95 of 100 cases. A
+  department's own mean days per exposed patient take their upper limit alike. The
+  tables carry a new version of their rate definitions, so that `get_benchmark_data()` joins none of them
+  with one that has the earlier intervals.
 * `bootstrap_quantile_ci()` is removed. No table and no report took an interval from it: the intervals of
   the departments' quartiles are order-statistic ones, and each table carries its own.
 * The options of a dataset that `import_dhis2()` returns now keep an exception list only where

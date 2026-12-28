@@ -1055,6 +1055,10 @@ wilson_ci_cols <- function(x, n, scale = 1, conf.level = 0.95) {
 #'   where it is not the one its interval rests on, as for the mean days per
 #'   exposed patient, flagged on their effective number of exposed patients:
 #'   `NA` where it has none.
+#' @param effect_per_limit Logical. Whether each limit takes the design effect
+#'   that it has there ([.pooled_limits()]), as every pooled figure's do and a
+#'   department's own mean days per exposed patient, whose patients differ the
+#'   more the longer the days.
 #' @param family `"binomial"` for a share of days, `"poisson"` for a
 #'   measure that counts days per denominator, as §13.1.4 gives them.
 #' @param basis `"count"` or `"denominator"`, required. The quantity §13.1.2
@@ -1079,7 +1083,8 @@ wilson_ci_cols <- function(x, n, scale = 1, conf.level = 0.95) {
                                threshold = 16,
                                totals = NULL,
                                minimum = NULL,
-                               effective = NULL) {
+                               effective = NULL,
+                               effect_per_limit = role == "reference") {
   role <- rlang::arg_match(role)
   family <- rlang::arg_match(family)
   basis <- rlang::arg_match(basis, c("count", "denominator"))
@@ -1097,7 +1102,8 @@ wilson_ci_cols <- function(x, n, scale = 1, conf.level = 0.95) {
         effective_count_patients = effective_count_patients,
         counts_patients_once = counts_patients_once, family = family,
         basis = basis, threshold = threshold, totals = totals,
-        minimum = minimum, effective = effective),
+        minimum = minimum, effective = effective,
+        effect_per_limit = effect_per_limit),
       .network_design_effect(
         y, w, cluster, network, family = family, over_days = over_days)))
   # A cluster of unknown denominator enters nothing. The count and the rate
@@ -1165,18 +1171,18 @@ wilson_ci_cols <- function(x, n, scale = 1, conf.level = 0.95) {
       (n_contrib < minimum[[1L]] || S < minimum[[2L]])
   no_interval <- no_interval || isTRUE(below_minimum)
 
+  # The exact interval on effective counts. Clopper-Pearson's bounds stand
+  # inside the whole by construction, so no clip is needed, and a 0 or a full
+  # share rests on the fallback's effective days.
+  interval <- if (family == "binomial") .clopper_pearson_ci else .gamma_rate_ci
   if (no_interval) {
     lower <- NA_real_
     upper <- NA_real_
-  } else if (family == "binomial") {
-    # The exact Clopper-Pearson interval on an effective number of days: its
-    # bounds stand inside the whole by construction, so no clip is needed,
-    # and a 0 or a full share rests on the fallback's effective days.
-    ci <- .clopper_pearson_ci(Y / effect, S / effect, scale = multiplier)
-    lower <- ci$lower
-    upper <- ci$upper
   } else {
-    ci <- .gamma_rate_ci(Y / effect, S / effect, multiplier = multiplier)
+    ci <- if (effect_per_limit)
+      .pooled_limits(Y, S, effect, family, multiplier)
+    else
+      interval(Y / effect, S / effect, multiplier)
     lower <- ci$lower
     upper <- ci$upper
   }
@@ -1197,6 +1203,51 @@ wilson_ci_cols <- function(x, n, scale = 1, conf.level = 0.95) {
       if (basis == "denominator") "share" else "share_of_days",
     below_minimum = below_minimum,
     coarse_ratio = isTRUE(minimum$coarse_ratio))
+}
+
+#' The limits of a pooled figure, each with the design effect it has there
+#'
+#' The design effect of a pooled figure rests on the variance between the
+#' departments at the figure itself. Where the departments spread alike around
+#' any figure on the log scale, or on the logit scale for a share, that
+#' variance grows with the square of the rate, or of `p (1 - p)`, while the
+#' Poisson or binomial variance beneath it grows with the rate or `p (1 - p)`
+#' alone. So the part of the design effect above 1 grows with the rate or
+#' `p (1 - p)`, and an interval that keeps the effect of its figure at both
+#' limits ends too early on the side where it grows. Each limit is therefore
+#' calculated twice: on the design effect of the figure, and on the one that
+#' the design effect has at this first limit, where that is larger. The limit
+#' on the other side stands, so that none moves towards the figure.
+#'
+#' The part above 1 at most doubles. In a row of a few events the first limit
+#' lies several times above the figure, on few events rather than on a spread
+#' between departments; more than double would widen such an interval without
+#' it holding the true figure any more often.
+#'
+#' The effect enters whole, with its widening for the degrees of freedom, so
+#' that the limits rest on the counts and one number, whatever makes it up.
+#'
+#' @param Y,S Numeric scalars > 0. The figure's events and denominator, for a
+#'   share `Y < S`.
+#' @param effect Numeric scalar >= 1. The design effect of the figure.
+#' @param family `"poisson"` for a rate or ratio, `"binomial"` for a share.
+#' @param multiplier Numeric scalar. The scale of the limits.
+#'
+#' @returns A named list: `lower`, `upper`.
+#'
+#' @noRd
+.pooled_limits <- function(Y, S, effect, family, multiplier = 1) {
+  interval <- if (family == "binomial") .clopper_pearson_ci else .gamma_rate_ci
+  # The variance of one unit of the denominator that the design effect
+  # multiplies: a rate's own value, a share's p (1 - p).
+  unit <- function(x) if (family == "binomial") x * (1 - x) else x
+  at_figure <- interval(Y / effect, S / effect)
+  limit <- function(side) {
+    growth <- unit(at_figure[[side]]) / unit(Y / S)
+    there <- 1 + (effect - 1) * min(max(1, growth), 2)
+    interval(Y / there, S / there, multiplier)[[side]]
+  }
+  list(lower = limit("lower"), upper = limit("upper"))
 }
 
 #' The stored row of one wired figure
