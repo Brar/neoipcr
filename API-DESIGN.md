@@ -1468,9 +1468,9 @@ department's figure, and a zero's upper limit (§13.1.3), while its quartiles ta
    The rate of surgical site infections (§13.10.3) has an interval only in a row to which at least 8 departments and at
    least 100 procedures contribute, each row judged by its own, so that single departments' counts stay protected, and
    where such a row carries the sparse-data flag, its limits have 1 decimal below 10 and at most 2 digits from there on,
-   rounded outwards as well. A row below that minimum keeps its counts and its rate, is flagged, and says so in
-   `below_interval_minimum`, unless fewer than 5 departments contribute, which `few_departments` says; the reference
-   dataset states the 2 numbers in its metadata (`ssi_rate_interval_minimum`), and a note gives them.
+   rounded outwards as well. A row below that minimum keeps its counts and its rate, shows no quartiles, is flagged, and
+   says so in `below_interval_minimum`, unless fewer than 5 departments contribute, which `few_departments` says; the
+   reference dataset states the 2 numbers in its metadata (`ssi_rate_interval_minimum`), and a note gives them.
 
    The 5 departments and the rounding protect the interval alone; the quartiles beside it tell more and need 15
    departments (§13.1.1).
@@ -2902,7 +2902,8 @@ procedures, the rate with its interval, and the SSIs present at surgery; it prin
 otherwise leave denominators unprinted, since every openly published cell that holds procedures holds at least 16 of
 them. The reference edition intervals each row as a pooled figure: its counts are divided by the CR2 design effect of
 their clustering in the departments, and a row with fewer than 8 contributing departments or 100 procedures or with a
-pooled 0 has no interval, not even the zero's upper limit the dataset edition prints (§13.1.3 and §13.1.4 item 2).
+pooled 0 has no interval, not even the zero's upper limit the dataset edition prints (§13.1.3 and §13.1.4 item 2). An
+overall rate without an interval by that minimum shows no quartiles either, whatever their own test says (§13.1.1).
 
 #### §13.10.4. Minimum Cell
 

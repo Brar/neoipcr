@@ -3238,7 +3238,9 @@ quartile_minimum_departments <- 15L
     # the engine's own. The intervals are the order-statistic ones on the
     # entering departments' rates (§13.1.4 item 1), which
     # [.department_quartiles()] gives with the per-side open flags, the
-    # zero note, and the department counts of every wired table.
+    # zero note, and the department counts of every wired table. An overall row
+    # below the minimum of [ssi_rate_interval_minimum] shows none, as it has no
+    # interval: without a figure to show them beside, the engine hides them.
     # Every other row matches no quartile row on `key` and carries `NA` in
     # the block.
     quartiles <- .department_quartiles(
@@ -3251,7 +3253,9 @@ quartile_minimum_departments <- 15L
           events = .data$n_ssi,
           denominator = .data$n_procedures) |>
         dplyr::arrange(.data$department_key),
-      dplyr::filter(rows, .data$key == "overall"),
+      dplyr::filter(out, .data$key == "overall") |>
+        dplyr::mutate(pooled = dplyr::if_else(
+          .data$below_interval_minimum, NA_real_, .data$pooled)),
       by = "key", scale = 100, denominator = "count")
     out <- out |> dplyr::left_join(quartiles, by = "key", na_matches = "na")
   }

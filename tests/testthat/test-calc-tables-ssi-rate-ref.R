@@ -815,8 +815,8 @@ test_that("get_ref_ssi_rate_table refuses a dataset that carries a deleted recor
 
 test_that("the reference overall row takes quartiles over the departments that reach the minimum", {
   # Six departments, five procedures each and 0 to 2 site infections apiece,
-  # three times over: every department reaches the five-procedure minimum, so
-  # all 18 enter and the overall row shows their quartiles. The third of the six
+  # four times over: every department reaches the five-procedure minimum, so
+  # all 24 enter and the overall row shows their quartiles. The third of the six
   # holds two patients, its procedures and site infections shared between them,
   # so its rate stands over two patients and a quartile taken over the patients
   # rather than the departments would move the median below. The intervals are
@@ -824,18 +824,18 @@ test_that("the reference overall row takes quartiles over the departments that r
   # item 1), on the same entering departments; that engine is closed-form, so
   # the recomputation reproduces exactly.
   ds <- make_ssi_rate_quartiles_test_ds(
-    procs_per_department = rep(5L, 18L),
-    ssi_per_department = rep(c(0L, 1L, 2L, 2L, 2L, 1L), 3),
-    patients_per_department = rep(c(1L, 1L, 2L, 1L, 1L, 1L), 3))
+    procs_per_department = rep(5L, 24L),
+    ssi_per_department = rep(c(0L, 1L, 2L, 2L, 2L, 1L), 4),
+    patients_per_department = rep(c(1L, 1L, 2L, 1L, 1L, 1L), 4))
   reference <- get_ref_ssi_rate_table(ds)
   overall <- reference$row_kind == "overall"
-  # The attribution stands: 90 procedures and 24 site infections in the overall
-  # row, the 18 departments' five procedures each and their site infections.
-  expect_equal(reference$n_procedures[overall], 90L)
-  expect_equal(reference$n_ssi[overall], 24L)
-  expect_identical(reference$quartile_departments[overall], 18L)
-  events <- rep(c(0L, 1L, 2L, 2L, 2L, 1L), 3)
-  exposure <- rep(5L, 18L)
+  # The attribution stands: 120 procedures and 32 site infections in the overall
+  # row, the 24 departments' five procedures each and their site infections.
+  expect_equal(reference$n_procedures[overall], 120L)
+  expect_equal(reference$n_ssi[overall], 32L)
+  expect_identical(reference$quartile_departments[overall], 24L)
+  events <- rep(c(0L, 1L, 2L, 2L, 2L, 1L), 4)
+  exposure <- rep(5L, 24L)
   q <- stats::quantile(events / exposure * 100,
                        probs = c(0.25, 0.5, 0.75), names = FALSE)
   expect_equal(reference$q1[overall], q[1])
@@ -859,26 +859,26 @@ test_that("the reference overall row takes quartiles over the departments that r
 })
 
 test_that("a department below the five-procedure minimum leaves the overall quartiles", {
-  # Seven departments three times over. The seventh holds three procedures and
+  # Seven departments four times over. The seventh holds three procedures and
   # one site infection, below the minimum: it enters neither the quartiles nor
   # their intervals nor is counted among them, though its own procedures and
   # site infection stand in the overall row. The sixth department holds five
   # procedures and no site infection and enters both. The spread is shaped so
-  # that the minimum bites in the points and in the intervals: the three
-  # below-minimum departments, at 33.3 per 100, let into the 18 would move the
+  # that the minimum bites in the points and in the intervals: the four
+  # below-minimum departments, at 33.3 per 100, let into the 24 would move the
   # median from 30 onto 33.3, the first quartile's upper limit from 20 onto
   # 33.3, and the third quartile's lower limit from 40 onto 33.3.
   ds <- make_ssi_rate_quartiles_test_ds(
-    procs_per_department = rep(c(5L, 5L, 5L, 5L, 5L, 5L, 3L), 3),
-    ssi_per_department = rep(c(0L, 1L, 2L, 2L, 2L, 0L, 1L), 3),
-    patients_per_department = rep(c(1L, 1L, 2L, 1L, 1L, 1L, 1L), 3))
+    procs_per_department = rep(c(5L, 5L, 5L, 5L, 5L, 5L, 3L), 4),
+    ssi_per_department = rep(c(0L, 1L, 2L, 2L, 2L, 0L, 1L), 4),
+    patients_per_department = rep(c(1L, 1L, 2L, 1L, 1L, 1L, 1L), 4))
   reference <- get_ref_ssi_rate_table(ds)
   overall <- reference$row_kind == "overall"
-  expect_equal(reference$n_procedures[overall], 99L)
-  expect_equal(reference$n_ssi[overall], 24L)
-  expect_identical(reference$quartile_departments[overall], 18L)
-  events <- rep(c(0L, 1L, 2L, 2L, 2L, 0L), 3)
-  exposure <- rep(5L, 18L)
+  expect_equal(reference$n_procedures[overall], 132L)
+  expect_equal(reference$n_ssi[overall], 32L)
+  expect_identical(reference$quartile_departments[overall], 24L)
+  events <- rep(c(0L, 1L, 2L, 2L, 2L, 0L), 4)
+  exposure <- rep(5L, 24L)
   q <- stats::quantile(events / exposure * 100,
                        probs = c(0.25, 0.5, 0.75), names = FALSE)
   expect_equal(reference$q1[overall], q[1])
@@ -1049,6 +1049,28 @@ test_that("a reference's rate has an interval only from 8 departments and 100 pr
   expect_identical(unlist(row[reasons], use.names = FALSE), c(TRUE, FALSE, FALSE))
   row <- overall(rep(8L, 6L), ssi_cases = integer())
   expect_identical(unlist(row[reasons], use.names = FALSE), c(TRUE, FALSE, TRUE))
+})
+
+test_that("the overall rate shows its quartiles only where it has an interval by the minimum", {
+  # 15 departments, enough for the quartiles, whose median department has more
+  # procedures than the rate needs for 1 SSI (§13.1.1): 90 and 105 procedures.
+  overall <- function(procedures) {
+    of_department <- rep(seq_len(15L), each = procedures)
+    # Every second procedure of a department has an SSI.
+    tbl <- get_ref_ssi_rate_table(make_ssi_minimum_ds(
+      rep(procedures, 15L), ssi_cases = which(seq_along(of_department) %% 2L == 0L)))
+    tbl[tbl$row_kind == "overall", ]
+  }
+  quartiles <- c("q1", "q2", "q3")
+  below <- overall(6L)
+  expect_true(below$below_interval_minimum)
+  expect_true(all(is.na(below[quartiles])))
+  expect_true(all(is.na(below[c("q1_ci_lower", "q2_ci_upper", "q3_ci_upper")])))
+  # The number of departments that enter tells why the quartiles are missing.
+  expect_identical(below$quartile_departments, 15L)
+  above <- overall(7L)
+  expect_false(above$below_interval_minimum)
+  expect_false(anyNA(above[quartiles]))
 })
 
 test_that("each row of a reference's rate table is judged by its own departments and procedures", {

@@ -297,9 +297,10 @@ test_that("a suppressed overall row holds no quartiles", {
   # row shows the quartiles, and this fixture's display test stands, its 33
   # SSIs giving one in 4.3 procedures against the median denominator of 5 —
   # outside the dataset edition's blanked column block; the suppression must
-  # reach them with the rest. The control's department 15 holds 8 procedures
-  # instead of 71, which opens the overall cell over the same departments;
-  # its standing quartiles pin the blanking to suppressed cells alone.
+  # reach them with the rest. The control's department 15 holds 30 procedures
+  # instead of 71, which opens the overall cell over the same departments, at
+  # the 100 procedures that the quartiles need; its standing quartiles pin the
+  # blanking to suppressed cells alone.
   # Departments 1 to 14 hold five procedures each, the first two of them with
   # an SSI, and department 15 has an SSI after its first five.
   ssi_cases <- c(which(rep(1L:5L, 14L) <= 2L), 71L:75L)
@@ -308,8 +309,8 @@ test_that("a suppressed overall row holds no quartiles", {
     department = c(rep(1L:14L, each = 5L), rep(15L, 71L)),
     ssi_cases = ssi_cases))
   open <- get_ref_ssi_rate_table(make_ssi_min_ds(
-    code = rep("PAK.FC.AA", 78L),
-    department = c(rep(1L:14L, each = 5L), rep(15L, 8L)),
+    code = rep("PAK.FC.AA", 100L),
+    department = c(rep(1L:14L, each = 5L), rep(15L, 30L)),
     ssi_cases = ssi_cases))
   overall_suppressed <- suppressed[suppressed$row_kind == "overall", ]
   expect_true(is.na(overall_suppressed$pooled))

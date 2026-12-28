@@ -74,10 +74,11 @@ takes — a row of few SSIs, of SSIs in few departments, or of SSIs mostly in
 item 4 gives in its place resolving in the department edition — and
 after them the overall row's quartiles of the departments' own overall rates
 (§13.10.3): the departments that reach the five-procedure minimum enter,
-the overall row shows its quartiles where at least 15 of them enter and
-§13.1.1's display test over its pooled figure stands, and every other row
-carries none. The disclosure
-control of §13.10.4 stands carried here: a cell below the minimum is
+the overall row shows its quartiles where at least 15 of them enter,
+§13.1.1's display test over its pooled figure stands, and the row has the 100
+procedures that its interval needs, and every other row carries none.
+The disclosure control of §13.10.4 stands carried here: a cell below the
+minimum is
 suppressed — its row stands blanked, every measure \code{NA}, its coordinates
 recorded in the calculated dataset's withheld index — and the groups below
 the minimum gain one row of their own, \code{row_kind} \code{"pooled"}, standing

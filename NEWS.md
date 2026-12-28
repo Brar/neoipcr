@@ -387,9 +387,9 @@ section above it for the next changes.
   `neoipcr_tbl_ssi_ref` stacked on `neoipcr_tbl_ssi`, so consumers can select
   the edition alone while every reader of the rate table's class sees it too.
   A row below the 8 departments or 100 procedures keeps its counts and its rate,
-  is flagged sparse, and is marked in `below_interval_minimum`, unless fewer than
-  five departments contribute, which `few_departments` marks. The limits of a row
-  flagged sparse stand at one decimal below 10 and at no more than two digits
+  shows no quartiles, is flagged sparse, and is marked in
+  `below_interval_minimum`, unless fewer than five departments contribute, which
+  `few_departments` marks. The limits of a row flagged sparse stand at one decimal below 10 and at no more than two digits
   from there on, rounded outwards.
   An import below one of the tiers its cells read is refused as for the dataset
   edition, naming `get_ref_ssi_rate_table()`. `calculate_reference_data()` now
