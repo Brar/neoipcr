@@ -298,7 +298,9 @@ test_that("the SSI rate table's slot entries carry its per-scope counts", {
     expect_identical(keyed$n_patients,
                      ifelse(hit, NA_integer_, truth$n_patients))
   }
-  check_ssi_slot(make_calc_test_ds())
+  # Its departments stand three times over, since the table has no row beside the
+  # overall one where fewer than 3 operate.
+  check_ssi_slot(repeat_departments(make_calc_test_ds()))
   check_ssi_slot(make_ssi_min_ds(
     code = c(rep("PAK.FC.AA", 9L), rep("PAM.MK.AA", 13L)),
     department = c(rep(1L, 6L), rep(2L, 3L), rep(1L, 3L), rep(2L, 6L),
@@ -1736,7 +1738,8 @@ test_that("a withheld row carries to the entry its own row names, in every poole
   # below). A
   # map that reads `cond` without `abr`, or the antibiotic codeless row without its
   # `no_atc_group` token, matches no keyed entry and leaves the target standing.
-  ref <- calculate_reference_data(make_calc_test_ds(), use_cache = FALSE)
+  ref <- calculate_reference_data(repeat_departments(make_calc_test_ds()),
+                                  use_cache = FALSE)
   # The §13.10.4 cascade reaches every entry of both infectious-agent
   # detection tables and the whole-table entry of the per-infection-type and
   # secondary-BSI tables on this fixture, whose overall SSI row is suppressed

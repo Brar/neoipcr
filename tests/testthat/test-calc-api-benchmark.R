@@ -2724,17 +2724,20 @@ test_that("get_benchmark_data keeps a procedure group only the reference operate
     ssiData = make_test_ssi_data(
       4L, infection_type = attrib_ssi_type("1"), infection_present = FALSE))
   # The reference's inguinal procedures divide by wound class: the first ten
-  # are clean-contaminated, the next ten fall in the remainder.
+  # are clean-contaminated, the next ten fall in the remainder. Three
+  # departments operate, since the reference's table has no row beside the
+  # overall one where fewer do.
+  department <- rep(1:3, length.out = 20L)
   ref_ds <- make_test_ds(
-    patients = make_test_patients(20),
-    enrollments = make_test_enrollments(20, department_key = rep(1L, 20)),
+    patients = make_test_patients(20, department_key = department),
+    enrollments = make_test_enrollments(20, department_key = department),
     events = make_test_events(
       n = 60, enrollment_keys = rep(seq_len(20), times = 3L),
       patient_keys = rep(seq_len(20), times = 3L),
       event_type_keys = c(rep("pro", 20), rep("pro", 20), rep("ssi", 20)),
       occurredAt = as.Date("2024-01-01") +
         c(rep(0L, 20), rep(20L, 20), rep(10L, 20)),
-      enrollment_department_key = c(rep(1L, 20), rep(2L, 20), rep(1L, 20))),
+      enrollment_department_key = rep(department, times = 3L)),
     surgeryData = make_test_surgery_data(
       1:40,
       main_procedure_code = c(rep("PAK.FC.AA", 20L), rep("PAM.MK.AA", 20L)),

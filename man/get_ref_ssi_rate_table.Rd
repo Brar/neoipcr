@@ -85,7 +85,8 @@ the minimum gain one row of their own, \code{row_kind} \code{"pooled"}, standing
 ahead of the earliest of them, holding the union of their counts and
 naming them in the order of §13.9.2 in \code{pooled_groups}; its interval is
 the pooled figure's over the departments contributing to those counts.
-A suppressed overall row withholds every row beneath it; a pool that would
+A suppressed overall row withholds every row beneath it, and where only 1 or 2
+departments operate, it is the table's only row; a pool that would
 hold every group with procedures forms no row, its members standing
 withheld. A dataset counting procedures on stays that carry no department is
 refused (\code{neoipcr_unmapped_departments}), since every cell is judged by

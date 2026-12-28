@@ -266,12 +266,11 @@ test_that("a pool holding every group with procedures prints no row of its own",
 })
 
 test_that("a suppressed overall row withholds every row beneath it", {
-  # One department's five procedures: the overall cell is below the minimum,
+  # Three departments' five procedures: the overall cell is below the minimum,
   # so the depths and the one group with procedures and its remainder are
-  # suppressed with it; a printed row beneath it would give the suppressed
-  # overall row's SSIs back less the rest (§13.10.4).
+  # suppressed with it (§13.10.4).
   tbl <- get_ref_ssi_rate_table(make_ssi_min_ds(
-    code = rep("PAK.FC.AA", 5L), department = rep(1L, 5L),
+    code = rep("PAK.FC.AA", 5L), department = c(1L, 1L, 2L, 2L, 3L),
     ssi_cases = c(1L, 2L)))
   printed <- tbl$row_kind == "overall" | tbl$row_kind == "depth" |
     (tbl$row_kind == "group" & as.character(tbl$level) == "abdominal_surgery") |
@@ -331,7 +330,7 @@ test_that("the suppressed overall row marks every non-empty row and no empty one
   # one group with procedures and its remainder. The seven empty groups print
   # their zeros and stand marked nowhere (§13.10.4).
   ref <- calculate_reference_data(make_ssi_min_ds(
-    code = rep("PAK.FC.AA", 5L), department = rep(1L, 5L),
+    code = rep("PAK.FC.AA", 5L), department = c(1L, 1L, 2L, 2L, 3L),
     ssi_cases = c(1L, 2L)), use_cache = FALSE)
   idx <- ref$withheld[ref$withheld$table == "ssi_rate_table", ]
   cells <- split(idx, idx$cell)

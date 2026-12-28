@@ -646,9 +646,9 @@ test_that("the reference edition carries the wired figure columns of its own row
 })
 
 test_that("the no-interval rows print where they stand, and a thin row stands suppressed", {
-  # §13.10.4's minimum cell leaves no printed reference row with procedures
-  # on fewer than three departments, so the overall row of this one-
-  # department fixture stands suppressed: every column but those that name the
+  # §13.10.4's minimum cell leaves no printed reference row on fewer than 16
+  # procedures, so the overall row of this fixture, 1 in each of three
+  # departments, stands suppressed: every column but those that name the
   # row is missing, the flags, open sides, and department counts of its
   # quartiles included.
   # The rows without any procedure - §13.1.2's always-flagged zero rows, which
@@ -657,13 +657,13 @@ test_that("the no-interval rows print where they stand, and a thin row stands su
   # few-departments flag, which speaks of a figure, no few-patients flag, no
   # low-degrees flag, and no contributing-patient count.
   ds <- make_test_ds(
-    patients = make_test_patients(1),
-    enrollments = make_test_enrollments(1),
+    patients = make_test_patients(3, department_key = 1:3),
+    enrollments = make_test_enrollments(3, department_key = 1:3),
     events = make_test_events(
-      n = 6, enrollment_keys = rep(1L, 6), patient_keys = rep(1L, 6),
+      n = 6, enrollment_keys = rep(1:3, 2), patient_keys = rep(1:3, 2),
       event_type_keys = c("pro", "pro", "pro", "ssi", "ssi", "ssi"),
       occurredAt = as.Date("2024-01-01") + c(0L, 1L, 2L, 10L, 10L, 10L),
-      enrollment_department_key = rep(1L, 6)),
+      enrollment_department_key = rep(1:3, 2)),
     surgeryData = make_test_surgery_data(
       1:3, main_procedure_code = rep("PAK.FC.AA", 3L)),
     ssiData = make_test_ssi_data(

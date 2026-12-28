@@ -667,8 +667,30 @@ test_that("the joined row counts a patient operated on in several of its groups 
   row <- tbl[tbl$pro_cat == "joined", ]
   overall <- tbl[tbl$pro_cat == "overall", ]
   expect_identical(c(row$n_operations, row$n_patients_operated), c(24L, 23L))
-  columns <- setdiff(names(tbl), c("pro_cat", "joined_groups"))
+  columns <- setdiff(names(tbl), c("pro_cat", "joined_groups",
+                                   "quartile_departments_operations"))
   expect_equal(as.list(row[columns]), as.list(overall[columns]))
+})
+
+test_that("the joined row does not say how many departments enter the quartiles of its operations", {
+  # Abdominal surgery in 3 departments with 1 operation each, hernias in 1 with
+  # 20, neurosurgery in all: 1 department enters in the joined row.
+  few <- make_groups_ds(list(
+    neurosurgery = rep(1:4, 6L), abdominal_surgery = 1:3,
+    inguinal_umbilical_hernia_repair = rep(4L, 20L)))
+  # Hernias in 2 of 20 departments, each of which does 5 abdominal operations,
+  # so that the joined row, the abdominal ones among it, has its quartiles.
+  many <- make_groups_ds(list(
+    neurosurgery = rep(1:20, 6L), abdominal_surgery = rep(1:20, 5L),
+    inguinal_umbilical_hernia_repair = 1:2))
+  for (ds in list(few, many)) {
+    tbl <- get_ref_surgery_rate_table(ds, use_cache = FALSE)
+    number <- stats::setNames(tbl$quartile_departments_operations, tbl$pro_cat)
+    expect_identical(number[["joined"]], NA_integer_)
+    expect_false(anyNA(number[names(number) != "joined"]))
+  }
+  # The quartiles themselves stand wherever enough departments enter.
+  expect_identical(tbl$q2_operations[tbl$pro_cat == "joined"], 1)
 })
 
 test_that("a reference withholds its numbers of operations where fewer than 3 departments operate", {
@@ -704,6 +726,39 @@ test_that("a reference withholds its numbers of operations where fewer than 3 de
     make_surgery_ds(c(4L, 4L, 4L), integer(3), integer(3)), use_cache = FALSE)
   expect_identical(unlist(none[totals], use.names = FALSE), c(0L, 0L, 0L))
   expect_identical(nrow(none$surgery_rate_table), 9L)
+})
+
+test_that("a reference's table of the surgical site infections has the withheld overall row alone where fewer than 3 departments operate", {
+  # Abdominal surgery alone, in 2 of 4 departments.
+  ds <- make_surgery_ds(c(4L, 4L, 4L, 4L), c(3L, 2L, 0L, 0L), c(4L, 2L, 0L, 0L))
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  for (tbl in list(ref$ssi_rate_table, get_ref_ssi_rate_table(ds, use_cache = FALSE))) {
+    expect_identical(as.character(tbl$row_kind), "overall")
+    expect_true(all(is.na(tbl[setdiff(names(tbl), c("row_kind", "row_id"))])))
+  }
+  # Neither the contributors nor the index of the withheld cells names a group.
+  entries <- ref$table_contributors
+  expect_setequal(entries$row[entries$table == "ssi_rate_table"], c(NA, "overall"))
+  expect_true(neoipcr:::withheld_is_withheld(
+    ref$withheld, "ssi_rate_table",
+    keys = c(row_kind = "overall", level = NA, parent_group = NA)))
+  named <- unlist(ref$withheld[ref$withheld$table == "ssi_rate_table",
+                               c("key_column", "key_value")])
+  expect_false(any(neoipcr:::.procedure_group_levels %in% named))
+
+  # A department keeps its own rows, and the benchmark fills nothing in beside
+  # them.
+  own <- calculate_department_data(ds, use_cache = FALSE, ref = ref)
+  bench <- get_benchmark_data(own = own, ref = ref)$ssi_rate_table
+  expect_identical(bench$n_procedures_own, own$ssi_rate_table$n_procedures)
+  expect_true(all(is.na(bench$n_procedures_ref)))
+  expect_true(all(is.na(bench$pooled_ref)))
+
+  # Where nobody operates, every group stands at 0, as in the other table.
+  none <- calculate_reference_data(
+    make_surgery_ds(c(4L, 4L, 4L), integer(3), integer(3)), use_cache = FALSE)
+  groups <- none$ssi_rate_table$row_kind == "group"
+  expect_identical(none$ssi_rate_table$n_procedures[groups], integer(8))
 })
 
 test_that("a department's own table joins no groups, and its benchmark leaves empty what the reference joined", {

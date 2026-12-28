@@ -428,9 +428,10 @@ section above it for the next changes.
   departments operate into one row, keyed `"joined"` in `pro_cat` and last in the table,
   whose groups the new column `joined_groups` names, so that single departments' numbers
   stay protected; further groups join until the row holds at least two groups and the
-  operations of at least three departments. Where fewer than three departments operate at
-  all, the overall row and the dataset's three surgical totals are withheld, and the table
-  has no other row. The dataset of a birth-weight class or gestational-age range withholds
+  operations of at least three departments. The joined row leaves out how many departments
+  enter the quartiles of its operations. Where fewer than three departments operate at
+  all, the overall row and the dataset's three surgical totals are withheld, and neither this
+  table nor `ssi_rate_table` has another row. The dataset of a birth-weight class or gestational-age range withholds
   its totals by the joint rule of the overview's counts, too. `get_benchmark_data()` leaves the cells of a row that one side lacks
   empty and no longer gives them as 0. A department's own table keeps a row for every
   group. The reference's `ssi_rate_table` pools the groups that the other table joins.

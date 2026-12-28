@@ -1953,7 +1953,8 @@ get_surgery_rate_table <- function(x, use_cache = TRUE) {
 #' which only 1 or 2 departments operate go together into one row, `"joined"`,
 #' last in the table, with the group of the fewest operations of the others until
 #' the row holds at least 2 groups and the operations of at least 3 departments.
-#' It counts a patient operated on in several of its groups once. Where only 1 or
+#' It counts a patient operated on in several of its groups once, and its
+#' `quartile_departments_operations` is `NA`. Where only 1 or
 #' 2 departments operate at all, the table has the overall row alone, every
 #' column `NA`, which `calculate_reference_data()` records as withheld together
 #' with the dataset's three surgical totals.
@@ -2088,9 +2089,15 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
         minimum = .measure_minimum("operations_per_patient")) |>
         dplyr::mutate(pro_cat = row_factor(.data$pro_cat)),
        by = "pro_cat", na_matches = "na") |>
-    dplyr::mutate(joined_groups = dplyr::if_else(
-      .data$pro_cat == "joined", paste(rows$joined, collapse = ","),
-      NA_character_))
+    dplyr::mutate(
+      joined_groups = dplyr::if_else(
+        .data$pro_cat == "joined", paste(rows$joined, collapse = ","),
+        NA_character_),
+      # Beside the joined row's operations, the number would describe the few
+      # departments that the row stands to protect.
+      quartile_departments_operations = dplyr::if_else(
+        .data$pro_cat == "joined", NA_integer_,
+        .data$quartile_departments_operations))
   # `calculate_reference_data()` records what is blank here as withheld. By row, so
   # that the columns keep their types.
   if (rows$withheld)
@@ -2300,7 +2307,8 @@ get_ssi_rate_table <- function(x, use_cache = TRUE) {
 #' ahead of the earliest of them, holding the union of their counts and
 #' naming them in the order of §13.9.2 in `pooled_groups`; its interval is
 #' the pooled figure's over the departments contributing to those counts.
-#' A suppressed overall row withholds every row beneath it; a pool that would
+#' A suppressed overall row withholds every row beneath it, and where only 1 or 2
+#' departments operate, it is the table's only row; a pool that would
 #' hold every group with procedures forms no row, its members standing
 #' withheld. A dataset counting procedures on stays that carry no department is
 #' refused (`neoipcr_unmapped_departments`), since every cell is judged by

@@ -1278,15 +1278,18 @@ get_resistance_test_counts <- function(
     x, use_cache = use_cache, include_quartiles = FALSE)$inf)
   exposed_rows <- as.character(unique(get_patients_exposed_table(
     x, use_cache = use_cache, include_quartiles = FALSE)$factor))
-  surgery_rows <- .surgery_reference_levels(
-    .surgery_reference_rows(x, use_cache = use_cache))
+  operations <- .surgery_reference_rows(x, use_cache = use_cache)
+  surgery_rows <- .surgery_reference_levels(operations)
   # The SSI rate table's per-row denominators, each a procedure scope: its
   # contributors are the departments and patients standing in that scope, read
   # through `.ssi_rate_contributors()`, the same scope the row's printed
   # `n_procedures` divides (§13.1.6). The overall row is the table's widest
-  # denominator and so carries its whole-table counts.
+  # denominator and so carries its whole-table counts, and it stands alone where
+  # only 1 or 2 departments operate.
   ssi_contrib <- .ssi_rate_contributors(x, use_cache = use_cache)
   ssi_whole <- ssi_contrib[ssi_contrib$row_id == "overall", ]
+  if (operations$withheld)
+    ssi_contrib <- ssi_whole
 
   # The two per-agent tables' node rows all divide the same pooled in-tree
   # denominator, so each carries its contributors keyed by node id; the Total
@@ -3366,6 +3369,7 @@ quartile_minimum_departments <- 15L
   decision <- NULL
   pool_group_labels <- NA_character_
   if (reference) {
+    operations <- .surgery_reference_rows(x, use_cache = use_cache)
     cell_grid_of <- function(scope) {
       grid <- dplyr::bind_rows(lapply(row_keys, function(k) {
         den_k <- scope(k)
@@ -3404,13 +3408,12 @@ quartile_minimum_departments <- 15L
       order_i[kind_i == "stratum"] <- match(rows$level[kind_i == "stratum"],
                                             .ssi_stratum_levels)
       order_i[kind_i == "remainder"] <- length(.ssi_stratum_levels) + 1L
-      joined <- .surgery_reference_rows(x, use_cache = use_cache)$joined
       decision <- decide_ssi_disclosure(
         .ssi_disclosure_frame(
           tibble::tibble(key = rows$key, kind = kind_i, parent = parent_i,
                          order = order_i),
           cell_grid_of(den_scope), before_cells),
-        joined_groups = paste0("group:", joined, recycle0 = TRUE))
+        joined_groups = paste0("group:", operations$joined, recycle0 = TRUE))
       members <- decision$row[decision$is_pool]
       if (length(members) > 0L) {
         member_rows <- rows[rows$key %in% members, ]
@@ -3497,6 +3500,11 @@ quartile_minimum_departments <- 15L
   if (reference) {
     out$pooled_groups <- dplyr::if_else(out$key == "pooled",
                                         pool_group_labels, NA_character_)
+    # Where only 1 or 2 departments operate, the overall row stands alone, as in
+    # the table of the operations (§13.9.3), and withheld, since its procedures
+    # come from fewer departments than any cell needs.
+    if (operations$withheld)
+      out <- out[out$key == "overall", ]
     status_of <- if (is.null(decision))
       character(nrow(out))
     else

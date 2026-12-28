@@ -310,7 +310,7 @@ counts in no period. Every SSI figure — the per-infectious-agent figures inclu
 | `q1_operations`, `q2_operations`, `q3_operations` | double | The quartile departments' quartiles of the operations per patient operated on. |
 | `q1_ci_lower_operations`, `q1_ci_upper_operations`, …, `q3_ci_upper_operations` | double | Order-statistic 95% interval of each quartile, the lower limits cut at one operation. |
 | `q1_ci_lower_open_operations` … `q3_ci_upper_open_operations`, `q1_zero_note_operations` | logical | Whether each operations-quartile side is open (its limit `NA`), and the Q1 zero-note. |
-| `quartile_departments_operations` | integer | Departments entering the operations' quartiles. |
+| `quartile_departments_operations` | integer | Departments entering the operations' quartiles; in the reference edition `NA` in the `"joined"` row (§13.9.3). |
 | `entering_departments_operations`, `zero_departments_operations` | integer | The note's two counts (§13.1.4 item 1): departments entering the operations' interval with a positive denominator, and of those with no operation; `q1_zero_note_operations` prints them. |
 | `design_effect_operations` | double | Reference edition alone. The network's design effect of the operations per patient operated on (§13.1.4 item 4); the share, which counts each patient once, has none. |
 | `joined_groups` | character | Reference edition alone. The keys of the groups that the `"joined"` row holds, comma-separated in the order of §13.9.2; `NA` in every other row. |
@@ -2736,12 +2736,14 @@ single departments' numbers stay protected:
 1. **small groups go together into 1 row**, keyed `"joined"` in `pro_cat` and last in the table: every group in which
    only 1 or 2 departments operate, and, until the row holds at least 2 groups and the operations of at least 3
    departments, the group with the fewest operations of the others, the earlier one of 2 alike. The row counts a patient
-   operated on in several of its groups once and has every figure of a group's row. Its column `joined_groups` names
-   them by their keys, comma-separated in the order of §13.9.2; it is `NA` in every other row. A joined group has no row
+   operated on in several of its groups once and has every figure of a group's row, but not the number of departments that
+   enter the quartiles of its operations, which would describe the few departments it protects. Its column
+   `joined_groups` names them by their keys, comma-separated in the order of §13.9.2; it is `NA` in every other row. A joined group has no row
    of its own and no contributors (§13.1.6), and the table of the surgical site infections counts it as below its
    minimum too (§13.10.4). A group without a surgical procedure keeps its row at 0.
 2. **where only 1 or 2 departments operate at all**, the table has no row but the overall one, which is withheld with
-   the 3 surgical totals taken from it (§13.9.4).
+   the 3 surgical totals taken from it (§13.9.4). The table of the surgical site infections then has its overall row
+   alone as well, withheld by its own minimum (§13.10.4), so that neither says what these departments operate.
 
 `get_benchmark_data()` leaves the reference's cells of a joined group empty beside a department's own, and the
 department's cells of the joined row, since a 0 would be false for either.
@@ -2998,7 +3000,8 @@ every other rate is a row over the whole network to which most departments contr
 departments is rare and its flag shows it. An infectious agent that 1 or 2 departments found has no row of its own
 (§13.8.2). The table of the operations, which splits the same procedures by group,
 joins its groups of fewer than 3 departments instead (§13.9.3); a group so joined counts as below the minimum here too,
-whatever its procedures. Where the largest department holds 10 or fewer procedures, any further
+whatever its procedures, and where only 1 or 2 departments operate at all, the overall row, withheld, is the only one
+here too. Where the largest department holds 10 or fewer procedures, any further
 department meets the 10%, so the p% test withholds no cell that the other conditions pass below 22 procedures (11, 10,
 and 1 from 3 departments). The SSIs themselves, which the rule does not test, one department can bound for another only
 to within those of the remaining departments, which may be none: a cell of 3 departments leaves each the others' sum,

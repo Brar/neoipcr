@@ -51,7 +51,8 @@ So that single departments' numbers stay protected, the procedure groups in
 which only 1 or 2 departments operate go together into one row, \code{"joined"},
 last in the table, with the group of the fewest operations of the others until
 the row holds at least 2 groups and the operations of at least 3 departments.
-It counts a patient operated on in several of its groups once. Where only 1 or
+It counts a patient operated on in several of its groups once, and its
+\code{quartile_departments_operations} is \code{NA}. Where only 1 or
 2 departments operate at all, the table has the overall row alone, every
 column \code{NA}, which \code{calculate_reference_data()} records as withheld together
 with the dataset's three surgical totals.

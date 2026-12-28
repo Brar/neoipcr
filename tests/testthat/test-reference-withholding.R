@@ -1431,11 +1431,10 @@ test_that("the unwithheld route keeps the §13.10.4 suppressed SSI cells blank a
   # and stands in every reference dataset that stores that table, so the audit
   # route over a
   # dataset whose SSI cells fall below the minimum keeps those cells blank and
-  # their coordinates in the index, and so do the overall row of the operations
-  # and the 3 surgical totals of fewer than 3 departments (§13.9.4). A whole-range
-  # run marks no §13.11.2 cell, so no edition slot stands among the entries.
+  # their coordinates in the index. A whole-range run marks no §13.11.2 cell, so
+  # no edition slot stands among the entries.
   ds <- make_ssi_min_ds(
-    code = rep("PAK.FC.AA", 5L), department = rep(1L, 5L),
+    code = rep("PAK.FC.AA", 5L), department = c(1L, 1L, 2L, 2L, 3L),
     ssi_cases = c(1L, 2L))
   twin <- calculate_unwithheld_reference_data(ds, use_cache = FALSE)
   # The suppressed cells stand in the index by their coordinates, six of them:
@@ -1471,15 +1470,13 @@ test_that("the unwithheld route keeps the §13.10.4 suppressed SSI cells blank a
   expect_true(all(is.na(tbl$n_ssi[suppressed])))
   expect_true(all(is.na(tbl$pooled[suppressed])))
   # The whole-range run withholds nothing under §13.11.2 and records only the
-  # §13.10.4 marks the cascade reaches and those of the 1 operating department, so
-  # the twin's index stands identical to the published route's: the two share the
-  # build, and the whole-range `.apply_reference_withholding()` step marks no
-  # edition cell. The written set of marked tables rules out every §13.11.2 slot.
+  # §13.10.4 marks the cascade reaches, so the twin's index stands identical to
+  # the published route's: the two share the build, and the whole-range
+  # `.apply_reference_withholding()` step marks no edition cell. The written set
+  # of marked tables rules out every §13.11.2 slot.
   published <- calculate_reference_data(ds, use_cache = FALSE)
   expect_identical(twin$withheld, published$withheld)
-  expect_setequal(unique(twin$withheld$table), c(
-    "surgery_rate_table", "n_surgical_departments", "n_surgical_patients",
-    "n_surgical_procedures",
+  cascade <- c(
     "ssi_rate_table", "n_infections", "secondary_bsi_rate_table",
     "infectious_agent_detection_rate_per_inf_type_table",
     "infectious_agent_detection_rate_per_agent_table",
@@ -1487,7 +1484,23 @@ test_that("the unwithheld route keeps the §13.10.4 suppressed SSI cells blank a
     "infectious_agent_resistance_rate_table",
     "infectious_agent_resistance_rate_ontology_table",
     "abr_infection_rate_table", "abr_infection_rate_ontology_table",
-    "resistance_test_rate_table", "table_contributors"))
+    "resistance_test_rate_table", "table_contributors")
+  expect_setequal(unique(twin$withheld$table), cascade)
+
+  # Where fewer than 3 departments operate, the twin keeps withheld as well the
+  # overall row of the operations and the 3 surgical totals (§13.9.4), and the
+  # table of the surgical site infections has its withheld overall row alone.
+  one <- make_ssi_min_ds(
+    code = rep("PAK.FC.AA", 5L), department = rep(1L, 5L),
+    ssi_cases = c(1L, 2L))
+  twin <- calculate_unwithheld_reference_data(one, use_cache = FALSE)
+  published <- calculate_reference_data(one, use_cache = FALSE)
+  expect_identical(twin$withheld, published$withheld)
+  expect_setequal(unique(twin$withheld$table), c(
+    "surgery_rate_table", "n_surgical_departments", "n_surgical_patients",
+    "n_surgical_procedures", cascade))
+  expect_identical(as.character(twin$ssi_rate_table$row_kind), "overall")
+  expect_identical(twin$ssi_rate_table$n_procedures, NA_integer_)
 })
 
 test_that("a class report marks what §13.11.2 withholds, and its unwithheld twin keeps every cell", {
