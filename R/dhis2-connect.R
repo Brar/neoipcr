@@ -376,14 +376,16 @@ read_terminal_line <- function(prompt, hidden = FALSE, limit = 300L)
   # The shell reads, since R takes a Ctrl+C only once the line has ended. It keeps
   # the time as well: with a time limit, `system()` runs its command in a process
   # group of its own, which cannot read from the terminal. A process beside the
-  # shell ends it when the time is over, and is ended by it before that.
+  # shell ends it when the time is over. It looks each second whether the shell is
+  # still there, so that it ends with it after an answer and after a Ctrl+C, which
+  # does not reach it.
   cat(prompt, file = stderr())
   command <- paste0(
     if(hidden) "trap 'stty echo' EXIT; trap 'exit 130' HUP INT TERM; stty -echo; ",
-    "(trap 'kill $!' TERM; sleep ", limit, " & wait $! && kill $$)",
+    "(i=0; while kill -0 $$ && [ $i -lt ", limit, " ]; ",
+    "do sleep 1; i=$((i + 1)); done; [ $i -lt ", limit, " ] || kill $$)",
     " </dev/null >/dev/null 2>&1 & ",
-    "IFS= read -r line; read=$?; kill $!; ",
-    "[ $read = 0 ] && printf '%s\\n' \"$line\"")
+    "IFS= read -r line && printf '%s\\n' \"$line\"")
   line <- suppressWarnings(system(command, intern = TRUE))
   if(length(line) && is.null(attr(line, "status"))) line
 }

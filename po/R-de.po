@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: neoipcr 0.1.0\n"
 "Report-Msgid-Bugs-To: https://github.com/NeoIPC/neoipcr/issues\n"
-"POT-Creation-Date: 2026-12-28 14:29+0100\n"
+"POT-Creation-Date: 2026-12-28 14:48+0100\n"
 "PO-Revision-Date: 2025-05-27 16:54+0200\n"
 "Last-Translator: Brar Piening <brar.piening@charite.de>\n"
 "Language-Team: NeoIPC-Support <NeoIPC-Support@charite.de>\n"
@@ -622,39 +622,39 @@ msgstr ""
 msgid "Please sign in with a username and a password instead."
 msgstr ""
 
-#: R/dhis2-connect.R:402
+#: R/dhis2-connect.R:404
 #, fuzzy
 msgid "No password found"
 msgstr "Kein Passwort angegeben"
 
-#: R/dhis2-connect.R:404
+#: R/dhis2-connect.R:406
 msgid "%s is set but %s is not."
 msgstr ""
 
-#: R/dhis2-connect.R:406
+#: R/dhis2-connect.R:408
 msgid "A username was given, but %s is not set."
 msgstr ""
 
-#: R/dhis2-connect.R:408
+#: R/dhis2-connect.R:410
 msgid ""
 "Set the %s environment variable, or use a personal access token (%s) instead."
 msgstr ""
 
-#: R/dhis2-connect.R:410
+#: R/dhis2-connect.R:412
 msgid ""
 "neoipcr asks for a password only in an interactive R session or in a "
 "terminal."
 msgstr ""
 
-#: R/dhis2-connect.R:417
+#: R/dhis2-connect.R:419
 msgid "Please enter your password for %s:"
 msgstr "Bitte geben Sie Ihr Passwort für %s ein:"
 
-#: R/dhis2-connect.R:418
+#: R/dhis2-connect.R:420
 msgid "No password provided"
 msgstr "Kein Passwort angegeben"
 
-#: R/dhis2-connect.R:425
+#: R/dhis2-connect.R:427
 #, fuzzy
 msgid ""
 "Please provide username and password, a personal access token, or a session "
@@ -663,29 +663,29 @@ msgstr ""
 "Bitte übergeben Sie einen Benutzernamen und ein Passwort, ein persönliches "
 "Zugriffstoken oder eine Sitzungs-Id für DHIS2"
 
-#: R/dhis2-connect.R:440
+#: R/dhis2-connect.R:442
 msgid "The account of %s is used instead."
 msgstr ""
 
-#: R/dhis2-connect.R:458
+#: R/dhis2-connect.R:460
 msgid "No authentication credentials found"
 msgstr ""
 
-#: R/dhis2-connect.R:460
+#: R/dhis2-connect.R:462
 msgid "Set the %s, %s, or %s environment variable."
 msgstr ""
 
-#: R/dhis2-connect.R:462
+#: R/dhis2-connect.R:464
 msgid ""
 "neoipcr asks for a username and a password only in an interactive R session "
 "or in a terminal."
 msgstr ""
 
-#: R/dhis2-connect.R:469
+#: R/dhis2-connect.R:471
 msgid "Please enter your username for %s:"
 msgstr "Bitte geben Sie Ihren Benutzernamen für %s ein:"
 
-#: R/dhis2-connect.R:471
+#: R/dhis2-connect.R:473
 msgid "No username provided"
 msgstr "Kein Benutzername angegeben"
 

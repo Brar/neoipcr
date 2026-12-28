@@ -660,9 +660,12 @@ test_that("a script at a terminal takes what is typed, and waits no longer than 
     "cat('characters:', if (is.null(line)) 'none' else nchar(line), '\\n')",
     "cat('waited:', Sys.time() - started >= as.integer(given[3]), '\\n')"))
   withr::local_envvar(TESTTHAT = NA, CI = NA, R_TESTS = NA)
-  run <- function(typing, ...) {
-    command <- paste(c(shQuote(file.path(R.home("bin"), "Rscript")), "--vanilla",
-                       shQuote(code), shQuote(functions), ...), collapse = " ")
+  # The terminal's own shell outlives a Ctrl+C, as somebody's does, and runs
+  # `after`.
+  run <- function(typing, ..., after = "") {
+    command <- paste0("trap : INT; ", paste(c(
+      shQuote(file.path(R.home("bin"), "Rscript")), "--vanilla",
+      shQuote(code), shQuote(functions), ...), collapse = " "), after)
     paste(system2("sh", c("-c", shQuote(sprintf(
       "{ %s; } | script -qec %s /dev/null", typing, shQuote(command)))),
       stdout = TRUE), collapse = "\n")
@@ -679,6 +682,17 @@ test_that("a script at a terminal takes what is typed, and waits no longer than 
     out <- run("sleep 8", kind, 1L)
     expect_match(out, "characters: none", fixed = TRUE, label = kind)
     expect_match(out, "waited: TRUE", fixed = TRUE, label = kind)
+  }
+  # A Ctrl+C ends the question and with it the process that keeps its time, which
+  # the shell of the terminal would not end. Its command names the limit.
+  skip_if(!nzchar(Sys.which("ps")), "`ps` is not installed")
+  limit <- 100000L + Sys.getpid()
+  for (kind in c("shown", "hidden")) {
+    out <- run("sleep 3; printf '\\003'; sleep 5", kind, limit,
+               after = "; sleep 2; ps -ww -eo args")
+    expect_match(out, "script -qec", fixed = TRUE, label = kind)
+    processes <- strsplit(out, "\n", fixed = TRUE)[[1L]]
+    expect_length(grep(paste0("kill.* ", limit), processes, value = TRUE), 0L)
   }
 })
 
