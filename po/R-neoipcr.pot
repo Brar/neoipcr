@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: neoipcr 0.0.0.9008\n"
 "Report-Msgid-Bugs-To: https://github.com/NeoIPC/neoipcr/issues\n"
-"POT-Creation-Date: 2026-12-27 14:29+0100\n"
+"POT-Creation-Date: 2026-12-28 09:00+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -456,86 +456,156 @@ msgstr ""
 msgid "%s and %s must have the same length."
 msgstr ""
 
-#: R/dhis2-connect.R:31
+#: R/dhis2-connect.R:62
 msgid "No DHIS2 hostname provided."
 msgstr ""
 
-#: R/dhis2-connect.R:33
+#: R/dhis2-connect.R:64
 msgid "Pass a %s (e.g. %s), or set the %s environment variable."
 msgstr ""
 
-#: R/dhis2-connect.R:36
+#: R/dhis2-connect.R:67
 msgid "neoipcr does not default to any deployment's host; the caller supplies it."
 msgstr ""
 
-#: R/dhis2-connect.R:61
+#: R/dhis2-connect.R:81
+#: R/dhis2-connect.R:400
+msgid "Please sign in with a username and a password instead."
+msgstr ""
+
+#: R/dhis2-connect.R:95
 msgid "Base URL: %s"
 msgstr ""
 
-#: R/dhis2-connect.R:63
-#: R/dhis2-connect.R:65
-#: R/dhis2-connect.R:69
+#: R/dhis2-connect.R:97
+#: R/dhis2-connect.R:99
+#: R/dhis2-connect.R:103
 msgid "Authentication: %s"
 msgstr ""
 
-#: R/dhis2-connect.R:70
+#: R/dhis2-connect.R:104
 msgid "Username: %s"
 msgstr ""
 
-#: R/dhis2-connect.R:114
-msgid "Invalid DHIS2 personal access token."
+#: R/dhis2-connect.R:142
+msgid "%s is not a single string."
 msgstr ""
 
-#: R/dhis2-connect.R:126
-msgid "No password found"
+#: R/dhis2-connect.R:152
+msgid "%s holds neither a token nor the path of an existing file."
 msgstr ""
 
-#: R/dhis2-connect.R:128
-msgid "%s is set but %s is not."
+#: R/dhis2-connect.R:155
+msgid "%s holds the path of a folder, not of a file with a token."
 msgstr ""
 
-#: R/dhis2-connect.R:130
-msgid "A username was given, but %s is not set."
-msgstr ""
-
-#: R/dhis2-connect.R:132
-msgid "Set the %s environment variable, or use a personal access token (%s) instead."
-msgstr ""
-
-#: R/dhis2-connect.R:134
-msgid "Interactive password prompting is only available in interactive R sessions."
-msgstr ""
-
-#: R/dhis2-connect.R:137
-msgid "Please enter your password for %s:"
-msgstr ""
-
-#: R/dhis2-connect.R:140
-msgid "No password provided"
-msgstr ""
-
-#: R/dhis2-connect.R:141
-#: R/dhis2-connect.R:173
-msgid "Please provide username and password, a personal access token, or a session ID to authenticate to DHIS2."
-msgstr ""
-
-#: R/dhis2-connect.R:161
-msgid "No authentication credentials found"
-msgstr ""
-
-#: R/dhis2-connect.R:163
-msgid "Set the %s, %s, or %s environment variable."
-msgstr ""
-
-#: R/dhis2-connect.R:165
-msgid "Interactive username/password prompting is only available in interactive R sessions."
+#: R/dhis2-connect.R:164
+msgid "The file that %s names cannot be read."
 msgstr ""
 
 #: R/dhis2-connect.R:169
+msgid "The file that %s names holds no token."
+msgstr ""
+
+#: R/dhis2-connect.R:176
+#: R/dhis2-connect.R:264
+msgid "Invalid DHIS2 personal access token."
+msgstr ""
+
+#: R/dhis2-connect.R:181
+msgid "A personal access token begins with %s or %s and is created in the user profile of DHIS2."
+msgstr ""
+
+#: R/dhis2-connect.R:221
+msgid "DHIS2 2.41 and later no longer accept a token of its version. Create a new one."
+msgstr ""
+
+#: R/dhis2-connect.R:223
+msgid "Its checksum does not fit, so at least one of its characters is wrong."
+msgstr ""
+
+#: R/dhis2-connect.R:230
+msgid "It has expired."
+msgstr ""
+
+#: R/dhis2-connect.R:232
+msgid "The account that it belongs to no longer exists."
+msgstr ""
+
+#: R/dhis2-connect.R:234
+msgid "The server does not know it. It may have been deleted, or belong to another server."
+msgstr ""
+
+#: R/dhis2-connect.R:236
+msgid "The account that it belongs to is disabled or locked, or uses two-factor authentication, with which DHIS2 accepts neither a token nor a password here."
+msgstr ""
+
+#: R/dhis2-connect.R:238
+msgid "It is restricted to other addresses, referrers, or methods than those of this request."
+msgstr ""
+
+#: R/dhis2-connect.R:240
+msgid "The server gives no reason."
+msgstr ""
+
+#: R/dhis2-connect.R:261
+msgid "The DHIS2 server at %s refuses the personal access token of %s."
+msgstr ""
+
+#: R/dhis2-connect.R:366
+msgid "No password found"
+msgstr ""
+
+#: R/dhis2-connect.R:368
+msgid "%s is set but %s is not."
+msgstr ""
+
+#: R/dhis2-connect.R:370
+msgid "A username was given, but %s is not set."
+msgstr ""
+
+#: R/dhis2-connect.R:372
+msgid "Set the %s environment variable, or use a personal access token (%s) instead."
+msgstr ""
+
+#: R/dhis2-connect.R:374
+msgid "Interactive password prompting is only available in interactive R sessions."
+msgstr ""
+
+#: R/dhis2-connect.R:376
+msgid "Please enter your password for %s:"
+msgstr ""
+
+#: R/dhis2-connect.R:379
+msgid "No password provided"
+msgstr ""
+
+#: R/dhis2-connect.R:380
+#: R/dhis2-connect.R:433
+msgid "Please provide username and password, a personal access token, or a session ID to authenticate to DHIS2."
+msgstr ""
+
+#: R/dhis2-connect.R:398
+msgid "The account of %s is used instead."
+msgstr ""
+
+#: R/dhis2-connect.R:418
+msgid "No authentication credentials found"
+msgstr ""
+
+#: R/dhis2-connect.R:420
+msgid "Set the %s, %s, or %s environment variable."
+msgstr ""
+
+#: R/dhis2-connect.R:422
+msgid "neoipcr asks for a username and a password only in an interactive R session or in a terminal."
+msgstr ""
+
+#: R/dhis2-connect.R:428
 msgid "Please enter your username for %s:"
 msgstr ""
 
-#: R/dhis2-connect.R:172
+#: R/dhis2-connect.R:432
 msgid "No username provided"
 msgstr ""
 

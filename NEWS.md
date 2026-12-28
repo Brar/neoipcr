@@ -14,6 +14,17 @@ section above it for the next changes.
 
 # neoipcr (development version)
 
+* `dhis2_connection_options()` asks for a username and a password where a personal access token does not
+  work, as it does without one: where the value of `NEOIPC_DHIS2_TOKEN` or of the argument `token` is no
+  token and names no file with one, and where the server refuses the token, because it has expired or been
+  deleted, say. A message says where the token came from and what is wrong with it. Where
+  `NEOIPC_DHIS2_USER` is set, its account takes the place of the token of `NEOIPC_DHIS2_TOKEN`. To find out
+  whether the server takes a token, the function sends it one request, only where somebody can answer.
+* `dhis2_connection_options()` now also asks in a script that `Rscript` runs in a terminal, no longer in an
+  interactive session alone. It asks nobody in a service, on a build server (where `CI` is set), or while
+  knitr runs, nor where the option `rlib_interactive` or `rlang_interactive` is `FALSE`. There a token that
+  neoipcr cannot use is an error as before, now of class `neoipcr_invalid_token`, and it says what is wrong.
+  An error about a credential holds none of it.
 * `bootstrap_quantile_ci()` is removed. No table and no report took an interval from it: the intervals of
   the departments' quartiles are order-statistic ones, and each table carries its own.
 * The options of a dataset that `import_dhis2()` returns now keep an exception list only where
@@ -830,7 +841,7 @@ section above it for the next changes.
   `NEOIPC_DHIS2_TOKEN` environment variable, now accepts a DHIS2 personal access token of either
   version by its shape: version 1 (`d2pat_`, 48 characters), which only DHIS2 2.40 and earlier
   issued, and version 2 (`d2p_`, 54 characters), the only version DHIS2 2.41 and later issue. Every
-  other string is still refused with the same error, and the shape check also refuses strings the
+  other string is still refused, and the shape check also refuses strings the
   prefix-and-length check it replaces used to accept, such as a 48-character `d2pat_` string with a
   `-`, `_`, or a letter among its last 10 characters. The token's checksum stays checked by DHIS2,
   which does so when the token is used, and not by neoipcr.
