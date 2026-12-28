@@ -676,42 +676,100 @@ test_that("a pseudonymized import that asks for the open enrolments alone is tol
   expect_no_match(conditionMessage(cnd), "full", fixed = TRUE)
 })
 
+# An import of `fixtures` at the pseudonymized tiers but for the organisation
+# units.
+import_units <- function(fixtures, country, class, hospital, ...)
+  import_tier(dhis2_dataset_options(
+    include_department = "pseudo", include_patient = "pseudo",
+    include_enrollment = "pseudo", include_event = "pseudo",
+    include_country = country, include_world_bank_class = class,
+    include_hospital = hospital, ...), fixtures)
+
+# The numbers of stays of the departments that each unit named by `key` holds.
+held_by <- function(ds, key) {
+  departments <- split(ds$enrollments, ds$enrollments$department_key)
+  unit <- vapply(departments, \(d) unique(d[[key]]), 1L)
+  held <- lapply(split(vapply(departments, nrow, 1L), unit),
+                 \(stays) sort(unname(stays)))
+  unname(held[order(vapply(held, sum, 1L))])
+}
+
 test_that("an import runs under every mix of the tiers of the organisation units, and places each stay alike", {
   # What the requests ask for changes with these tiers, and the mocked server
-  # answers with nothing else. Two departments of each of two countries.
-  stays <- .tier_sound_stays()[c(1L, 5L, 13L, 17L)]
-  fixtures <- tier_fixtures(stays)
+  # answers with nothing else. Two departments of each of two countries, each in a
+  # hospital of its own: in Switzerland, of the class H here, with 1 and 2 stays,
+  # and in Germany, of the class UM here, with 3 and 4, so that the numbers tell
+  # the units apart where the dataset holds random keys alone.
+  fixtures <- tier_fixtures(.tier_sound_stays()[c(1L, 5:6, 13:15, 17:20)])
   tiers <- c("no", "pseudo", "full")
-  import_with <- function(...) {
-    options <- list(include_department = "pseudo", include_patient = "pseudo",
-                    include_enrollment = "pseudo", include_event = "pseudo", ...)
-    import_tier(do.call(dhis2_dataset_options, options), fixtures)
+  # The stays by what the dataset calls their unit, where it names it.
+  stays_of <- function(ds, key, table, name) {
+    unit <- match(ds$enrollments[[key]], ds$metadata[[table]][[key]])
+    c(table(as.character(ds$metadata[[table]][[name]][unit])))
   }
-  # The stays by the unit that `key` names: how many it holds, in any order.
-  stays_per <- function(ds, key) sort(as.integer(table(ds$enrollments[[key]])))
   mixes <- expand.grid(country = tiers, class = tiers, hospital = tiers,
                        stringsAsFactors = FALSE)
   for (i in seq_len(nrow(mixes))) {
     mix <- mixes[i, ]
     label <- paste(names(mix), mix, collapse = ", ")
-    ds <- expect_no_error(import_with(
-      include_country = mix$country, include_world_bank_class = mix$class,
-      include_hospital = mix$hospital))
-    expect_equal(nrow(ds$enrollments), 4L, label = label)
+    ds <- expect_no_error(
+      import_units(fixtures, mix$country, mix$class, mix$hospital))
+    expect_equal(nrow(ds$enrollments), 10L, label = label)
     held <- c(department_key = TRUE, hospital_key = mix$hospital != "no",
               country_key = mix$country != "no",
               world_bank_class_key = mix$class != "no")
     expect_setequal(intersect(names(held), names(ds$enrollments)), names(held)[held])
-    # Each hospital has one department here, and each class one country.
     for (key in names(held)[held])
-      expect_identical(
-        stays_per(ds, key),
-        if (key %in% c("department_key", "hospital_key")) rep(1L, 4L) else c(2L, 2L),
+      expect_equal(
+        held_by(ds, key),
+        if (key %in% c("department_key", "hospital_key")) list(1L, 2L, 3L, 4L)
+          else list(1:2, 3:4),
         label = paste(label, key))
+    if (mix$hospital == "full")
+      expect_equal(stays_of(ds, "hospital_key", "hospitals", "code"),
+                   c(OU_H1 = 1L, OU_H2 = 2L, OU_H4 = 3L, OU_H5 = 4L), label = label)
+    if (mix$country == "full")
+      expect_equal(stays_of(ds, "country_key", "countries", "code"),
+                   c(CH = 3L, DE = 7L), label = label)
+    if (mix$class == "full")
+      expect_equal(
+        stays_of(ds, "world_bank_class_key", "worldBankClasses", "class"),
+        c(H = 3L, UM = 7L), label = label)
   }
-  for (country in tiers) {
-    ds <- expect_no_error(import_with(include_country = country, country_filter = "DE"))
-    expect_equal(nrow(ds$enrollments), 2L, label = country)
+})
+
+test_that("a country filter keeps a test unit of another country, which then has neither a country nor a World Bank class", {
+  # A department of Switzerland with 1 stay, a test unit there with 2, and one
+  # department of Germany with 3.
+  fixtures <- tier_fixtures(.tier_sound_stays()[c(1L, 9:10, 13:15)])
+  metadata <- jsonlite::fromJSON(fixtures$metadata, simplifyVector = FALSE)
+  metadata$organisationUnitGroups <- c(metadata$organisationUnitGroups, list(list(
+    code = "TEST_UNITS", organisationUnits = list(list(id = "OU_D3")))))
+  fixtures$metadata <- as.character(jsonlite::toJSON(
+    metadata, auto_unbox = TRUE, null = "null"))
+  for (country in c("no", "pseudo", "full")) {
+    ds <- expect_no_error(import_units(
+      fixtures, country, "full", "full", country_filter = "DE"))
+    expect_equal(held_by(ds, "department_key"), list(3L), label = country)
+
+    ds <- expect_no_error(import_units(
+      fixtures, country, "full", "full", country_filter = "DE",
+      include_test_data = TRUE))
+    stays <- ds$enrollments
+    expect_equal(held_by(ds, "department_key"), list(2L, 3L), label = country)
+    expect_equal(sum(stays$isTest), 2L, label = country)
+    # The hospitals' own table says the same of their class or country as the
+    # stays.
+    hospitals <- ds$metadata$hospitals
+    of_stay <- match(stays$hospital_key, hospitals$hospital_key)
+    for (key in c("world_bank_class_key", if (country != "no") "country_key")) {
+      expect_identical(is.na(stays[[key]]), stays$isTest, label = paste(country, key))
+      if (key %in% names(hospitals))
+        expect_identical(hospitals[[key]][of_stay], stays[[key]],
+                         label = paste(country, key, "of the hospitals"))
+    }
+    expect_true((if (country == "no") "world_bank_class_key" else "country_key") %in%
+                  names(hospitals))
   }
 })
 

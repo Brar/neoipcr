@@ -473,13 +473,16 @@ read_metadata_wb_classes <- function(metadata, dataset_options)
 #                      / full) plus the direct WB-class link-FK when
 #                      `include_world_bank_class != "no"`.
 #   * `internal_map` — orchestrator-internal lookup tibble with columns
-#                      `country` (raw DHIS2 id), `code`, and
-#                      `country_key`. Consumed by the orchestrator's
-#                      post-read joins (country_filter narrowing,
-#                      hospitals country_key lookup). NULL when there is
-#                      no country metadata to map against (e.g. no
-#                      COUNTRY organisationUnitGroup, or the user opted
-#                      out of everything country-related).
+#                      `country` (raw DHIS2 id), `country_key`, `code`
+#                      where the request asks for it, and
+#                      `world_bank_class_key` where the options do.
+#                      Consumed by the orchestrator's post-read joins:
+#                      the country_filter narrowing, and the country and
+#                      the class of the hospitals and the departments,
+#                      also where the public tibble is empty. NULL when
+#                      there is no country metadata to map against (e.g.
+#                      no COUNTRY organisationUnitGroup, or the user
+#                      opted out of everything country-related).
 read_metadata_countries <- function(metadata, dataset_options, wb_country_map)
 {
   opts <- dataset_options
@@ -534,11 +537,11 @@ read_metadata_countries <- function(metadata, dataset_options, wb_country_map)
 
   # Orchestrator-internal lookup — carries the raw DHIS2 `country` id
   # and the `code` needed for `country_filter` narrowing, `country_key` for
-  # joining back to the public tibble, and the WB class for the departments,
-  # which the public tibble does not hold where it is empty. Kept outside
-  # the public schema because DHIS2 id exposure is gated separately
-  # (`include_dhis2_ids == "countries"`), and `code` is internal to
-  # filtering, not to the public output.
+  # joining back to the public tibble, and the WB class for the hospitals and
+  # the departments, which the public tibble does not hold where it is empty.
+  # Kept outside the public schema because DHIS2 id exposure is gated
+  # separately (`include_dhis2_ids == "countries"`), and `code` is internal
+  # to filtering, not to the public output.
   internal_map <- countries |>
     dplyr::select(tidyselect::any_of(
       c("country", "code", "country_key", "world_bank_class_key")))

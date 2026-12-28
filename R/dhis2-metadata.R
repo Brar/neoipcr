@@ -396,37 +396,17 @@ assemble_metadata <- function(metadata, user_info, dataset_options)
       !is.null(metadata$.countries_internal_map) &&
       "country" %in% names(metadata$hospitals))
   {
+    # Without countries in the dataset, the hospitals hold the World Bank class
+    # themselves, from the same map that gives it to the departments.
     metadata$hospitals <- metadata$hospitals |>
       dplyr::left_join(
         metadata$.countries_internal_map |>
-          dplyr::select("country", "country_key"),
+          dplyr::select(tidyselect::any_of(c(
+            "country", "country_key",
+            if (dataset_options$include_country == "no")
+              "world_bank_class_key"))),
         dplyr::join_by("country")) |>
       dplyr::select(!"country")
-  }
-
-  # Hospitals WB-class inheritance: under `include_country = "no"` +
-  # `include_world_bank_class != "no"`, countries is 0×0 so it can't
-  # relay `world_bank_class_key`. The inheritance rule makes hospitals
-  # carry the key directly; populate it from the raw WB-class →
-  # country-id membership map held in `.wb_country_map`, joined through
-  # the hospitals internal map's `country` column.
-  if (dataset_options$include_world_bank_class != "no" &&
-      dataset_options$include_country == "no" &&
-      !is.null(metadata$.wb_country_map) &&
-      !is.null(metadata$.hospitals_internal_map) &&
-      "country" %in% names(metadata$.hospitals_internal_map))
-  {
-    wb_country_lookup <- metadata$.wb_country_map |>
-      tidyr::unnest_longer("organisationUnits") |>
-      tidyr::hoist("organisationUnits", country = list(1L)) |>
-      dplyr::select("country", "world_bank_class_key")
-
-    wb_hospital_lookup <- metadata$.hospitals_internal_map |>
-      dplyr::left_join(wb_country_lookup, dplyr::join_by("country")) |>
-      dplyr::select("hospital_key", "world_bank_class_key")
-
-    metadata$hospitals <- metadata$hospitals |>
-      dplyr::left_join(wb_hospital_lookup, dplyr::join_by("hospital_key"))
   }
 
   # Narrow `metadata$hospitals` from the reader's `processed` tibble to
@@ -700,14 +680,6 @@ read_metadata <- function(metadata, dataset_options)
   ret <- c(ret, list(
     orgUnitAttributes = orgUnitAttributes_result$public,
     .orgUnitAttributes_internal_map = orgUnitAttributes_result$internal_map))
-  # `.wb_country_map` is the raw WB-class → country-id membership
-  # lookup. Threaded through so `assemble_metadata()` can populate
-  # `world_bank_class_key` on hospitals under the inheritance case
-  # (`include_country = "no"` + `include_world_bank_class != "no"`)
-  # where the countries tibble is empty and can't serve as a join
-  # relay. Stripped at `import_dhis2()` exit.
-  if (!is.null(wb_country_map))
-    ret <- c(ret, list(.wb_country_map = wb_country_map))
 
   ret
 }

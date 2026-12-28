@@ -1205,7 +1205,6 @@ import_dhis2 <- function(
   # resolve_validation_exceptions (uses .departments_internal_map) and
   # apply_postfilter.
   # Hierarchy order: metadata → fact entities
-  r$metadata$.wb_country_map               <- NULL
   r$metadata$.orgUnitAttributes_internal_map <- NULL
   r$metadata$.trials_internal_map      <- NULL
   r$metadata$.countries_internal_map   <- NULL

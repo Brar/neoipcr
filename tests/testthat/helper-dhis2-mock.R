@@ -49,10 +49,9 @@ pro_main_code_de_id <- "surgMainCd1"
 # lacks, so an import can hold NEC and HAP events at all. `procedure_codes`
 # adds the main ICHI-code data element to the surgical stage, which the
 # baseline program likewise lacks, so a form can carry its code. `sex` gives
-# the baseline program's sex attribute its option set (by code, which the
-# baseline omits) with two options, so an import that selects sex reads it as a
-# factor rather than text; a real instance carries the option set, the baseline
-# graph does not.
+# the option set that the baseline program's sex attribute names two options,
+# which the baseline graph lacks, so an import that selects sex reads it as a
+# factor rather than text, as from a real instance.
 build_metadata_response <- function(version = "2.40.3.2",
                                     org_unit_attributes = FALSE,
                                     surveillance_end = FALSE,
@@ -246,7 +245,7 @@ select_requested_fields <- function(body, query, key) {
         if (is.list(part) && is.null(names(part))) select_fields(part, selector)
         else part)
   }
-  jsonlite::toJSON(parsed, auto_unbox = TRUE, null = "null")
+  jsonlite::toJSON(parsed, auto_unbox = TRUE, null = "null", digits = NA)
 }
 
 # Parse a DHIS2 `fields` selector such as `a,b[c,d[e]]` into a named list with
