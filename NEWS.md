@@ -416,11 +416,11 @@ section above it for the next changes.
   `procedures`.
 * A reference's figures over surgical site infections alone outside the table of
   their rate, those of the SSI rows of `secondary_bsi_rate_table` and
-  `infectious_agent_detection_rate_per_inf_type_table` and of the SSI columns of the
-  two infectious-agent detection tables, have an interval only where the overall rate
-  has the departments and procedures that its own needs and at least 20 infections
-  stand in the figure's own denominator, so that single departments' counts stay
-  protected. A figure below that keeps its counts and its value and is marked in
+  `infectious_agent_detection_rate_per_inf_type_table` and of the SSI columns of
+  `infectious_agent_detection_rate_per_agent_table`, have an interval only where the
+  overall rate has the departments and procedures that its own needs and at least 20
+  infections stand in the figure's own denominator, so that single departments' counts
+  stay protected. A figure below that keeps its counts and its value and is marked in
   `below_interval_minimum` (`tested_below_interval_minimum`,
   `below_interval_minimum_ssi`), unless fewer than five departments contribute. The
   third number stands in `metadata$ssi_rate_interval_minimum` as `infections`.

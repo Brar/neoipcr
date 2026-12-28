@@ -255,7 +255,7 @@ counts in no period. Every SSI figure — the per-infectious-agent figures inclu
 
 **Delta from §4.2**:
 
-- The engine columns of §4.2 stand here too but `effective_value` and `ci_df`, which a reference does not store, and its limits stand at 1 decimal or, in small rows, coarser (§13.1.4 item 2); what changes besides is the clustering: every figure pools over the departments and takes the reference's role of §13.1.4, whose `few_departments` tells a figure without an interval for its fewer than 5 departments from one whose uncertainty cannot be estimated. `ssi_rate_table` carries `below_interval_minimum` besides, `TRUE` where a row of at least 5 departments has too few departments or procedures for an interval (§13.1.4 item 2), and always `FALSE` in a department's dataset. So do the figures of `infectious_agent_detection_rate_per_inf_type_table` (`below_interval_minimum`, `tested_below_interval_minimum`) and of `secondary_bsi_rate_table`, `TRUE` on the `ssi` row alone, and the SSI columns of both infectious-agent detection tables (`below_interval_minimum_ssi`), whose figures need the departments and procedures of the overall rate and a number of infections in their own denominator. `metadata$ssi_rate_interval_minimum` states the 3 numbers, `departments`, `procedures`, and `infections`, in every reference dataset that stores these tables.
+- The engine columns of §4.2 stand here too but `effective_value` and `ci_df`, which a reference does not store, and its limits stand at 1 decimal or, in small rows, coarser (§13.1.4 item 2); what changes besides is the clustering: every figure pools over the departments and takes the reference's role of §13.1.4, whose `few_departments` tells a figure without an interval for its fewer than 5 departments from one whose uncertainty cannot be estimated. `ssi_rate_table` carries `below_interval_minimum` besides, `TRUE` where a row of at least 5 departments has too few departments or procedures for an interval (§13.1.4 item 2), and always `FALSE` in a department's dataset. So do the figures of `infectious_agent_detection_rate_per_inf_type_table` (`below_interval_minimum`, `tested_below_interval_minimum`) and of `secondary_bsi_rate_table`, `TRUE` on the `ssi` row alone, and the SSI columns of `infectious_agent_detection_rate_per_agent_table` (`below_interval_minimum_ssi`), whose figures need the departments and procedures of the overall rate and a number of infections in their own denominator. `metadata$ssi_rate_interval_minimum` states the 3 numbers, `departments`, `procedures`, and `infections`, in every reference dataset that stores these tables.
 - Every result table gains `q1`, `q2`, `q3` (25th / 50th / 75th percentiles of department-level rates); `ssi_rate_table` gains them on its overall row alone (below).
 - `ssi_rate_table` stands in either edition (§13.10). In a reference dataset it is the surgical site infection rate of the whole network: its quartiles stand on the overall rate alone (§13.10.3), the departments' own overall rates with at least 5 procedures entering, with `design_effect` added besides — the CR2 design effect of the row's SSIs clustering in the network's patients, which a department's own figure takes as its fallback, at 1 decimal, rounded up, and which stores none where that estimate does not stand or the row's SSIs are too few, lie in too few departments, or lie mostly in 1 (§13.1.4 item 4). In a department dataset (§13.10) it is that department's own rate over the same rows and measures but without the `design_effect` column and without the quartiles: a row's interval rests on its own patient-clustering effect, or, where `calculate_department_data()` is given a whole-range reference dataset, on what §13.1.4 item 4 gives it — the row keeps its own effect at 8 or more degrees of freedom, takes the reference's effect for the row below that and where its own cannot be estimated, and falls back to what it takes without a reference where the reference stores none or takes the standing pooled or ancestor effect in place of one that the reference's §13.10.4 control withheld or that the row's few SSIs or departments left out (§13.1.4 item 4). A reference whose own import bounds birth weight or gestational age is refused too, as a figure takes the effect that a reference stores over its whole range.
 - Their order-statistic intervals §13.1.4 gives are stored with `q1_ci_lower` / `q1_ci_upper` / `q2_ci_lower` / `q2_ci_upper` / `q3_ci_lower` / `q3_ci_upper`, an open side `NA` with its flag among `q1_ci_lower_open` to `q3_ci_upper_open`, the note `q1_zero_note`, the counts `zero_departments` and `entering_departments`, and, in the tables that give them, `quartile_departments`.
@@ -1439,17 +1439,19 @@ department's figure, and a zero's upper limit (§13.1.3), while its quartiles ta
    therefore calculated on the design effect d of the figure first, and then, where that is larger, on 1 + (d − 1)g, g
    being the rate, or p(1 − p), at this first limit over the one at the figure, and at most 2. The upper limit of a rate
    and the limit of a share on the side of 50% so lie further out than on d alone, and the other limit stands. With d at
-   both limits, the interval held the true rate in 91% to 95% of simulated networks of 26 departments whose rates differ
-   with a standard deviation of 1 on the log scale, nearly every miss lying below it; with this step, it holds it in 94% to
-   97%, at 10% to 35% more width, and at a standard deviation of 0.5 in 96% to 97%, at up to 10% more. A factor above 2
-   would widen the intervals of rows of a few events several times over and hold the true rate no more often. The design
-   effect enters whole, its widening included, so that both limits rest on the row's counts and this one number. Of a
-   department's own figures, only the mean days per exposed patient are calculated so (§13.6.2).
+   both limits, the interval held the true rate in about 91% to 95% of simulated networks of 26 departments whose rates
+   differ with a standard deviation of 1 on the log scale, nearly every miss lying below it; with this step, it holds it
+   in about 94% to 97%, and in about 96% to 97% at a standard deviation of 0.5. The step makes the intervals about 5% to
+   40% wider, the more so the more the rates differ. A factor above 2 would widen the intervals of rows of a few events
+   several times over and hold the true rate no more often. The design effect enters whole, its widening included, so
+   that both limits rest on the row's counts and this one number. Of a department's own figures, only the mean days per
+   exposed patient are calculated so (§13.6.2).
 
    An interval still holds the true figure in less than 95% of cases where the values behind it differ strongly: that of
-   a pooled rate in 94% of the simulated networks whose departments' rates differ with a standard deviation of 1 on the
-   log scale; and that of a department's own mean days in 93% to 94% where the days of 15 to 80 exposed patients differ
-   so, and in 91% to 93% at a standard deviation of 1.3, the true mean lying above the interval in nearly every miss.
+   a pooled rate in about 94% of the simulated networks whose departments' rates differ with a standard deviation
+   of 1 on the log scale; and that of a department's own mean days in about 93% to 94% where the days of 15 to 80 exposed
+   patients differ so, and in about 91% to 93% at a standard deviation of 1.3, the true mean lying above the interval in
+   nearly every miss.
 
    The figure counts every event and all of the denominator that the row counts; only its design effect rests on the
    clusters with a positive denominator of the row, a cluster without one having nothing to divide its events by. The
@@ -1895,8 +1897,9 @@ and raises a classed warning, never an error; the Partner Report then shows the 
 reference columns, under a callout saying that the department's table and the reference's were calculated under
 different definitions of these rates. A change to the definition of a table's rates changes that table's version and no
 other; the placement of the procedure codes (§13.9.2) belongs to the definitions of both the surgery table and the SSI
-rate, so a change to it changes both versions. A dataset written before it carried these versions counts, for every
-table, as calculated under different definitions, so that `get_benchmark_data()` joins none of its tables with a
+rate, so a change to it changes both versions. The versions count from release to release: a dataset calculated by a
+build between two releases is not told apart by them. A dataset written before it carried these versions counts, for
+every table, as calculated under different definitions, so that `get_benchmark_data()` joins none of its tables with a
 versioned dataset's.
 
 A dataset counts as holding a table it emptied to no rows where the edition removed that table whole under the cascade

@@ -2799,8 +2799,9 @@ get_effective_analysis_period <- function(x) {
 # what, on what scale, with what interval and sparse-data flag, or which
 # departments enter its quartiles raises its version and no other, so that
 # get_benchmark_data() joins the table only with one computed under the same
-# definitions. The two versions of a table whose rows are infectious agents
-# share its definitions.
+# definitions. The version rises once from one release to the next, so it does
+# not tell apart what builds between two releases calculate. The two versions of
+# a table whose rows are infectious agents share its definitions.
 rate_definition_versions <- c(
   n_departments = 1L,
   n_surgical_departments = 1L,
