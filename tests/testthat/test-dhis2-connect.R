@@ -599,6 +599,23 @@ test_that("get_password returns password from env var", {
       "secret123"))
 })
 
+test_that("an empty NEOIPC_DHIS2_PASSWORD counts as none, as the other variables do", {
+  local_mocked_bindings(ask_password = function(prompt) "typed-password",
+                        .package = "neoipcr")
+  # R on Windows can inherit an empty variable and not set one, so that this
+  # tests the empty one elsewhere alone.
+  withr::with_envvar(c(NEOIPC_DHIS2_PASSWORD = ""), {
+    expect_equal(
+      neoipcr:::get_password("https://example.com", username_from_env = FALSE,
+                             may_ask = TRUE),
+      "typed-password")
+    expect_error(
+      neoipcr:::get_password("https://example.com", username_from_env = TRUE,
+                             may_ask = FALSE),
+      "No password found")
+  })
+})
+
 test_that("get_password aborts without env var (non-interactive)", {
   withr::with_envvar(
     c(NEOIPC_DHIS2_PASSWORD = NA_character_),

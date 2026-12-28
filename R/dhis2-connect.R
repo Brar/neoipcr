@@ -359,8 +359,8 @@ read_terminal_line <- function(prompt, hidden = FALSE)
 # now sets it, since somebody is there.
 get_password <- function(url, username_from_env, may_ask = can_ask(at_terminal = FALSE))
 {
-  pw <- Sys.getenv("NEOIPC_DHIS2_PASSWORD", unset = NA)
-  if(!is.na(pw)) return(pw)
+  pw <- Sys.getenv("NEOIPC_DHIS2_PASSWORD")
+  if(nzchar(pw)) return(pw)
 
   if(!may_ask) rlang::abort(c(
     gettext("No password found"),
