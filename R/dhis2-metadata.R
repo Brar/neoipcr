@@ -473,36 +473,24 @@ assemble_metadata <- function(metadata, user_info, dataset_options)
   # `read_organisationUnits_departments` already joined hospital_key
   # from .hospitals_internal_map (even under include_hospital = "no"),
   # so hospital_key is available here pre-finalize. The relay walks
-  # hospital → country → WB class via the internal hospital map (which
-  # carries the raw `country` id) and the countries tibble.
+  # hospital → country → WB class via the two internal maps, which hold the
+  # raw `country` id: metadata$countries is already finalized without it, and
+  # is 0×0 where the dataset takes the WB class without the country.
   if ("hospital_key" %in% names(metadata$departments) &&
+      !is.null(metadata$.countries_internal_map) &&
       !is.null(metadata$.hospitals_internal_map) &&
       "country" %in% names(metadata$.hospitals_internal_map))
-  {
-    # Build hospital_key → country_key relay via the raw country id.
-    # metadata$countries is already finalized (scratch "country"
-    # stripped), so the raw DHIS2 id lives on .countries_internal_map.
-    if (!is.null(metadata$.countries_internal_map) &&
-        "country_key" %in% names(metadata$.countries_internal_map)) {
-      metadata$departments <- metadata$departments |>
-        dplyr::left_join(
-          metadata$.hospitals_internal_map |>
-            dplyr::select("hospital_key", "country") |>
-            dplyr::inner_join(
-              metadata$.countries_internal_map |>
-                dplyr::select("country_key", "country"),
-              dplyr::join_by("country")) |>
-            dplyr::select("hospital_key", "country_key"),
-          dplyr::join_by("hospital_key"))
-    }
-
-    if ("world_bank_class_key" %in% names(metadata$countries))
-      metadata$departments <- metadata$departments |>
-        dplyr::left_join(
-          metadata$countries |>
-            dplyr::select("country_key", "world_bank_class_key"),
-          dplyr::join_by("country_key"))
-  }
+    metadata$departments <- metadata$departments |>
+      dplyr::left_join(
+        metadata$.hospitals_internal_map |>
+          dplyr::select("hospital_key", "country") |>
+          dplyr::inner_join(
+            metadata$.countries_internal_map |>
+              dplyr::select(tidyselect::any_of(
+                c("country_key", "country", "world_bank_class_key"))),
+            dplyr::join_by("country")) |>
+          dplyr::select(!"country"),
+        dplyr::join_by("hospital_key"))
 
   # Snapshot the full hierarchy lookup before finalize_to_schema strips
   # columns gated by the public schema. After the pre-join above,

@@ -28,7 +28,9 @@ section above it for the next changes.
 * An empty `NEOIPC_DHIS2_PASSWORD` counts as none, as the other variables of the connection do.
 * `import_dhis2()` runs with `include_country = "pseudo"`, and with a `country_filter` or a World Bank class
   beside countries that the dataset does not name. It ended with an error on the missing column `name`, which
-  it asks the server for only where the dataset shows the countries' names.
+  it asks the server for only where the dataset shows the countries' names. It also runs with
+  `include_hospital = "pseudo"` and with a World Bank class in a dataset without countries, both of which
+  ended with an error as well.
 * `bootstrap_quantile_ci()` is removed. No table and no report took an interval from it: the intervals of
   the departments' quartiles are order-statistic ones, and each table carries its own.
 * The options of a dataset that `import_dhis2()` returns now keep an exception list only where

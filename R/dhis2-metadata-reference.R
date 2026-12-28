@@ -533,13 +533,15 @@ read_metadata_countries <- function(metadata, dataset_options, wb_country_map)
     countries$world_bank_class_key <- NA_integer_
 
   # Orchestrator-internal lookup — carries the raw DHIS2 `country` id
-  # and the `code` needed for `country_filter` narrowing plus
-  # `country_key` for joining back to the public tibble. Kept outside
+  # and the `code` needed for `country_filter` narrowing, `country_key` for
+  # joining back to the public tibble, and the WB class for the departments,
+  # which the public tibble does not hold where it is empty. Kept outside
   # the public schema because DHIS2 id exposure is gated separately
   # (`include_dhis2_ids == "countries"`), and `code` is internal to
   # filtering, not to the public output.
   internal_map <- countries |>
-    dplyr::select(tidyselect::any_of(c("country", "code", "country_key")))
+    dplyr::select(tidyselect::any_of(
+      c("country", "code", "country_key", "world_bank_class_key")))
 
   # `country` is the raw DHIS2 org-unit id; kept only on `internal_map`
   # for orchestrator-side joins (country_filter narrowing, hospitals

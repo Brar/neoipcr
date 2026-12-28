@@ -676,7 +676,7 @@ test_that("a pseudonymized import that asks for the open enrolments alone is tol
   expect_no_match(conditionMessage(cnd), "full", fixed = TRUE)
 })
 
-test_that("an import that takes the countries runs under every mix of the tiers beside them, and places each stay alike", {
+test_that("an import runs under every mix of the tiers of the organisation units, and places each stay alike", {
   # What the requests ask for changes with these tiers, and the mocked server
   # answers with nothing else. Two departments of each of two countries.
   stays <- .tier_sound_stays()[c(1L, 5L, 13L, 17L)]
@@ -689,8 +689,8 @@ test_that("an import that takes the countries runs under every mix of the tiers 
   }
   # The stays by the unit that `key` names: how many it holds, in any order.
   stays_per <- function(ds, key) sort(as.integer(table(ds$enrollments[[key]])))
-  mixes <- expand.grid(country = c("pseudo", "full"), class = tiers,
-                       hospital = tiers, stringsAsFactors = FALSE)
+  mixes <- expand.grid(country = tiers, class = tiers, hospital = tiers,
+                       stringsAsFactors = FALSE)
   for (i in seq_len(nrow(mixes))) {
     mix <- mixes[i, ]
     label <- paste(names(mix), mix, collapse = ", ")
@@ -699,7 +699,8 @@ test_that("an import that takes the countries runs under every mix of the tiers 
       include_hospital = mix$hospital))
     expect_equal(nrow(ds$enrollments), 4L, label = label)
     held <- c(department_key = TRUE, hospital_key = mix$hospital != "no",
-              country_key = TRUE, world_bank_class_key = mix$class != "no")
+              country_key = mix$country != "no",
+              world_bank_class_key = mix$class != "no")
     expect_setequal(intersect(names(held), names(ds$enrollments)), names(held)[held])
     # Each hospital has one department here, and each class one country.
     for (key in names(held)[held])
