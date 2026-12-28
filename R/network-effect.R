@@ -228,7 +228,9 @@
 # denominator stays below the minimum, and where it withholds the row. A 0 or a
 # share of 100% from enough departments over
 # a sufficient denominator has no effect to hold back: the reference gives it
-# without an interval, though not for its few departments. The denominator is
+# without an interval, though not for its few departments, and a figure over
+# surgical site infections below the minimum of its interval tells it by its
+# value alone. The denominator is
 # `total`, which counts infections or detections, and in a density of resistant
 # infections the row's patients. The rows of the other table over days that has
 # rows above each other, the incidence densities, share one denominator, so that
@@ -252,6 +254,8 @@
       !is.na(value(row, "pooled")) &&
         isTRUE(value(row, "no_interval")) &&
         !isTRUE(value(row, "few_departments")) &&
+        (!isTRUE(value(row, "below_interval_minimum")) ||
+           value(row, "pooled") %in% c(0, 100)) &&
         enough_units(row)
     # A block without a row asks with a key that names none, for the columns
     # alone.

@@ -1045,10 +1045,10 @@ wilson_ci_cols <- function(x, n, scale = 1, conf.level = 0.95) {
 #'   its denominator where they are not the clusters' sums, as for a patient
 #'   with stays in 2 departments, who counts once in the row and in each
 #'   department's cluster.
-#' @param minimum `NULL`, or for a table whose reference's intervals have a
+#' @param minimum `NULL`, or for a figure whose reference's intervals have a
 #'   minimum of their own the least number of contributing departments and the
-#'   least denominator of a row with an interval, a list of 2
-#'   ([ssi_rate_interval_minimum]).
+#'   least denominator of a row with an interval, the first 2 elements of a list
+#'   ([ssi_rate_interval_minimum], [.ssi_figure_minimum()]).
 #' @param effective `NULL`, or the effective value the row's sparse flag tests
 #'   where it is not the one its interval rests on, as for the mean days per
 #'   exposed patient, flagged on their effective number of exposed patients:
@@ -1094,7 +1094,8 @@ wilson_ci_cols <- function(x, n, scale = 1, conf.level = 0.95) {
         counts_days = counts_days,
         effective_count_patients = effective_count_patients,
         counts_patients_once = counts_patients_once, family = family,
-        basis = basis, threshold = threshold, totals = totals),
+        basis = basis, threshold = threshold, totals = totals,
+        minimum = minimum, effective = effective),
       .network_design_effect(
         y, w, cluster, network, family = family, over_days = over_days)))
   # A cluster of unknown denominator enters nothing. The count and the rate
@@ -1225,11 +1226,11 @@ wilson_ci_cols <- function(x, n, scale = 1, conf.level = 0.95) {
 #'   whose flag tests its effective denominator, no share of patient-days:
 #'   where it is flagged sparse, a reference stores its limits in whole
 #'   percents.
-#' @param below_minimum Logical scalar for a table whose reference's intervals
+#' @param below_minimum Logical scalar for a figure whose reference's intervals
 #'   have a minimum of their own ([ssi_rate_interval_minimum]), and `NULL` for
 #'   any other: whether the row lies below it, which it then says in
-#'   `below_interval_minimum`. The limits of such a table's sparse row have at
-#'   most 2 digits.
+#'   `below_interval_minimum`. The limits of such a figure's sparse row have at
+#'   most 2 digits, but for a share's, which stand in whole percents.
 #'
 #' @returns A one-row tibble.
 #'
@@ -1277,15 +1278,19 @@ wilson_ci_cols <- function(x, n, scale = 1, conf.level = 0.95) {
 #' @noRd
 reference_interval_minimum_departments <- 5L
 
-#' What an interval of a reference's rate of surgical site infections needs
+#' What a reference's interval over surgical site infections needs
 #'
-#' Each row of the table has an interval only from both, over its own
-#' contributing departments and procedures: below them, an interval does not
-#' keep single departments' counts protected (§13.1.4, item 2). A reference
-#' dataset states them in its metadata, so that a report can name them.
+#' Each row of the table of their rate has an interval only from the departments
+#' and the procedures, over its own contributing ones; a figure of another table
+#' over surgical site infections alone, only where the overall rate has both and
+#' the figure's own denominator the infections ([.ssi_figure_minimum()]). Below
+#' them, an interval does not keep single departments' counts protected
+#' (§13.1.4, item 2). A reference dataset states them in its metadata, so that a
+#' report can name them.
 #'
 #' @noRd
-ssi_rate_interval_minimum <- list(departments = 8L, procedures = 100L)
+ssi_rate_interval_minimum <- list(
+  departments = 8L, procedures = 100L, infections = 20L)
 
 #' Whether a reference's row stands without an interval for its few departments
 #'

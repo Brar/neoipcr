@@ -4368,6 +4368,23 @@ make_reference_surgery_ds <- function(n_dep) {
   ds
 }
 
+# `ds` with the data elements of the forms' slots for infectious agents in its
+# metadata, as an import has them: 3 for a primary sepsis/BSI, 3 for the
+# secondary BSI of a NEC, and 3 of each kind for a pneumonia and an SSI. A slot's
+# resistance and name are data elements of their own and no slots, and a data
+# element that stands twice is one slot.
+with_agent_slots <- function(ds) {
+  slots <- c(paste0(c("BSI", "HAP", "SSI"), "_PATHOGEN"),
+             paste0(c("HAP", "NEC", "SSI"), "_SEC_BSI_PATHOGEN"))
+  codes <- c(paste0("NEOIPC_", rep(slots, each = 3L), "_", 1:3),
+             "NEOIPC_BSI_PATHOGEN_1_MRSA", "NEOIPC_SSI_PATHOGEN_2_NAME",
+             "NEOIPC_BSI_DEV_ASS")
+  ds$metadata$dataElements <- tibble::tibble(
+    dataElement = as.character(seq_along(codes)), code = codes)[
+      c(seq_along(codes), 1L), ]
+  neoipcr:::new_cache(ds)
+}
+
 # The 16 tables with a pooled interval that `calculate`, one of the two
 # calculations, makes on `n_dep` departments: those on operations from
 # `make_reference_surgery_ds()`, the others from `make_reference_interval_ds()`.

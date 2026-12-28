@@ -8,6 +8,12 @@ own_engine_cols <- c("effective_value", "ci_df", "no_interval",
                      "few_departments", "sparse_data", "df_low",
                      "few_patients", "n_contributing_patients")
 reference_engine_cols <- setdiff(own_engine_cols, c("effective_value", "ci_df"))
+# Of the tables by infection type, which hold the minimum of an SSI figure's
+# interval (§13.1.4 item 2).
+own_type_engine_cols <- append(own_engine_cols, "below_interval_minimum",
+                               match("few_departments", own_engine_cols))
+reference_type_engine_cols <- setdiff(own_type_engine_cols,
+                                      c("effective_value", "ci_df"))
 
 calc_ds <- make_calc_test_ds()
 
@@ -3225,10 +3231,10 @@ test_that("the reference per-type table gives each share the departments' quarti
   expect_equal(
     names(r),
     c("inf", "n", "tested", "pooled", "ci_lower", "ci_upper",
-      reference_engine_cols,
+      reference_type_engine_cols,
       neoipcr:::department_quartile_cols,
       "total", "tested_pooled", "tested_ci_lower", "tested_ci_upper",
-      paste0("tested_", reference_engine_cols),
+      paste0("tested_", reference_type_engine_cols),
       paste0("tested_", neoipcr:::department_quartile_cols)))
   hap <- r[r$inf == "hap", ]
   expect_equal(c(hap$n, hap$tested, hap$total), c(120L, 222L, 312L))
@@ -3532,23 +3538,6 @@ test_that("the Total counts every infectious agent once per infection, those out
   }
 })
 
-# `ds` with the data elements of the forms' slots for infectious agents in its
-# metadata, as an import has them: 3 for a primary sepsis/BSI, 3 for the
-# secondary BSI of a NEC, and 3 of each kind for a pneumonia and an SSI. A slot's
-# resistance and name are data elements of their own and no slots, and a data
-# element that stands twice is one slot.
-with_agent_slots <- function(ds) {
-  slots <- c(paste0(c("BSI", "HAP", "SSI"), "_PATHOGEN"),
-             paste0(c("HAP", "NEC", "SSI"), "_SEC_BSI_PATHOGEN"))
-  codes <- c(paste0("NEOIPC_", rep(slots, each = 3L), "_", 1:3),
-             "NEOIPC_BSI_PATHOGEN_1_MRSA", "NEOIPC_SSI_PATHOGEN_2_NAME",
-             "NEOIPC_BSI_DEV_ASS")
-  ds$metadata$dataElements <- tibble::tibble(
-    dataElement = as.character(seq_along(codes)), code = codes)[
-      c(seq_along(codes), 1L), ]
-  neoipcr:::new_cache(ds)
-}
-
 test_that("a department's Total ends at the most infectious agents that a form can name", {
   # Two patients with one infection of each type each, one infectious agent in
   # every infection: nothing varies between them, so the 1 degree of freedom
@@ -3595,7 +3584,7 @@ test_that("a department's Total ends at the most infectious agents that a form c
   }
 })
 
-test_that("a reference's Total ends there too in every column, and keeps a limit below", {
+test_that("a reference's Total ends there too in the column of every type, and keeps a limit below", {
   total_row <- function(ds) get_infectious_agent_detection_rate_per_agent_table(
     ds, use_cache = FALSE)[1L, ]
   # In each of 5 departments, `each` infections of every one of `types`, naming
@@ -3621,8 +3610,10 @@ test_that("a reference's Total ends there too in every column, and keeps a limit
   every_type <- records(c("bsi", "hap", "nec", "ssi"))
   uncut <- total_row(every_type)
   cut <- total_row(with_agent_slots(every_type))
-  most <- c(ci_upper_bsi = 300, ci_upper_hap = 600, ci_upper_nec = 300,
-            ci_upper_ssi = 600)
+  # The SSIs, of which an interval needs more, have a test of their own
+  # (test-calc-tables-ssi-figures.R).
+  most <- c(ci_upper_bsi = 300, ci_upper_hap = 600, ci_upper_nec = 300)
+  expect_true(uncut$below_interval_minimum_ssi)
   expect_true(all(unlist(uncut[names(most)]) > most))
   expect_equal(unlist(cut[names(most)]), most)
   # With every slot of a sepsis filled, the figure reaches its limit.
@@ -3945,9 +3936,9 @@ test_that("the per-type table counts the golden infections positive within each 
   expect_equal(
     names(r),
     c("inf", "n", "tested", "pooled", "ci_lower", "ci_upper",
-      own_engine_cols,
+      own_type_engine_cols,
       "total", "tested_pooled", "tested_ci_lower", "tested_ci_upper",
-      paste0("tested_", own_engine_cols)))
+      paste0("tested_", own_type_engine_cols)))
   expect_equal(as.character(r$inf), c("bsi", "hap", "ssi"))
   # Sepsis 16 and 17 are in the sepsis denominators but not positive; NECs 7
   # and 8 have no row.
@@ -6267,7 +6258,7 @@ test_that("the utilization table marks a substance of no AWaRe category, and its
 
 test_that("the secondary-BSI quartiles take each row's followed-up infections as denominator and count", {
   # Each of these seven departments stands three times: five of 7 followed-up
-  # SSIs each, 2 with a secondary BSI, save that department 3 has 8;
+  # NECs each, 2 with a secondary BSI, save that department 3 has 8;
   # department 6 has 2, none followed up, below the minimum either way;
   # department 7 has 6, none followed up, which the followed-up denominator
   # keeps out. Were the infections the minimum and the share's denominator,
@@ -6287,7 +6278,7 @@ test_that("the secondary-BSI quartiles take each row's followed-up infections as
             rep(6L, 2), rep(7L, 6))
   ds <- make_infection_calc_test_ds(
     forms = tibble::tibble(
-      event_type_key = rep("ssi", length(dept)),
+      event_type_key = rep("nec", length(dept)),
       department_key = dept,
       sec_bsi = sec),
     findings = tibble::tibble(
@@ -6299,21 +6290,21 @@ test_that("the secondary-BSI quartiles take each row's followed-up infections as
   ds <- repeat_departments(ds)
 
   r <- get_secondary_bsi_rate_table(ds, use_cache = FALSE)
-  ssi <- r[r$event_type_key == "ssi", ]
+  nec <- r[r$event_type_key == "nec", ]
   # 30 secondary BSIs of the 108 followed-up infections, department 6's and
   # 7's unfollowed-up ones excluded from both sides of the rate.
-  expect_equal(ssi$n, 30L)
-  expect_equal(ssi$followup_n, 108L)
-  expect_equal(ssi$pooled, 10 / 36 * 100)
-  expect_equal(ssi$quartile_departments, 15L)
-  expect_equal(ssi$q1, round(2 / 7 * 100, 1))
-  expect_equal(ssi$q2, round(2 / 7 * 100, 1))
-  expect_equal(ssi$q3, round(2 / 7 * 100, 1))
+  expect_equal(nec$n, 30L)
+  expect_equal(nec$followup_n, 108L)
+  expect_equal(nec$pooled, 10 / 36 * 100)
+  expect_equal(nec$quartile_departments, 15L)
+  expect_equal(nec$q1, round(2 / 7 * 100, 1))
+  expect_equal(nec$q2, round(2 / 7 * 100, 1))
+  expect_equal(nec$q3, round(2 / 7 * 100, 1))
   # Fifteen departments are too few to bound the lower quartile from below:
   # its lower limit prints open with its flag, as the order statistic would
   # rest on the lowest share alone there.
-  expect_true(is.na(ssi$q1_ci_lower))
-  expect_true(ssi$q1_ci_lower_open)
+  expect_true(is.na(nec$q1_ci_lower))
+  expect_true(nec$q1_ci_lower_open)
 })
 
 test_that("the usage-density table gives the not-classified category its own row", {

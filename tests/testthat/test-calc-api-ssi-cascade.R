@@ -149,8 +149,8 @@ test_that("withholding the SSI overall cell withholds the figures that count SSI
   agents_ontology <- ref$infectious_agent_detection_rate_per_agent_ontology_table
   ssi_columns <- c("n_ssi", "total_ssi", "pooled_ssi",
                    "ci_lower_ssi", "ci_upper_ssi", "no_interval_ssi",
-                   "few_departments_ssi", "sparse_data_ssi", "df_low_ssi",
-                   "few_patients_ssi")
+                   "few_departments_ssi", "below_interval_minimum_ssi",
+                   "sparse_data_ssi", "df_low_ssi", "few_patients_ssi")
 
   # The cells the cascade must blank hold values before, or the NA below
   # proves nothing: a green run on empty fixture cells would not show blanking.
@@ -314,6 +314,11 @@ test_that("no column of the SSIs or of all infection types survives the withheld
   # included.
   ref <- calculate_reference_data(make_reference_interval_ds(20L),
                                   use_cache = FALSE)
+  # The SSIs' limits need operations, which this import has none of (§13.1.4 item
+  # 2): they stand here as a reference with these stores them.
+  for (slot in c("infectious_agent_detection_rate_per_agent_table",
+                 "infectious_agent_detection_rate_per_agent_ontology_table"))
+    ref[[slot]][c("ci_lower_ssi", "ci_upper_ssi")] <- list(20, 80)
   own <- calculate_department_data(make_reference_interval_ds(1L),
                                    use_cache = FALSE)
   withheld <- withhold_cells(ref, "ssi_rate_table", keys = .ssi_overall_key)

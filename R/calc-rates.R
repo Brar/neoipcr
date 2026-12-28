@@ -2116,12 +2116,15 @@ infectious_agent_residual_suffix <- "~n.o.s."
 # population. `basis` is the quantity the row's sparse flag tests, its effective count or
 # its effective denominator (§13.1.2), passed to [.wired_rate_figure()].
 # `network` gives a department's row what [.table_network()] does, called with
-# the row's key and the suffix of its figure's columns.
+# the row's key and the suffix of its figure's columns, and `minimum`, called
+# alike, the minimum of a figure whose interval has one of its own, as
+# [.wired_rate_figure()] takes it: the figure then has the column
+# `below_interval_minimum`, and shows no quartiles below that minimum.
 .infectious_agent_rate_columns <- function(
     counts, keys, by, scale, interval = c("wilson", "poisson"),
     denominator = c("count", "days"), include_quartiles = FALSE,
     types = NULL, outside = NULL, basis, threshold = 16,
-    network = \(key, suffix = "") NULL) {
+    network = \(key, suffix = "") NULL, minimum = \(key, suffix = "") NULL) {
   interval <- rlang::arg_match(interval)
   denominator <- rlang::arg_match(denominator)
   check_number_decimal(threshold, min = .Machine$double.eps)
@@ -2141,6 +2144,7 @@ infectious_agent_residual_suffix <- "~n.o.s."
         .wired_rate_figure(0, 0, multiplier = scale, role = role,
                            cluster = 0L,
                            network = network(list(), suffix = suffix),
+                           minimum = minimum(list(), suffix = suffix),
                            family = family, basis = basis,
                            threshold = threshold)[0, ]))
     per_cluster <- d |>
@@ -2190,6 +2194,7 @@ infectious_agent_residual_suffix <- "~n.o.s."
             as.numeric(rows$n), as.numeric(rows$total),
             multiplier = scale, role = role, cluster = rows$department_key,
             network = network(key, suffix = suffix),
+            minimum = minimum(key, suffix = suffix),
             over_days = denominator == "days",
             family = family, basis = basis, threshold = threshold))
       }) |>
@@ -2211,7 +2216,10 @@ infectious_agent_residual_suffix <- "~n.o.s."
               denominator = sum(.data$total),
               .by = tidyselect::all_of(c(by, "department_key"))) |>
             dplyr::arrange(.data$department_key),
-          r,
+          # Without a figure to show them beside, the quartiles stay hidden.
+          if (is.null(r[["below_interval_minimum"]])) r else
+            dplyr::mutate(r, pooled = dplyr::if_else(
+              .data$below_interval_minimum, NA_real_, .data$pooled)),
           by = by,
           scale = scale,
           denominator = denominator),
@@ -2851,13 +2859,31 @@ quartile_minimum_departments <- 15L
     dplyr::mutate(
       n_departments = dplyr::n_distinct(
         .ssi_rate_den_scope(den, den_g, den_s, .data$row_kind, .data$level,
-                            .data$parent_group)$department_key),
+                            .data$parent_group)$department_key, na.rm = TRUE),
       n_patients = dplyr::n_distinct(
         .ssi_rate_den_scope(den, den_g, den_s, .data$row_kind, .data$level,
                             .data$parent_group)$patient_key)) |>
     dplyr::ungroup() |>
     dplyr::select("row_id", "n_procedures", "n_departments", "n_patients") |>
     cache(x, cache_key)
+}
+
+# The least contributing departments and denominator of a figure of `x` that
+# counts surgical site infections alone, outside the table of their rate, as
+# [.wired_rate_figure()] takes them for a reference (§13.1.4 item 2): the
+# infections of [ssi_rate_interval_minimum], and no number of departments suffices
+# where the overall rate has too few departments or procedures for an interval,
+# so that the figures stand and fall with it. A department's own figure
+# (`reference` `FALSE`) needs neither.
+.ssi_figure_minimum <- function(x, reference, use_cache = TRUE) {
+  if (!reference)
+    return(list(departments = 0, denominator = 0))
+  rate <- .ssi_rate_contributors(x, use_cache = use_cache)
+  rate <- rate[rate$row_id == "overall", ]
+  enough <- rate$n_departments >= ssi_rate_interval_minimum$departments &&
+    rate$n_procedures >= ssi_rate_interval_minimum$procedures
+  list(departments = if (enough) 0 else Inf,
+       denominator = ssi_rate_interval_minimum$infections)
 }
 
 # The SSI rate table's rows and counts for one dataset's unsuppressed edition

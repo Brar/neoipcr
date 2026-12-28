@@ -394,7 +394,18 @@ section above it for the next changes.
   An import below one of the tiers its cells read is refused as for the dataset
   edition, naming `get_ref_ssi_rate_table()`. `calculate_reference_data()` now
   carries it as the `ssi_rate_table` slot of the reference dataset, whose
-  `metadata$ssi_rate_interval_minimum` states the two numbers.
+  `metadata$ssi_rate_interval_minimum` states the two numbers as `departments` and
+  `procedures`.
+* A reference's figures over surgical site infections alone outside the table of
+  their rate, those of the SSI rows of `secondary_bsi_rate_table` and
+  `infectious_agent_detection_rate_per_inf_type_table` and of the SSI columns of the
+  two infectious-agent detection tables, have an interval only where the overall rate
+  has the departments and procedures that its own needs and at least 20 infections
+  stand in the figure's own denominator, so that single departments' counts stay
+  protected. A figure below that keeps its counts and its value and is marked in
+  `below_interval_minimum` (`tested_below_interval_minimum`,
+  `below_interval_minimum_ssi`), unless fewer than five departments contribute. The
+  third number stands in `metadata$ssi_rate_interval_minimum` as `infections`.
 * `calculate_department_data()` now carries the department's own `ssi_rate_table`
   (§13.10), the surgical site infection rate of one department over the rows and
   measures of the dataset edition and without its `design_effect` column. Each

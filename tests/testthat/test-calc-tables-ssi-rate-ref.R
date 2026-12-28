@@ -1109,7 +1109,7 @@ test_that("the limits of a sparse row of a reference's rate have at most 2 digit
 
 test_that("a reference dataset states the minimum that its rate table's intervals need", {
   ds <- make_ssi_minimum_ds(rep(20L, 6L))
-  minimum <- list(departments = 8L, procedures = 100L)
+  minimum <- list(departments = 8L, procedures = 100L, infections = 20L)
   ref <- calculate_reference_data(ds, use_cache = FALSE)
   expect_true(ref$ssi_rate_table$below_interval_minimum[ref$ssi_rate_table$row_kind == "overall"])
   expect_identical(ref$metadata$ssi_rate_interval_minimum, minimum)

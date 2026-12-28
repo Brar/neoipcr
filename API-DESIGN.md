@@ -253,7 +253,7 @@ counts in no period. Every SSI figure — the per-infectious-agent figures inclu
 
 **Delta from §4.2**:
 
-- The engine columns of §4.2 stand here too but `effective_value` and `ci_df`, which a reference does not store, and its limits stand at 1 decimal (§13.1.4 item 2); what changes besides is the clustering: every figure pools over the departments and takes the reference's role of §13.1.4, whose `few_departments` tells a figure without an interval for its fewer than 5 departments from one whose uncertainty cannot be estimated. `ssi_rate_table` carries `below_interval_minimum` besides, `TRUE` where a row of at least 5 departments has too few departments or procedures for an interval (§13.1.4 item 2), and always `FALSE` in a department's dataset; `metadata$ssi_rate_interval_minimum` states the 2 numbers, `departments` and `procedures`, in every reference dataset that stores the table.
+- The engine columns of §4.2 stand here too but `effective_value` and `ci_df`, which a reference does not store, and its limits stand at 1 decimal (§13.1.4 item 2); what changes besides is the clustering: every figure pools over the departments and takes the reference's role of §13.1.4, whose `few_departments` tells a figure without an interval for its fewer than 5 departments from one whose uncertainty cannot be estimated. `ssi_rate_table` carries `below_interval_minimum` besides, `TRUE` where a row of at least 5 departments has too few departments or procedures for an interval (§13.1.4 item 2), and always `FALSE` in a department's dataset. So do the figures of `infectious_agent_detection_rate_per_inf_type_table` (`below_interval_minimum`, `tested_below_interval_minimum`) and of `secondary_bsi_rate_table`, `TRUE` on the `ssi` row alone, and the SSI columns of both infectious-agent detection tables (`below_interval_minimum_ssi`), whose figures need the departments and procedures of the overall rate and a number of infections in their own denominator. `metadata$ssi_rate_interval_minimum` states the 3 numbers, `departments`, `procedures`, and `infections`, in every reference dataset that stores these tables.
 - Every result table gains `q1`, `q2`, `q3` (25th / 50th / 75th percentiles of department-level rates); `ssi_rate_table` gains them on its overall row alone (below).
 - `ssi_rate_table` stands in either edition (§13.10). In a reference dataset it is the surgical site infection rate of the whole network: its quartiles stand on the overall rate alone (§13.10.3), the departments' own overall rates with at least 5 procedures entering, with `design_effect` added besides — the CR2 design effect of the row's SSIs clustering in the network's patients, which a department's own figure takes as its fallback, at 1 decimal, rounded up, and which stores none where that estimate does not stand or the row's SSIs are too few, lie in too few departments, or lie mostly in 1 (§13.1.4 item 4). In a department dataset (§13.10) it is that department's own rate over the same rows and measures but without the `design_effect` column and without the quartiles: a row's interval rests on its own patient-clustering effect, or, where `calculate_department_data()` is given a whole-range reference dataset, on what §13.1.4 item 4 gives it — the row keeps its own effect at 8 or more degrees of freedom, takes the reference's effect for the row below that and where its own cannot be estimated, and falls back to what it takes without a reference where the reference stores none or takes the standing pooled or ancestor effect in place of one that the reference's §13.10.4 control withheld or that the row's few SSIs or departments left out (§13.1.4 item 4). A reference whose own import bounds birth weight or gestational age is refused too, as a figure takes the effect that a reference stores over its whole range.
 - Their order-statistic intervals §13.1.4 gives are stored with `q1_ci_lower` / `q1_ci_upper` / `q2_ci_lower` / `q2_ci_upper` / `q3_ci_lower` / `q3_ci_upper`, an open side `NA` with its flag among `q1_ci_lower_open` to `q3_ci_upper_open`, the note `q1_zero_note`, the counts `zero_departments` and `entering_departments`, and, in the tables that give them, `quartile_departments`.
@@ -1356,7 +1356,7 @@ sample size (Parker JD, Talih M, Malec DJ, et al. National Center for Health Sta
 proportions. *Vital Health Stat 2*. 2017;(175)), but at 16 rather than its 30 and without its limits on the interval's
 width: where that standard withholds a proportion, these reports flag it, and its interval shows its width. A figure
 without a design effect of its own tests the counts its interval takes (§13.1.4); a pooled figure to which fewer than 5
-departments contribute, a pooled rate of surgical site infections below the minimum of its interval, a pooled 0 or share
+departments contribute, one over surgical site infections alone below the minimum of its interval, a pooled 0 or share
 of 100%, a share whose days exceed its denominator, and a row without any denominator, which have no interval (§13.1.4),
 are always flagged; and the share followed up for a secondary BSI
 (§13.5), which has no interval, tests its denominator. The mean days per exposed patient is the one ratio flagged on its
@@ -1385,9 +1385,10 @@ Two further flags speak of the design effect:
 The tables neoipcr returns carry the flags beside every figure but the share followed up for a secondary BSI, beside
 which its denominator stands: `no_interval`, `sparse_data`, `df_low`, and `few_patients`, and `few_departments`, which
 tells a pooled figure that has no interval because fewer than 5 departments contribute from one whose uncertainty cannot
-be estimated from the data. The table of the surgical site infections carries `below_interval_minimum` besides, which
-tells a pooled rate to which at least 5 departments contribute, but too few departments or procedures for an interval
-(§13.1.4, item 2). Both are set only where the row has a figure, and never in a department's own table. A
+be estimated from the data. The table of the surgical site infections, every figure of the tables of §13.5 and §13.8.4,
+and the SSI columns of §13.8.3 carry `below_interval_minimum` besides, which tells a pooled figure over surgical site
+infections alone to which at least 5 departments contribute, but which lies below the minimum of its interval (§13.1.4,
+item 2). Both are set only where the row has a figure, and never in a department's own table. A
 department's table stores besides the effective number the sparse-data flag tests (`effective_value`), the degrees of
 freedom of a design effect that the steps of §13.1.4 estimate from the figure's own clusters (`ci_df`), and the number
 of its patients that contribute a positive denominator of the row (`n_contributing_patients`). A reference has neither
@@ -1445,8 +1446,8 @@ department's figure, and a zero's upper limit (§13.1.3), while its quartiles ta
    splits with 4, and 1,342 of 637,224 with 5. A pooled 0 and a pooled share of 100% leave no variance to estimate a
    design effect from, and have no interval either. A figure without an interval is flagged (§13.1.2), and a note gives
    the reason: that fewer than 5 departments contribute (`few_departments`), whatever else would leave the interval out;
-   for a rate of surgical site infections, that fewer than 8 departments or 100 procedures do (`below_interval_minimum`,
-   below); or else that the figure's uncertainty cannot be estimated from the data.
+   for a figure over surgical site infections alone, that it lies below the minimum of its interval
+   (`below_interval_minimum`, below); or else that the figure's uncertainty cannot be estimated from the data.
 
    For the same reason, a reference stores the limits at 1 decimal, the precision at which the reports print them, and
    stores neither the effective number nor the degrees of freedom behind them, which at 4 decimals fitted the true split
@@ -1468,9 +1469,13 @@ department's figure, and a zero's upper limit (§13.1.3), while its quartiles ta
    The rate of surgical site infections (§13.10.3) has an interval only in a row to which at least 8 departments and at
    least 100 procedures contribute, each row judged by its own, so that single departments' counts stay protected, and
    where such a row carries the sparse-data flag, its limits have 1 decimal below 10 and at most 2 digits from there on,
-   rounded outwards as well. A row below that minimum keeps its counts and its rate, shows no quartiles, is flagged, and
-   says so in `below_interval_minimum`, unless fewer than 5 departments contribute, which `few_departments` says; the
-   reference dataset states the 2 numbers in its metadata (`ssi_rate_interval_minimum`), and a note gives them.
+   rounded outwards as well. For the same reason, every other figure over surgical site infections alone, those of the SSI
+   rows of §13.5 and §13.8.4 and of the SSI column of §13.8.3, has an interval only where the overall rate has these
+   departments and procedures and at least 20 infections stand in the figure's own denominator; the limits of a sparse
+   Total of that column have at most 2 digits too. A figure below its minimum keeps its counts and its value, shows no
+   quartiles, is flagged, and says so in `below_interval_minimum`, unless fewer than 5 departments contribute, which
+   `few_departments` says; the reference dataset states the 3 numbers in its metadata (`ssi_rate_interval_minimum`), and
+   a note gives them.
 
    The 5 departments and the rounding protect the interval alone; the quartiles beside it tell more and need 15
    departments (§13.1.1).
@@ -2175,8 +2180,8 @@ share with the departments' quartiles of their shares; a department that follows
 enters the pooled rate and the quartiles as any other. A secondary BSI is attributed to its infection by an infectious
 agent in the blood that matches one from the primary site; the NEC form records none from the primary site, so for NEC
 the match cannot be checked. No density of bloodstream infections of all origins is given, since it would undercount
-wherever follow-up is partial. Where the SSI rate withholds its overall cell, the SSI row is withheld with every figure
-it prints (§13.10.4).
+wherever follow-up is partial. The interval of a reference's SSI row has a minimum of its own (§13.1.4, item 2). Where the
+SSI rate withholds its overall cell, the SSI row is withheld with every figure it prints (§13.10.4).
 
 ### §13.6. Exposure to Risk and Protective Factors
 
@@ -2469,7 +2474,8 @@ Each row counts infections, as NEO-KISS, the neonatal component of KISS (§13.3)
 infectious agents, so that a row gives the share of the infections in which an infectious agent of its node was found.
 An infection confirmed only by infectious agents outside the tree stays out of the rows' denominators, since it can hold
 no infectious agent of any row, and counts in the Total, which counts every recorded infectious agent and exceeds 100
-where infections are polymicrobial. Where the SSI table withholds its overall cell, the column for all types, its Total
+where infections are polymicrobial. The intervals of a reference's SSI column have a minimum of their own (§13.1.4, item
+2). Where the SSI table withholds its overall cell, the column for all types, its Total
 included, is withheld with the SSI column, since it less the other types' columns would give the SSIs back (§13.10.4),
 and so is every row whose counts of the other infection types all stand recorded at 0, since its standing states an SSI
 with that infectious agent.
@@ -2515,7 +2521,8 @@ client. Primary sepsis/BSI has no tested share, since the form's single item "No
 a culture never taken from a negative one: the tested share's columns but `total` are `NA` in its row, its number of
 departments that enter the quartiles included, and `tested`, its positive share's denominator, counts every episode,
 as `total` does. A secondary-BSI slot counts in neither share, and NEC, which has no test of its own and whose
-infectious agents are recorded only for a secondary BSI, has no row: §13.5 gives both.
+infectious agents are recorded only for a secondary BSI, has no row: §13.5 gives both. The intervals of both SSI shares of
+a reference have a minimum of their own (§13.1.4, item 2).
 
 #### §13.8.5. Nosocomial Infections With Resistant Infectious Agents
 

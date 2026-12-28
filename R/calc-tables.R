@@ -665,23 +665,27 @@ usage_density_access_share_level <- "access_share"
 #'   limits at 1 decimal, the lower one rounded down and the upper one up, and
 #'   those of a share flagged sparse in whole percents. A share is a figure in
 #'   percent whose flag tests its denominator, no share of patient-days. The
-#'   limits of a rate of surgical site infections flagged sparse have 1 decimal
-#'   below 10 and at most 2 digits from there on.
+#'   limits of a rate of surgical site infections flagged sparse, and of the
+#'   infectious agents per 100 of these infections, have 1 decimal below 10 and at
+#'   most 2 digits from there on.
 #' * `no_interval`, `TRUE` where the figure has none: a row without a
 #'   denominator, a share whose days exceed their denominator, and in a
 #'   reference also a pooled 0, a share of 100%, a figure to which fewer than 5
-#'   departments contribute, a rate of surgical site infections to which fewer
-#'   than 8 departments or 100 procedures contribute, and one whose clustering
-#'   cannot be estimated.
+#'   departments contribute, one over surgical site infections alone below the
+#'   minimum of its interval, and one whose clustering cannot be estimated.
 #' * `few_departments`, `TRUE` where fewer than 5 contributing departments leave
 #'   a reference's figure without an interval, which would give the departments'
 #'   counts back; `FALSE` in a department's own table.
-#' * In the tables of the rate of surgical site infections alone,
-#'   `below_interval_minimum`, `TRUE` where at least 5 departments contribute to
-#'   a reference's rate, but fewer than 8 or fewer than 100 procedures, so that
-#'   it has no interval; `FALSE` in a department's own table. The
-#'   `ssi_rate_interval_minimum` of a reference dataset's `metadata` states the 2
-#'   numbers.
+#' * Beside a figure over surgical site infections alone, `below_interval_minimum`,
+#'   `TRUE` where at least 5 departments contribute to a reference's figure and it
+#'   still lies below the minimum of its interval, so that it has none; `FALSE` in
+#'   a department's own table. A rate of these infections needs 8 departments and
+#'   100 procedures. Any other figure needs that the overall rate has both, and 20
+#'   infections in its own denominator. The tables of the secondary BSIs and of the
+#'   testing by infection type hold the column for every type, `FALSE` for the
+#'   others, and those of the infectious agents detected hold it for the SSI
+#'   columns. The `ssi_rate_interval_minimum` of a reference dataset's `metadata`
+#'   states the 3 numbers.
 #' * `sparse_data`, `TRUE` below the dataset's sparse-data threshold and for a
 #'   figure without an interval; `df_low`, `TRUE` below 8 degrees of freedom of
 #'   the design effect; and `few_patients`, `TRUE` where fewer than 9 patients
@@ -2760,6 +2764,10 @@ get_infectious_agent_detection_rate_per_inf_type_table <- function(
     cluster_col = if (include_quartiles) "enrollment_department_key"
                   else "patient_key")
   network <- .table_network(x, cache_key)
+  # The SSI row alone needs a minimum for its interval.
+  of_ssi <- .ssi_figure_minimum(x, include_quartiles, use_cache = use_cache)
+  minimum <- \(key, suffix) if (identical(key$event_type_key, "ssi")) of_ssi else
+    list(departments = 0, denominator = 0)
   # The measures of the share of the infections of `share_types` counted in
   # the column `events` among those counted in `denominator`, whose columns
   # take the prefix `prefix` in the table.
@@ -2781,13 +2789,14 @@ get_infectious_agent_detection_rate_per_inf_type_table <- function(
       include_quartiles = include_quartiles,
       threshold = thr,
       network = \(key, suffix) network(
-        list(inf = key$event_type_key), prefix = prefix))
+        list(inf = key$event_type_key), prefix = prefix),
+      minimum = minimum)
 
   # Primary sepsis/BSI has no tested share, its form not recording whether a
   # blood culture was taken.
   figure_columns <- names(.wired_figure_row(
     if (include_quartiles) "reference" else "own",
-    n_contrib = 0L, no_interval = TRUE))
+    n_contrib = 0L, no_interval = TRUE, below_minimum = FALSE))
   tested <- share(setdiff(types, "bsi"), "tested", "total", "tested_") |>
     dplyr::select(!c("n", "total")) |>
     dplyr::rename_with(\(name) paste0("tested_", name), !"event_type_key")
@@ -2917,6 +2926,9 @@ get_infectious_agent_detection_rate_per_agent_table <- function(
     cluster_col = if (include_quartiles) "enrollment_department_key"
                   else "patient_key")
   network <- .table_network(x, cache_key)
+  # The SSI columns alone need a minimum for their intervals.
+  of_ssi <- .ssi_figure_minimum(x, include_quartiles, use_cache = use_cache)
+  minimum <- \(key, suffix) if (suffix == "_ssi") of_ssi
 
   total <- .infectious_agent_rate_columns(
     dplyr::mutate(d$total, .row = "total"),
@@ -2929,7 +2941,8 @@ get_infectious_agent_detection_rate_per_agent_table <- function(
     include_quartiles = include_quartiles,
     types = infectious_agent_infection_types,
     threshold = thr,
-    network = \(key, suffix) network(list(node_id = NA), suffix = suffix))
+    network = \(key, suffix) network(list(node_id = NA), suffix = suffix),
+    minimum = minimum)
   # No lower limit of the Total is printed below the measure's minimum of 100 per
   # 100 infections (§13.1.4): at least one infectious agent stands behind every
   # confirmed infection, so the agents-per-infection figure's interval cannot fall
@@ -2962,7 +2975,8 @@ get_infectious_agent_detection_rate_per_agent_table <- function(
     include_quartiles = include_quartiles,
     types = infectious_agent_infection_types,
     threshold = thr,
-    network = network)
+    network = network,
+    minimum = minimum)
 
   r <- dplyr::bind_rows(
     tibble::tibble(
@@ -3685,6 +3699,8 @@ get_secondary_bsi_rate_table <- function(
   rates_by_cluster <- x |>
     get_secondary_bsi_rates(
       group_cols = cluster_col, use_cache = use_cache)
+  # The SSI row alone needs a minimum for its interval.
+  of_ssi <- .ssi_figure_minimum(x, include_quartiles, use_cache = use_cache)
   r <- .infectious_agent_rate_columns(
     rates_by_cluster |>
       dplyr::mutate(
@@ -3701,7 +3717,9 @@ get_secondary_bsi_rate_table <- function(
     denominator = "count",
     include_quartiles = include_quartiles,
     threshold = thr,
-    network = .table_network(x, cache_key)) |>
+    network = .table_network(x, cache_key),
+    minimum = \(key, suffix) if (identical(as.character(key$event_type_key), "ssi"))
+      of_ssi else list(departments = 0, denominator = 0)) |>
     # The follow-up counts and share join in below, once.
     dplyr::select(-"total") |>
     add_class("neoipcr_tbl_sec_bsi")

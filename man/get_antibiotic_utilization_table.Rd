@@ -72,23 +72,27 @@ departments of a reference (API design §13.1.4). A reference stores the
 limits at 1 decimal, the lower one rounded down and the upper one up, and
 those of a share flagged sparse in whole percents. A share is a figure in
 percent whose flag tests its denominator, no share of patient-days. The
-limits of a rate of surgical site infections flagged sparse have 1 decimal
-below 10 and at most 2 digits from there on.
+limits of a rate of surgical site infections flagged sparse, and of the
+infectious agents per 100 of these infections, have 1 decimal below 10 and at
+most 2 digits from there on.
 \item \code{no_interval}, \code{TRUE} where the figure has none: a row without a
 denominator, a share whose days exceed their denominator, and in a
 reference also a pooled 0, a share of 100\%, a figure to which fewer than 5
-departments contribute, a rate of surgical site infections to which fewer
-than 8 departments or 100 procedures contribute, and one whose clustering
-cannot be estimated.
+departments contribute, one over surgical site infections alone below the
+minimum of its interval, and one whose clustering cannot be estimated.
 \item \code{few_departments}, \code{TRUE} where fewer than 5 contributing departments leave
 a reference's figure without an interval, which would give the departments'
 counts back; \code{FALSE} in a department's own table.
-\item In the tables of the rate of surgical site infections alone,
-\code{below_interval_minimum}, \code{TRUE} where at least 5 departments contribute to
-a reference's rate, but fewer than 8 or fewer than 100 procedures, so that
-it has no interval; \code{FALSE} in a department's own table. The
-\code{ssi_rate_interval_minimum} of a reference dataset's \code{metadata} states the 2
-numbers.
+\item Beside a figure over surgical site infections alone, \code{below_interval_minimum},
+\code{TRUE} where at least 5 departments contribute to a reference's figure and it
+still lies below the minimum of its interval, so that it has none; \code{FALSE} in
+a department's own table. A rate of these infections needs 8 departments and
+100 procedures. Any other figure needs that the overall rate has both, and 20
+infections in its own denominator. The tables of the secondary BSIs and of the
+testing by infection type hold the column for every type, \code{FALSE} for the
+others, and those of the infectious agents detected hold it for the SSI
+columns. The \code{ssi_rate_interval_minimum} of a reference dataset's \code{metadata}
+states the 3 numbers.
 \item \code{sparse_data}, \code{TRUE} below the dataset's sparse-data threshold and for a
 figure without an interval; \code{df_low}, \code{TRUE} below 8 degrees of freedom of
 the design effect; and \code{few_patients}, \code{TRUE} where fewer than 9 patients

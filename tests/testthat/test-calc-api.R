@@ -271,6 +271,19 @@ test_that("the table of the patients exposed is stamped at rate definitions vers
     own$metadata$rate_definitions$table == "patients_exposed_table"], 2L)
 })
 
+test_that("the tables with figures over surgical site infections alone are stamped at rate definitions version 2", {
+  # These stand at version 2: a reference's figure over these infections alone
+  # has an interval only where their rate has one and from 20 of them on. A later
+  # bump must be decided here.
+  own <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
+  stamps <- own$metadata$rate_definitions
+  for (slot in c("infectious_agent_detection_rate_per_agent_table",
+                 "infectious_agent_detection_rate_per_agent_ontology_table",
+                 "secondary_bsi_rate_table",
+                 "infectious_agent_detection_rate_per_inf_type_table"))
+    expect_identical(stamps$version[stamps$table == slot], 2L, label = slot)
+})
+
 test_that("both calculation functions carry both versions of the table of the infectious agents detected", {
   ds <- make_calc_test_ds()
   own <- calculate_department_data(ds, use_cache = FALSE)

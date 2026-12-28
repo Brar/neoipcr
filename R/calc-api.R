@@ -476,8 +476,9 @@ calculate_unwithheld_reference_data <- function(x, edition = NULL,
             list(effective_analysis_period_is_whole_range_import = TRUE),
           list(countries = get_countries_with_wb_class(x),
                sparse_threshold = sparse_threshold),
-          # The numbers that a report's note names where a row of the surgical
-          # site infection table lies below them (`below_interval_minimum`).
+          # The numbers that a report's note names where a rate of surgical site
+          # infections, or another figure over these alone, lies below them
+          # (`below_interval_minimum`).
           if (!is.null(tables$ssi_rate_table))
             list(ssi_rate_interval_minimum = ssi_rate_interval_minimum))),
       tables),
@@ -2923,14 +2924,14 @@ rate_definition_versions <- c(
   incidence_density_rate_table = 1L,
   dev_ass_incidence_density_rate_table = 1L,
   n_infections = 1L,
-  infectious_agent_detection_rate_per_agent_table = 1L,
-  infectious_agent_detection_rate_per_agent_ontology_table = 1L,
+  infectious_agent_detection_rate_per_agent_table = 2L,
+  infectious_agent_detection_rate_per_agent_ontology_table = 2L,
   abr_infection_rate_table = 1L,
   abr_infection_rate_ontology_table = 1L,
   infectious_agent_resistance_rate_table = 1L,
   infectious_agent_resistance_rate_ontology_table = 1L,
-  secondary_bsi_rate_table = 1L,
-  infectious_agent_detection_rate_per_inf_type_table = 1L,
+  secondary_bsi_rate_table = 2L,
+  infectious_agent_detection_rate_per_inf_type_table = 2L,
   resistance_test_rate_table = 1L)
 
 # The columns of `metadata$rate_definitions`: the table's slot, the version of
@@ -3459,11 +3460,13 @@ neoipcr_withheld_measure_column <- "neoipcr_withheld_measure_row"
     # Who contributes to the denominator the dataset's rows share, over all
     # infection types or of the type `suffix` names.
     row_contributors <- function(suffix = "") {
-      few <- tbl[[col(paste0("few_departments", suffix))]]
+      says <- \(flag) any(tbl[[col(paste0(flag, suffix))]][
+        held & !is.na(tbl$node_id)] %in% TRUE)
       list(
         n_patients = shared(paste0("n_contributing_patients", suffix),
                             default = NA_integer_),
-        few_departments = any(few[held & !is.na(tbl$node_id)] %in% TRUE))
+        few_departments = says("few_departments"),
+        below_interval_minimum = says("below_interval_minimum"))
     }
     # The design effects the dataset's filled rows take from the reference, over
     # all infection types or of the type `type` names.
@@ -3567,8 +3570,8 @@ neoipcr_withheld_measure_column <- "neoipcr_withheld_measure_row"
 # `contributors` says who contributes to the denominator, as
 # `.patient_day_contributors()` returns it, `NULL` for a denominator nobody
 # holds: a department's side takes its number of patients and the few-patients
-# flag on it, a reference's its `few_departments`, as their own rows over the
-# denominator do.
+# flag on it, a reference's its `few_departments` and, where the figure has the
+# column, `below_interval_minimum`, as their own rows over the denominator do.
 .zero_event_measures <- function(tbl, rows, name, denominator, scale,
                                  family = c("share", "rate"),
                                  reference = FALSE, threshold = 16,
@@ -3620,6 +3623,9 @@ neoipcr_withheld_measure_column <- "neoipcr_withheld_measure_row"
   if (name("few_departments") %in% names(tbl))
     tbl[[name("few_departments")]][rows] <- reference &&
       isTRUE(denominator > 0) && contributors$few_departments
+  if (name("below_interval_minimum") %in% names(tbl))
+    tbl[[name("below_interval_minimum")]][rows] <- reference &&
+      isTRUE(denominator > 0) && isTRUE(contributors$below_interval_minimum)
   if (name("effective_value") %in% names(tbl))
     tbl[[name("effective_value")]][rows] <- effective_value
   tbl
