@@ -189,7 +189,7 @@ test_that("a validated pseudonymized import holds nothing its unvalidated twin l
   # findings' context and the attribution's dates and form answers, which the
   # pseudonymized tier returns on the events and the forms.
   filled <- c("validationResults", "validationSummary", "validationExempted",
-              "editionClassValues", "ssiAttribution")
+              "validationRemovals", "editionClassValues", "ssiAttribution")
   expect_setequal(setdiff(names(validated), filled), setdiff(names(unvalidated), filled))
   for (slot in setdiff(names(validated), c(filled, "metadata", ".cache"))) {
     # The summary counts the records each dataset holds.
@@ -736,6 +736,80 @@ test_that("an import runs under every mix of the tiers of the organisation units
         stays_of(ds, "world_bank_class_key", "worldBankClasses", "class"),
         c(H = 3L, UM = 7L), label = label)
   }
+})
+
+test_that("an import refuses countries that are missing or that stand in two World Bank classes, at every tier", {
+  # What the request asks for decides whether the error can name the country, so
+  # each mix of the tiers imports on its own.
+  fixtures <- tier_fixtures(.tier_sound_stays()[c(1L, 13L)])
+  changed <- function(change) {
+    metadata <- change(jsonlite::fromJSON(fixtures$metadata, simplifyVector = FALSE))
+    utils::modifyList(fixtures, list(metadata = as.character(jsonlite::toJSON(
+      metadata, auto_unbox = TRUE, null = "null"))))
+  }
+  without_countries <- changed(\(metadata) {
+    metadata$organisationUnitGroups <- Filter(
+      \(group) group$code != "COUNTRY", metadata$organisationUnitGroups)
+    metadata
+  })
+  # Germany stands in the class H beside its own, UM.
+  in_two_classes <- changed(\(metadata) {
+    classes <- metadata$organisationUnitGroupSets[[1L]]$organisationUnitGroups
+    classes[[1L]]$organisationUnits <- c(
+      classes[[1L]]$organisationUnits, classes[[2L]]$organisationUnits)
+    metadata$organisationUnitGroupSets[[1L]]$organisationUnitGroups <- classes
+    metadata
+  })
+  tiers <- c("no", "pseudo", "full")
+  mixes <- expand.grid(country = tiers, class = tiers, filter = c(FALSE, TRUE),
+                       stringsAsFactors = FALSE)
+  for (i in seq_len(nrow(mixes))) {
+    mix <- mixes[i, ]
+    label <- paste(names(mix), mix, collapse = ", ")
+    import <- function(fixtures)
+      if (mix$filter)
+        import_units(fixtures, mix$country, mix$class, "full", country_filter = "DE")
+      else
+        import_units(fixtures, mix$country, mix$class, "full")
+    if (mix$country == "no" && mix$class == "no" && !mix$filter)
+      expect_no_error(import(without_countries))
+    else
+      expect_error(import(without_countries), label = label,
+                   class = "neoipcr_metadata_countries_missing")
+    if (mix$class == "no")
+      expect_no_error(import(in_two_classes))
+    else
+      expect_error(
+        import(in_two_classes), label = label,
+        "DE stands in 2 groups: WORLD_BANK_CLASS_H_FY_2025, WORLD_BANK_CLASS_UM_FY_2025.",
+        fixed = TRUE, class = "neoipcr_metadata_double_world_bank_class")
+  }
+})
+
+test_that("the countries' codes that an import with a World Bank class reads stand in neither the dataset nor the log", {
+  log <- withr::local_tempfile()
+  threshold <- logger::log_threshold(namespace = "neoipcr")
+  withr::defer({
+    logger::log_threshold(threshold, namespace = "neoipcr")
+    logger::log_appender(logger::appender_console, namespace = "neoipcr")
+  })
+  logger::log_threshold(logger::TRACE, namespace = "neoipcr")
+  logger::log_appender(logger::appender_file(log), namespace = "neoipcr")
+
+  fixtures <- tier_fixtures(.tier_sound_stays()[c(1L, 13L)])
+  codes <- c("CH", "DE")
+  for (class in c("pseudo", "full")) for (country in c("no", "pseudo")) {
+    ds <- import_units(fixtures, country, class, "full")
+    expect_equal(nrow(ds$enrollments), 2L)
+    expect_false(any(codes %in% held_values(ds)), label = paste(country, class))
+  }
+  # The dataset that names the countries holds them, so the search finds them.
+  # The log names a request by its encoded address.
+  logged <- vapply(readLines(log), utils::URLdecode, character(1))
+  expect_true(all(codes %in% held_values(import_units(fixtures, "full", "full", "full"))))
+  # The log names the fields that the import asks for, and no code.
+  expect_true(any(grepl("organisationUnits[id,code]", logged, fixed = TRUE)))
+  expect_false(any(grepl(paste0("\\b(", paste(codes, collapse = "|"), ")\\b"), logged)))
 })
 
 test_that("a country filter keeps a test unit of another country, which then has neither a country nor a World Bank class", {

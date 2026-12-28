@@ -14,6 +14,24 @@ section above it for the next changes.
 
 # neoipcr (development version)
 
+* The three rows of `validationSummary` for all rules together, those without a `rule_id`, now say what
+  became of the dataset. Their `n_removed` counts everything that the validation of `import_dhis2()` took
+  out: the patients removed, all their admissions and forms and not only the flagged ones, and the infections
+  that a rule removes alone. Their `n_exempted` and `n_warned` count only records that are still in the
+  dataset. The rows of the single rules stand. `metadata$validation_summary_version` is 2 for this count,
+  and `calculate_reference_data()` and `calculate_department_data()` carry it; a dataset without it was
+  imported while these rows counted the records that the findings concern.
+* `import_dhis2()` reads the follow-up mark of the events from DHIS2 2.42 and later. These name the field
+  `followUp`, and the import asked for `followup`, so that the column `followup` of `events` was missing on
+  every event.
+* `import_dhis2()` with a `country_filter`, `include_country`, or `include_world_bank_class` ends with an
+  error of class `neoipcr_metadata_countries_missing` where the server's metadata hold no organisation unit
+  group `COUNTRY`, or one without a country. The error names the group and the options that need it. The
+  import ended with an error on a missing column or on a `NULL`, which named neither.
+* `import_dhis2()` with a World Bank class ends with an error of class
+  `neoipcr_metadata_double_world_bank_class`, which names the country and its groups, where a country stands
+  in two classes of one fiscal year. The import held each patient and stay of such a country several times,
+  so that the validation removed all its patients.
 * `dhis2_connection_options()` asks for a username and a password where a personal access token does not
   work, as it does without one: where the value of `NEOIPC_DHIS2_TOKEN` or of the argument `token` is no
   token and names no file with one, and where the server refuses the token, because it has expired or been
@@ -213,7 +231,7 @@ section above it for the next changes.
 * Every calculation that reads records now refuses a dataset whose stays still carry a stay a cancellation ended, a deleted record, or records whose cancellation or deletion cannot be told, aborting with class `neoipcr_unmet_import_options` and, where a cancelled or a deleted record actually stands, naming `filter_for_calculation()`, the new export that drops the records its `status` or `deleted` columns mark together with the events, forms, and notes keyed to them so the calculations accept the import — a pseudonymized import asked for with `include_deleted = TRUE` carries no `deleted` column, so its deleted records stay and the gate keeps refusing it until a re-import at the full tier. A caller who imported with `include_cancelled_enrollments = TRUE` or a full-tier `include_deleted = TRUE` runs it once before any rate, table, or figure. `validate()` shares the ask and refuses a patient table imported with `include_deleted = TRUE` that carries no `deleted` column, naming the `include_patient` tier that brings it and the `include_deleted` ask. This is a breaking change for a caller who read a calculation straight from such an import: the records a cancellation or a deletion ended once left a result silently and now stop it, and the pre-alpha package offers no compatibility path for the old reading.
 * The same gate refuses a dataset that still holds a patient with no stay — the patient `include_unenrolled_patients` keeps for the Validation Report — which the birth-weight and gestational-age case-mix figures once counted while every stay-based figure left it out of the cohort, so the two sides silently disagreed over whom the figures describe. The refusal aborts with the same class and names `filter_for_calculation()`, which now drops these patients too, with what is keyed to that patient alone; a dataset whose options kept these patients but whose enrolments lost the patient link cannot tell them and is refused for a re-import without the option instead. A Validation Report import reaches its `validate()` untouched: rule 1 still reports the patient with no stay there. This is a breaking change for a caller who read a calculation straight from such an import, and the pre-alpha package offers no compatibility path for the old reading.
 * `get_secondary_bsi_rates()` now passes through the same gate: the exported counts ran on cancelled stays and on patients without a stay alike, while the secondary-BSI table built from those counts refused both. The gate stands ahead of the cache read, so counts stored earlier cannot answer for a refused dataset.
-* `filter_for_calculation()` now recounts `reconciliationSummary` from the `reconciliationLog` the import kept beside the public tables: the import counted its repairs over the records it held, so a repair on a cancelled stay or a patient without a stay stood counted in the dataset that no longer held it. A dataset stored without that log keeps the summary as it came.
+* `filter_for_calculation()` now recounts `reconciliationSummary` from the `reconciliationLog` the import kept beside the public tables: the import counted its repairs over the records it held, so a repair on a cancelled stay or a patient without a stay stood counted in the dataset that no longer held it. The rows of `validationSummary` for all rules are recounted likewise. A dataset stored without the content that a summary is counted from keeps it as it came.
 * `import_dhis2()` now refuses a tracked-entity read the server cut off at
   its row ceiling: DHIS2 truncates such an unpaged read in silence, and a
   dataset built on one would count fewer patients than the surveillance
@@ -366,7 +384,8 @@ section above it for the next changes.
 * `get_ref_ssi_rate_table()` adds the reference edition of that table: the same
   rows and measures of the whole network, every row intervalled as a pooled
   figure on the CR2 design effect of its counts' clustering in the departments
-  — no interval where fewer than five departments contribute to the row or none
+  — no interval where fewer than 8 departments or 100 procedures contribute to
+  the row, so that single departments' counts stay protected, or none
   can be estimated (§13.1.4 item 2), its flags following that departments'
   effect while the few-patients flag and the contributing-patient count stand
   at FALSE and NA as in every other reference table — with the
@@ -385,9 +404,54 @@ section above it for the next changes.
   table carries the class
   `neoipcr_tbl_ssi_ref` stacked on `neoipcr_tbl_ssi`, so consumers can select
   the edition alone while every reader of the rate table's class sees it too.
+  A row below the 8 departments or 100 procedures keeps its counts and its rate,
+  shows no quartiles, is flagged sparse, and is marked in
+  `below_interval_minimum`, unless fewer than five departments contribute, which
+  `few_departments` marks. The limits of a row flagged sparse stand at one decimal below 10 and at no more than two digits
+  from there on, rounded outwards.
   An import below one of the tiers its cells read is refused as for the dataset
   edition, naming `get_ref_ssi_rate_table()`. `calculate_reference_data()` now
-  carries it as the `ssi_rate_table` slot of the reference dataset.
+  carries it as the `ssi_rate_table` slot of the reference dataset, whose
+  `metadata$ssi_rate_interval_minimum` states the two numbers as `departments` and
+  `procedures`.
+* A reference's figures over surgical site infections alone outside the table of
+  their rate, those of the SSI rows of `secondary_bsi_rate_table` and
+  `infectious_agent_detection_rate_per_inf_type_table` and of the SSI columns of
+  `infectious_agent_detection_rate_per_agent_table`, have an interval only where the
+  overall rate has the departments and procedures that its own needs and at least 20
+  infections stand in the figure's own denominator, so that single departments' counts
+  stay protected. A figure below that keeps its counts and its value and is marked in
+  `below_interval_minimum` (`tested_below_interval_minimum`,
+  `below_interval_minimum_ssi`), unless fewer than five departments contribute. The
+  third number stands in `metadata$ssi_rate_interval_minimum` as `infections`.
+* A reference's `surgery_rate_table` joins the procedure groups in which fewer than three
+  departments operate into one row, keyed `"joined"` in `pro_cat` and last in the table,
+  whose groups the new column `joined_groups` names, so that single departments' numbers
+  stay protected; further groups join until the row holds at least two groups and the
+  operations of at least three departments. The joined row leaves out how many departments
+  enter the quartiles of its operations. Where fewer than three departments operate at
+  all, the overall row and the dataset's three surgical totals are withheld, and neither this
+  table nor `ssi_rate_table` has another row. The dataset of a birth-weight class or gestational-age range withholds
+  its totals by the joint rule of the overview's counts, too. `get_benchmark_data()` leaves the cells of a row that one side lacks
+  empty and no longer gives them as 0. A department's own table keeps a row for every
+  group. The reference's `ssi_rate_table` pools the groups that the other table joins.
+* A reference's tables of the infectious agents have a row only for an infectious agent, a group, or a
+  summary value of which at least three departments found one, since a rare infectious agent can point
+  to a single department. Beneath each node with rows left out, and at the top level, a last row of the
+  table of the infectious agents detected, "Further infectious agents, not shown" (`node_id` ending in
+  `~not_shown`), gives the number of the infections with one of them, and nothing else. A resistance
+  category's rows need three departments with an infectious agent to which the category applies, and
+  where fewer found one, as can be with MRSA and VRE, the category's Totals and its completeness of
+  testing are withheld. `metadata$infectious_agent_minimum_departments` gives the number. The version of
+  the table of the infectious agents detected over the full ontology has no columns by infection type any
+  more, in a department's dataset either. `get_benchmark_data()` leaves the reference's side of a row that
+  it lacks empty and no longer gives it as 0.
+* A row of a reference's two resistance tables, in either version, whose resistance only one or two
+  departments found shows no number of it: the new column `resistant_in_few_departments` is `TRUE`,
+  and the count, the rate, its interval and flags, and the quartiles are empty, while the denominator
+  and the Tested share stand. So it is with a conditional row of `resistance_test_rate_table`,
+  denominator and contributors included, whose resistant detections come from one or two departments. A
+  department's own tables give every number.
 * `calculate_department_data()` now carries the department's own `ssi_rate_table`
   (§13.10), the surgical site infection rate of one department over the rows and
   measures of the dataset edition and without its `design_effect` column. Each
@@ -523,7 +587,10 @@ section above it for the next changes.
   each tail holds records of at least 3 departments, none more than half and those
   beyond the two largest together at least 10% of the largest one's part (§13.10.4),
   and not at all where no record lies between two such points, since individual
-  extremes do not help to compare a department with the reference by eye. The curve is
+  extremes do not help to compare a department with the reference by eye. The report
+  of a birth-weight class shows its own infants in the bins at its bounds, and that of
+  a gestational-age range the weeks at its bounds, where these records pass this test
+  by themselves, a week only where the overall report shows it too. The curve is
   computed from these counts alone, from birth weights in their 50 g bin and
   gestational ages in their completed week, with a bandwidth of at least one bin, so
   it no longer peaks at a lone infant's exact value; its height is over all the
@@ -542,7 +609,7 @@ section above it for the next changes.
   visible above that value instead of flattening far below its bar. The version
   of both figures' rate definitions rises to 3: the
   counts came into `location_parameters`, the reference's counts per bin and curve
-  leave its ends out, and both curves now stand on the mass on their grid
+  leave its sparse ends out, and both curves now stand on the mass on their grid
   points, so `get_benchmark_data()` joins neither figure across datasets
   calculated on either side of these changes.
   A department's own figure keeps its curve from exact
@@ -638,9 +705,8 @@ section above it for the next changes.
   dataset whose index marks a cell that still holds a value, so a suppressed count
   cannot leave the package through a stored or serialized dataset. A dataset whose index is of another shape, or holds a row without its cell, table, or part, is refused (class `neoipcr_malformed_withheld_index`) rather than read as marking nothing. `get_benchmark_data()`
   keeps a withheld reference row that stands blanked figureless, so its absent count
-  is never read as the zero of a row the reference lacks; a row the SSI cascade
-  took reads, on the contrary, as a row the reference never printed, for its counts
-  of the other infection types stood at 0 — which is what the join's zeros say. A
+  is never read as a zero; a row the SSI cascade
+  took reads as a row that the reference does not show, whose side stays empty. A
   dataset serialized before the slot existed carries no index and is accepted
   without one.
 * A withheld SSI cell of the SSI rate table now carries the edition's other SSI
@@ -649,35 +715,37 @@ section above it for the next changes.
   `infectious_agent_detection_rate_per_inf_type_table`, `secondary_bsi_rate_table`,
   and `n_infections` beside it, the `n_infections` row over all infection types,
   and the SSI columns `n_ssi`, `total_ssi`, `pooled_ssi`, `ci_lower_ssi`, and
-  `ci_upper_ssi` of both versions of the table of the infectious agents
-  detected — beside them the columns over all infection types of those tables,
+  `ci_upper_ssi` of the table of the infectious agents detected over the
+  reporting groups — beside them the columns over all infection types of that table,
   the measures `n`, `total`, `pooled`, `ci_lower`, and `ci_upper`, the quartiles
   `q1` to `q3` with their intervals, `quartile_departments`, and `n_total_only`.
-  Every row of either version of the table of the infectious agents detected
-  whose `n_bsi`, `n_hap`, and `n_nec` all stand recorded at 0 is taken whole:
-  once the withheld part is blank nothing tells such a row from one that
-  stood on SSI detections alone, and it would state an SSI with that
-   infectious agent by standing at all, so its row leaves the detection table
+  Every row of that table
+  whose `n_bsi`, `n_hap`, and `n_nec` all stand recorded at 0, or are together
+  fewer than the 3 departments that a reference needs for the row, is taken whole:
+  it would state an SSI with that
+   infectious agent by standing at all, so its row leaves the detection table,
+   as does a row that stands for the infectious agents not shown,
    and the index records the take under no keys and the part `row_removed` —
    naming the taken rows would name the agents the cascade withholds — told
    apart from the caller's row-wide mark, which keeps the rows the cascade
-    left standing blanked. The record of each detection table the cascade
-    touches stands on every cascade, whether or not a row left, so that its
+    left standing blanked. The record of the detection table
+    stands on every cascade, whether or not a row left, so that its
     presence says nothing of the take: an edition whose withheld SSIs grew
     only agents the other infections grew as well, or none at all, records the
     same index as one whose SSIs grew agents of their own. The check that no
     mark covers a value reads that condition from the standing table: a table
-    carrying a keyless `row_removed` record and any row whose three counts all
-    stand recorded at 0 is refused (`neoipcr_withheld_value`), a table recorded
+    carrying a keyless `row_removed` record and any row that states an SSI by
+    standing is refused (`neoipcr_withheld_value`), a table recorded
     as removed whole is refused wherever any row of it stands, and a keyed
     `row_removed` coordinate is refused outright, as keys on a removal would
     name the taken agents. Whenever the overall cell
     stands
-  withheld, the two resistance-rate tables — `infectious_agent_resistance_rate_table`
+  withheld, the table of the infectious agents detected over the full ontology, the
+  two resistance-rate tables — `infectious_agent_resistance_rate_table`
   and its ontology version — the two antibiotic-resistance infection tables —
   `abr_infection_rate_table` and its ontology version — and
   `resistance_test_rate_table`, the completeness of antimicrobial susceptibility
-  testing, go whole: every row leaves each of the five tables and the index
+  testing, go whole: every row leaves each of these tables and the index
   records each as the removal of the whole table under no keys, taken node or
   not — a category's resistant counts beside the agent's printed detections of
   the other infection types state the SSI the withheld cell hides, and every
@@ -812,13 +880,8 @@ section above it for the next changes.
   antibiotic, its degrees of freedom are none (a share counts each patient once), its sparse flag compares
   that count with the threshold, and `few_patients` is FALSE; on a reference's side, which stores neither
   number and no contributing count, it stands without an interval and is flagged sparse. The backfill is
-  shared, so the rate of 0 also reaches the usage-density and incidence-density tables. The
-  surgery table's zero of the infants
-  operated on fills on every side, the unnamed one included, since a zero with a denominator takes
-  its row's upper limit on no other condition (§13.1.3): the backfilled row's share stands at 0, it
-  states the side's patients as its denominator, and the department side takes Clopper-Pearson's
-  upper limit of the 0 where the reference side takes none. The usage-density, incidence-density, and
-  surgery tables' rows come in fixed sets, so it fires there only where a dataset lacks a row the other
+  shared, so the rate of 0 also reaches the usage-density and incidence-density tables. The rows of
+  these two tables come in fixed sets, so it fires there only where a dataset lacks a row the other
   has, not for an unrecorded category. In a benchmark, the antibiotic table's `n_any_antibiotic`
   column counts the dataset, not the row: it reads each side's own count in every row of its side, in every
   suffix column of that side with the unmarked one included and the backfilled rows included, and 0 for a side
@@ -868,8 +931,11 @@ section above it for the next changes.
   and the factor's days over those patients. The share carries the exact Clopper-Pearson interval on
   the effective denominator; a reference's has none where the dataset has no patients, no patient is
   exposed, the share reaches its whole, fewer than five departments contribute, or its design effect is
-  not estimable. The mean days carry no interval — their `ci_lower` and `ci_upper` are `NA` — while their
-  departments' quartiles carry the order-statistic intervals §13.1.4 gives, as every other row's do.
+  not estimable. The mean days carry the exact gamma interval on their days and exposed patients divided
+  by a design effect, with no lower limit below 1; a reference's has none where fewer than five
+  departments have an exposed patient or its design effect is not estimable. Their sparse-data flag
+  tests the effective number of exposed patients, and the departments' quartiles carry the
+  order-statistic intervals §13.1.4 gives, as every other row's do.
 * Both calculated datasets carry the new `patients_exposed_table` slot with the stamp of its
   rate definitions; datasets calculated before it lack the slot, and `get_benchmark_data()`
   joins the table on `factor` and `measure`, taking the rows of the datasets that hold it.
@@ -976,9 +1042,9 @@ section above it for the next changes.
   it detected infectious agents of the row's node to which the list applies the category and none
   of them has a result for it, in which case it leaves the row's pooled density, interval, and
   count as well; a Total tests all of the department's detections to which the list applies the
-  category. `get_benchmark_data()` gives a dataset a row it lacks at 0 over all its patient-days,
-  all its departments entering the row, and a reference dataset's `n_patient_days` gives those with
-  at least 50 patient-days, which enter the row's quartiles, as `quartile_departments`.
+  category. `get_benchmark_data()` gives a department's dataset a row it lacks at 0 over all its
+  patient-days, and a reference dataset's `n_patient_days` gives its departments with
+  at least 50 patient-days as `quartile_departments`.
 * `get_organism_resistance_rate_table()` is renamed `get_infectious_agent_resistance_rate_table()`,
   its class `neoipcr_tbl_iarr`, and its slot `infectious_agent_resistance_rate_table`. A row's rate is
   the share of the infections in which an infectious agent of the row's node has a result for the
@@ -1035,6 +1101,11 @@ section above it for the next changes.
   at least 50 of its substance-days. No target stands beside it: the World Health Organization's and the
   United Nations General Assembly's targets for the Access share concern antibiotic use in human health as a
   whole, not the care of high-risk neonates.
+* The usage-density table gains the rows of the Watch share (`watch_share`) and the Reserve share
+  (`reserve_share`) beside the Access share, in a department's dataset and in a reference: the category's
+  substance-days over all substance-days, with the interval, the flags, the quartiles, and the contributors
+  that the Access share has. The dataset of a birth-weight class or a gestational-age range withholds each
+  of them with the row of its category and wherever it withholds the Access share.
 * Every table that gives department quartiles, the surgery table's quartiles and the
   secondary-BSI table's follow-up quartiles excepted, takes them, their
   intervals, and their gate over the same departments: those whose own denominator of the row is
@@ -1048,9 +1119,8 @@ section above it for the next changes.
   count taken per row. Each of these tables gives the number of departments that enter a row's
   quartiles as `quartile_departments`, whether or not the row shows them. A department below the
   minimum leaves the row's quartiles, its count, and its gate but stays in the pooled rate, and a row
-  with fewer than 15 entering departments shows its pooled rate and interval only, since the quartiles
-  of a table's rows together can tell the departments' sizes and counts to a reader who is one of
-  them, almost exactly with up to 11 departments (API design §13.1.1). The surgery table's quartiles
+  with fewer than 15 entering departments shows its pooled rate and interval only, so that single
+  departments' sizes and counts stay protected (API design §13.1.1). The surgery table's quartiles
   and the follow-up quartiles have the same minimum.
 * `get_resistance_test_rate_table()` gives, for each category, the share of the detections to which
   the list applies it that have a result, a blank counting as undocumented in the denominator, where
@@ -1103,8 +1173,9 @@ section above it for the next changes.
   reference whose table is not joined keeps its own. The benchmark holds the rows of every dataset
   in the reference's order, the summary block above the tree, and any other row the reference
   lacks after its siblings, in its order in the joined table, but before a residual "n.o.s." row,
-  which stays last among its node's children; a dataset without a row has it at 0 over its own
-  denominator of the row. The joined table holds the rows of the datasets in the order in which
+  which stays last among its node's children; a department's dataset without a row has it at 0 over
+  its own denominator of the row, and a reference's side of a row that it lacks stays empty. The
+  joined table holds the rows of the datasets in the order in which
   they are passed, the first dataset's first, each later one adding the rows the earlier ones
   lack. A summary row is one whose `node_id` names an attribute of the bundled classification
   before its `|`, whatever its value, and the summary rows are laid out attribute by attribute in
@@ -1174,14 +1245,19 @@ section above it for the next changes.
   own figure stores besides the effective count or denominator that the sparse-data flag tests
   (`effective_value`), the degrees of freedom of its own design effect (`ci_df`), and the number of
   its patients that contribute a positive denominator of the row (`n_contributing_patients`). A
-  reference stores its limits at one decimal and neither `effective_value` nor `ci_df`, since finer
-  numbers can single out how the row's counts split over its departments; for the same reason, a
+  reference stores its limits at one decimal and neither `effective_value` nor `ci_df`, so that single
+  departments' counts stay protected; for the same reason, a
   pooled figure to which fewer than five departments contribute has no interval, and
-  `few_departments` names this reason. It stores the departments' quartiles and the limits of their
+  `few_departments` names this reason. Each limit of a pooled figure, and of a department's own mean days
+  per exposed patient, takes the design effect that the figure would have there, since departments that
+  differ alike differ more the higher the rate, or the closer the share to 50%: without this step, the
+  upper limit of a rate lay too low where the departments differ strongly. The upper limit of a rate or ratio has one decimal below 10
+  and at most two digits from there on where fewer than eight departments contribute and where the
+  row is flagged sparse. A reference stores the departments' quartiles and the limits of their
   intervals at one decimal as well, as the reports print them, since each is one department's own
-  figure or lies between two. The
-  infectious-agent tables carry these columns for their per-type figures too, under
-  the type's suffix, and for the tested shares, under their `tested_` prefix. A rate of counts
+  figure or lies between two. The infectious-agent tables carry these columns for their per-type
+  figures too, under the type's suffix, and for the tested shares, under their `tested_` prefix. A
+  rate of counts
   per patients, patient-days, or device-days takes the exact Poisson (gamma) interval on the
   effective count over the effective exposure; a share takes the exact binomial
   (Clopper-Pearson) interval on effective counts, so no limit passes its whole.
@@ -1217,8 +1293,7 @@ section above it for the next changes.
   where that would still tell, a department's stays left out have 100 patient-days or more, or the
   table has fewer than 8,000, withholds it with its interval, while the row's days and
   quartiles stand (API design §13.1.6). The row of any ventilatory support can lose its days as well,
-  in both tables, since the two kinds' days together less these are those of the stays that state only
-  one kind. A row that every stay leaves
+  in both tables, where too few departments have stays that state only one kind. A row that every stay leaves
   stores no figure and a flag instead of stopping the calculation. The count and the rate stand on
   every event and day the row counts, those of a patient or department without the row's
   denominator included, which only the design effect leaves out: 3 device-associated sepses over
@@ -1248,8 +1323,8 @@ section above it for the next changes.
   `design_effect` under the figure's prefix or suffix. It stands at one decimal, rounded up, and only
   where the row has at least 12 events in at least five departments, and for a share as many units
   without an event in as many. Where one department has more than half of these, it stands only if the
-  reference tells in another way that they lie in at least five departments, since it would otherwise
-  tell this department how the others' events split. The denominator has to reach 16 infections,
+  reference tells in another way that they lie in at least five departments, so that the others' counts
+  stay protected. The denominator has to reach 16 infections,
   detections, or patients operated on, or in a row over days 16 patients, but for the surgical site
   infection rate. A reference
   over a birth-weight class or a gestational-age range stores none. Given that reference as `ref`,
@@ -1338,7 +1413,8 @@ section above it for the next changes.
   `edition` argument, and such an edition's report now counts its own part in the validation and
   reconciliation summaries. The whole-range import keeps, beside the public tables, what that
   recount reads from: `validationExempted` (the exempted findings, trimmed to the rule and the
-  three key columns), `editionClassValues` (the birth weight, the total gestation days, and the
+  three key columns), `validationRemovals` (the numbers of enrolments and events that the pass took out,
+  for each patient that an error names), `editionClassValues` (the birth weight, the total gestation days, and the
   gestational-age text of every patient a finding names, the pass-removed patients included,
   holding only the columns the returned patients table carries), and `reconciliationLog` (the
   per-record reconciliation log, trimmed to reconciliation, action, and keys) — each present
