@@ -31,8 +31,9 @@ A table with a row for each \code{factor} and \code{measure}: \code{n}, the expo
 patients of a share's row and the factor's days of a mean's, and \code{pooled},
 the share or the mean. A share's interval is Clopper-Pearson's; a
 department's counts each patient once, at a design effect of 1. The mean
-days' rows have \code{no_interval} TRUE, and their \code{sparse_data} and \code{df_low} rest
-on the effective number of exposed patients (API design §13.1.2). A
+days' interval is the gamma interval, whose lower limit is never below 1,
+since an exposed patient has at least 1 day, and their \code{sparse_data} tests
+the effective number of exposed patients (API design §13.1.2, §13.6.2). A
 department enters a share's quartiles with at least 5 patients and the mean
 days' with at least 5 exposed patients.
 }
@@ -45,12 +46,10 @@ the factor over all patients, in percent; the \code{mean_days} measure gives the
 factor's days over those exposed patients. The days per 100 patient-days of
 \code{\link[=get_usage_density_rate_table]{get_usage_density_rate_table()}} cannot tell breadth apart from duration;
 these two measures can. Durations are skewed, so a few long exposures raise
-the mean above the typical patient's days. The mean days have no interval,
-while their quartiles carry the order-statistic intervals every other row's
-do. A blank day count adds no days to its stay: the eight
-day counts are compulsory on a completed surveillance-end form, so a
-patient whose count of a factor is blank on every form counts as not
-exposed and stays in the denominator.
+the mean above the typical patient's days. A blank day count adds no days to
+its stay: the eight day counts are compulsory on a completed surveillance-end
+form, so a patient whose count of a factor is blank on every form counts as
+not exposed and stays in the denominator.
 }
 \section{The interval, its flags, and the quartiles}{
 

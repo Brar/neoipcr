@@ -1843,11 +1843,10 @@ test_that("patients_exposed_table gives the exposed patients and their mean days
   cvc_days <- result[result$factor == "cvc" & result$measure == "mean_days", ]
   expect_equal(cvc_days$n, 31L)
   expect_equal(cvc_days$pooled, 31 / 7, tolerance = 0.01)
-  # This table gives the mean days no interval: a Poisson interval on the
-  # exposed patients as exposures treats every day of one stay as an
-  # independent event.
+  # From 3 departments the mean has no interval either.
   expect_true(is.na(cvc_days$ci_lower))
   expect_true(is.na(cvc_days$ci_upper))
+  expect_true(cvc_days$few_departments)
 
   hm <- result[result$factor == "human_milk" & result$measure == "patients_exposed", ]
   hm_days <- result[result$factor == "human_milk" & result$measure == "mean_days", ]
@@ -1856,6 +1855,70 @@ test_that("patients_exposed_table gives the exposed patients and their mean days
   expect_true(hm$few_departments)
   expect_equal(hm_days$n, 55L)
   expect_equal(hm_days$pooled, 55 / 8, tolerance = 0.01)
+})
+
+# The CVC's row of mean days, over patients whose CVC-days `days` holds, a vector
+# for each department.
+mean_cvc_days <- function(days, reference) {
+  table <- get_patients_exposed_table(
+    make_clustered_calc_test_ds(tibble::tibble(
+      patient_key = seq_along(unlist(days)),
+      department_key = rep(seq_along(days), lengths(days)),
+      patient_days = 40L, cvc_days = as.integer(unlist(days)))),
+    use_cache = FALSE, include_quartiles = reference)
+  table[table$factor == "cvc" & table$measure == "mean_days", ]
+}
+
+test_that("a department's mean days have the gamma interval on effective counts, its exposed patients the clusters", {
+  # The limits are worked out in matrices by the 7 steps of §13.1.4, apart from
+  # the package. A patient without a CVC-day is no exposed one.
+  days <- c(1, 2, 2, 3, 4, 5, 6, 8, 10, 13, 20, 34)
+  row <- mean_cvc_days(list(c(days, 0, 0)), reference = FALSE)
+  expect_equal(c(row$pooled, row$ci_lower, row$ci_upper),
+               c(9, 3.976326, 17.472344), tolerance = 1e-6)
+  # The flag rests on the number of exposed patients, 12, as without an interval.
+  expect_equal(row$effective_value, 12)
+  expect_identical(
+    unlist(row[c("no_interval", "sparse_data", "df_low", "few_patients")], use.names = FALSE),
+    c(FALSE, TRUE, FALSE, FALSE))
+
+  # 4 patients leave 3 degrees of freedom: the larger of their own effect and of
+  # that of an effective count equal to their number. The own one is larger
+  # here, and its lower limit, 0.62, stands at the least mean there can be, 1.
+  row <- mean_cvc_days(list(c(2, 3, 5, 14)), reference = FALSE)
+  expect_equal(c(row$ci_lower, row$ci_upper), c(1, 22.865265), tolerance = 1e-6)
+  expect_true(row$df_low)
+  expect_true(row$few_patients)
+  # 4 alike patients: the effective count of 4.
+  row <- mean_cvc_days(list(c(6, 6, 6, 6)), reference = FALSE)
+  expect_equal(c(row$ci_lower, row$ci_upper), c(1.634798, 15.362383), tolerance = 1e-6)
+  # 1 patient, an effective count of 1.
+  row <- mean_cvc_days(list(7), reference = FALSE)
+  expect_equal(c(row$ci_lower, row$ci_upper), c(1, 39.001504), tolerance = 1e-6)
+})
+
+test_that("the pooled mean days have the gamma interval on effective counts, the departments the clusters", {
+  days <- list(c(1, 4, 7), c(2, 2, 9, 11), c(3, 5), c(1, 1, 2, 6, 20), c(8, 12), c(5, 5, 6))
+  row <- mean_cvc_days(days, reference = TRUE)
+  expect_equal(row$pooled, 110 / 19)
+  # 4.23 and 7.73, rounded outwards as a reference stores them.
+  expect_equal(c(row$ci_lower, row$ci_upper), c(4.2, 7.8))
+  expect_false(row$no_interval)
+  # 3.9 degrees of freedom.
+  expect_true(row$df_low)
+  # Fewer than 5 departments leave no interval, and say so.
+  row <- mean_cvc_days(days[1:4], reference = TRUE)
+  expect_true(all(is.na(c(row$ci_lower, row$ci_upper))))
+  expect_identical(unlist(row[c("no_interval", "few_departments", "sparse_data", "df_low")],
+                          use.names = FALSE), c(TRUE, TRUE, TRUE, FALSE))
+  # The sparse-data flag rests on the effective number of exposed patients and
+  # not on that of their days: 8 patients in 8 departments have far more than 16
+  # days, and 64 of them alike in their days are enough.
+  row <- mean_cvc_days(as.list(rep(c(10, 12), 4L)), reference = TRUE)
+  expect_false(row$no_interval)
+  expect_true(row$sparse_data)
+  row <- mean_cvc_days(rep(list(rep(c(10, 12), 4L)), 8L), reference = TRUE)
+  expect_false(row$sparse_data)
 })
 
 test_that("the exposed patients' share rests on the departments' clustering, and counts a patient of two departments once", {
@@ -1991,13 +2054,12 @@ test_that("patients_exposed_table gives the departments' quartiles where 15 ente
                       result$measure == "mean_days", ]
   expect_equal(hm_mean$quartile_departments, 15L)
   expect_equal(c(hm_mean$q1, hm_mean$q2, hm_mean$q3), c(2, 3, 4))
-  # The mean days' pooled figure carries no interval over the exposed patients
-  # as exposures (§13.1.2); their quartiles carry the order-statistic intervals
-  # §13.1.4 gives, which count each department's mean once. Of 15 means, the
-  # first quartile's upper limit and the third's lower one are the 8th lowest,
-  # 3, and the median's limits the 4th and the 12th, 2 and 4; the first
-  # quartile's lower end and the third's upper one are open.
-  expect_true(is.na(hm_mean$ci_lower))
+  # The pooled mean's gamma interval, 2.27 to 3.89, stands beside the quartiles'
+  # order-statistic intervals of §13.1.4, which count each department's mean
+  # once. Of 15 means, the first quartile's upper limit and the third's lower
+  # one are the 8th lowest, 3, and the median's limits the 4th and the 12th, 2
+  # and 4; the first quartile's lower end and the third's upper one are open.
+  expect_equal(c(hm_mean$ci_lower, hm_mean$ci_upper), c(2.2, 3.9))
   expect_identical(is.na(hm_mean$q1_ci_lower), hm_mean$q1_ci_lower_open)
   expect_equal(hm_mean$q1_ci_upper, 3)
   expect_false(hm_mean$q2_ci_lower_open)
@@ -2075,13 +2137,14 @@ test_that("exposed mean days over equal exposure stand at the design effect's co
     make_exposure_mean_equal_test_ds(), use_cache = FALSE)
   mean_days <- result[result$factor == "cvc" &
                         result$measure == "mean_days", ]
-  # Every exposed patient shares four days, so the design effect is 1 on no
-  # degrees of freedom: the effective number is the twenty exposed patients,
-  # and the figure prints without an interval but is not sparse.
+  # Every exposed patient shares four days, so the design effect of the patients
+  # is 1: the effective number is the twenty exposed patients, and the figure is
+  # not sparse. Its interval, 2.86 to 5.45, takes the design effect of the days,
+  # 1 widened for the 4 degrees of freedom of the 5 departments.
   expect_equal(mean_days$pooled, 4)
-  expect_equal(mean_days$ci_lower, NA_real_)
-  expect_equal(mean_days$ci_upper, NA_real_)
-  expect_true(mean_days$no_interval)
+  expect_equal(c(mean_days$ci_lower, mean_days$ci_upper), c(2.8, 5.5))
+  expect_false(mean_days$no_interval)
+  expect_true(mean_days$df_low)
   expect_false(mean_days$sparse_data)
   # A threshold above the twenty flags it: the flag tests that number.
   ds <- make_exposure_mean_equal_test_ds()
@@ -2123,8 +2186,9 @@ test_that("exposed mean days across differing department means flag on the effec
   # departments' far-apart means divide them below it: the flag rides the
   # effective number, not the raw count.
   expect_equal(share$n, 20L)
-  expect_true(mean_days$no_interval)
-  expect_equal(mean_days$ci_lower, NA_real_)
+  # The interval is wide: 0.70, below the least mean there can be, to 24.95.
+  expect_false(mean_days$no_interval)
+  expect_equal(c(mean_days$ci_lower, mean_days$ci_upper), c(1, 25))
   expect_gt(design$effect, 2)
   expect_true(mean_days$sparse_data)
   expect_true(mean_days$df_low)
@@ -2159,9 +2223,10 @@ test_that("a department's own exposed mean days flag on its count of exposed pat
     include_quartiles = FALSE)
   mean_days <- result[result$factor == "cvc" &
                         result$measure == "mean_days", ]
-  # The department's own mean takes its seven exposed patients as its effective
-  # number with no design effect, below the threshold and below nine.
-  expect_true(mean_days$no_interval)
+  # The flag of the department's own mean tests its seven exposed patients with
+  # no design effect, below the threshold and below nine, though its interval
+  # rests on its days over one.
+  expect_false(mean_days$no_interval)
   expect_equal(mean_days$effective_value, 7)
   expect_true(mean_days$sparse_data)
   expect_true(mean_days$few_patients)

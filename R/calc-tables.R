@@ -928,12 +928,10 @@ patients_exposed_factor_levels <- stringr::str_remove(
 #' factor's days over those exposed patients. The days per 100 patient-days of
 #' [get_usage_density_rate_table()] cannot tell breadth apart from duration;
 #' these two measures can. Durations are skewed, so a few long exposures raise
-#' the mean above the typical patient's days. The mean days have no interval,
-#' while their quartiles carry the order-statistic intervals every other row's
-#' do. A blank day count adds no days to its stay: the eight
-#' day counts are compulsory on a completed surveillance-end form, so a
-#' patient whose count of a factor is blank on every form counts as not
-#' exposed and stays in the denominator.
+#' the mean above the typical patient's days. A blank day count adds no days to
+#' its stay: the eight day counts are compulsory on a completed surveillance-end
+#' form, so a patient whose count of a factor is blank on every form counts as
+#' not exposed and stays in the denominator.
 #'
 #' @inheritParams get_usage_density_rate_table
 #' @inheritSection get_usage_density_rate_table The interval, its flags, and the quartiles
@@ -941,8 +939,9 @@ patients_exposed_factor_levels <- stringr::str_remove(
 #'  patients of a share's row and the factor's days of a mean's, and `pooled`,
 #'  the share or the mean. A share's interval is Clopper-Pearson's; a
 #'  department's counts each patient once, at a design effect of 1. The mean
-#'  days' rows have `no_interval` TRUE, and their `sparse_data` and `df_low` rest
-#'  on the effective number of exposed patients (API design §13.1.2). A
+#'  days' interval is the gamma interval, whose lower limit is never below 1,
+#'  since an exposed patient has at least 1 day, and their `sparse_data` tests
+#'  the effective number of exposed patients (API design §13.1.2, §13.6.2). A
 #'  department enters a share's quartiles with at least 5 patients and the mean
 #'  days' with at least 5 exposed patients.
 #' @export
@@ -1039,24 +1038,31 @@ get_patients_exposed_table <- function(
       basis = "denominator", threshold = thr)
 
     # The mean days: the ratio of a factor's days over its exposed patients,
-    # printed without an interval; its flag rests on the effective number of
-    # the exposed patients (§13.1.2), the reference dividing them by the design
-    # effect of those patients clustered in the departments and a department's
-    # own figure taking its count of exposed patients with no design effect.
-    mean_effect <- list(status = "ok", effect = 1, df = NA_real_)
-    n_contrib <- n_exposed
+    # those patients the clusters of a department's own figure and the
+    # departments those of a reference's. The flag rests on the effective number
+    # of exposed patients (§13.1.2): their count in a department's own figure,
+    # and in a reference's that count over the design effect of the patients
+    # clustered in the departments.
     if (reference) {
       ex <- dept_long |> dplyr::filter(.data$factor == f, .data$days > 0)
       clusters <- split(as.numeric(ex$days), ex$enrollment_department_key)
+      cluster_days <- vapply(clusters, sum, numeric(1))
+      cluster_patients <- lengths(clusters)
       mean_effect <- .design_effect_mean(clusters)
-      n_contrib <- length(clusters)
+      effective <- if (identical(mean_effect$status, "ok"))
+        n_exposed / mean_effect$effect else NA_real_
+    } else {
+      cluster_days <- pooled_days[[paste0(f, "_days")]]
+      cluster_days <- cluster_days[cluster_days > 0]
+      cluster_patients <- rep(1, length(cluster_days))
+      effective <- n_exposed
     }
-    mean_days <- .wired_figure_row(
-      role, pooled = if (n_exposed > 0L) days / n_exposed else NA_real_,
-      effective = if (identical(mean_effect$status, "ok"))
-        n_exposed / mean_effect$effect else NA_real_,
-      df = mean_effect$df, n_contrib = n_contrib, no_interval = TRUE,
-      threshold = thr, without_interval_by_rule = TRUE)
+    mean_days <- .wired_rate_figure(
+      cluster_days, cluster_patients, totals = c(days, n_exposed),
+      role = role, effective_count_patients = TRUE, family = "poisson",
+      basis = "count", threshold = thr, effective = effective) |>
+      dplyr::mutate(ci_lower = .cut_ci_lower(
+        .data$ci_lower, .measure_minimum("mean_days_exposed")))
 
     dplyr::bind_cols(
       tibble::tibble(

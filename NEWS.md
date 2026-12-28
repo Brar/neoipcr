@@ -878,8 +878,11 @@ section above it for the next changes.
   and the factor's days over those patients. The share carries the exact Clopper-Pearson interval on
   the effective denominator; a reference's has none where the dataset has no patients, no patient is
   exposed, the share reaches its whole, fewer than five departments contribute, or its design effect is
-  not estimable. The mean days carry no interval — their `ci_lower` and `ci_upper` are `NA` — while their
-  departments' quartiles carry the order-statistic intervals §13.1.4 gives, as every other row's do.
+  not estimable. The mean days carry the exact gamma interval on their days and exposed patients divided
+  by a design effect, with no lower limit below 1; a reference's has none where fewer than five
+  departments have an exposed patient or its design effect is not estimable. Their sparse-data flag
+  tests the effective number of exposed patients, and the departments' quartiles carry the
+  order-statistic intervals §13.1.4 gives, as every other row's do.
 * Both calculated datasets carry the new `patients_exposed_table` slot with the stamp of its
   rate definitions; datasets calculated before it lack the slot, and `get_benchmark_data()`
   joins the table on `factor` and `measure`, taking the rows of the datasets that hold it.

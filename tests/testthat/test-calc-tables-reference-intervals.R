@@ -79,8 +79,9 @@ test_that("a share flagged sparse stores its limits in whole percents, every oth
   # The rates over days and the ratios, whose limits keep 1 decimal whatever
   # their flag says, but for the rate of surgical site infections, which has no
   # limits from 5 departments. In the tables of the infectious agents detected, the Total
-  # is one as well: it counts infectious agents per 100 infections. The usage
-  # table's row of the Access share is a share.
+  # is one as well: it counts infectious agents per 100 infections. So are the mean
+  # days in the table of the patients exposed. The usage table's row of the Access
+  # share is a share.
   rates <- c("usage_density_rate_table pooled",
              "antibiotic_utilization_table pooled",
              "surgery_rate_table pooled_operations",
@@ -93,7 +94,8 @@ test_that("a share flagged sparse stores its limits in whole percents, every oth
   seen <- character()
   for (slot in names(tables)) {
     tbl <- tables[[slot]]
-    total <- if (grepl("_detection_rate_per_agent_", slot)) tbl$level == 0L
+    ratio <- if (grepl("_detection_rate_per_agent_", slot)) tbl$level == 0L
+      else if (slot == "patients_exposed_table") tbl$measure == "mean_days"
       else rep(FALSE, nrow(tbl))
     access <- if (slot == "usage_density_rate_table")
       tbl$factor == "access_share" else rep(FALSE, nrow(tbl))
@@ -101,7 +103,7 @@ test_that("a share flagged sparse stores its limits in whole percents, every oth
       column <- function(name) tbl[[sub("ci_lower", name, lower, fixed = TRUE)]]
       figure <- paste(slot, sub("ci_lower", "pooled", lower, fixed = TRUE))
       has <- !is.na(tbl[[lower]])
-      share <- access | !figure %in% rates & !total
+      share <- access | !figure %in% rates & !ratio
       sparse <- column("sparse_data") %in% TRUE
       whole <- abs(tbl[[lower]] - round(tbl[[lower]])) < 1e-9 &
         abs(column("ci_upper") - round(column("ci_upper"))) < 1e-9

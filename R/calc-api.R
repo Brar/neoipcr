@@ -2916,7 +2916,7 @@ rate_definition_versions <- c(
   birth_weight_figure = 4L,
   gestational_age_figure = 4L,
   usage_density_rate_table = 1L,
-  patients_exposed_table = 1L,
+  patients_exposed_table = 2L,
   antibiotic_utilization_table = 1L,
   surgery_rate_table = 1L,
   ssi_rate_table = 3L,

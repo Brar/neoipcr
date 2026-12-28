@@ -262,6 +262,15 @@ test_that("the table of surgical site infection rates is stamped at rate definit
     own$metadata$rate_definitions$table == "ssi_rate_table"], 3L)
 })
 
+test_that("the table of the patients exposed is stamped at rate definitions version 2", {
+  # The table's rate definitions stand at version 2: the mean days per exposed
+  # patient have an interval, and their flag on few degrees of freedom speaks of
+  # it. A later bump must be decided here.
+  own <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
+  expect_identical(own$metadata$rate_definitions$version[
+    own$metadata$rate_definitions$table == "patients_exposed_table"], 2L)
+})
+
 test_that("both calculation functions carry both versions of the table of the infectious agents detected", {
   ds <- make_calc_test_ds()
   own <- calculate_department_data(ds, use_cache = FALSE)
@@ -1454,7 +1463,7 @@ test_that("the benchmark's reference side carries the reference builder's own en
       reft[, c(key, engine_cols), drop = FALSE], by = key)
     expect_equal(nrow(m), nrow(bmt))
     # Non-vacuous: the builder stored a real flag on every row, and limits on
-    # one, but for the mean days, which have none.
+    # one.
     expect_false(anyNA(m$no_interval))
     expect_true(any(!is.na(m$ci_lower)))
     for (col in engine_cols) {

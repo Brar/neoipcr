@@ -843,12 +843,9 @@ wilson_ci_cols <- function(x, n, scale = 1, conf.level = 0.95) {
 #' 16 independent events a count's relative standard error exceeds 25% - and
 #' marks a figure that has no interval - a pooled 0, a pooled share of 100%, a
 #' pooled figure from fewer than 5 departments, and a share whose days exceed
-#' its denominator - sparse whenever it passes that `no_interval`, except the
-#' mean days per exposed patient, which always print without an interval and
-#' instead take their flag from the effective number of the exposed patients
-#' (a `no_interval` they leave to their caller and do not pass here, except for
-#' a pooled mean of few departments, which is always sparse), so a mean
-#' over 16 effective exposed patients or more is not sparse. The
+#' its denominator - sparse whenever it passes that `no_interval`. The mean
+#' days per exposed patient pass the effective number of the exposed patients,
+#' so a mean over 16 of them or more is not sparse, however few its days. The
 #' degrees-of-freedom flag marks a figure whose own design effect, or a pooled
 #' interval, rests below 8 degrees of freedom. The few-patients flag marks a
 #' department's figure to which fewer than 9 patients contribute a positive
@@ -1052,6 +1049,10 @@ wilson_ci_cols <- function(x, n, scale = 1, conf.level = 0.95) {
 #'   minimum of their own the least number of contributing departments and the
 #'   least denominator of a row with an interval, a list of 2
 #'   ([ssi_rate_interval_minimum]).
+#' @param effective `NULL`, or the effective value the row's sparse flag tests
+#'   where it is not the one its interval rests on, as for the mean days per
+#'   exposed patient, flagged on their effective number of exposed patients:
+#'   `NA` where it has none.
 #' @param family `"binomial"` for a share of days, `"poisson"` for a
 #'   measure that counts days per denominator, as §13.1.4 gives them.
 #' @param basis `"count"` or `"denominator"`, required. The quantity §13.1.2
@@ -1075,7 +1076,8 @@ wilson_ci_cols <- function(x, n, scale = 1, conf.level = 0.95) {
                                basis,
                                threshold = 16,
                                totals = NULL,
-                               minimum = NULL) {
+                               minimum = NULL,
+                               effective = NULL) {
   role <- rlang::arg_match(role)
   family <- rlang::arg_match(family)
   basis <- rlang::arg_match(basis, c("count", "denominator"))
@@ -1181,7 +1183,8 @@ wilson_ci_cols <- function(x, n, scale = 1, conf.level = 0.95) {
   # and is flagged. An "any other share" flags on its effective denominator,
   # which is what measures a proportion's precision; a 0 share keeps its
   # denominator's effect, so the flag rides the denominator and not the 0.
-  effective <- if (basis == "count") Y / effect else S / effect
+  if (is.null(effective))
+    effective <- if (basis == "count") Y / effect else S / effect
   .wired_figure_row(
     role, pooled = Y / S * multiplier, lower = lower, upper = upper,
     effective = effective, df = df, n_contrib = n_contrib,
@@ -1218,10 +1221,6 @@ wilson_ci_cols <- function(x, n, scale = 1, conf.level = 0.95) {
 #' @param no_interval Logical scalar.
 #' @param threshold Numeric scalar. The sparse-data threshold.
 #' @param counts_patients_once Logical scalar, as in [.figure_flags()].
-#' @param without_interval_by_rule Logical scalar. Whether the measure prints
-#'   no interval whatever its data: its flags then rest on its numbers alone,
-#'   not on the interval it lacks, except in a reference's row of few
-#'   departments, whose flags are raised for the interval it lacks.
 #' @param is_share Logical scalar. Whether the figure is a share in percent
 #'   whose flag tests its effective denominator, no share of patient-days:
 #'   where it is flagged sparse, a reference stores its limits in whole
@@ -1239,22 +1238,16 @@ wilson_ci_cols <- function(x, n, scale = 1, conf.level = 0.95) {
                               upper = NA_real_, effective = NA_real_,
                               df = NA_real_, n_contrib, no_interval,
                               threshold = 16, counts_patients_once = FALSE,
-                              without_interval_by_rule = FALSE,
                               is_share = FALSE, below_minimum = NULL) {
   own <- identical(role, "own")
-  # From few departments, a reference's flags speak of nothing but their number
-  # (§13.1.2): raised by the numbers of a measure without an interval by rule,
-  # they would tell how its values spread over the departments.
-  without_interval_by_rule <- without_interval_by_rule &&
-    (own || n_contrib >= reference_interval_minimum_departments)
   flags <- .figure_flags(
     effective_value = effective,
     # The flag on few degrees of freedom speaks of an interval, so a pooled
     # row the data or the minimum leaves without one does not carry it.
-    df = if (own || !no_interval || without_interval_by_rule) df,
+    df = if (own || !no_interval) df,
     n_patients = if (own) n_contrib else NULL,
     counts_patients_once = counts_patients_once,
-    no_interval = no_interval && !without_interval_by_rule,
+    no_interval = no_interval,
     threshold = threshold)
   precision <- if (!flags$sparse_data) "decimal"
     else if (is_share) "whole"
