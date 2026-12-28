@@ -62,7 +62,9 @@ category or that has a result for it, so that whether a row is there
 depends only on the infectious agents at or beneath it. A reference's block
 (\code{include_quartiles = TRUE}) has only those of these rows of which at least 3
 departments found an infectious agent to which the list applies the category
-(API design §13.8.2). A row's rate is
+(API design §13.8.2), and says in \code{resistant_in_few_departments} of a row whose
+resistance only 1 or 2 departments found that it is so: the row then has no
+count of it, rate, or quartiles. A row's rate is
 the share, in percent as the wired engine gives it, of the infections in which
 an infectious agent at or beneath the row's node has a result for the
 category, recorded resistant or not, in which one is recorded resistant.

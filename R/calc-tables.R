@@ -3120,7 +3120,10 @@ infectious_agent_detection_table_names <- c(
 #' it, so that whether a row is there depends only on the infectious agents
 #' at or beneath it. A reference's block (`include_quartiles = TRUE`) has only
 #' those of these rows of which at least 3 departments found an infectious agent
-#' to which the list applies the category (API design §13.8.2). An infection
+#' to which the list applies the category (API design §13.8.2), and says in
+#' `resistant_in_few_departments` of a row, or a Total, whose resistance only 1 or
+#' 2 departments found that it is so: the row then has no count, density, or
+#' quartiles. An infection
 #' counts once in each row, so a parent's
 #' density need not be the sum of its children's. The patient-days are those
 #' of the departments a row describes (below), as the incidence densities
@@ -3214,10 +3217,11 @@ get_abr_infection_rate_table <- function(
 
   .assert_reference_import_columns(x, fn_name = "get_abr_infection_rate_table")
   thr <- .dataset_threshold(x)
-  # The rows a reference shows are those of all its detections, whether or not
-  # their stays' patient-days are known.
-  blocks <- if (include_quartiles)
-    .reference_agent_rows(x, rows, use_cache = use_cache)$blocks
+  # The rows a reference shows, and those of a rare resistance, are those of all
+  # its detections, whether or not their stays' patient-days are known.
+  of_reference <- if (include_quartiles)
+    .reference_agent_rows(x, rows, use_cache = use_cache)
+  blocks <- of_reference$blocks
   # A stay whose form records no patient-days leaves this table's figure and
   # the count printed beside it, with its detections: the figure divides
   # patient-days and the stay's days are unknown (§13.1.4 item 5). Every leg
@@ -3458,6 +3462,14 @@ get_abr_infection_rate_table <- function(
       threshold = thr,
       network = \(key, suffix) network(
         list(abr = category, node_id = key$node_id)))
+    if (include_quartiles) {
+      few <- of_reference$few_resistant[[category]]
+      total <- .blank_few_resistant(total, "Total" %in% few, keep = "total")
+      node_rows <- .blank_few_resistant(
+        node_rows, node_rows$node_id %in% few, keep = "total")
+      if ("Total" %in% few)
+        n_total_only <- NA_integer_
+    }
     layout <- .infectious_agent_layout(
       tibble::tibble(node_id = node_rows$node_id, rate = node_rows$pooled),
       rows)
@@ -3506,7 +3518,9 @@ abr_infection_rate_table_names <- c(
 #' depends only on the infectious agents at or beneath it. A reference's block
 #' (`include_quartiles = TRUE`) has only those of these rows of which at least 3
 #' departments found an infectious agent to which the list applies the category
-#' (API design §13.8.2). A row's rate is
+#' (API design §13.8.2), and says in `resistant_in_few_departments` of a row whose
+#' resistance only 1 or 2 departments found that it is so: the row then has no
+#' count of it, rate, or quartiles. A row's rate is
 #' the share, in percent as the wired engine gives it, of the infections in which
 #' an infectious agent at or beneath the row's node has a result for the
 #' category, recorded resistant or not, in which one is recorded resistant.
@@ -3593,12 +3607,13 @@ get_infectious_agent_resistance_rate_table <- function(
 
   # The clusters of every figure: the departments of a reference table, the
   # patients of a department's own one, as in the usage table.
+  of_reference <- if (include_quartiles)
+    .reference_agent_rows(x, rows, use_cache = use_cache)
   d <- get_infectious_agent_resistance_rates(
     x, rows = rows, use_cache = use_cache,
     cluster_col = if (include_quartiles) "enrollment_department_key"
                   else "patient_key",
-    blocks = if (include_quartiles)
-      .reference_agent_rows(x, rows, use_cache = use_cache)$blocks)
+    blocks = of_reference$blocks)
 
   network <- .table_network(x, cache_key)
   block <- function(category) {
@@ -3639,6 +3654,10 @@ get_infectious_agent_resistance_rate_table <- function(
       dplyr::rename_with(\(name) paste0("tested_", name), !"node_id") |>
       dplyr::select(!dplyr::starts_with(
         paste0("tested_", department_quartile_cols)))
+    if (include_quartiles)
+      rate <- .blank_few_resistant(
+        rate, rate$node_id %in% of_reference$few_resistant[[category]],
+        keep = "total")
     layout <- .infectious_agent_layout(
       tibble::tibble(node_id = rate$node_id, rate = rate$pooled), rows)
 
@@ -3713,7 +3732,10 @@ infectious_agent_resistance_rate_table_names <- c(
 #'  with the levels above; `cond`, the row, a factor with the levels
 #'  `"routine"`, `"if_3gcr"`, and `"if_3gcr&car"`; `n`, the detections with a
 #'  result; `total`, the detections the row holds; and `pooled`, the share in
-#'  percent, `NA` without a detection, with Clopper-Pearson's interval.
+#'  percent, `NA` without a detection, with Clopper-Pearson's interval. In a
+#'  reference's table (`include_quartiles = TRUE`), a conditional row whose
+#'  detections come from only 1 or 2 departments is empty, which
+#'  `resistant_in_few_departments` says (API design §13.8.2).
 #' @export
 get_resistance_test_rate_table <- function(
     x, use_cache = TRUE, include_quartiles = TRUE) {
@@ -3724,13 +3746,14 @@ get_resistance_test_rate_table <- function(
     return(r)
 
   thr <- .dataset_threshold(x)
+  # The clusters of every figure: the departments of a reference table,
+  # the patients of a department's own one, as in the usage table.
+  counts <- get_resistance_test_counts(
+    x, use_cache = use_cache,
+    cluster_col = if (include_quartiles) "enrollment_department_key"
+                  else "patient_key")
   r <- .infectious_agent_rate_columns(
-    # The clusters of every figure: the departments of a reference table,
-    # the patients of a department's own one, as in the usage table.
-    get_resistance_test_counts(
-      x, use_cache = use_cache,
-      cluster_col = if (include_quartiles) "enrollment_department_key"
-                    else "patient_key"),
+    counts,
     keys = resistance_test_rows,
     by = c("abr", "cond"),
     basis = "denominator",
@@ -3745,8 +3768,11 @@ get_resistance_test_rate_table <- function(
       cond = factor(.data$cond,
                     levels = c("routine", "if_3gcr", "if_3gcr&car"))) |>
     add_class("neoipcr_tbl_rtr")
+  # A conditional row's denominator is itself the number of resistant ones.
   if (include_quartiles)
-    r <- add_class(r, "neoipcr_tbl_rtr_ref")
+    r <- r |>
+      .blank_few_resistant(.few_resistant_test_rows(counts), keep = NULL) |>
+      add_class("neoipcr_tbl_rtr_ref")
 
   cache(r, x, cache_key)
 }

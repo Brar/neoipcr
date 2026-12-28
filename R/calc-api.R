@@ -1810,6 +1810,14 @@ get_benchmark_data <- function(...) {
       output[[slot]][internal] <- NULL
     }
   }
+  # The zero-fill of the joins would also give a reference's row of a rare
+  # resistance a number.
+  testing <- output$resistance_test_rate_table
+  for (suffix in suffixes) {
+    few <- testing[[paste0("resistant_in_few_departments", suffix)]] %in% TRUE
+    if (any(few))
+      output$resistance_test_rate_table[[paste0("n", suffix)]][few] <- NA
+  }
   # Every later join refills a withheld row's blanked figures as it fills the
   # rows a dataset lacks, the zero-fill and the zero-event interval included:
   # each dataset's marks are masked over the merged columns once every join
@@ -2806,11 +2814,11 @@ rate_definition_versions <- c(
   infectious_agent_detection_rate_per_agent_ontology_table = 2L,
   abr_infection_rate_table = 2L,
   abr_infection_rate_ontology_table = 2L,
-  infectious_agent_resistance_rate_table = 1L,
-  infectious_agent_resistance_rate_ontology_table = 1L,
+  infectious_agent_resistance_rate_table = 2L,
+  infectious_agent_resistance_rate_ontology_table = 2L,
   secondary_bsi_rate_table = 2L,
   infectious_agent_detection_rate_per_inf_type_table = 2L,
-  resistance_test_rate_table = 1L)
+  resistance_test_rate_table = 2L)
 
 # The columns of `metadata$rate_definitions`: the table's slot, the version of
 # its rate definitions, the stamps of what it reads from the bundled

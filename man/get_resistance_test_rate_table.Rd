@@ -31,7 +31,10 @@ A table with seven rows: \code{abr}, the resistance category, a factor
 with the levels above; \code{cond}, the row, a factor with the levels
 \code{"routine"}, \code{"if_3gcr"}, and \code{"if_3gcr&car"}; \code{n}, the detections with a
 result; \code{total}, the detections the row holds; and \code{pooled}, the share in
-percent, \code{NA} without a detection, with Clopper-Pearson's interval.
+percent, \code{NA} without a detection, with Clopper-Pearson's interval. In a
+reference's table (\code{include_quartiles = TRUE}), a conditional row whose
+detections come from only 1 or 2 departments is empty, which
+\code{resistant_in_few_departments} says (API design §13.8.2).
 }
 \description{
 For each resistance category, third-generation cephalosporin resistance

@@ -1442,11 +1442,16 @@ get_resistance_test_counts <- function(
         if_3gcr = applicable & resistant_3gcr,
         `if_3gcr&car` = applicable & resistant_car)
     }
-    purrr::pmap(resistance_test_rows, \(abr, cond) {
+    # The contributors of a row whose detections are all resistant and come from
+    # few departments say how many found the resistance.
+    few <- .few_resistant_test_rows(
+      get_resistance_test_counts(x, use_cache = use_cache))
+    purrr::pmap(dplyr::mutate(resistance_test_rows, few = few), \(abr, cond, few) {
       keep <- held(abr, cond)
       entry("resistance_test_rate_table",
-            count_departments(detections$department_key[keep]),
-            length(unique(det_patient[keep])), abr = abr, row = cond)
+            if (few) NA else count_departments(detections$department_key[keep]),
+            if (few) NA else length(unique(det_patient[keep])),
+            abr = abr, row = cond)
     })
   }
 
@@ -2105,6 +2110,8 @@ infectious_agent_not_shown_suffix <- "~not_shown"
 #   * `categories`: the resistance categories that apply to an infectious agent
 #     found in as many departments, which a category's own figures name. "Not
 #     listed" and the like count for none, since the Total states their number.
+#   * `few_resistant`: for each resistance category, the rows of its block, "Total"
+#     for its Total, in which fewer departments, but some, found the resistance.
 .reference_agent_rows <- function(x, rows, use_cache = TRUE) {
   cache_key <- paste0("reference_agent_rows_", rows)
   if (use_cache && !is.null(r <- get_cached(x, cache_key)))
@@ -2112,10 +2119,11 @@ infectious_agent_not_shown_suffix <- "~not_shown"
 
   detections <- get_infectious_agent_detections(x, use_cache = use_cache)
   in_tree <- detections[detections$in_tree, ]
-  in_enough <- function(members) {
-    departments <- tapply(members$department_key, members$node_id,
-                          .known_department_count)
-    names(departments)[departments >= infectious_agent_minimum_departments]
+  enough <- \(department_keys) .known_department_count(department_keys) >=
+    infectious_agent_minimum_departments
+  in_enough <- function(members, found = TRUE) {
+    rows <- tapply(members$department_key, members$node_id, enough)
+    names(rows)[rows == found]
   }
   members <- .infectious_agent_memberships(in_tree, rows)
   tree <- .infectious_agent_shown_tree(
@@ -2131,10 +2139,40 @@ infectious_agent_not_shown_suffix <- "~not_shown"
       in_enough(.resistance_block_members(applicable[[category]], category,
                                           rows)),
       tree$shown)),
-    categories = names(Filter(\(detected)
-      .known_department_count(detected$department_key) >=
-        infectious_agent_minimum_departments, applicable))) |>
+    categories = names(Filter(\(detected) enough(detected$department_key),
+                              applicable)),
+    few_resistant = lapply(categories, \(category) {
+      resistant <- paste0("resistant_", category)
+      found <- detections$department_key[detections[[resistant]]]
+      members <- .resistance_block_members(in_tree, category, rows)
+      c(if (length(found) > 0L && !enough(found)) "Total",
+        in_enough(members[members[[resistant]], ], found = FALSE))
+    })) |>
     cache(x, cache_key)
+}
+
+# `tbl`, a reference's table of resistances, whose rows `few` are those in which
+# fewer than `infectious_agent_minimum_departments` departments, but some, found
+# the resistance: `resistant_in_few_departments` says so, and the rows' measures
+# but `keep` are empty (§13.8.2).
+.blank_few_resistant <- function(tbl, few, keep) {
+  layout <- c("abr", "cond", "level", "rank", "node_id", "parent_id", "group")
+  for (column in setdiff(names(tbl), c(layout, keep)))
+    tbl[[column]][few] <- NA
+  dplyr::mutate(tbl, resistant_in_few_departments = few)
+}
+
+# Which rows of `resistance_test_rows` hold detections, all resistant, of fewer
+# than `infectious_agent_minimum_departments` departments, by `counts`, the counts
+# of `get_resistance_test_counts()` by department.
+.few_resistant_test_rows <- function(counts) {
+  departments <- purrr::pmap_int(resistance_test_rows, \(abr, cond)
+    .known_department_count(
+      counts$department_key[counts$abr == abr & counts$cond == cond]))
+  held <- purrr::pmap_lgl(resistance_test_rows, \(abr, cond)
+    any(counts$abr == abr & counts$cond == cond))
+  resistance_test_rows$cond != "routine" & held &
+    departments < infectious_agent_minimum_departments
 }
 
 # The rows of the tree among `shown`, and those that stand for the rest

@@ -428,6 +428,12 @@ section above it for the next changes.
   more, in a department's dataset either. `get_benchmark_data()` leaves the reference's side of a row that
   it lacks empty and no longer gives it as 0. The `layout` of these tables' rows rises to 2, so that none
   of them is joined with that of a dataset calculated before.
+* A row of a reference's two resistance tables, in either version, whose resistance only one or two
+  departments found shows no number of it: the new column `resistant_in_few_departments` is `TRUE`,
+  and the count, the rate, its interval and flags, and the quartiles are empty, while the denominator
+  and the Tested share stand. So it is with a conditional row of `resistance_test_rate_table`,
+  denominator and contributors included, whose resistant detections come from one or two departments. A
+  department's own tables give every number.
 * `calculate_department_data()` now carries the department's own `ssi_rate_table`
   (§13.10), the surgical site infection rate of one department over the rows and
   measures of the dataset edition and without its `design_effect` column. Each

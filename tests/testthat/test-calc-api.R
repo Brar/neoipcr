@@ -231,7 +231,9 @@ test_that("every result table is stamped at the version of its rate definitions"
   #   2. the mean days per exposed patient have an interval;
   #   3. a reference's figure over surgical site infections alone has an interval
   #      only where their rate has one and from 20 of them on;
-  #   4. a reference joins the procedure groups of fewer than 3 departments.
+  #   4. a reference joins the procedure groups of fewer than 3 departments;
+  #   5. a reference has no row for an infectious agent of fewer than 3
+  #      departments, and gives no number of a resistance that 1 or 2 found.
   # At version 3, a reference's rate of surgical site infections has an interval
   # only from 8 departments and 100 procedures.
   own <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
@@ -244,11 +246,11 @@ test_that("every result table is stamped at the version of its rate definitions"
     infectious_agent_detection_rate_per_agent_table = 2L,
     infectious_agent_detection_rate_per_agent_ontology_table = 2L,
     abr_infection_rate_table = 2L, abr_infection_rate_ontology_table = 2L,
-    infectious_agent_resistance_rate_table = 1L,
-    infectious_agent_resistance_rate_ontology_table = 1L,
+    infectious_agent_resistance_rate_table = 2L,
+    infectious_agent_resistance_rate_ontology_table = 2L,
     secondary_bsi_rate_table = 2L,
     infectious_agent_detection_rate_per_inf_type_table = 2L,
-    resistance_test_rate_table = 1L)
+    resistance_test_rate_table = 2L)
   tables <- grep("_table$", stamps$table, value = TRUE)
   expect_setequal(tables, names(expected))
   expect_identical(stats::setNames(stamps$version, stamps$table)[tables],

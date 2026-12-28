@@ -2396,6 +2396,13 @@ opens each category's block with one; the resistance rates per infectious agent 
   `metadata$infectious_agent_minimum_departments` gives the 3 for the note beneath the tables. In the benchmark, the
   reference's side of a row that it lacks stays empty, since the row's absence does not say that no department found the
   infectious agent, and a row that stands for others is empty on the department's side, whose rows are all shown.
+- **A rare resistance in a reference:** a row of the 2 resistance tables (§13.8.5, §13.8.6), a Total included, whose
+  resistance only 1 or 2 departments found, shows no number of it. Its `resistant_in_few_departments` is `TRUE`, for
+  which the reports print "In 1 or 2 departments", and its count, rate, interval, flags, quartiles, and numbers of
+  departments are empty. Its denominator and its Tested share stand, and a resistance found nowhere is a 0. Both tables
+  mark the same rows, by all infections. A conditional row of the completeness of testing (§13.8.7), whose detections are
+  all resistant ones, is empty and marked alike where they come from 1 or 2 departments, and so are its contributors
+  (§13.1.6). A department's own tables give every number.
 - **Order:** each row's children follow it, siblings by rate, descending, then by label, those without a rate after
   those with one, then a residual row, and last the row for the infectious agents not shown; over the reporting groups, the summary block stands above the tree, in the
   classification's order of the attributes and their values. `level` gives the depth. The rate an order reads is the one
@@ -2448,7 +2455,7 @@ reports show unless a parameter asks for the full ontology. The result columns a
 type), `node_id`, `parent_id`, `group` (the row's label), the measures, each share with its numerator and denominator,
 the number of departments that enter the row's quartiles (§13.1.6), and `n_total_only`, which only a Total fills, so
 that it is missing on every row of the resistance rates per infectious agent, which have none; in the 2 resistance
-tables, `abr` precedes them. Over the full ontology, `node_id` is the node's source and its record there
+tables, `abr` precedes them, and a reference's have `resistant_in_few_departments`. Over the full ontology, `node_id` is the node's source and its record there
 (`<ConceptSource>|<ConceptId>`), a node whose source is the International Committee on Taxonomy of Viruses (ICTV) taking
 its ICTV identifier (`IctvId`) in place of its record, so that a row keeps its key across the releases of the ICTV's
 Master Species List that the list adopts; over the reporting groups, it is the group's key, and a summary row's is
@@ -2599,8 +2606,8 @@ Built by `get_resistance_test_rate_table()`, with a row for each category (colum
 "carbapenem resistance in case of 3GCR" and "colistin resistance in case of 3GCR and carbapenem resistance" (column
 `cond`). Its result columns are `abr`, `cond`, `n` (the detections with a result), `total` (the applicable detections,
 on whose effective number (§13.1.2) the reports flag the share without printing it), `pooled` with `ci_lower` and
-`ci_upper`, `q1`, `q2`, and `q3` with their intervals, and the number of departments that enter the row's quartiles
-(§13.1.6). A detection is an infectious agent in an infection, counted once per infection and tested if either of its
+`ci_upper`, `q1`, `q2`, and `q3` with their intervals, the number of departments that enter the row's quartiles
+(§13.1.6), and, in a reference, `resistant_in_few_departments` (§13.8.2). A detection is an infectious agent in an infection, counted once per infection and tested if either of its
 slots has a result.
 
 | Measure | Counted | Over | Scale | Interval | Flag | Quartiles |

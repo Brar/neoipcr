@@ -792,21 +792,22 @@ test_that("the resistant-agent density's contributors leave out the departments 
   # Department 3's one 3GCR result stands on a stay of unknown patient-days,
   # which leaves the density with its detection (§13.1.4 item 5); over its other
   # stay it tested none of its E. coli, so the row leaves the department out
-  # (§13.8.5), and so does the number of the row's contributors.
+  # (§13.8.5), and so does the number of the row's contributors. Each department
+  # stands three times over, so that the resistance is no rare one (§13.8.2).
   ds <- make_clustered_calc_test_ds(
     tibble::tibble(patient_key = 1:4, department_key = c(1L, 2L, 3L, 3L),
                    patient_days = c(100L, 100L, NA, 100L)),
     forms = tibble::tibble(event_type_key = "bsi", stay = 1:4),
     findings = tibble::tibble(form = 1:4, pathogen_key = 1807L,
                               `3gcr` = c("yes", "no", "yes", NA)))
-  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  ref <- calculate_reference_data(repeat_departments(ds), use_cache = FALSE)
   tbl <- ref$abr_infection_rate_table
   total <- tbl[tbl$abr == "3gcr" & tbl$group == "Total", ]
-  expect_equal(c(total$n, total$total), c(1L, 200L))
+  expect_equal(c(total$n, total$total), c(3L, 600L))
   entry <- ref$table_contributors
   entry <- entry[entry$table == "abr_infection_rate_table" &
                    entry$abr %in% "3gcr" & entry$row %in% "Total", ]
-  expect_equal(c(entry$n_departments, entry$n_patients), c(2L, 2L))
+  expect_equal(c(entry$n_departments, entry$n_patients), c(6L, 6L))
 })
 
 test_that("the resistance tables count their contributors over the block members, per twin", {
