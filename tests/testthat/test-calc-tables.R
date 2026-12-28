@@ -5846,8 +5846,9 @@ test_that("the device-associated reference figures come from the wired engine, d
   de <- neoipcr:::.design_effect(1:5, rep(100, 5), family = "poisson")
   ci <- neoipcr:::.gamma_rate_ci(15 / de$effect, 500 / de$effect,
                                  multiplier = 1000)
+  # The upper limit has 2 digits from 5 departments.
   expect_equal(c(row$ci_lower, row$ci_upper),
-               c(floor(ci$lower * 10), ceiling(ci$upper * 10)) / 10)
+               c(floor(ci$lower * 10) / 10, ceiling(ci$upper)))
   expect_false(row$no_interval)
   pvc <- ref[ref$dev == "pvc", ]
   expect_true(pvc$no_interval)

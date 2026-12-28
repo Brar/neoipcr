@@ -1409,9 +1409,13 @@ test_that("the builders' added zero-event rows keep their bounds on the departme
   # sides then differ by rule: a department row of 0 infants operated on stands
   # on its patients and carries the zero-event Clopper-Pearson upper limit,
   # while a reference row's 0 is a pooled 0, which holds no interval (§13.1.3)
-  # and leaves its share bounds empty. The rows come in the fixed nine, so both
-  # sides do report zeros.
-  surgical <- plain[["surgery_rate_table"]]
+  # and leaves its share bounds empty. In 3 departments that operate on the
+  # abdomen alone, the other groups report zeros on both sides.
+  operating <- make_ssi_min_ds(rep("PAM.MK.AA", 3L), 1:3)
+  surgical <- get_benchmark_data(
+    own = calculate_department_data(operating, use_cache = FALSE),
+    ref = calculate_reference_data(operating, use_cache = FALSE)
+  )[["surgery_rate_table"]]
   zero_own <- !is.na(surgical$n_patients_operated_own) &
     surgical$n_patients_operated_own == 0
   expect_true(any(zero_own), info = "surgery holds no own zero row")
@@ -1468,7 +1472,7 @@ test_that("a withheld share of a genuine zero row stays blank through the benchm
   zero_rows <- which(own[[srt]]$n_patients_operated == 0L &
                        own[[srt]]$pro_cat != "overall")
   expect_true(length(zero_rows) > 0L)
-  key <- own[[srt]]$pro_cat[zero_rows[1]]
+  key <- as.character(own[[srt]]$pro_cat[zero_rows[1]])
   own_plain <- calculate_department_data(ds, use_cache = FALSE)
   ref <- calculate_reference_data(ds, use_cache = FALSE)
   plain <- get_benchmark_data(own = own_plain, ref = ref)

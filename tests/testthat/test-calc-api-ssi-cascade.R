@@ -1658,8 +1658,9 @@ test_that("the minimum cell's withheld overall row takes the SSI figures with it
   # every infection type, the five whole-table removals go with the overall
   # cell, every contributors entry of the two detection tables is marked with
   # it, and the set of marked tables is exactly the SSI rate table, the ten
-  # slots the cascade reaches, and the contributors frame — nothing else in
-  # the dataset carries a coordinate.
+  # slots the cascade reaches, the contributors frame, and the operations of the
+  # 1 department with their 3 totals, which are withheld by a rule of their own
+  # (§13.9.3) — nothing else in the dataset carries a coordinate.
   expect_identical(sum(idx$table == "n_infections"), 2L)
   expect_identical(sum(idx$table == "secondary_bsi_rate_table"), 1L)
   expect_identical(sum(idx$table ==
@@ -1673,14 +1674,21 @@ test_that("the minimum cell's withheld overall row takes the SSI figures with it
     "infectious_agent_resistance_rate_table",
     "infectious_agent_resistance_rate_ontology_table",
     "abr_infection_rate_table", "abr_infection_rate_ontology_table",
-    "resistance_test_rate_table", "table_contributors"))
-  # The surgery counts carry no SSI: they print entire beside the withheld
-  # overall row.
-  surgery <- ref$surgery_rate_table
-  expect_identical(surgery$n_operations[surgery$pro_cat == "overall"], 5L)
+    "resistance_test_rate_table", "table_contributors",
+    "surgery_rate_table", "n_surgical_departments", "n_surgical_patients",
+    "n_surgical_procedures"))
+  # The surgery counts carry no SSI: in 3 departments with too few procedures for
+  # the SSI rate, they print entire beside its withheld overall row.
+  few <- calculate_reference_data(
+    make_ssi_min_ds(code = rep("PAK.FC.AA", 5L), department = c(1:3, 1:2),
+                    ssi_cases = c(1L, 2L)), use_cache = FALSE)
+  expect_true(neoipcr:::withheld_is_withheld(
+    few$withheld, "ssi_rate_table", keys = .ssi_overall_key))
+  overall <- few$surgery_rate_table
+  overall <- overall[overall$pro_cat == "overall", ]
+  expect_identical(overall$n_operations, 5L)
   expect_false(any(is.na(unlist(
-    surgery[surgery$pro_cat == "overall",
-            c("n_patients", "n_patients_operated", "n_operations")]))))
+    overall[c("n_patients", "n_patients_operated", "n_operations")]))))
 })
 
 # The build orders the detection tables' rows by the rate over every infection

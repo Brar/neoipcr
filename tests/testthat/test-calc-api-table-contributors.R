@@ -149,7 +149,9 @@ test_that("the per-row entries of the shared-frame tables carry the counted numb
   # The incidence-density, exposed-patients, and surgery tables divide one
   # table-wide denominator (patient-days, the population, and total operations), so
   # every row counts the whole table's contributors — hand-counted here on
-  # `make_calc_test_ds()` (two departments, three patients). The resistance-rate
+  # `make_calc_test_ds()` (two departments, three patients), and for the surgery
+  # table, whose overall row a reference of two departments withholds, on three
+  # departments that operate on a patient each. The resistance-rate
   # node rows divide a category's own detections, so a node among a strict subset
   # counts fewer than the whole table. A row entry carrying the wrong count — the
   # table's copied whole, or a padded value — goes red here, which the keys alone
@@ -161,18 +163,22 @@ test_that("the per-row entries of the shared-frame tables carry the counted numb
   contrib <- calculate_reference_data(make_calc_test_ds(), use_cache = FALSE)$table_contributors
   res_contrib <- calculate_reference_data(make_resistance_quartile_test_ds(),
                                           use_cache = FALSE)$table_contributors
-  whole_of <- function(slot) {
-    w <- contrib[contrib$table == slot & is.na(contrib$row), ]
-    c(w$n_departments, w$n_patients)
-  }
-  for (slot in c("incidence_density_rate_table", "patients_exposed_table",
-                 "surgery_rate_table")) {
-    keyed_rows <- contrib[contrib$table == slot & !is.na(contrib$row), ]
+  operating <- calculate_reference_data(
+    make_ssi_min_ds(rep("PAM.MK.AA", 3L), 1:3),
+    use_cache = FALSE)$table_contributors
+  every_row_counts <- function(contrib, slot, n_departments, n_patients) {
+    entries <- contrib[contrib$table == slot, ]
+    whole <- entries[is.na(entries$row), ]
+    expect_identical(c(whole$n_departments, whole$n_patients),
+                     c(n_departments, n_patients), info = slot)
+    keyed_rows <- entries[!is.na(entries$row), ]
     expect_true(nrow(keyed_rows) > 0L, info = slot)
-    expect_true(all(keyed_rows$n_departments == 2L), info = slot)
-    expect_true(all(keyed_rows$n_patients == 3L), info = slot)
-    expect_identical(whole_of(slot), c(2L, 3L), info = slot)
+    expect_true(all(keyed_rows$n_departments == n_departments), info = slot)
+    expect_true(all(keyed_rows$n_patients == n_patients), info = slot)
   }
+  every_row_counts(contrib, "incidence_density_rate_table", 2L, 3L)
+  every_row_counts(contrib, "patients_exposed_table", 2L, 3L)
+  every_row_counts(operating, "surgery_rate_table", 3L, 3L)
   for (slot in c("infectious_agent_resistance_rate_table",
                  "infectious_agent_resistance_rate_ontology_table")) {
     res <- res_contrib[res_contrib$table == slot, ]
@@ -1247,11 +1253,16 @@ test_that("the contributors stay out of the rate-definition stamps and join no b
   cascade_blank <- .contrib_blank_positions(ref, carried)
   expect_gt(length(cascade_blank), 0L)
   expect_gt(length(ssi_keyed), 0L)
+  # The overall row of the operations is withheld for its 2 departments, and its
+  # entry with it. The table's own entry counts all patients and stands.
+  operations <- which(carried$table == "surgery_rate_table" &
+                        carried$row %in% "overall")
+  expect_length(operations, 1L)
   expect_identical(which(is.na(carried$n_patients)),
                    sort(unique(c(usage, ssi_keyed, ssi_whole, inf_ssi,
-                                 cascade_blank))))
+                                 operations, cascade_blank))))
   expect_identical(which(is.na(carried$n_departments)),
-                   sort(unique(c(ssi_keyed, ssi_whole, inf_ssi,
+                   sort(unique(c(ssi_keyed, ssi_whole, inf_ssi, operations,
                                  cascade_blank))))
   # A stale mark: the frame the dataset carries was computed again after the
   # mark was set and still holds its numbers, the way a dataset serialized
@@ -1282,9 +1293,9 @@ test_that("the contributors stay out of the rate-definition stamps and join no b
   stale_blank <- .contrib_blank_positions(ref, carried)
   expect_identical(which(is.na(carried$n_patients)),
                    sort(unique(c(usage, ssi_keyed, ssi_whole, inf_ssi,
-                                 stale_blank))))
+                                 operations, stale_blank))))
   expect_identical(which(is.na(carried$n_departments)),
-                   sort(unique(c(ssi_keyed, ssi_whole, inf_ssi,
+                   sort(unique(c(ssi_keyed, ssi_whole, inf_ssi, operations,
                                  stale_blank))))
 })
 
@@ -1870,7 +1881,15 @@ test_that("a withheld row carries to the entry its own row names, in every poole
                     info = paste(slot, "declares a token but holds no blank row keyed by it"))
     }
   }
-  run_carry_checks(ref, names(neoipcr:::.contributors_row_of), whole_blank_slots)
+  run_carry_checks(
+    ref, setdiff(names(neoipcr:::.contributors_row_of), "surgery_rate_table"),
+    whole_blank_slots)
+  # The operations in 3 departments, since those of 2 leave the overall row alone,
+  # which is withheld.
+  run_carry_checks(
+    calculate_reference_data(make_ssi_min_ds(rep("PAM.MK.AA", 3L), 1:3),
+                             use_cache = FALSE),
+    "surgery_rate_table", character())
   # The per-row carry of the two detection tables on an edition the cascade
   # does not reach: its overall SSI cell stands, so every entry arrives
   # holding numbers and the checks the cascade's entry marks spare on the

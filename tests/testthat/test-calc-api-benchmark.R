@@ -1963,30 +1963,21 @@ test_that("a 0 the benchmark fills for a reference names its departments as the 
   own <- calculate_department_data(
     make_benchmark_side_ds(1:3, 1L, 934L, "mrsa", "J01CA04"),
     use_cache = FALSE)
-  own_surgical <- calculate_department_data(make_reference_surgery_ds(1L),
-                                            use_cache = FALSE)
   few <- function(n_dep) {
     departments <- seq_len(n_dep)
     ref <- calculate_reference_data(
       make_benchmark_side_ds(departments, departments, 1807L, "3gcr",
                              "J01DH02"), use_cache = FALSE)
-    surgical <- calculate_reference_data(make_reference_surgery_ds(n_dep),
-                                         use_cache = FALSE)
-    # The rows of the infection types and of the procedure groups are the same
-    # for every dataset, so a reference lacks one only if its table was stored
-    # without it.
+    # The rows of the infection types are the same for every dataset, so a
+    # reference lacks one only if its table was stored without it.
     infections <- ref$incidence_density_rate_table
     ref$incidence_density_rate_table <- infections[infections$inf != "si", ]
-    groups <- surgical$surgery_rate_table
-    surgical$surgery_rate_table <-
-      groups[groups$pro_cat != "abdominal_surgery", ]
     bm <- get_benchmark_data(own = own, ref = ref)
-    bm_surgical <- get_benchmark_data(own = own_surgical, ref = surgical)
     # The flag of the one row of `slot` that `is_row` finds in the benchmark and
     # the reference lacks. `suffix` names the figure.
-    filled <- function(slot, is_row, suffix = "", bm_ds = bm, ref_ds = ref) {
-      expect_false(any(is_row(ref_ds[[slot]]) %in% TRUE), label = slot)
-      row <- bm_ds[[slot]][is_row(bm_ds[[slot]]) %in% TRUE, ]
+    filled <- function(slot, is_row, suffix = "") {
+      expect_false(any(is_row(ref[[slot]]) %in% TRUE), label = slot)
+      row <- bm[[slot]][is_row(bm[[slot]]) %in% TRUE, ]
       expect_equal(nrow(row), 1L, label = slot)
       expect_equal(row[[paste0("pooled", suffix, "_ref")]], 0, label = slot)
       expect_true(row[[paste0("no_interval", suffix, "_ref")]], label = slot)
@@ -2002,10 +1993,7 @@ test_that("a 0 the benchmark fills for a reference names its departments as the 
       agent_bsi = filled("infectious_agent_detection_rate_per_agent_table",
                          cocci, "_bsi"),
       resistant = filled("abr_infection_rate_table",
-                         \(t) t$abr == "mrsa" & cocci(t)),
-      operated = filled("surgery_rate_table",
-                        \(t) t$pro_cat == "abdominal_surgery", "_share",
-                        bm_surgical, surgical))
+                         \(t) t$abr == "mrsa" & cocci(t)))
   }
   four <- few(4L)
   expect_true(all(four), label = toString(names(four)[!four]))
@@ -2618,12 +2606,12 @@ test_that("the benchmark runs over a surgery table serialized before the share
   # A row the serialized format still holds (it counts procedures, and the
   # old shape rows every group whose procedures it counts) and one it
   # leaves out (no procedure of its group, which the old shape never rowed).
-  own_lacking <- (ref$surgery_rate_table |>
-                    dplyr::filter(.data$pro_cat != "overall",
-                                  .data$n_operations > 0L))$pro_cat[1]
-  era_lacking <- (own$surgery_rate_table |>
-                    dplyr::filter(.data$pro_cat != "overall",
-                                  .data$n_operations == 0L))$pro_cat[1]
+  first_group <- \(rows) as.character(
+    dplyr::filter(rows, .data$pro_cat != "overall")$pro_cat[1L])
+  own_lacking <- first_group(
+    dplyr::filter(ref$surgery_rate_table, .data$n_operations > 0L))
+  era_lacking <- first_group(
+    dplyr::filter(own$surgery_rate_table, .data$n_operations == 0L))
   old <- ref$surgery_rate_table |>
     dplyr::filter(.data$pro_cat == "overall" | .data$n_operations > 0L)
   era <- old |>

@@ -2726,8 +2726,11 @@ records an antibiotic. The dataset's slots `n_surgical_departments`, `n_surgical
 `n_surgical_procedures`, in both `calculate_reference_data()` and `calculate_department_data()`, take their totals from
 the table: the departments with at least 1 surgical procedure, and the overall row's patients operated on and surgical
 procedures, without a distribution over the departments (§13.2). A reference in which only 1 or 2 departments operate
-withholds all 3 with the overall row (§13.9.3). Where the joint rules of §13.11.2 withhold a per-class report's overview counts, its three surgical totals stand withheld beside them: the surgery paragraph quotes the very overview those counts head, and an unmarked total would publish what the report omits. The surgery paragraph replaces today's, which says that SSI
-rates are not calculated; §13.10 gives them.
+withholds all 3 with the overall row (§13.9.3), and a per-class report withholds them by the joint rule of §13.11.2 as
+well. Where the joint rules of §13.11.2 withhold a per-class report's overview counts, its three surgical totals stand
+withheld beside them: the surgery paragraph quotes the very overview those counts head, and an unmarked total would
+publish what the report omits. The surgery paragraph replaces today's, which says that SSI rates are not calculated;
+§13.10 gives them.
 
 ### §13.10. Surgical Site Infections per 100 Surgical Procedures
 
@@ -3168,8 +3171,8 @@ events there to 1 department, except that where only 2 departments contribute to
 ages, either can work out from the case-mix figures how many of the other's infants fall in each bin of it, and where 1
 alone contributes, anyone can work out how many of its infants do, though in neither case can a reader tell, from the
 reports alone, which department it is (§13.11.1). The overall report, which flags rather than withholds a small figure,
-the SSI rate's minimum cell (§13.10.4) and the usage rows that stays with a blank day count leave (§13.1.6) aside,
-protects only how its own rows divide among the classes and ranges.
+the SSI rate's minimum cell (§13.10.4), the operations of few departments (§13.9.3), and the usage rows that stays with a
+blank day count leave (§13.1.6) aside, protects only how its own rows divide among the classes and ranges.
 
 The dataset options `birth_weight_from` and `birth_weight_to` of `dhis2_dataset_options()` bound the birth weight
 inclusively, in grams, and `gestational_age_from` and `gestational_age_to` the gestational age inclusively, in completed
@@ -3281,9 +3284,9 @@ it, since it shows no department's figures, so a part that alone has a denominat
 division is decided on its own, since the reports of the one are no sums or differences of the other's. The overall
 report holds its own rows to no such rule: it prints a row that every per-class report of a division withholds, flagged
 where small, keeping the rule of flagging small cells rather than suppressing them that its rates follow, the SSI rate's
-minimum cell (§13.10.4) and the usage rows of §13.1.6 aside, so the withholding protects only the split among the parts that have a denominator of
-the row, a part without one showing that it holds none of it, which the methods texts say. The parts and the rest are
-read off the whole as the dataset's own options serve it, so a department the options drop falls out of the rest: it
+minimum cell (§13.10.4), the operations of few departments (§13.9.3), and the usage rows of §13.1.6 aside, so the
+withholding protects only the split among the parts that have a denominator of the row, a part without one showing that
+it holds none of it, which the methods texts say. The parts and the rest are read off the whole as the dataset's own options serve it, so a department the options drop falls out of the rest: it
 stands in no rest and holds no day there, since no report of the dataset prints its figures either.
 
 The overview's counts, with the mean surveillance time per admission, and each case-mix figure take the same joint rule:
@@ -3291,8 +3294,10 @@ the overall report, which prints them in every case, less the printed parts' giv
 print them, the rest always among them, and with an empty rest a withheld report's, so these parts must together have at
 least 3 departments contributing patient records, to a figure those with its variable recorded; where they do not, a
 further per-class report of the division withholds them, chosen as for a row, its patient records, or the figure's,
-standing for the denominator, so that the rest is protected in all that a per-class report prints. The number of patient
-records without a recorded birth weight takes no such rule, since the overall report alone prints it and no dataset over
+standing for the denominator, so that the rest is protected in all that a per-class report prints. The 3 surgical totals
+(§13.9.4) take it as well, by the departments that operate: a per-class report withholds them where only 1 or 2 do, and
+where the parts that print none have operations of only 1 or 2 departments together, a further report withholds its own,
+chosen by its number of operations. The number of patient records without a recorded birth weight takes no such rule, since the overall report alone prints it and no dataset over
 a class or range holds it: a report can withhold its figure of birth weights and print its overview's counts, and the
 number beside its patient records would then give the figure's records back (§13.2). A per-class report
 that withholds its overview's counts, which a published report does only by this rule, also withholds both case-mix

@@ -590,6 +590,48 @@ day_denominator_columns <- c("patient_days", "vs_days",
         unlist(lapply(withheld_names, departments_of)))) >= 3L)
 }
 
+# The surgical procedures of a division's parts and its rest by department, the
+# rest being the filtered whole range less the 2 parts as in
+# .division_denominators().
+.surgical_denominators <- function(x, division) {
+  of <- function(ds, part)
+    get_surgery_counts(ds, group_cols = "enrollment_department_key") |>
+      dplyr::select("enrollment_department_key", "n_operations") |>
+      dplyr::mutate(part = part)
+  parts <- purrr::list_rbind(lapply(.division_names(division), \(name) of(
+    .narrow_edition_import(x, .reference_editions[[name]]), name)))
+  rest <- dplyr::bind_rows(
+    of(.whole_range_import(x), "rest"),
+    dplyr::mutate(parts, n_operations = -.data$n_operations)) |>
+    dplyr::summarise(n_operations = sum(.data$n_operations), part = "rest",
+                     .by = "enrollment_department_key")
+  dplyr::bind_rows(parts, rest)
+}
+
+# The joint rule of API-DESIGN.md §13.11.2 for the 3 surgical totals (§13.9.4) of
+# one division: a report withholds them where only 1 or 2 departments operate and
+# where its overview's counts are withheld. The parts that print none, the rest
+# always among them, must together hold the operations of at least
+# `surgery_minimum_departments` departments, or none at all; where they do not,
+# the choice runs over the reports that still print theirs, the operations
+# standing for the denominator.
+.surgical_withheld_decisions <- function(x, division, counts_withheld) {
+  parts <- .division_names(division)
+  den <- .surgical_denominators(x, division)
+  den <- den[den$n_operations > 0L, ]
+  too_few <- function(names) {
+    of <- den$part %in% names
+    any(of) && .known_department_count(den$enrollment_department_key[of]) <
+      surgery_minimum_departments
+  }
+  withheld <- !.division_publication(x, division) | counts_withheld[parts] |
+    vapply(parts, too_few, NA)
+  .joint_rule_choice(
+    parts, withheld,
+    function(part) sum(den$n_operations[den$part == part]),
+    function(withheld_names) !too_few(c("rest", withheld_names)))
+}
+
 # The row rule of API-DESIGN.md §13.11.2 for one division and the
 # patient-days denominator: a part prints a row only where its departments
 # meet the pooled rule of §13.10.4 over the row's denominator — at least 3
@@ -1396,14 +1438,18 @@ day_denominator_columns <- c("patient_days", "vs_days",
   division <- target$division
   part <- target$part
   counts <- .counts_withheld_decisions(x, division)
+  if (isTRUE(counts[[part]]))
+    for (slot in c("n_patients", "n_enrollments", "n_patient_days"))
+      ds <- withhold_cells(ds, slot)
   # The surgical totals head the same overview the counts do (§13.9.4): the
   # surgery paragraph quotes the counts the withheld overview leaves out, so an
-  # unmarked total would publish what the report omits.
-  if (isTRUE(counts[[part]]))
-    for (slot in c("n_patients", "n_enrollments", "n_patient_days",
-                   "n_surgical_patients", "n_surgical_procedures",
+  # unmarked total would publish what the report omits. They leave besides where
+  # too few departments operate, which the calculation marks for the report's own.
+  if (isTRUE(.surgical_withheld_decisions(x, division, counts)[[part]]))
+    for (slot in c("n_surgical_patients", "n_surgical_procedures",
                    "n_surgical_departments"))
-      ds <- withhold_cells(ds, slot)
+      if (!withheld_is_withheld(ds$withheld, slot))
+        ds <- withhold_cells(ds, slot)
   # The contributors of most tables are all of the report's patients, those of
   # the device-associated table a device's exposed ones, and those of the Access
   # share the patients exposed to an antibiotic.
