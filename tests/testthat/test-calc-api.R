@@ -273,7 +273,10 @@ test_that("both case-mix figures are stamped at rate definitions version 4", {
 test_that("both calculation functions carry both versions of the table of the infectious agents detected", {
   ds <- make_calc_test_ds()
   own <- calculate_department_data(ds, use_cache = FALSE)
-  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  # The reference shows what 3 departments found, here one that stands three
+  # times over, and its overall SSI rate stands, which its table over the full
+  # ontology needs (§13.10.4).
+  ref <- calculate_reference_data(repeat_departments(ds), use_cache = FALSE)
   for (calculated in list(own, ref)) {
     groups <- calculated$infectious_agent_detection_rate_per_agent_table
     ontology <- calculated$infectious_agent_detection_rate_per_agent_ontology_table
@@ -304,7 +307,8 @@ test_that("both calculation functions carry both versions of the resistance tabl
   ds <- make_resistance_calc_test_ds()
   expect_warning(own <- calculate_department_data(ds, use_cache = FALSE),
                  class = "neoipcr_unknown_infectious_agent_code")
-  expect_warning(ref <- calculate_reference_data(ds, use_cache = FALSE),
+  expect_warning(ref <- calculate_reference_data(repeat_departments(ds),
+                                                 use_cache = FALSE),
                  class = "neoipcr_unknown_infectious_agent_code")
   slots <- c("abr_infection_rate_table", "abr_infection_rate_ontology_table",
              "infectious_agent_resistance_rate_table",

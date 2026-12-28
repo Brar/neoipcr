@@ -365,8 +365,8 @@ test_that("a withheld Total row takes a per-agent table's own entry down with it
   cols <- c("n_departments", "n_patients")
   for (slot in c("infectious_agent_detection_rate_per_agent_table",
                  "infectious_agent_detection_rate_per_agent_ontology_table")) {
-    ref <- calculate_reference_data(make_sec_bsi_departments_test_ds(),
-                                    use_cache = FALSE)
+    ref <- calculate_reference_data(
+      repeat_departments(make_sec_bsi_departments_test_ds()), use_cache = FALSE)
     tbl <- ref[[slot]]
     total_i <- which(is.na(tbl$node_id))
     expect_length(total_i, 1L)
@@ -410,8 +410,8 @@ test_that("a withheld node row leaves a per-agent table's own entry standing", {
   cols <- c("n_departments", "n_patients")
   for (slot in c("infectious_agent_detection_rate_per_agent_table",
                  "infectious_agent_detection_rate_per_agent_ontology_table")) {
-    ref <- calculate_reference_data(make_sec_bsi_departments_test_ds(),
-                                    use_cache = FALSE)
+    ref <- calculate_reference_data(
+      repeat_departments(make_sec_bsi_departments_test_ds()), use_cache = FALSE)
     tbl <- ref[[slot]]
     keyed <- ref$table_contributors[
       ref$table_contributors$table == slot &
@@ -448,7 +448,8 @@ test_that("a coordinate naming part of a row's key blanks every row it matches",
   cols <- c("n_departments", "n_patients")
   # The fixture's findings hold a code the list lacks.
   expect_warning(
-    ref <- calculate_reference_data(make_resistance_calc_test_ds(), use_cache = FALSE),
+    ref <- calculate_reference_data(
+      repeat_departments(make_resistance_calc_test_ds()), use_cache = FALSE),
     class = "neoipcr_unknown_infectious_agent_code")
   keyed_of <- function(x) {
     e <- x$table_contributors
@@ -622,16 +623,18 @@ test_that("the resistant-agent density counts its contributors per row, leave-ou
   # whose detections are unanswered throughout, and keep only the S. aureus
   # department, which their leave-out never reaches; MRSA loses the
   # department whose S. aureus stands unanswered; VRE's category applies to
-  # none, so no row's figure leaves any department out. A category's node
+  # none, so the reference withholds its Total with the entry (§13.8.2). Each
+  # department stands three times over, so every number is three times the one
+  # of these 8. A category's node
   # rows exclude the same departments as its Total, because each twin's
   # block of a category holds only the rows at or above a detection the
   # category applies to, here that category's one species of the fixture.
   # The fixture keeps one patient to a department, so a row's patient
   # number equals its department number.
-  ds <- make_resistance_quartile_test_ds()
+  ds <- repeat_departments(make_resistance_quartile_test_ds())
   ref <- calculate_reference_data(ds, use_cache = FALSE)
   contrib <- ref$table_contributors
-  keep_by_abr <- c("3gcr" = 7L, car = 1L, cor = 1L, mrsa = 7L, vre = 8L)
+  keep_by_abr <- c("3gcr" = 21L, car = 3L, cor = 3L, mrsa = 21L, vre = NA)
   for (slot in c("abr_infection_rate_table",
                  "abr_infection_rate_ontology_table")) {
     tbl <- ref[[slot]]
@@ -647,8 +650,8 @@ test_that("the resistant-agent density counts its contributors per row, leave-ou
     expect_gt(nrow(nodes), 0L)
     level_entry <- e[is.na(e$row), ]
     expect_identical(nrow(level_entry), 1L)
-    expect_identical(level_entry$n_departments, 8L)
-    expect_identical(level_entry$n_patients, 8L)
+    expect_identical(level_entry$n_departments, 24L)
+    expect_identical(level_entry$n_patients, 24L)
     # The golden map covers the table's categories exactly, so every row
     # below has its number and a new category cannot pass unnoticed.
     expect_setequal(as.character(unique(totals$abr)), names(keep_by_abr))
@@ -694,17 +697,19 @@ test_that("a node's leave-out differs from its Total's where a category spans re
   # gram-negative-bacilli and gram_reaction|negative nodes hold 2 and 2, since
   # each department answers 3GCR on its P. aeruginosa at those nodes. Answering
   # department 1's E. coli leaves 2 and 2 at every 3GCR row, so a leave-out read
-  # per category instead of per node turns the two one-of-two nodes red. Only
+  # per category instead of per node turns the two one-of-two nodes red. Each
+  # department stands three times over, which gives 3 and 6 for these 1 and 2.
+  # Only
   # the day-family table of the reporting groups is asserted by name: its
   # ontology twin pools the same leave-out lines over its own node vocabulary.
-  ds <- make_per_node_leave_out_test_ds()
+  ds <- repeat_departments(make_per_node_leave_out_test_ds())
   contrib <-
     calculate_reference_data(ds, use_cache = FALSE)$table_contributors
   e <- contrib[contrib$table == "abr_infection_rate_table" &
                  !is.na(contrib$abr) & contrib$abr == "3gcr", ]
   keyed <- function(row) e[!is.na(e$row) & e$row == row, ]
-  below_total <- c("enterobacterales" = 1L,
-                   "oxygen_requirement|facultative-anaerobic" = 1L)
+  below_total <- c("enterobacterales" = 3L,
+                   "oxygen_requirement|facultative-anaerobic" = 3L)
   at_total <- c("Total", "oxygen_requirement|aerobic",
                 "non-fermenting-gram-negative-bacilli", "bacteria",
                 "gram-negative-bacilli", "gram_reaction|negative")
@@ -717,8 +722,8 @@ test_that("a node's leave-out differs from its Total's where a category spans re
   for (row in at_total) {
     hit <- keyed(row)
     expect_identical(nrow(hit), 1L, info = row)
-    expect_identical(hit$n_departments, 2L, info = row)
-    expect_identical(hit$n_patients, 2L, info = row)
+    expect_identical(hit$n_departments, 6L, info = row)
+    expect_identical(hit$n_patients, 6L, info = row)
   }
   expect_lt(keyed("enterobacterales")$n_departments,
             keyed("Total")$n_departments)
@@ -730,14 +735,15 @@ test_that("the per-row counts tell patients from departments", {
   # Several patients to a department, so a row's patient number differs from
   # its department number wherever the leave-out is neither all nor none:
   # the fixture's hand-derived golden map below holds 2 departments and 3
-  # patients for 3GCR, no contributor for carbapenem and colistin, and 3 and
-  # 5 for MRSA and VRE. Replacing the patients' count with the kept
-  # departments' would turn every two-of-three row red.
+  # patients for 3GCR and no contributor for carbapenem and colistin. MRSA and
+  # VRE apply to no infectious agent of the fixture, so the reference withholds
+  # their Totals with the entries (§13.8.2). Replacing the patients' count with
+  # the kept departments' would turn every 3GCR row red.
   ds <- make_resistance_multipatient_test_ds()
   ref <- calculate_reference_data(ds, use_cache = FALSE)
   contrib <- ref$table_contributors
-  departments_by_abr <- c("3gcr" = 2L, car = 0L, cor = 0L, mrsa = 3L, vre = 3L)
-  patients_by_abr <- c("3gcr" = 3L, car = 0L, cor = 0L, mrsa = 5L, vre = 5L)
+  departments_by_abr <- c("3gcr" = 2L, car = 0L, cor = 0L, mrsa = NA, vre = NA)
+  patients_by_abr <- c("3gcr" = 3L, car = 0L, cor = 0L, mrsa = NA, vre = NA)
   for (slot in c("abr_infection_rate_table",
                  "abr_infection_rate_ontology_table")) {
     tbl <- ref[[slot]]
@@ -1164,7 +1170,8 @@ test_that("the contributors' marks blank the patients, whole rows included, and 
   # whole and there is no entry left to mark, while this fixture holds that cell
   # standing and the table arrives with its resistance-category entries. The
   # usage-table marks above stay on `make_calc_test_ds()`, which keeps that table.
-  ref_res <- calculate_reference_data(make_resistance_calc_test_ds(), use_cache = FALSE)
+  ref_res <- calculate_reference_data(
+    repeat_departments(make_resistance_calc_test_ds()), use_cache = FALSE)
   abr <- "abr_infection_rate_table"
   multi <- withhold_cells(ref_res, slot, part = "n_patients", keys = c(table = abr))
   m <- which(multi[[slot]]$table == abr)
@@ -1548,24 +1555,25 @@ test_that("the per-agent node rows divide the in-tree infections, the Total ever
   # divides every confirmed infection. On `make_out_of_tree_agent_test_ds()`,
   # where department 1's sepsis names Escherichia coli and department 2's a
   # code the list lacks and no node holds, every node row counts department 1
-  # and its patient once, while the whole-table entry and the Total count both.
-  ds <- make_out_of_tree_agent_test_ds()
+  # and its patient once, while the whole-table entry and the Total count both:
+  # 3 and 6 with each department three times over.
+  ds <- repeat_departments(make_out_of_tree_agent_test_ds())
   expect_warning(ref <- calculate_reference_data(ds, use_cache = FALSE),
                  class = "neoipcr_unknown_infectious_agent_code")
   c <- ref$table_contributors
   for (slot in c("infectious_agent_detection_rate_per_agent_table",
                  "infectious_agent_detection_rate_per_agent_ontology_table")) {
     level <- c[c$table == slot & is.na(c$row), ]
-    expect_identical(c(level$n_departments, level$n_patients), c(2L, 2L),
+    expect_identical(c(level$n_departments, level$n_patients), c(6L, 6L),
                      info = slot)
     keyed <- c[c$table == slot & !is.na(c$row), ]
     total <- keyed[keyed$row == "Total", ]
-    expect_identical(c(total$n_departments, total$n_patients), c(2L, 2L),
+    expect_identical(c(total$n_departments, total$n_patients), c(6L, 6L),
                      info = slot)
     nodes <- keyed[keyed$row != "Total", ]
     expect_gt(nrow(nodes), 0L)
-    expect_identical(unique(nodes$n_departments), 1L, info = slot)
-    expect_identical(unique(nodes$n_patients), 1L, info = slot)
+    expect_identical(unique(nodes$n_departments), 3L, info = slot)
+    expect_identical(unique(nodes$n_patients), 3L, info = slot)
   }
 })
 
@@ -1579,12 +1587,15 @@ test_that("the completeness row's mask and the completeness counts name the same
   # department count for its category and condition. The contributors slot
   # carries counts, not department keys, so this pins the count a predicate
   # change alters; it cannot see a change that swaps membership at the same
-  # per-row count.
-  ds <- make_resistance_quartile_test_ds()
+  # per-row count. The departments stand three times over; the row of VRE, which
+  # applies to none of their infectious agents, is withheld with its entry.
+  ds <- repeat_departments(make_resistance_quartile_test_ds())
   ref <- calculate_reference_data(ds, use_cache = FALSE)
   c <- ref$table_contributors
   tc <- get_resistance_test_counts(ds, use_cache = FALSE)
   rows <- c[c$table == "resistance_test_rate_table" & !is.na(c$row), ]
+  expect_identical(unique(rows$abr[is.na(rows$n_departments)]), "vre")
+  rows <- rows[rows$abr != "vre", ]
   expect_gt(nrow(rows), 0L)
   for (i in seq_len(nrow(rows))) {
     depts <- unique(tc$department_key[
@@ -1648,19 +1659,20 @@ test_that("the completeness and per-infection-type rows count their patients, no
   # `make_multipatient_contributors_test_ds()` department 1's two patients and
   # department 2's one each carry a bloodstream infection of Escherichia coli
   # answered for 3GCR, so the 3GCR completeness row and the bloodstream-infection
-  # row each count two departments and three patients. A row's patients replaced
-  # by its departments would name two where three patients hold it.
-  ds <- make_multipatient_contributors_test_ds()
+  # row each count two departments and three patients, three times over here. A
+  # row's patients replaced
+  # by its departments would name six where nine patients hold it.
+  ds <- repeat_departments(make_multipatient_contributors_test_ds())
   ref <- calculate_reference_data(ds, use_cache = FALSE)
   c <- ref$table_contributors
   compl <- c[c$table == "resistance_test_rate_table" & !is.na(c$row) &
                c$abr == "3gcr" & c$row == "routine", ]
   expect_identical(nrow(compl), 1L)
-  expect_identical(c(compl$n_departments, compl$n_patients), c(2L, 3L))
+  expect_identical(c(compl$n_departments, compl$n_patients), c(6L, 9L))
   inf <- c[c$table == "infectious_agent_detection_rate_per_inf_type_table" &
              !is.na(c$row) & c$row == "bsi", ]
   expect_identical(nrow(inf), 1L)
-  expect_identical(c(inf$n_departments, inf$n_patients), c(2L, 3L))
+  expect_identical(c(inf$n_departments, inf$n_patients), c(6L, 9L))
   expect_gt(compl$n_patients, compl$n_departments)
   expect_gt(inf$n_patients, inf$n_departments)
 })
@@ -1901,8 +1913,8 @@ test_that("a withheld row carries to the entry its own row names, in every poole
   # `whole_goes` Total row and the token row, for both tables. The index of
   # this edition carries no contributors mark, which the line below pins, so
   # nothing in the run arrives blank and the carry it drives is the plain one.
-  ref_standing <- calculate_reference_data(make_resistance_calc_test_ds(),
-                                           use_cache = FALSE)
+  ref_standing <- calculate_reference_data(
+    repeat_departments(make_resistance_calc_test_ds()), use_cache = FALSE)
   expect_length(.contrib_blank_positions(ref_standing,
                                          ref_standing$table_contributors), 0L)
   run_carry_checks(

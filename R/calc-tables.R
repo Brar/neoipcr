@@ -2950,7 +2950,16 @@ get_infectious_agent_detection_rate_per_inf_type_table <- function(
 #' beneath the node, so that a department's rows are those a reference
 #' holding it gives the department.
 #'
-#' Beside the column of all infection types, each row has the same measures
+#' A reference's table (`include_quartiles = TRUE`) has a row only where at least
+#' 3 departments found an infectious agent of it, since a rare one can point to a
+#' single department (API design §13.8.2). The infections of a row left out count
+#' in the rows above it, and beneath each node with rows left out, and at the top
+#' level, a last row, "Further infectious agents, not shown", stands for them: its
+#' `n` is the infections with one of these infectious agents, and it has no other
+#' figure.
+#'
+#' Over the reporting groups, each row has beside the column of all infection
+#' types the same measures
 #' among the confirmed infections of each type, without quartiles. A
 #' department enters a row's quartiles where at least 5 confirmed infections
 #' are in its denominator of the row, at 0 where none of them is the row's; a
@@ -2975,7 +2984,8 @@ get_infectious_agent_detection_rate_per_inf_type_table <- function(
 #' @returns A table with one row per row described above: `level`, 0 for the
 #'  Total, 1 for a summary row and a top-level node, and one more for each
 #'  level below; `rank`, the node's concept type, `NA` for the Total, a summary
-#'  row, a reporting group, and a residual row; `node_id`, the row's key, `NA`
+#'  row, a reporting group, a residual row, and a row that stands for the
+#'  infectious agents not shown; `node_id`, the row's key, `NA`
 #'  for the Total, which stays the same for a node across releases of the list
 #'  that keep it; `parent_id`, the `node_id` of the row's parent, `NA` for a
 #'  top-level row; `group`, the row's label; `n`, the infectious agents (the
@@ -2984,7 +2994,8 @@ get_infectious_agent_detection_rate_per_inf_type_table <- function(
 #'  its interval, the gamma interval for the Total and Clopper-Pearson's for the
 #'  others, the Total's limits lying between 100 and the infectious agents that
 #'  100 forms can name in their slots, as the import's metadata give these (API
-#'  design §13.1.4); `n_total_only`, on the Total only; and, for each infection type
+#'  design §13.1.4); `n_total_only`, on the Total only; and, over the reporting
+#'  groups, for each infection type
 #'  (`bsi`, `hap`, `nec`, and `ssi`), the same measures under a `_<type>` suffix
 #'  - `n_<type>`, `total_<type>`, `pooled_<type>`, `ci_lower_<type>`, and the
 #'  rest - without quartiles.
@@ -3005,7 +3016,10 @@ get_infectious_agent_detection_rate_per_agent_table <- function(
   d <- get_infectious_agent_detection_rates(
     x, rows = rows, use_cache = use_cache,
     cluster_col = if (include_quartiles) "enrollment_department_key"
-                  else "patient_key")
+                  else "patient_key",
+    reference = include_quartiles)
+  # The table over the full ontology has no columns by infection type.
+  types <- if (rows == "groups") infectious_agent_infection_types
   network <- .table_network(x, cache_key)
   # The SSI columns alone need a minimum for their intervals.
   of_ssi <- .ssi_figure_minimum(x, include_quartiles, use_cache = use_cache)
@@ -3020,7 +3034,7 @@ get_infectious_agent_detection_rate_per_agent_table <- function(
     interval = "poisson",
     denominator = "count",
     include_quartiles = include_quartiles,
-    types = infectious_agent_infection_types,
+    types = types,
     threshold = thr,
     network = \(key, suffix) network(list(node_id = NA), suffix = suffix),
     minimum = minimum)
@@ -3037,8 +3051,8 @@ get_infectious_agent_detection_rate_per_agent_table <- function(
   # them; where the slots of one type are unknown, so is the most over all types.
   # No limit is cut below its figure, whatever slots the metadata name.
   slots <- .infectious_agent_slot_counts(x)
-  suffixes <- c("", paste0("_", names(slots)))
-  most <- 100 * c(max(slots), slots)
+  suffixes <- c("", paste0("_", types, recycle0 = TRUE))
+  most <- 100 * c(max(slots), slots[types])
   for (i in seq_along(suffixes)) {
     col <- paste0("ci_upper", suffixes[[i]])
     figure <- total[[paste0("pooled", suffixes[[i]])]]
@@ -3047,17 +3061,19 @@ get_infectious_agent_detection_rate_per_agent_table <- function(
   }
   node_rows <- .infectious_agent_rate_columns(
     d$rows,
-    keys = d$layout["node_id"],
+    keys = d$layout[!d$layout$node_id %in% d$not_shown$node_id, "node_id"],
     by = "node_id",
     basis = "denominator",
     scale = 100,
     interval = "wilson",
     denominator = "count",
     include_quartiles = include_quartiles,
-    types = infectious_agent_infection_types,
+    types = types,
     threshold = thr,
     network = network,
-    minimum = minimum)
+    minimum = minimum) |>
+    # A row that stands for others has its number alone.
+    dplyr::bind_rows(d$not_shown)
 
   r <- dplyr::bind_rows(
     tibble::tibble(
@@ -3070,7 +3086,9 @@ get_infectious_agent_detection_rate_per_agent_table <- function(
       dplyr::bind_cols(dplyr::select(total, !".row")),
     d$layout |>
       dplyr::left_join(node_rows, dplyr::join_by("node_id"))) |>
-    dplyr::relocate("n_total_only", .before = "n_bsi") |>
+    dplyr::relocate("n_total_only", .after = tidyselect::last_col()) |>
+    dplyr::relocate(tidyselect::ends_with(paste0("_", types, recycle0 = TRUE)),
+                    .after = "n_total_only") |>
     add_class("neoipcr_tbl_iadrpa")
   if (include_quartiles)
     r <- add_class(r, "neoipcr_tbl_iadrpa_ref")
@@ -3100,7 +3118,10 @@ infectious_agent_detection_table_names <- c(
 #' it. A block has each such row that lies at or above an infectious agent
 #' found to which the list applies the category or that has a result for
 #' it, so that whether a row is there depends only on the infectious agents
-#' at or beneath it. An infection counts once in each row, so a parent's
+#' at or beneath it. A reference's block (`include_quartiles = TRUE`) has only
+#' those of these rows of which at least 3 departments found an infectious agent
+#' to which the list applies the category (API design §13.8.2). An infection
+#' counts once in each row, so a parent's
 #' density need not be the sum of its children's. The patient-days are those
 #' of the departments a row describes (below), as the incidence densities
 #' count them.
@@ -3193,6 +3214,10 @@ get_abr_infection_rate_table <- function(
 
   .assert_reference_import_columns(x, fn_name = "get_abr_infection_rate_table")
   thr <- .dataset_threshold(x)
+  # The rows a reference shows are those of all its detections, whether or not
+  # their stays' patient-days are known.
+  blocks <- if (include_quartiles)
+    .reference_agent_rows(x, rows, use_cache = use_cache)$blocks
   # A stay whose form records no patient-days leaves this table's figure and
   # the count printed beside it, with its detections: the figure divides
   # patient-days and the stay's days are unknown (§13.1.4 item 5). Every leg
@@ -3222,7 +3247,7 @@ get_abr_infection_rate_table <- function(
   if (include_quartiles) {
     d <- get_infectious_agent_resistance_rates(
       x, rows = rows, use_cache = use_cache,
-      cluster_col = "enrollment_department_key")
+      cluster_col = "enrollment_department_key", blocks = blocks)
   } else {
     d_stay <- get_infectious_agent_resistance_rates(
       x, rows = rows, use_cache = use_cache,
@@ -3300,7 +3325,7 @@ get_abr_infection_rate_table <- function(
     x, use_cache = use_cache, cluster_col = "enrollment_department_key"))
   d_leave <- get_infectious_agent_resistance_rates(
     x, rows = rows, use_cache = use_cache,
-    cluster_col = "enrollment_department_key")
+    cluster_col = "enrollment_department_key", blocks = blocks)
 
   # Each row's denominator and its infections `n`, per cluster: the days of the
   # departments that tested the row, 0 where a cluster holds none. A joined
@@ -3478,7 +3503,10 @@ abr_infection_rate_table_names <- c(
 #' which the NeoIPC infectious-agent list applies the category, each that
 #' lies at or above an infectious agent found to which the list applies the
 #' category or that has a result for it, so that whether a row is there
-#' depends only on the infectious agents at or beneath it. A row's rate is
+#' depends only on the infectious agents at or beneath it. A reference's block
+#' (`include_quartiles = TRUE`) has only those of these rows of which at least 3
+#' departments found an infectious agent to which the list applies the category
+#' (API design §13.8.2). A row's rate is
 #' the share, in percent as the wired engine gives it, of the infections in which
 #' an infectious agent at or beneath the row's node has a result for the
 #' category, recorded resistant or not, in which one is recorded resistant.
@@ -3568,7 +3596,9 @@ get_infectious_agent_resistance_rate_table <- function(
   d <- get_infectious_agent_resistance_rates(
     x, rows = rows, use_cache = use_cache,
     cluster_col = if (include_quartiles) "enrollment_department_key"
-                  else "patient_key")
+                  else "patient_key",
+    blocks = if (include_quartiles)
+      .reference_agent_rows(x, rows, use_cache = use_cache)$blocks)
 
   network <- .table_network(x, cache_key)
   block <- function(category) {

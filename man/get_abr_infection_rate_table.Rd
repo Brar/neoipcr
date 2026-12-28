@@ -63,7 +63,10 @@ which an infectious agent at or beneath its node is recorded resistant in
 it. A block has each such row that lies at or above an infectious agent
 found to which the list applies the category or that has a result for
 it, so that whether a row is there depends only on the infectious agents
-at or beneath it. An infection counts once in each row, so a parent's
+at or beneath it. A reference's block (\code{include_quartiles = TRUE}) has only
+those of these rows of which at least 3 departments found an infectious agent
+to which the list applies the category (API design §13.8.2). An infection
+counts once in each row, so a parent's
 density need not be the sum of its children's. The patient-days are those
 of the departments a row describes (below), as the incidence densities
 count them.

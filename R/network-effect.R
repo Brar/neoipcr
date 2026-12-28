@@ -236,8 +236,8 @@
 # rows above each other, the incidence densities, share one denominator, so that
 # where a 0's is too small no row above stores an effect either.
 # Only the tables of infectious agents can lack a row that a department has: that
-# of an infectious agent which nobody else found, whose parent the bundled list
-# gives. The walk ends where it comes back to a row, as on a damaged file whose
+# of an infectious agent which too few departments found (§13.8.2), whose parent
+# the bundled list gives. The walk ends where it comes back to a row, as on a damaged file whose
 # parents lead round in a circle.
 .network_row_effect <- function(network, slot) {
   tbl <- network$tables[[slot]]

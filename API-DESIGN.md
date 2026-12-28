@@ -1599,9 +1599,9 @@ department's figure, and a zero's upper limit (§13.1.3), while its quartiles ta
    of its parent, and in the density of infections with resistant infectious agents (§13.8.5) of the block's Total above
    the top-level rows, a procedure group's operations per patient the overall row's, and a conditional row of the
    completeness of testing (§13.8.7) the category's plain row. The figure of a row that the reference lacks, that of an
-   infectious agent which no other department found (§13.8.2), takes the effect of the row above it in the same way, the
-   infectious-agent list giving its parent, since at 1 its interval would be the narrower because the department is alone
-   with its finding. A row of any other table has none above it, whether the reference has the row or, as for a substance
+   infectious agent which fewer than 3 departments found (§13.8.2), takes the effect of the row above it in the same way,
+   the infectious-agent list giving its parent, since at 1 its interval would be the narrower because the finding is
+   rare. A row of any other table has none above it, whether the reference has the row or, as for a substance
    that no other department used, lacks it, and a figure for which no row above stores an effect takes what it takes
    without a reference. So does the figure of a row that in the reference is itself a 0 or a share of 100% from at least
    5 departments and over the denominator of condition 2, which holds nothing back; above another row, such a row is
@@ -1914,9 +1914,10 @@ mark takes the entry down. A `Total` row of the §13.8.5 density tables
 keeps it standing, since its entry counts every patient-day contributor while that row divides only what its category's
 leave-out lets stand; the §13.8.6 resistance-rate tables print no `Total` row. A row removed under §13.10.4 leaves no
 entry standing for it either: the keyed entries partition the rows a table still prints, and the whole-table entry of a
-table the cascade removes whole goes with the table. Whenever the overall SSI cell stands withheld, every entry of
-the two detection-rate tables leaves with it — whole-table, `Total`, and the entries of the standing detection rows —
-beside the whole-table entries of the per-infection-type and secondary-BSI tables, since these state part of the
+table the cascade removes whole goes with the table. An infectious agent that the reference does not show (§13.8.2) has
+no entry, and neither has the row that stands for it. Whenever the overall SSI cell stands withheld, every entry of
+the detection-rate table over the reporting groups leaves with it — whole-table, `Total`, and the entries of the standing
+detection rows — beside the whole-table entries of the per-infection-type and secondary-BSI tables, since these state part of the
 edition's microbiologically confirmed infections, that of the withheld SSI among them, and standing they would give
 back the department whose only confirmed infection that SSI is: an entry of a standing detection row leaves with the
 table's withheld denominator, not because its row is withheld, while the keyed entries of the per-infection-type and
@@ -2018,9 +2019,8 @@ the mean surveillance time per admission, which replaces today's average surveil
 per-class report only where at least 3 departments contribute patient records and its division's joint rule lets it
 (§13.11.2); the overall Reference Report also prints the number of patient records without a recorded birth weight. None
 of them has an interval or flag. A reference dataset's `n_patient_days` also gives
-`quartile_departments`, its departments with at least 50 patient-days, which enter at 0 a row of the density of
-infections with resistant infectious agents in which none of them has a detection, so that `get_benchmark_data()` gives
-such a row, which the reference lacks, the departments that enter its quartiles (§13.8.5).
+`quartile_departments`, its departments with at least 50 patient-days, which enter the quartiles of every rate over all
+patient-days.
 
 | Measure | Counted | Over | Scale | Interval | Flag | Quartiles |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -2375,25 +2375,37 @@ opens each category's block with one; the resistance rates per infectious agent 
 - **A row other than a Total counts infections, a parent's included:** an infection counts once in the row of each node
   at or above an infectious agent found in it. Children therefore need not add up to their parent, and the share rows
   can add up to more than 100%, since an infection can hold infectious agents of several nodes.
-- **Rows:** a dataset has a row for each node at or above an infectious agent found in it, and the residual and
-  summary rows its infectious agents give it (items 1 and 2). In a resistance category's block, the possible rows are
+- **Rows:** a department's dataset has a row for each node at or above an infectious agent found in it, and the residual
+  and summary rows its infectious agents give it (items 1 and 2). In a resistance category's block, the possible rows are
   the nodes on the paths of the infectious agents to which the list applies the category (over the reporting groups,
   with the summary rows of their attribute values; over the full ontology, with the residual rows item 2 gives them),
-  and a dataset has each that lies at or above an infectious agent found in it to which the list applies the category
-  or that has a result for it. Whether a dataset has a row thus depends only on its infectious agents at or beneath it.
-  `get_benchmark_data()` gives every dataset joined into a table, the reference included, each row of the table that it
-  lacks, at 0 events over its own denominator of the row, a rate of 0 where it has that denominator and none where it
-  lacks it (§13.1.3), with its quartiles empty.
+  and a department's dataset has each that lies at or above an infectious agent found in it to which the list applies the
+  category or that has a result for it. Whether it has a row thus depends only on its infectious agents at or beneath
+  it. `get_benchmark_data()` gives a department's dataset each row of a joined table that it lacks, at 0 events over its
+  own denominator of the row, a rate of 0 where it has that denominator and none where it lacks it (§13.1.3).
+- **A reference's rows:** a rare infectious agent can point to a single department, so a reference has a row only where
+  at least 3 departments found an infectious agent of it, over all infection types, a residual or a summary row
+  included. The infections of a row left out count in the rows above it. Beneath each node with rows left out, and at the
+  top level, 1 last row, "Further infectious agents, not shown", stands for them. Its `n` is the number of infections
+  with an infectious agent of 1 of them, each infection once, and it has no other figure. It names none: where the list
+  leaves a single infectious agent that it could stand for over the full ontology, the row beside it with the fewest
+  infections joins those it stands for. No such row stands for summary rows. In a resistance category's block, at least
+  3 departments must have found an infectious agent of the row to which the list applies the category, and no row stands
+  for the others. A category names its infectious agents, MRSA 1 species complex and VRE 1 genus: where fewer than 3
+  departments found one of them, none included, its Totals (§13.8.5) and its rows of §13.8.7 are withheld.
+  `metadata$infectious_agent_minimum_departments` gives the 3 for the note beneath the tables. In the benchmark, the
+  reference's side of a row that it lacks stays empty, since the row's absence does not say that no department found the
+  infectious agent, and a row that stands for others is empty on the department's side, whose rows are all shown.
 - **Order:** each row's children follow it, siblings by rate, descending, then by label, those without a rate after
-  those with one, and a residual row last; over the reporting groups, the summary block stands above the tree, in the
+  those with one, then a residual row, and last the row for the infectious agents not shown; over the reporting groups, the summary block stands above the tree, in the
   classification's order of the attributes and their values. `level` gives the depth. The rate an order reads is the one
   standing as the table prints: when a withheld mark blanks the rate a row was ordered by, or the SSI cascade blanks it
   everywhere, `withhold_cells()` re-reads the rows by the same rule on what stands and no other mark moves them, so no
   sibling's position bounds a figure the edition withheld, and a blanked rate leaves its
   row with the label-ordered rows that hold no rate. `get_benchmark_data()` orders the
   rows as the reference orders them, a row the reference lacks after its siblings, several such siblings in their order
-  in the joined table, and a residual row last among its node's children; the joined table follows the order in which
-  the datasets are passed, the first dataset's rows first. The reference is the first reference dataset joined into the
+  in the joined table, but before a residual row and the row for those not shown; the joined table follows the order in
+  which the datasets are passed, the first dataset's rows first. The reference is the first reference dataset joined into the
   table, or else the first dataset that holds the table, so where the reference dataset's table is not joined (§13.1.7),
   the Partner Report, which passes the department first, shows the table in the department's own order. It lays out the
   summary block attribute by attribute and recognizes a summary row by its attribute, so that a value a later release
@@ -2442,9 +2454,10 @@ its ICTV identifier (`IctvId`) in place of its record, so that a row keeps its k
 Master Species List that the list adopts; over the reporting groups, it is the group's key, and a summary row's is
 neoipcr's name of its attribute (`gram_reaction` or `oxygen_requirement`, which no group's key can equal), `|`, and the
 value's key as the classification spells it (such as `gram_reaction|positive`); a residual row's is its node's followed
-by `~n.o.s.`. A Total row has `level` 0 and no `node_id`, `parent_id`, or `rank`, and a summary row `level` 1 and no
-`parent_id` or `rank`; `rank` is missing as well on every group and residual row and where a node has no concept type,
-as Viruses has none. The reports find the rows their interpretation texts quote, the group rows in the groups version
+by `~n.o.s.`, and that of a row for the infectious agents not shown its parent's followed by `~not_shown`, or this alone
+at the top level. A Total row has `level` 0 and no `node_id`, `parent_id`, or `rank`, and a summary row `level` 1 and no
+`parent_id` or `rank`; `rank` is missing as well on every group, on every residual row and row for those not shown, and
+where a node has no concept type, as Viruses has none. The reports find the rows their interpretation texts quote, the group rows in the groups version
 and the ontology rows in the ontology version, by `node_id`, and in the 2 resistance tables, where a `node_id` recurs in
 each block that has its row, by `abr` and `node_id` together. In the density of infections with resistant infectious
 agents, the departments and patients that contribute to each row's pooled figure stand in the `table_contributors` slot
@@ -2468,8 +2481,10 @@ or 50 patient-days for the density over patient-days.
 
 #### §13.8.3. Infectious Agents Detected in Nosocomial Infections
 
-Built by `get_infectious_agent_detection_rate_per_agent_table()`. Beside the column for all infection types together,
-each row has a column for each type: primary sepsis/BSI, pneumonia, NEC, and SSI.
+Built by `get_infectious_agent_detection_rate_per_agent_table()`. Over the reporting groups, each row has a column for
+each infection type beside the one for all types together: primary sepsis/BSI, pneumonia, NEC, and SSI. Over the full
+ontology, where a species has few infections, there is the column for all types alone, in a department's dataset as in
+the reference.
 
 | Measure | Counted | Over | Scale | Interval | Flag | Quartiles |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -2484,8 +2499,9 @@ no infectious agent of any row, and counts in the Total, which counts every reco
 where infections are polymicrobial. The intervals of a reference's SSI column have a minimum of their own (§13.1.4, item
 2). Where the SSI table withholds its overall cell, the column for all types, its Total
 included, is withheld with the SSI column, since it less the other types' columns would give the SSIs back (§13.10.4),
-and so is every row whose counts of the other infection types all stand recorded at 0, since its standing states an SSI
-with that infectious agent.
+and so is every row that states an SSI by standing: 1 whose counts of the other infection types are fewer than the 3
+departments that a reference needs for it (§13.8.2), 0 included, and 1 that stands for the infectious agents not shown,
+whose number counts the SSIs. The version over the full ontology is then withheld whole.
 
 #### §13.8.4. Microbiological Testing of Nosocomial Infections by Infection Type
 
@@ -2954,7 +2970,8 @@ departments that neither of the 2 largest can attribute the others' SSIs to 1 de
 cells to a minimum, where the overall report's other rates flag a small figure (§13.1.2), since its cells are small by
 design: it splits few procedures by group, stratum, and depth, so many of its cells come from 1 or 2 departments, while
 every other rate is a row over the whole network to which most departments contribute, where a row from 1 or 2
-departments is rare and its flag shows it. The table of the operations, which splits the same procedures by group,
+departments is rare and its flag shows it. An infectious agent that 1 or 2 departments found has no row of its own
+(§13.8.2). The table of the operations, which splits the same procedures by group,
 joins its groups of fewer than 3 departments instead (§13.9.3); a group so joined counts as below the minimum here too,
 whatever its procedures. Where the largest department holds 10 or fewer procedures, any further
 department meets the 10%, so the p% test withholds no cell that the other conditions pass below 22 procedures (11, 10,
@@ -2970,10 +2987,10 @@ back less the rest; a cell with no procedure stays empty and shows 0 procedures 
 overall cell is suppressed, the report and the reference dataset also withhold every figure
 that counts the SSIs apart or that, over all infection types, gives them back less the other types: the SSI part and the
 Total's figures of the infectious-agent section's opening (§13.8.4), the SSI rows and columns of §13.5, §13.8.3, and
-§13.8.4, §13.8.3's column for all types with its Total, the Tested share of §13.8.6, with its counts and interval, in
+§13.8.4, §13.8.3's column for all types with its Total, every row of its version over the full ontology, which has this
+column alone, the Tested share of §13.8.6, with its counts and interval, in
 every block of both versions, with it the denominator, the rate, and the interval of those same blocks, every figure of
-§13.8.7, every row of §13.8.3's two infectious-agent tables whose other infection types' counts all stand recorded
-at 0, which leaves the edition, and
+§13.8.7, every row of §13.8.3 over the reporting groups that states an SSI by standing, which leaves the edition, and
 `n_infections` for
 SSIs and for all types together. The
 Tested share's denominator and §13.8.7's applicable detections count every type, so less §13.8.3's counts of the other
@@ -2982,33 +2999,36 @@ aureus* in the MRSA block, and nearly in §13.8.7; §13.8.6's rate stands in the
 infections over every type in which an infectious agent of the row's node has a result for the category, less §13.8.3's
 counts of the other types give the tested SSIs back from below, exactly where every infection of the other types with
 such an infectious agent has a result, which is why the rate and its interval go with the share. The other types'
-columns still print, and
-a node of the infectious-agent tables whose other infection types' counts all stand recorded at
-0 states an SSI with that infectious agent by standing at all: in every version whose detection table holds the node's
-row on the SSIs alone, its row leaves the edition, removed from §13.8.3 and
+columns still print, and 2 kinds of row would state an SSI by standing at all: a node whose counts of the other
+infection types all stand recorded at 0, or are fewer than the 3 departments that a reference needs for the row
+(§13.8.2), so that at least 1 of these found the infectious agent in an SSI, and a row that stands for the infectious
+agents not shown, whose number counts the SSIs. Such a row leaves the edition, removed from §13.8.3 and
 recorded in the withheld index as removed, a coordinate told apart from the row-wide mark of `withhold_cells()`,
-which keeps the row and blanks its figures. The record of a touched detection table stands on every cascade, whether
+which keeps the row and blanks its figures. The record of the detection table stands on every cascade, whether
 or not a row left: an edition whose withheld SSIs grew only agents the other infections grew as well, or no agent at
 all, records the same removals as one whose SSIs grew agents of their own, for the index of a published edition must
-not say which SSIs the withheld cell hides. Whenever the overall cell is withheld, §13.8.5 and §13.8.6 in both
-versions and §13.8.7 go whole: where the take ran, the resistant counts of the nodes it removed stand on the rows
-above them, the standing detection rows hold no other agent those counts can belong to — the MRSA count of the
+not say which SSIs the withheld cell hides. Whenever the overall cell is withheld, §13.8.3 over the full ontology,
+§13.8.5 and §13.8.6 in both
+versions, and §13.8.7 go whole: where the take ran, the resistant counts of the nodes it removed stand on the rows
+above them, and the standing detection rows hold no other agent those counts can belong to — the MRSA count of the
 Bacteria row of §13.8.6 is then the withheld SSI's, and its standing alone names the agent the suppressed cell
-hides — and a group can stand in the group version on another species' bloodstream infection while the ontology
-version removes the species, so its resistant count is the SSI's there too. Where the take took no node these
+hides. Where the take took no node these
 tables still go: a category's counts stand beside the agent's printed detections of the other infection types,
 and MRSA detections more than those account for state an SSI with MRSA — two MRSA detections beside one agent
 detection outside the SSIs state the SSI whether or not any row was taken — and §13.8.7's rows likewise count
 detections of every type in their figures. These tables therefore state nothing: every row leaves each of them,
 recorded as the removal of the whole table under no keys, which also leaves the taken nodes unnamed in them. Which
 department had a resistant rare infectious agent stays hidden that way. The take reads
-the counts of the detection tables, so an earlier mark of the two detection tables, the two resistance-rate
+the counts of the detection table, so an earlier mark of the two detection tables, the two resistance-rate
 tables (§13.8.6), and the two antibiotic-resistance infection tables (§13.8.5) would either exempt a node the take
 reaches or leave itself on a row the edition no longer has:
 `withhold_cells()` refuses the overall cell, and the whole table, over any earlier mark of these six tables —
 row-wide, on a part, or whole-table — with `neoipcr_withheld_order`, and the overall cell is withheld
 first and the marks on those tables placed after it. An earlier mark of §13.8.7 is allowed: the cascade removes
-that table's rows all the same, and its whole-table removal then covers the coordinate the mark left. Once the
+that table's rows all the same, and its whole-table removal then covers the coordinate the mark left. The marks of the
+resistance categories that fewer than 3 departments found (§13.8.2), which the calculation places itself, are no such
+marks: they leave the index with their tables, since standing they would say so much of the detections, the SSIs among
+them. Once the
 overall cell stands withheld, a repeated full-key mark
 of it records its coordinate and takes nothing further, and so does a whole-table mark beside an earlier keyed
 mark of the cell, or a full-key overall mark placed after a whole-table mark, which itself set the cascade off;
@@ -3022,9 +3042,8 @@ figures, with a note. The procedures stay printed in the surgery
 table (§13.9), so the rule protects the SSIs, not the procedures. A withheld figure is stored as withheld, and while
 its row stands blanked `get_benchmark_data()` and the Partner Report keep it apart from one the reference lacks, so
 its absent count is never read as the reference's zero. A row the take removed is told apart neither in the index nor
-in the figures: the take removes a row only once its counts of the other infection types all stand at 0, so the zeros
-the join fills are true of it, and it reads as a row the reference never printed — missing only the SSI and the
-all-types columns the cascade's marks take from every row. A reference table taken whole leaves every
+in the figures: the reference's side of it stays empty, as that of every row the reference does not show (§13.8.2). A
+reference table taken whole leaves every
 benchmark row of it without a reference figure: `get_benchmark_data()` blanks the zeros that the join gives an emptied
 table, which would state figures of the reference that it never had. In the
 department edition, a row

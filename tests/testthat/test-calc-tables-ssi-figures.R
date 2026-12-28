@@ -1,7 +1,7 @@
 # The figures of a reference over surgical site infections alone, outside the
 # table of their rate: the 2 shares of the table by infection type, the share
-# with a secondary BSI, and the SSI columns of the 2 tables of the infectious
-# agents detected. Each has an interval only where the rate itself has the
+# with a secondary BSI, and the SSI columns of the table of the infectious
+# agents detected over the reporting groups. Each has an interval only where the rate itself has the
 # departments and procedures for one and 20 infections stand in the figure's own
 # denominator (§13.1.4, item 2).
 
@@ -58,17 +58,16 @@ ssi_figures <- function(ds, reference = TRUE) {
   secondary <- get_secondary_bsi_rate_table(
     ds, use_cache = FALSE, include_quartiles = reference)
   secondary <- secondary[secondary$event_type_key == "ssi", ]
-  agents <- lapply(c("groups", "ontology"), \(rows) {
-    tbl <- get_infectious_agent_detection_rate_per_agent_table(
-      ds, use_cache = FALSE, include_quartiles = reference, rows = rows)
-    figure(tbl, paste(rows, dplyr::coalesce(tbl$node_id, "Total")),
-           tbl$total_ssi, suffix = "_ssi")
-  })
+  agents <- get_infectious_agent_detection_rate_per_agent_table(
+    ds, use_cache = FALSE, include_quartiles = reference)
+  # The rows that stand for the infectious agents not shown have no figure.
+  agents <- agents[!endsWith(dplyr::coalesce(agents$node_id, ""), "~not_shown"), ]
   dplyr::bind_rows(
     figure(by_type, "tested", by_type$total, prefix = "tested_"),
     figure(by_type, "positive", by_type$tested),
     figure(secondary, "secondary BSI", secondary$followup_n),
-    agents)
+    figure(agents, paste("agents", dplyr::coalesce(agents$node_id, "Total")),
+           agents$total_ssi, suffix = "_ssi"))
 }
 
 test_that("a reference's figures over surgical site infections alone have an interval only from 20 of these in the denominator", {
@@ -136,7 +135,7 @@ test_that("the figures over other infections and a department's own have no such
   row <- by_type[by_type$inf == "hap", ]
   expect_false(row$no_interval)
   expect_false(row$below_interval_minimum)
-  # The SSI columns of the agents' tables alone hold the flag.
+  # The SSI columns of the agents' table alone hold the flag.
   agents <- get_infectious_agent_detection_rate_per_agent_table(hap, use_cache = FALSE)
   expect_identical(grep("below_interval_minimum", names(agents), value = TRUE),
                    "below_interval_minimum_ssi")
@@ -179,21 +178,23 @@ test_that("the infectious agents per 100 surgical site infections end at the mos
   expect_equal(sparse$ci_upper_ssi, signif(sparse$ci_upper_ssi, 2))
 })
 
-test_that("the benchmark tells of a row that the reference lacks whether its surgical site infections are too few", {
+test_that("the benchmark says of no row that one side lacks that its surgical site infections are too few", {
   ds <- make_ssi_figures_ds(at_minimum, 20L, 19L, 18L)
   ref <- calculate_reference_data(ds, use_cache = FALSE)
-  # A department with an infectious agent that no other has found.
+  # A department with a yeast, which no other has found, and without a coccus.
   mine <- make_ssi_figures_ds(8L, 6L, 6L, 6L)
-  mine$infectiousAgentFindings$pathogen_key[[1L]] <- 1000L
+  mine$infectiousAgentFindings$pathogen_key[] <- 2273L
   own <- calculate_department_data(mine, use_cache = FALSE)
-  bench <- get_benchmark_data(own = own, ref = ref)
-  slot <- "infectious_agent_detection_rate_per_agent_ontology_table"
-  lacking <- setdiff(own[[slot]]$node_id, ref[[slot]]$node_id)
-  expect_gt(length(lacking), 0L)
-  rows <- bench[[slot]][bench[[slot]]$node_id %in% lacking, ]
-  expect_identical(rows$n_ssi_ref, rep(0L, length(lacking)))
-  expect_true(all(rows$below_interval_minimum_ssi_ref))
-  expect_false(any(rows$below_interval_minimum_ssi_own))
+  bench <- get_benchmark_data(
+    own = own, ref = ref)$infectious_agent_detection_rate_per_agent_table
+  yeasts <- bench[bench$node_id %in% "yeasts", ]
+  expect_equal(yeasts$n_ssi_own, 6L)
+  expect_false(yeasts$below_interval_minimum_ssi_own)
+  expect_true(is.na(yeasts$below_interval_minimum_ssi_ref))
+  cocci <- bench[bench$node_id %in% "gram-positive-cocci", ]
+  expect_equal(cocci$n_ssi_own, 0L)
+  expect_false(cocci$below_interval_minimum_ssi_own)
+  expect_true(cocci$below_interval_minimum_ssi_ref)
 })
 
 test_that("a department's figure over surgical site infections takes the effect of the row above where the reference holds one back below the minimum", {

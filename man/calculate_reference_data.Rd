@@ -95,7 +95,10 @@ these stays' patient-days; a figure that hides them stands at 1 decimal, over
 all of the table's patient-days, by which it can be a few tenths too low, and
 a 0 as it is (§13.1.6). The days of any
 ventilatory support, in the device-associated table as well, can be among
-these cells.
+these cells, and so are the Totals and the completeness of testing of a
+resistance category of whose infectious agents fewer than 3 departments found
+one (§13.8.2). An infectious agent that fewer than 3 departments found has no
+row; \code{metadata$infectious_agent_minimum_departments} gives this number.
 \code{table_contributors}
 counts who fed the figures of the pooled tables that the dataset holds (API
 design §13.1.6), without the patients where the report of a class or range

@@ -59,7 +59,10 @@ For each resistance category, third-generation cephalosporin resistance
 which the NeoIPC infectious-agent list applies the category, each that
 lies at or above an infectious agent found to which the list applies the
 category or that has a result for it, so that whether a row is there
-depends only on the infectious agents at or beneath it. A row's rate is
+depends only on the infectious agents at or beneath it. A reference's block
+(\code{include_quartiles = TRUE}) has only those of these rows of which at least 3
+departments found an infectious agent to which the list applies the category
+(API design §13.8.2). A row's rate is
 the share, in percent as the wired engine gives it, of the infections in which
 an infectious agent at or beneath the row's node has a result for the
 category, recorded resistant or not, in which one is recorded resistant.

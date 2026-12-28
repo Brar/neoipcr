@@ -5,10 +5,11 @@ test_that("get_benchmark_data gives a department the reference's rows of each in
   # The reference: Escherichia coli (1807) with third-generation cephalosporin
   # resistance (3GCR) and Staphylococcus aureus (934) as methicillin-resistant
   # S. aureus (MRSA) in department 1, Klebsiella pneumoniae (390) 3GCR
-  # resistant and E. coli not in department 2, each a sepsis of its own. The
+  # resistant and E. coli not in department 2, each a sepsis of its own, and
+  # two more departments like each. The
   # department: E. coli 3GCR resistant and Candida albicans (2273), which the
   # reference lacks, each a sepsis of its own, over 50 patient-days.
-  ref_ds <- make_infection_calc_test_ds(
+  ref_ds <- repeat_departments(make_infection_calc_test_ds(
     forms = tibble::tibble(event_type_key = "bsi",
                            department_key = c(1L, 1L, 2L, 2L)),
     findings = tibble::tibble(
@@ -19,7 +20,7 @@ test_that("get_benchmark_data gives a department the reference's rows of each in
       cor = NA_character_,
       mrsa = c(NA, "yes", NA, NA),
       vre = NA_character_),
-    patient_days = c(100L, 100L))
+    patient_days = c(100L, 100L)))
   own_ds <- make_infection_calc_test_ds(
     forms = tibble::tibble(event_type_key = "bsi",
                            department_key = c(1L, 1L)),
@@ -82,21 +83,10 @@ test_that("get_benchmark_data gives a department the reference's rows of each in
   expect_identical(cocci$total_hap_own, 0L)
   expect_identical(cocci$pooled_hap_own, NA_real_)
   expect_identical(cocci$n_total_only_own, NA_integer_)
-  # The reference has 4 such infections and none with Candida.
+  # The reference does not show Candida, so its side of the row stays empty.
   yeasts <- detected[detected$node_id %in% "yeasts", ]
-  bacteria <- detected[detected$node_id %in% "bacteria", ]
-  expect_identical(yeasts$n_ref, 0L)
-  expect_identical(yeasts$total_ref, 4L)
-  expect_identical(yeasts$pooled_ref, 0)
-  # A reference's pooled 0 keeps no interval (§13.1.4, item 2): the row
-  # stores no limits and carries the two flags that say so.
-  expect_identical(yeasts$ci_lower_ref, NA_real_)
-  expect_identical(yeasts$ci_upper_ref, NA_real_)
-  expect_identical(yeasts$no_interval_ref, TRUE)
-  expect_identical(yeasts$sparse_data_ref, TRUE)
-  expect_identical(yeasts$quartile_departments_ref,
-                   bacteria$quartile_departments_ref)
-  expect_identical(yeasts$q1_ref, NA_real_)
+  expect_identical(yeasts$n_own, 1L)
+  expect_true(all(is.na(yeasts[endsWith(names(yeasts), "_ref")])))
 
   # The density of infections with resistant infectious agents: the
   # department's MRSA block has its Total alone.
@@ -136,18 +126,19 @@ test_that("get_benchmark_data gives a department the reference's rows of each in
   expect_true(all(is.na(mrsa$tested_pooled_own)))
 })
 
-test_that("get_benchmark_data gives a dataset all its patient-days on a density row it lacks, whatever departments its Totals leave out", {
+test_that("get_benchmark_data gives a department all its patient-days on a density row it lacks, though its Total leaves it out", {
   # The reference: Escherichia coli (1807) with third-generation cephalosporin
   # resistance (3GCR) and Staphylococcus aureus (934) as MRSA in department 1,
   # and Klebsiella pneumoniae (390) without a 3GCR result in department 2,
-  # which takes department 2 out of the 3GCR Total, each a sepsis of its own
-  # over 100 patient-days per department; and a sepsis without an infectious
-  # agent in department 3, over 40 patient-days, too few to enter quartiles.
+  # each a sepsis of its own
+  # over 100 patient-days per department; a sepsis without an infectious
+  # agent in department 3, over 40 patient-days; and two more departments like
+  # each.
   # The department: E. coli and the genus Kluyvera (9), neither with a 3GCR
-  # result, which takes it out of the 3GCR Total, over 50 patient-days. A
-  # dataset lacks a row only where none of its departments detected an
-  # infectious agent at or beneath it, so all of them enter the row at 0.
-  ref_ds <- make_infection_calc_test_ds(
+  # result, which takes it out of the 3GCR Total, over 50 patient-days. It
+  # lacks a row only where it detected no infectious agent at or beneath it, so
+  # it enters the row at 0.
+  ref_ds <- repeat_departments(make_infection_calc_test_ds(
     forms = tibble::tibble(event_type_key = "bsi",
                            department_key = c(1L, 1L, 2L, 3L)),
     findings = tibble::tibble(
@@ -158,7 +149,7 @@ test_that("get_benchmark_data gives a dataset all its patient-days on a density 
       cor = NA_character_,
       mrsa = c(NA, "yes", NA),
       vre = NA_character_),
-    patient_days = c(100L, 100L, 40L))
+    patient_days = c(100L, 100L, 40L)))
   own_ds <- make_infection_calc_test_ds(
     forms = tibble::tibble(event_type_key = "bsi",
                            department_key = c(1L, 1L)),
@@ -190,40 +181,22 @@ test_that("get_benchmark_data gives a dataset all its patient-days on a density 
   expect_gt(nrow(mrsa), 0L)
   expect_true(all(mrsa$total_own == 50L))
 
-  # The reference's 3GCR Total leaves department 2 out, while the row of
-  # Kluyvera, which the reference lacks, holds all 3 departments at 0 over
-  # their 240 patient-days, the 2 with at least 50 of them in its quartiles.
-  expect_equal(gcr$total_ref[is.na(gcr$node_id)], 140L)
-  expect_equal(gcr$quartile_departments_ref[is.na(gcr$node_id)], 1L)
-  expect_equal(ref$n_patient_days$quartile_departments, 2L)
+  # The row of Kluyvera, which the reference lacks, stays empty on its side.
   kluyvera <- gcr[gcr$node_id %in% "LPSN|genus/kluyvera", ]
   expect_equal(nrow(kluyvera), 1L)
-  expect_equal(kluyvera$n_ref, 0L)
-  expect_equal(kluyvera$total_ref, 240L)
-  expect_equal(kluyvera$quartile_departments_ref, 2L)
-  expect_identical(kluyvera$pooled_ref, 0)
-  # The reference's 0 on this row keeps no interval (§13.1.4, item 2).
-  expect_identical(kluyvera$ci_lower_ref, NA_real_)
-  expect_identical(kluyvera$ci_upper_ref, NA_real_)
-  expect_identical(kluyvera$no_interval_ref, TRUE)
-  expect_identical(kluyvera$sparse_data_ref, TRUE)
-  expect_identical(kluyvera$q1_ref, NA_real_)
+  expect_equal(kluyvera$n_own, 0L)
+  expect_true(all(is.na(kluyvera[endsWith(names(kluyvera), "_ref")])))
 })
 
-test_that("a reference with its patient-days withheld gives a lacking density row neither a rate nor a department count", {
-  # A reference dataset whose overview counts stand withheld carries a
-  # whole-table mark on `n_patient_days`, blanking its total and its
-  # `quartile_departments` together — the state §13.11.2 puts a class report in
-  # when its overview counts fall under the department floor. When such a
-  # dataset is the benchmark's reference, a density row of the resistant-agent
-  # table that the reference lacks is filled from that blank slot: a lacking
-  # row keeps the zero count the rule gives it, but the absent denominator
-  # leaves it no rate and no department count, and the join raises nothing. A
+test_that("a department with its patient-days withheld gives a lacking density row no rate", {
+  # A dataset whose overview counts stand withheld carries a whole-table mark
+  # on `n_patient_days`, blanking its total. A density row of the
+  # resistant-agent table that such a department lacks is filled from that blank
+  # slot: the row keeps the zero count the rule gives it, but the absent
+  # denominator leaves it no rate, and the join raises nothing. A
   # withheld count stays withheld for the benchmark, not only for the report
-  # that prints it. The benchmark fills a blanked or absent slot this way
-  # already; the test pins that handling of a blanked slot, so the marks and
-  # the reference trim cannot quietly change it.
-  ref_ds <- make_infection_calc_test_ds(
+  # that prints it.
+  ref_ds <- repeat_departments(make_infection_calc_test_ds(
     forms = tibble::tibble(event_type_key = "bsi",
                            department_key = c(1L, 1L, 2L, 3L)),
     findings = tibble::tibble(
@@ -234,7 +207,7 @@ test_that("a reference with its patient-days withheld gives a lacking density ro
       cor = NA_character_,
       mrsa = c(NA, "yes", NA),
       vre = NA_character_),
-    patient_days = c(100L, 100L, 40L))
+    patient_days = c(100L, 100L, 40L)))
   own_ds <- make_infection_calc_test_ds(
     forms = tibble::tibble(event_type_key = "bsi",
                            department_key = c(1L, 1L)),
@@ -247,41 +220,34 @@ test_that("a reference with its patient-days withheld gives a lacking density ro
       mrsa = NA_character_,
       vre = NA_character_),
     patient_days = 50L)
-  own <- calculate_department_data(own_ds, use_cache = FALSE)
-  # The marks a class report carries — §13.11.2 puts the whole-table mark on a
-  # report whose overview counts fall under the department floor. A class
-  # stores none of the resistant-agent tables, so the state is put on a
-  # whole-range reference by hand: the join reads the marks, not the class.
-  ref <- withhold_cells(
-    calculate_reference_data(ref_ds, use_cache = FALSE), "n_patient_days")
-  expect_true(is.na(ref$n_patient_days$total))
-  expect_true(is.na(ref$n_patient_days$quartile_departments))
+  own <- withhold_cells(
+    calculate_department_data(own_ds, use_cache = FALSE), "n_patient_days")
+  expect_true(is.na(own$n_patient_days$total))
+  ref <- calculate_reference_data(ref_ds, use_cache = FALSE)
 
   benchmark <- expect_no_error(get_benchmark_data(own = own, ref = ref))
   density <- benchmark$abr_infection_rate_ontology_table
-  # The genus Kluyvera, a row the reference lacks, is held over the reference's
-  # now-absent patient-days: its count is the zero a lacking row keeps, but no
-  # rate and no department count stand.
-  kluyvera <- density[density$abr == "3gcr" &
-                        density$node_id %in% "LPSN|genus/kluyvera", ]
-  expect_identical(nrow(kluyvera), 1L)
-  expect_identical(kluyvera$n_ref, 0L)
-  expect_true(is.na(kluyvera$total_ref))
-  expect_true(is.na(kluyvera$pooled_ref))
-  expect_true(is.na(kluyvera$quartile_departments_ref))
+  # The genus Klebsiella, a row the department lacks, is held over the
+  # department's now-absent patient-days.
+  klebsiella <- density[density$abr == "3gcr" &
+                          density$node_id %in% "LPSN|genus/klebsiella", ]
+  expect_identical(nrow(klebsiella), 1L)
+  expect_identical(klebsiella$n_own, 0L)
+  expect_true(is.na(klebsiella$total_own))
+  expect_true(is.na(klebsiella$pooled_own))
 })
 
 test_that("get_benchmark_data gives a department its own counts on a resistance block's rows, a value recorded for a category that cannot apply included", {
   # The department's only 3GCR result: Staphylococcus aureus (934) recorded
   # resistant, a category the list does not apply to it. The reference holds
   # the department and another one, whose Escherichia coli (1807) is not 3GCR
-  # resistant.
+  # resistant, and two more like each.
   aureus <- tibble::tibble(form = 1L, pathogen_key = 934L, `3gcr` = "yes")
   coli <- tibble::tibble(form = 2L, pathogen_key = 1807L, `3gcr` = "no")
   own <- calculate_department_data(make_sepsis_findings_test_ds(aureus),
                                    use_cache = FALSE)
   ref <- calculate_reference_data(
-    make_sepsis_findings_test_ds(dplyr::bind_rows(aureus, coli),
+    make_sepsis_reference_test_ds(dplyr::bind_rows(aureus, coli),
                                  department_key = 1:2),
     use_cache = FALSE)
   benchmark <- get_benchmark_data(own = own, ref = ref)
@@ -298,13 +264,13 @@ test_that("get_benchmark_data gives a department its own counts on a resistance 
     gcr <- joined[joined$abr == "3gcr" & !is.na(joined$node_id), ]
     at <- gcr$node_id %in% beneath
     expect_gt(sum(at), 0L)
-    # The department's infection, the one the reference counts there.
+    # The department's infection, one of the 3 the reference counts there.
     expect_identical(gcr$n_own[at], rep(1L, sum(at)), label = slot)
-    expect_identical(gcr$n_ref[at], rep(1L, sum(at)), label = slot)
+    expect_identical(gcr$n_ref[at], rep(3L, sum(at)), label = slot)
     expect_identical(gcr$n_own[!at], rep(0L, sum(!at)), label = slot)
     if (slot %in% neoipcr:::infectious_agent_resistance_rate_table_names) {
       expect_identical(gcr$total_own[at], rep(1L, sum(at)), label = slot)
-      expect_identical(gcr$total_ref[at], rep(2L, sum(at)), label = slot)
+      expect_identical(gcr$total_ref[at], rep(6L, sum(at)), label = slot)
     }
   }
 })
@@ -318,7 +284,7 @@ test_that("get_benchmark_data gives a department its residual row where another 
   own <- calculate_department_data(make_sepsis_findings_test_ds(genus),
                                    use_cache = FALSE)
   ref <- calculate_reference_data(
-    make_sepsis_findings_test_ds(dplyr::bind_rows(genus, aureus),
+    make_sepsis_reference_test_ds(dplyr::bind_rows(genus, aureus),
                                  department_key = 1:2),
     use_cache = FALSE)
   benchmark <- get_benchmark_data(own = own, ref = ref)
@@ -330,7 +296,7 @@ test_that("get_benchmark_data gives a department its residual row where another 
   expect_identical(genus_row$n_own, 1L)
   expect_identical(residual$n_own, genus_row$n_own)
   expect_identical(residual$total_own, genus_row$total_own)
-  expect_identical(residual$n_ref, 1L)
+  expect_identical(residual$n_ref, 3L)
 })
 
 test_that("get_benchmark_data keeps a residual row last among its node's children, after a child the reference lacks", {
@@ -339,7 +305,7 @@ test_that("get_benchmark_data keeps a residual row last among its node's childre
   # in department 2, so that the genus has a residual row. The department:
   # Enterococcus faecalis (2345), VRE, which the reference lacks.
   ref <- calculate_reference_data(
-    make_sepsis_findings_test_ds(
+    make_sepsis_reference_test_ds(
       tibble::tibble(form = 1:2, pathogen_key = c(503L, 1865L),
                      vre = c("no", "yes")),
       department_key = 1:2),
@@ -382,7 +348,7 @@ test_that("get_benchmark_data keeps the summary block above the tree, a summary 
   # and Acinetobacter baumannii (1660), carbapenem resistant, which add a
   # Gram-positive and an aerobic summary row the reference lacks.
   ref <- calculate_reference_data(
-    make_sepsis_findings_test_ds(
+    make_sepsis_reference_test_ds(
       tibble::tibble(form = 1:2, pathogen_key = 1807L, car = c("yes", "no")),
       department_key = 1:2),
     use_cache = FALSE)
@@ -419,7 +385,7 @@ test_that("get_benchmark_data keeps the reference's order of the summary rows at
   # summary rows Gram-positive, oxygen requirement not determined, and
   # aerobic, which the reference lacks.
   ref <- calculate_reference_data(
-    make_sepsis_findings_test_ds(
+    make_sepsis_reference_test_ds(
       tibble::tibble(form = 1:2, pathogen_key = c(1807L, 1296L),
                      car = c("no", NA)),
       department_key = 1:2),
@@ -540,6 +506,29 @@ with_summary_order <- function(ds, node_ids) {
 block_summary_ids <- function(tbl, category, ids = bundled_summary_ids())
   tbl$node_id[tbl$abr %in% category & tbl$node_id %in% ids]
 
+# The calculated dataset `ds` whose blocks of the resistance category `category`,
+# in its two resistance tables over the reporting groups, hold the summary rows
+# `node_ids` in this order, as those of a dataset with other infectious agents can:
+# the block's own row of that key, or else another one under that key.
+with_block_summary <- function(ds, category, node_ids) {
+  values <- neoipcr:::internal_infectious_agent_attribute_values
+  for (slot in c("abr_infection_rate_table",
+                 "infectious_agent_resistance_rate_table")) {
+    tbl <- ds[[slot]]
+    summary <- which(tbl$abr %in% category &
+                       tbl$node_id %in% bundled_summary_ids())
+    before <- seq_len(min(summary) - 1L)
+    held <- summary[match(node_ids, tbl$node_id[summary], nomatch = 1L)]
+    after <- setdiff(seq_len(nrow(tbl)), c(before, summary))
+    tbl <- tbl[c(before, held, after), ]
+    at <- length(before) + seq_along(node_ids)
+    tbl$node_id[at] <- node_ids
+    tbl$group[at] <- values$name[match(node_ids, bundled_summary_ids())]
+    ds[[slot]] <- tbl
+  }
+  ds
+}
+
 # The calculated dataset `ds` as a release of the infectious-agent list that
 # keys the summary rows `names(keys)` as `keys` would lay it out, in each of
 # its tables over the reporting groups. The digest of the tree over the
@@ -567,7 +556,7 @@ test_that("get_benchmark_data gives a table whose rows are infectious agents the
   own <- calculate_department_data(make_sepsis_findings_test_ds(agents),
                                    use_cache = FALSE)
   ref <- calculate_reference_data(
-    make_sepsis_findings_test_ds(agents, department_key = 1:2),
+    make_sepsis_reference_test_ds(agents, department_key = 1:2),
     use_cache = FALSE)
   own_swapped <- with_summary_order(own, release)
   ref_swapped <- with_summary_order(ref, release)
@@ -633,7 +622,7 @@ test_that("get_benchmark_data keeps an attribute's summary rows together where t
   release[match(swapped, release)] <- rev(swapped)
   ref <- with_summary_order(
     calculate_reference_data(
-      make_sepsis_findings_test_ds(
+      make_sepsis_reference_test_ds(
         tibble::tibble(form = 1:2, pathogen_key = c(1807L, 934L)),
         department_key = 1:2),
       use_cache = FALSE),
@@ -673,7 +662,7 @@ test_that("get_benchmark_data places a summary row the reference lacks in its at
                ids[startsWith(ids, "gram_reaction|")])
   ref <- with_summary_order(
     calculate_reference_data(
-      make_sepsis_findings_test_ds(
+      make_sepsis_reference_test_ds(
         tibble::tibble(form = 1L, pathogen_key = 1660L)),
       use_cache = FALSE),
     release)
@@ -716,24 +705,25 @@ test_that("get_benchmark_data places a summary row the reference lacks in its at
 })
 
 test_that("get_benchmark_data lays out a block the reference holds partly in the order of the attributes its other blocks show", {
-  # The reference: Staphylococcus aureus (934), recorded 3GCR resistant, a
-  # category the list does not apply to it, in two departments, calculated
+  # The reference: Staphylococcus aureus (934) and Escherichia coli (1807), each
+  # in a department of its own, calculated
   # under a release of the list that orders the oxygen requirement before the
   # Gram reaction. Its 3GCR block holds the facultatively anaerobic row
-  # alone, no 3GCR block having a Gram-positive row, and its MRSA block both
+  # alone, and its MRSA block both
   # attributes, in that release's order. The department:
-  # Escherichia coli (1807), 3GCR resistant, which adds the Gram-negative row
+  # E. coli, 3GCR resistant, which adds the Gram-negative row
   # to the 3GCR block.
   ids <- bundled_summary_ids()
   release <- c(ids[startsWith(ids, "oxygen_requirement|")],
                ids[startsWith(ids, "gram_reaction|")])
   ref <- with_summary_order(
     calculate_reference_data(
-      make_sepsis_findings_test_ds(
-        tibble::tibble(form = 1:2, pathogen_key = 934L, `3gcr` = "yes"),
+      make_sepsis_reference_test_ds(
+        tibble::tibble(form = 1:2, pathogen_key = c(934L, 1807L)),
         department_key = 1:2),
       use_cache = FALSE),
-    release)
+    release) |>
+    with_block_summary("3gcr", "oxygen_requirement|facultative-anaerobic")
   own <- calculate_department_data(
     make_sepsis_findings_test_ds(
       tibble::tibble(form = 1L, pathogen_key = 1807L, `3gcr` = "yes")),
@@ -775,7 +765,7 @@ test_that("get_benchmark_data lays out a block the reference holds partly in the
   release[match(swapped, release)] <- rev(swapped)
   ref <- with_summary_order(
     calculate_reference_data(
-      make_sepsis_findings_test_ds(
+      make_sepsis_reference_test_ds(
         tibble::tibble(form = 1:2, pathogen_key = c(1807L, 1660L),
                        `3gcr` = c("no", NA), car = c(NA, "no")),
         department_key = 1:2),
@@ -816,7 +806,7 @@ test_that("get_benchmark_data keeps the order of every block of the reference wh
   # category the list does not apply to it, which adds the aerobic row to the
   # 3GCR block.
   ref <- calculate_reference_data(
-    make_sepsis_findings_test_ds(
+    make_sepsis_reference_test_ds(
       tibble::tibble(form = 1:3, pathogen_key = c(1807L, 1691L, 1660L),
                      `3gcr` = c("no", "no", NA), car = c(NA, NA, "no")),
       department_key = 1:3),
@@ -848,20 +838,22 @@ test_that("get_benchmark_data keeps the order of every block of the reference wh
 })
 
 test_that("get_benchmark_data places first, of two attributes or two values the reference's blocks let come next, the one the classification orders first", {
-  # 1. The reference: Streptococcus pneumoniae (126), recorded 3GCR
-  #    resistant, and Kytococcus sedentarius (28), recorded VRE, categories
-  #    the list does not apply to them, each in a department of its own. Its
+  # 1. The reference: Escherichia coli (1807) and Enterococcus faecalis (2345),
+  #    each in a department of its own. Its
   #    3GCR block holds the facultatively anaerobic row, its VRE block the
   #    Gram-positive row, and no block both attributes. The department:
-  #    Escherichia coli (1807), 3GCR resistant, which adds the Gram-negative
+  #    E. coli, 3GCR resistant, which adds the Gram-negative
   #    row to the 3GCR block, before the reference's facultatively anaerobic
   #    row, the classification ordering the Gram reaction first.
   ref <- calculate_reference_data(
-    make_sepsis_findings_test_ds(
-      tibble::tibble(form = 1:2, pathogen_key = c(126L, 28L),
-                     `3gcr` = c("yes", NA), vre = c(NA, "yes")),
+    make_sepsis_reference_test_ds(
+      tibble::tibble(form = 1:2, pathogen_key = c(1807L, 2345L)),
       department_key = 1:2),
-    use_cache = FALSE)
+    use_cache = FALSE) |>
+    with_block_summary("3gcr", "oxygen_requirement|facultative-anaerobic") |>
+    with_block_summary("car", character()) |>
+    with_block_summary("cor", character()) |>
+    with_block_summary("vre", "gram_reaction|positive")
   own <- calculate_department_data(
     make_sepsis_findings_test_ds(
       tibble::tibble(form = 1L, pathogen_key = 1807L, `3gcr` = "yes")),
@@ -892,7 +884,7 @@ test_that("get_benchmark_data places first, of two attributes or two values the 
   #    adds the Gram-positive row and the row of the oxygen requirement not
   #    determined to the carbapenem block.
   ref <- calculate_reference_data(
-    make_sepsis_findings_test_ds(
+    make_sepsis_reference_test_ds(
       tibble::tibble(form = 1:2, pathogen_key = c(1807L, 934L)),
       department_key = 1:2),
     use_cache = FALSE)
@@ -930,20 +922,20 @@ test_that("get_benchmark_data keeps the order that the reference's blocks give t
   # Gram-negative, its oxygen requirement not determined, to which the list
   # applies no category, and Acinetobacter baumannii (1660), aerobic, both
   # recorded carbapenem resistant, which add the row of the oxygen
-  # requirement not determined to the carbapenem block. Each reference holds
-  # each of its infectious agents in a department of its own and is
+  # requirement not determined to the carbapenem block. The reference holds
+  # Escherichia coli (1807) and A. baumannii, each in a department of its own,
+  # and is
   # calculated under a release of the list that orders the oxygen
   # requirement not determined before the facultatively anaerobic one, and
   # that before the aerobic one, the bundled classification ordering them
   # the other way round. Three cases:
-  #   1. The reference: Escherichia coli (1807); C. sputorum subsp. bubulus,
-  #      recorded not 3GCR resistant; and A. baumannii. Its 3GCR block holds
+  #   1. Its 3GCR block holds
   #      the row not determined before the facultatively anaerobic one, and
   #      its blocks of carbapenems and colistin the facultatively anaerobic
   #      row before the aerobic one: no block holds the aerobic row and the
   #      row not determined together, but the blocks order them through the
   #      facultatively anaerobic row.
-  #   2. The same reference without E. coli: no block holds the
+  #   2. No block holds the
   #      facultatively anaerobic row, so the blocks order the aerobic row and
   #      the row not determined neither directly nor through others.
   #   3. The merge of the blocks' orders, `.merge_chains()`, given the orders
@@ -961,26 +953,27 @@ test_that("get_benchmark_data keeps the order that the reference's blocks give t
     make_sepsis_findings_test_ds(
       tibble::tibble(form = 1:2, pathogen_key = c(22L, 1660L), car = "yes")),
     use_cache = FALSE)
-  reference <- function(pathogen_key, gcr)
-    with_summary_order(
-      calculate_reference_data(
-        make_sepsis_findings_test_ds(
-          tibble::tibble(form = seq_along(pathogen_key),
-                         pathogen_key = pathogen_key, `3gcr` = gcr),
-          department_key = seq_along(pathogen_key)),
-        use_cache = FALSE),
-      release)
+  calculated <- with_summary_order(
+    calculate_reference_data(
+      make_sepsis_reference_test_ds(
+        tibble::tibble(form = 1:2, pathogen_key = c(1807L, 1660L)),
+        department_key = 1:2),
+      use_cache = FALSE),
+    release)
   cases <- list(
     linked = list(
-      ref = reference(c(1807L, 22L, 1660L), c(NA, "no", NA)),
       gcr = c(negative, undetermined, facultative),
       car = c(negative, facultative, aerobic),
       expected = c(negative, undetermined, facultative, aerobic)),
     unlinked = list(
-      ref = reference(c(22L, 1660L), c("no", NA)),
       gcr = c(negative, undetermined),
       car = c(negative, aerobic),
       expected = c(negative, aerobic, undetermined)))
+  for (name in names(cases))
+    cases[[name]]$ref <- calculated |>
+      with_block_summary("3gcr", cases[[name]]$gcr) |>
+      with_block_summary("car", cases[[name]]$car) |>
+      with_block_summary("cor", cases[[name]]$car)
 
   # Cases 1 and 2: in both resistance tables over the reporting groups, the
   # carbapenem block with the row not determined before the aerobic one, as
@@ -1020,16 +1013,14 @@ test_that("get_benchmark_data places a value that the reference's blocks let com
   # calculated under a release of the list that orders the oxygen
   # requirement not determined before the facultatively anaerobic one, and
   # that before the aerobic one, the bundled classification ordering them
-  # the other way round: Campylobacter sputorum subsp. bubulus (22),
-  # Gram-negative, its oxygen requirement not determined, recorded not
-  # resistant to third-generation cephalosporins or carbapenems;
-  # Acinetobacter baumannii (1660), aerobic; and Staphylococcus aureus (934),
-  # facultatively anaerobic. Its blocks of carbapenems and colistin hold the
+  # the other way round: Escherichia coli (1807) and
+  # Acinetobacter baumannii (1660), Gram-negative, and Staphylococcus aureus
+  # (934). Its blocks of carbapenems and colistin hold the
   # aerobic row, the carbapenem block after the row not determined, which the
   # 3GCR block holds too, and its MRSA block the facultatively anaerobic row:
   # no block holds the facultatively anaerobic row with another value of the
-  # oxygen requirement, nor links it to one. The department: Escherichia coli
-  # (1807), facultatively anaerobic, and A. baumannii, both recorded 3GCR
+  # oxygen requirement, nor links it to one. The department: E. coli,
+  # facultatively anaerobic, and A. baumannii, aerobic, both recorded 3GCR
   # resistant, which add the facultatively anaerobic and the aerobic row to
   # the 3GCR block and the facultatively anaerobic row to the carbapenem
   # block.
@@ -1043,12 +1034,14 @@ test_that("get_benchmark_data places a value that the reference's blocks let com
     c(undetermined, facultative, aerobic)
   ref <- with_summary_order(
     calculate_reference_data(
-      make_sepsis_findings_test_ds(
-        tibble::tibble(form = 1:3, pathogen_key = c(22L, 1660L, 934L),
-                       `3gcr` = c("no", NA, NA), car = c("no", NA, NA)),
+      make_sepsis_reference_test_ds(
+        tibble::tibble(form = 1:3, pathogen_key = c(1807L, 1660L, 934L)),
         department_key = 1:3),
       use_cache = FALSE),
-    release)
+    release) |>
+    with_block_summary("3gcr", c(negative, undetermined)) |>
+    with_block_summary("car", c(negative, undetermined, aerobic)) |>
+    with_block_summary("cor", c(negative, aerobic))
   own <- calculate_department_data(
     make_sepsis_findings_test_ds(
       tibble::tibble(form = 1:2, pathogen_key = c(1807L, 1660L),
@@ -1098,7 +1091,7 @@ test_that("get_benchmark_data places, of the values the reference's blocks let c
   keys <- c("gram_reaction|negative" = "gram_reaction|gram-negative")
   ref <- with_summary_keys(
     calculate_reference_data(
-      make_sepsis_findings_test_ds(
+      make_sepsis_reference_test_ds(
         tibble::tibble(form = 1:2, pathogen_key = c(1807L, 934L)),
         department_key = 1:2),
       use_cache = FALSE),
@@ -1149,7 +1142,7 @@ test_that("get_benchmark_data places first, of two values the bundle lacks that 
             "gram_reaction|positive" = "gram_reaction|g-positive")
   ref <- with_summary_keys(
     calculate_reference_data(
-      make_sepsis_findings_test_ds(
+      make_sepsis_reference_test_ds(
         tibble::tibble(form = 1:2, pathogen_key = c(1807L, 934L)),
         department_key = 1:2),
       use_cache = FALSE),
@@ -1191,40 +1184,37 @@ test_that("get_benchmark_data places an attribute of which the reference holds n
   # over the reporting groups hold summary rows of one attribute only, and a
   # department that adds a row of the other attribute to the reference's
   # block:
-  #   1. The reference: Streptococcus pneumoniae (126), recorded 3GCR
-  #      resistant, a category the list does not apply to it, nor any other:
-  #      its one block, 3GCR, holds the facultatively anaerobic row, no 3GCR
-  #      block having a Gram-positive row. The department:
-  #      Escherichia coli (1807), 3GCR resistant, which adds the
+  #   1. Both hold Escherichia coli (1807), 3GCR resistant. The reference's 3GCR
+  #      block holds the facultatively anaerobic row alone, and its other blocks
+  #      no summary row. The department adds the
   #      Gram-negative row, before the reference's attribute, the
   #      classification ordering the Gram reaction first.
-  #   2. The reference: Kytococcus sedentarius (28), recorded VRE, a category
-  #      the list does not apply to it, nor any other: its one block, VRE,
-  #      holds the Gram-positive row, no VRE block having an aerobic row. The
-  #      department: Enterococcus faecalis (2345), VRE, which adds the
+  #   2. Both hold Enterococcus faecalis (2345), VRE. The reference's one block,
+  #      VRE, holds the Gram-positive row alone. The department adds the
   #      facultatively anaerobic row, after the reference's attribute.
   cases <- list(
-    list(reference = 126L, department = 1807L, category = "3gcr",
+    list(agent = 1807L, category = "3gcr", others = c("car", "cor"),
          held = "oxygen_requirement|facultative-anaerobic",
          expected = c("gram_reaction|negative",
                       "oxygen_requirement|facultative-anaerobic")),
-    list(reference = 28L, department = 2345L, category = "vre",
+    list(agent = 2345L, category = "vre", others = character(),
          held = "gram_reaction|positive",
          expected = c("gram_reaction|positive",
                       "oxygen_requirement|facultative-anaerobic")))
   for (case in cases) {
-    findings <- function(form, pathogen_key) {
-      findings <- tibble::tibble(form = form, pathogen_key = pathogen_key)
+    findings <- function(form) {
+      findings <- tibble::tibble(form = form, pathogen_key = case$agent)
       findings[[case$category]] <- "yes"
       findings
     }
     ref <- calculate_reference_data(
-      make_sepsis_findings_test_ds(findings(1:2, case$reference),
-                                   department_key = 1:2),
-      use_cache = FALSE)
+      make_sepsis_reference_test_ds(findings(1:2), department_key = 1:2),
+      use_cache = FALSE) |>
+      with_block_summary(case$category, case$held)
+    for (category in case$others)
+      ref <- with_block_summary(ref, category, character())
     own <- calculate_department_data(
-      make_sepsis_findings_test_ds(findings(1L, case$department)),
-      use_cache = FALSE)
+      make_sepsis_findings_test_ds(findings(1L)), use_cache = FALSE)
     benchmark <- get_benchmark_data(own = own, ref = ref)
     expect_equal(nrow(benchmark$not_comparable), 0L)
 
@@ -1260,7 +1250,7 @@ test_that("get_benchmark_data places two attributes of which the dataset whose o
   cases <- list(
     reference = list(
       first = calculate_reference_data(
-        make_sepsis_findings_test_ds(candida, department_key = 1:2),
+        make_sepsis_reference_test_ds(candida, department_key = 1:2),
         use_cache = FALSE),
       benchmark = \(first) get_benchmark_data(own = own, ref = first)),
     department = list(
@@ -1310,7 +1300,7 @@ test_that("get_benchmark_data places the summary rows the reference lacks that s
   # the oxygen requirement not determined; and Bacteroides fragilis (1296),
   # which adds the obligately anaerobic row.
   ref <- calculate_reference_data(
-    make_sepsis_findings_test_ds(
+    make_sepsis_reference_test_ds(
       tibble::tibble(form = 1:2, pathogen_key = 1807L),
       department_key = 1:2),
     use_cache = FALSE)
@@ -1354,7 +1344,7 @@ test_that("get_benchmark_data keeps the order of a reference benchmarked alone w
   # each in a department of its own, as a later release of the list that
   # keys the Gram-negative value `gram-negative` would lay it out.
   ref <- calculate_reference_data(
-    make_sepsis_findings_test_ds(
+    make_sepsis_reference_test_ds(
       tibble::tibble(form = 1:2, pathogen_key = c(1807L, 934L)),
       department_key = 1:2),
     use_cache = FALSE)
@@ -1379,7 +1369,7 @@ test_that("get_benchmark_data places a summary row whose value the bundle lacks,
   # calculated under a release of the list that keys the Gram-variable value
   # `indeterminate`, which the bundle lacks.
   ref <- calculate_reference_data(
-    make_sepsis_findings_test_ds(
+    make_sepsis_reference_test_ds(
       tibble::tibble(form = 1:2, pathogen_key = c(1807L, 934L)),
       department_key = 1:2),
     use_cache = FALSE)
@@ -1416,7 +1406,7 @@ test_that("get_benchmark_data places a summary row the reference lacks by none o
   # Gram-variable row, the row not classified by the Gram stain, and the row
   # of the oxygen requirement not determined.
   ref <- calculate_reference_data(
-    make_sepsis_findings_test_ds(
+    make_sepsis_reference_test_ds(
       tibble::tibble(form = 1:2, pathogen_key = c(1807L, 934L)),
       department_key = 1:2),
     use_cache = FALSE)
@@ -1459,7 +1449,7 @@ test_that("get_benchmark_data keeps the summary rows the reference lacks whose v
   # which adds the row not classified by the Gram stain and the group of the
   # other bacteria beneath the Bacteria.
   ref <- calculate_reference_data(
-    make_sepsis_findings_test_ds(
+    make_sepsis_reference_test_ds(
       tibble::tibble(form = 1:2, pathogen_key = c(1807L, 934L)),
       department_key = 1:2),
     use_cache = FALSE)
@@ -1528,7 +1518,7 @@ test_that("get_benchmark_data lays out the summary rows whose values neither the
             "oxygen_requirement|not-determined" = undetermined)
   ref <- with_summary_keys(
     calculate_reference_data(
-      make_sepsis_findings_test_ds(
+      make_sepsis_reference_test_ds(
         tibble::tibble(form = 1:2, pathogen_key = 1807L),
         department_key = 1:2),
       use_cache = FALSE),
@@ -1595,7 +1585,7 @@ test_that("get_benchmark_data places a summary row of an attribute the bundle la
   # holding the attribute, whose digest of the tree over the reporting groups
   # then differs from this version's, so it is benchmarked alone.
   ref <- calculate_reference_data(
-    make_sepsis_findings_test_ds(
+    make_sepsis_reference_test_ds(
       tibble::tibble(form = 1:2, pathogen_key = c(1807L, 934L)),
       department_key = 1:2),
     use_cache = FALSE)
@@ -1638,7 +1628,7 @@ test_that("get_benchmark_data gives a department without a detection any categor
   # Staphylococcus aureus (934), MRSA. The department: Candida albicans
   # (2273), to which the list applies no category, without a result.
   ref <- calculate_reference_data(
-    make_sepsis_findings_test_ds(
+    make_sepsis_reference_test_ds(
       tibble::tibble(form = 1:2, pathogen_key = c(1807L, 934L),
                      `3gcr` = c("yes", NA), mrsa = c(NA, "yes")),
       department_key = 1:2),
@@ -1668,12 +1658,20 @@ test_that("get_benchmark_data gives a department without a detection any categor
   }
 })
 
-test_that("get_benchmark_data gives a row the reference lacks the number of departments that enter the reference's quartiles of the rows it shares, and none for the resistance rates", {
-  # The reference: 5 departments of 100 patient-days, each with 5 sepsis with
+# The columns of `rows`, rows of a benchmark table, that hold a value of the
+# dataset named `ref`.
+ref_values <- function(rows) {
+  columns <- names(rows)[endsWith(names(rows), "_ref")]
+  columns[vapply(rows[columns], \(column) any(!is.na(column)), logical(1))]
+}
+
+test_that("get_benchmark_data leaves the reference's side of a row that the reference lacks empty", {
+  # The reference: 15 departments of 100 patient-days, each with 5 sepsis with
   # Escherichia coli (1807). The department: Enterococcus faecalis (2345),
-  # VRE, which the reference lacks.
+  # VRE, which the reference lacks. Fewer than 3 departments found it, which
+  # says nothing of whether none did, so no cell there may read as a 0.
   ref <- calculate_reference_data(
-    make_sepsis_findings_test_ds(
+    make_sepsis_reference_test_ds(
       tibble::tibble(form = 1:25, pathogen_key = 1807L),
       department_key = rep(1:5, each = 5)),
     use_cache = FALSE)
@@ -1683,83 +1681,37 @@ test_that("get_benchmark_data gives a row the reference lacks the number of depa
     use_cache = FALSE)
   benchmark <- get_benchmark_data(own = own, ref = ref)
 
-  # The infectious agents detected: every row shares the reference's
-  # denominator of its infections with an infectious agent in the tree, which
-  # its 5 departments enter.
+  # The infectious agents detected.
   for (slot in neoipcr:::infectious_agent_detection_table_names) {
-    source <- ref[[slot]]
-    shared <- unique(source$quartile_departments[!is.na(source$node_id)])
-    expect_identical(shared, 5L, label = slot)
     joined <- benchmark[[slot]]
-    lacking <- !joined$node_id %in% source$node_id
+    lacking <- !joined$node_id %in% ref[[slot]]$node_id
     expect_gt(sum(lacking), 0L)
-    expect_identical(joined$quartile_departments_ref[lacking],
-                     rep(shared, sum(lacking)), label = slot)
-  }
-  # The density of infections with resistant infectious agents: the rows of
-  # the VRE block below its Total are the department's alone, and take the
-  # departments that enter the reference's VRE Total.
-  for (slot in neoipcr:::abr_infection_rate_table_names) {
-    source <- ref[[slot]]
-    total <- source$quartile_departments[
-      source$abr == "vre" & is.na(source$node_id)]
-    expect_identical(total, 5L, label = slot)
-    joined <- benchmark[[slot]]
-    vre <- joined[joined$abr == "vre" & !is.na(joined$node_id), ]
-    expect_gt(nrow(vre), 0L)
-    expect_false(any(vre$node_id %in%
-                       source$node_id[source$abr == "vre"]))
-    expect_identical(vre$quartile_departments_ref, rep(total, nrow(vre)),
+    expect_false(any(is.na(joined$n_own[lacking])), label = slot)
+    expect_identical(ref_values(joined[lacking, ]), character(), label = slot)
+    expect_identical(unique(joined$quartile_departments_ref[!lacking]), 15L,
                      label = slot)
   }
-  # The resistance rates: the reference has no VRE row, and none of its
-  # departments has a tested infection on the department's, so none enters
-  # their quartiles.
-  for (slot in neoipcr:::infectious_agent_resistance_rate_table_names) {
-    source <- ref[[slot]]
-    expect_false(any(source$abr == "vre"), label = slot)
+  # The infections with resistant infectious agents: no infectious agent of the
+  # reference can be VRE, so its Total of the block is withheld, too.
+  for (slot in c(neoipcr:::abr_infection_rate_table_names,
+                 neoipcr:::infectious_agent_resistance_rate_table_names)) {
     joined <- benchmark[[slot]]
     vre <- joined[joined$abr == "vre", ]
-    expect_gt(nrow(vre), 0L)
-    expect_identical(vre$quartile_departments_ref, rep(0L, nrow(vre)),
-                     label = slot)
+    expect_gt(sum(!is.na(vre$node_id)), 0L)
+    expect_false(any(is.na(vre$n_own)), label = slot)
+    expect_identical(ref_values(vre), character(), label = slot)
   }
 })
 
-test_that("get_benchmark_data gives a row of the resistance rates the reference lacks no department in its quartiles where the reference's departments enter those of the rows they hold", {
-  # The reference: 5 departments of 100 patient-days, each with 5 sepsis with
-  # Escherichia coli (1807), each with a 3GCR result, 1 of them resistant. The
-  # department: Enterococcus faecalis (2345), VRE, which the reference lacks.
+test_that("get_benchmark_data leaves a row of the resistance rates empty that the reference lacks inside a block it holds", {
+  # The reference: 15 departments of 100 patient-days, each with 5 sepsis with
+  # Escherichia coli (1807), each with a 3GCR result, 1 of them resistant.
   ref <- calculate_reference_data(
-    make_sepsis_findings_test_ds(
+    make_sepsis_reference_test_ds(
       tibble::tibble(form = 1:25, pathogen_key = 1807L,
                      `3gcr` = rep(c("yes", "no", "no", "no", "no"), 5)),
       department_key = rep(1:5, each = 5)),
     use_cache = FALSE)
-  own <- calculate_department_data(
-    make_sepsis_findings_test_ds(
-      tibble::tibble(form = 1L, pathogen_key = 2345L, vre = "yes")),
-    use_cache = FALSE)
-  benchmark <- get_benchmark_data(own = own, ref = ref)
-
-  for (slot in neoipcr:::infectious_agent_resistance_rate_table_names) {
-    # Each of the reference's 5 departments enters the quartiles of its 3GCR
-    # rows, with 5 infections with a result.
-    source <- ref[[slot]]
-    gcr <- source$quartile_departments[source$abr == "3gcr"]
-    expect_gt(length(gcr), 0L)
-    expect_identical(gcr, rep(5L, length(gcr)), label = slot)
-    # The VRE rows are the department's alone: no infection of the reference
-    # has a result for VRE in an infectious agent of their nodes, so none of
-    # its departments enters their quartiles.
-    expect_false(any(source$abr == "vre"), label = slot)
-    joined <- benchmark[[slot]]
-    vre <- joined[joined$abr == "vre", ]
-    expect_gt(nrow(vre), 0L)
-    expect_identical(vre$quartile_departments_ref, rep(0L, nrow(vre)),
-                     label = slot)
-  }
-
   # A department with rows the reference lacks inside the 3GCR block, whose
   # quartiles the reference's departments enter: Klebsiella pneumoniae (390),
   # 3GCR resistant, beside E. faecalis, VRE. Over the full ontology its genus
@@ -1772,9 +1724,8 @@ test_that("get_benchmark_data gives a row of the resistance rates the reference 
     use_cache = FALSE)
   benchmark <- get_benchmark_data(own = klebsiella, ref = ref)
   expect_equal(nrow(benchmark$not_comparable), 0L)
-  # In the 3GCR block, the reference's 5 departments enter the quartiles of
-  # the rows it holds and none those of the rows it lacks; no department
-  # enters those of the VRE rows.
+  # In the 3GCR block, the reference's 15 departments enter the quartiles of
+  # the rows it holds; the rows it lacks there and the VRE rows stay empty.
   ontology <- neoipcr:::infectious_agent_resistance_rate_table_names[[
     "ontology"]]
   for (slot in neoipcr:::infectious_agent_resistance_rate_table_names) {
@@ -1789,25 +1740,21 @@ test_that("get_benchmark_data gives a row of the resistance rates the reference 
                      else character(),
                      label = slot)
     expect_identical(gcr$quartile_departments_ref,
-                     dplyr::if_else(lacking, 0L, 5L), label = slot)
+                     dplyr::if_else(lacking, NA_integer_, 15L), label = slot)
+    expect_identical(ref_values(gcr[lacking, ]), character(), label = slot)
     vre <- joined[joined$abr == "vre", ]
     expect_gt(nrow(vre), 0L)
-    expect_identical(vre$quartile_departments_ref, rep(0L, nrow(vre)),
-                     label = slot)
+    expect_identical(ref_values(vre), character(), label = slot)
   }
 })
 
-test_that("get_benchmark_data leaves a backfilled reference row's quartiles open, not bare NA", {
+test_that("get_benchmark_data gives a department 0 with its interval on a row that only the reference holds", {
   # The reference: 15 departments of 100 patient-days, each with 5 sepsis with
-  # Escherichia coli (1807), whose rows show their quartiles. The department:
-  # Enterococcus faecalis (2345), VRE, which the reference lacks. The
-  # reference's side of those rows is backfilled: its quartiles stand unknown,
-  # which the open-bound columns state - TRUE on every side, the limits `NA` -
-  # with no zero-department note and no department counts.
+  # Escherichia coli (1807). The department: Enterococcus faecalis (2345), VRE.
   ref <- calculate_reference_data(
-    repeat_departments(make_sepsis_findings_test_ds(
+    make_sepsis_reference_test_ds(
       tibble::tibble(form = 1:25, pathogen_key = 1807L),
-      department_key = rep(1:5, each = 5))),
+      department_key = rep(1:5, each = 5)),
     use_cache = FALSE)
   own <- calculate_department_data(
     make_sepsis_findings_test_ds(
@@ -1815,34 +1762,9 @@ test_that("get_benchmark_data leaves a backfilled reference row's quartiles open
     use_cache = FALSE)
   benchmark <- get_benchmark_data(own = own, ref = ref)
 
-  open_sides <- paste0("q", rep(1:3, each = 2L), "_ci_",
-                       rep(c("lower", "upper"), 3L), "_open_ref")
   for (slot in neoipcr:::infectious_agent_detection_table_names) {
     joined <- benchmark[[slot]]
-    lacking <- !joined$node_id %in% ref[[slot]]$node_id
-    expect_gt(sum(lacking), 0L, label = slot)
-    expect_true(any(joined$q2_ref[!lacking] %in% 100), label = slot)
-    row <- joined[lacking, ][1, ]
-    for (side in open_sides) {
-      expect_true(isTRUE(row[[side]]), label = paste(slot, side))
-    }
-    expect_identical(row[["q1_zero_note_ref"]], FALSE, label = slot)
-    expect_true(is.na(row[["q1_ci_lower_ref"]]), label = slot)
-    # The repair leaves the row in the engine's row-without-departments
-    # state: no degrees-of-freedom flags, and the reference's role asks for
-    # neither of them set.
-    expect_identical(row[["df_low_ref"]], FALSE, label = slot)
-    expect_identical(row[["few_patients_ref"]], FALSE, label = slot)
-    # The reference side is backfilled over the total its rows share. A
-    # reference's pooled 0 is sparse on its own (§13.1.4 item 2), so its flag
-    # stays set whatever the denominator, and its 15 departments are enough:
-    # it lacks its interval for the 0.
-    expect_equal(row[["total_ref"]], 75L, label = slot)
-    expect_identical(row[["no_interval_ref"]], TRUE, label = slot)
-    expect_identical(row[["few_departments_ref"]], FALSE, label = slot)
-    expect_identical(row[["sparse_data_ref"]], TRUE, label = slot)
-    # The mirror case: a node only the reference holds, backfilled on the
-    # department's side. Its 0 stands over the total the rows share and
+    # The 0 stands over the total the rows share and
     # keeps its interval, and the one patient with an infection contributes to
     # it, as to the department's own rows.
     own_lacking <- !joined$node_id %in% own[[slot]]$node_id
@@ -1984,16 +1906,10 @@ test_that("a 0 the benchmark fills for a reference names its departments as the 
       row[[paste0("few_departments", suffix, "_ref")]]
     }
     substance <- \(t) t$row_id == "J01CA04"
-    cocci <- \(t) t$group == "Gram-positive cocci"
     c(rate = filled("incidence_density_rate_table", \(t) t$inf == "si"),
       substance = filled("antibiotic_utilization_table", substance),
       substance_share = filled("antibiotic_utilization_table", substance,
-                               "_share"),
-      agent = filled("infectious_agent_detection_rate_per_agent_table", cocci),
-      agent_bsi = filled("infectious_agent_detection_rate_per_agent_table",
-                         cocci, "_bsi"),
-      resistant = filled("abr_infection_rate_table",
-                         \(t) t$abr == "mrsa" & cocci(t)))
+                               "_share"))
   }
   four <- few(4L)
   expect_true(all(four), label = toString(names(four)[!four]))
@@ -2018,14 +1934,12 @@ test_that("the benchmark keeps a department's unknown days of a factor apart fro
   expect_equal(joined$rate_own[joined$factor == "human_milk"], 0)
 })
 
-test_that("get_benchmark_data repairs an unnamed dataset's side by its role", {
+test_that("get_benchmark_data completes an unnamed dataset's side by its role", {
   # A dataset passed without an argument name joins under its bare column
-  # names; its backfilled rows stand by their side's role exactly as a named
-  # side's do. The infectious-agent table carries the bare-name case: a group
-  # node one side lacks reads as 0 with its quartiles open and the side's role
-  # on the flags, the department's few_patients set by role and the reference's
-  # cleared. The surgery fill's unnamed-side case stands in its own test.
-  rich_ds <- make_calc_test_ds()
+  # names; the rows it lacks stand by their side's role exactly as a named
+  # side's do: a group node reads as 0 on a department's side and stays empty on
+  # a reference's. The surgery fill's unnamed-side case stands in its own test.
+  rich_ds <- repeat_departments(make_calc_test_ds())
   poor_ds <- make_infection_calc_test_ds(
     tibble::tibble(event_type_key = "bsi"))
   own_rich <- calculate_department_data(rich_ds, use_cache = FALSE)
@@ -2033,41 +1947,26 @@ test_that("get_benchmark_data repairs an unnamed dataset's side by its role", {
   ref_rich <- calculate_reference_data(rich_ds, use_cache = FALSE)
   own_poor <- calculate_department_data(poor_ds, use_cache = FALSE)
   # The unnamed case reaches the benchmark through a dataset written before
-  # the contributors slot: one that carries contributors must be named, so the
-  # bare-name shape strips the slot, as a stored older dataset holds none.
-  ref_poor$table_contributors <- NULL
+  # the contributors slot and the index of withheld cells: one that carries
+  # either must be named, so the
+  # bare-name shape strips the slots, as a stored older dataset holds none.
+  ref_poor[c("table_contributors", "withheld")] <- NULL
   own_poor$table_contributors <- NULL
-  open_sides <- paste0("q", rep(1:3, each = 2L), "_ci_",
-                       rep(c("lower", "upper"), 3L), "_open")
 
   bare_ref_benchmark <- get_benchmark_data(own = own_rich, ref_poor)
   bare_own_benchmark <- get_benchmark_data(ref = ref_rich, own_poor)
 
-  # The infectious-agent table takes the same repair on a bare side: the
-  # lacking group nodes print at 0 with their quartile sides open and the
-  # side's role flags under the bare names. The fixture's reference holds no
-  # named detection, so every group node's denominator is 0 and both sides
-  # stand figure-less over it - only the role flags differ, and the
-  # department's few_patients is what the unnamed side's role alone cannot
-  # produce without the repair.
   agent_slot <- "infectious_agent_detection_rate_per_agent_table"
   detected <- bare_ref_benchmark[[agent_slot]]
   lacking_agent <- !detected$node_id %in% ref_poor[[agent_slot]]$node_id
   expect_gt(sum(lacking_agent), 0L)
-  agent_row <- detected[lacking_agent, ][1, ]
-  for (side in open_sides)
-    expect_true(isTRUE(agent_row[[side]]), label = side)
-  expect_identical(agent_row[["q1_zero_note"]], FALSE)
-  expect_true(is.na(agent_row[["q1_ci_lower"]]))
-  expect_identical(agent_row[["df_low"]], FALSE)
-  expect_identical(agent_row[["few_patients"]], FALSE)
-  expect_equal(agent_row[["n"]], 0L)
-  expect_equal(agent_row[["total"]], 0L)
-  expect_true(is.na(agent_row[["pooled"]]))
-  # A row without a figure names no reason for the interval it lacks.
-  expect_identical(agent_row[["few_departments"]], FALSE)
-  expect_true(isTRUE(agent_row[["no_interval"]]))
-  expect_true(isTRUE(agent_row[["sparse_data"]]))
+  bare <- intersect(names(detected),
+                    setdiff(names(ref_poor[[agent_slot]]),
+                            c("level", "rank", "node_id", "parent_id", "group")))
+  expect_true(all(c("n", "total", "no_interval", "q1_ci_lower_open") %in% bare))
+  expect_true(all(is.na(detected[lacking_agent, bare])))
+  # The department holds no named detection, so its denominator is 0 and its side
+  # stands figure-less over it, with the flags of its role.
   detected_own <- bare_own_benchmark[[agent_slot]]
   lacking_own <- !detected_own$node_id %in% own_poor[[agent_slot]]$node_id
   expect_gt(sum(lacking_own), 0L)

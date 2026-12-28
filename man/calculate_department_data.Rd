@@ -108,7 +108,7 @@ birth weights or gestational ages the import \code{x} is bounded to;
 \item where the reference holds it back, because the row's events are too few, or
 lie in too few departments or mostly in 1, its denominator is too small, or
 the row is withheld, and where it lacks the row, as that of an infectious
-agent which no other department found, that of the nearest row above it that
+agent which fewer than 3 departments found, that of the nearest row above it that
 has one, for the surgical site infection rate that of a pooled row naming the
 row's group first;
 \item what the figure takes without \code{ref}: the larger of its own design effect

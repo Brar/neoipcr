@@ -3514,6 +3514,16 @@ test_that("the Total counts every infectious agent once per infection, those out
     # "Not listed", "Unidentifiable", and the code the list lacks, which no
     # row counts.
     expect_equal(total$n_total_only, 3L)
+    # Every other row's share is over the 12 infections with an infectious
+    # agent in the tree.
+    expect_true(all(r$total[-1] == 12L))
+    expect_true(all(is.na(r$n_total_only[-1])))
+    if (rows == "ontology") {
+      # The table over the full ontology has no columns by infection type.
+      expect_false(any(grepl("_(bsi|hap|nec|ssi)$", names(r))))
+      next
+    }
+    expect_true(all(r$total_bsi[-1] == 7L))
     # Per type, infectious agents per 100 confirmed infections of the type.
     expect_equal(
       unlist(total[c("n_bsi", "n_hap", "n_nec", "n_ssi")], use.names = FALSE),
@@ -3528,11 +3538,6 @@ test_that("the Total counts every infectious agent once per infection, those out
     expect_equal(total$ci_upper_hap, ci$ci_upper)
     expect_equal(total$ci_lower_hap, 100)
     expect_equal(total$n_contributing_patients_hap, 1L)
-    # Every other row's share is over the 12 infections with an infectious
-    # agent in the tree.
-    expect_true(all(r$total[-1] == 12L))
-    expect_true(all(r$total_bsi[-1] == 7L))
-    expect_true(all(is.na(r$n_total_only[-1])))
   }
 })
 
@@ -3559,6 +3564,12 @@ test_that("a department's Total ends at the most infectious agents that a form c
       x, use_cache = FALSE, include_quartiles = FALSE, rows = rows)
     uncut <- of(ds)
     cut <- of(with_agent_slots(ds))
+    if (rows == "ontology") {
+      # Without columns by infection type, the limit over all types alone.
+      expect_equal(cut$ci_upper[[1L]], 600)
+      expect_equal(cut[-1L, ], uncut[-1L, ])
+      next
+    }
     expect_equal(unlist(cut[1L, names(most)]), most)
     # Without the forms' data elements, no most is known and none is taken.
     expect_equal(uncut$total_ssi[[1L]], 2L)
@@ -3744,10 +3755,6 @@ test_that("over the full ontology, every level of a path has a row, with a resid
   # Synonyms count as their concept: form 10's two codes give one infection
   # with one species, Simplexvirus humanalpha1, keyed by its IctvId.
   expect_equal(r$n[r$node_id %in% "ICTV|19710176"], 1L)
-  # The type columns of the genus: sepsis 1, 2, and 14.
-  expect_equal(r$n_bsi[staphylococcus], 3L)
-  expect_equal(r$pooled_bsi[staphylococcus], 3 / 7 * 100)
-  expect_equal(r$n_hap[staphylococcus], 0L)
   # No summary block over the full ontology.
   expect_false(any(grepl("^(gram_reaction|oxygen_requirement)\\|",
                          r$node_id)))
@@ -4211,26 +4218,27 @@ test_that("a resistance block's Total counts as its own an infection whose depar
   # rows of the block above it; and Escherichia coli (1807) without a 3GCR
   # result, which takes the department out of every row of the block, each
   # holding E. coli. Department 2: E. coli, not 3GCR resistant. So the Total
-  # counts department 1's infection, which no row counts.
-  ds <- make_sepsis_findings_test_ds(tibble::tribble(
+  # counts department 1's infection, which no row counts. Both departments stand
+  # 3 times, since a reference shows a row from 3 departments on.
+  ds <- repeat_departments(make_sepsis_findings_test_ds(tibble::tribble(
     ~form, ~pathogen_key, ~`3gcr`,
        1L,            0L,    "no",
        2L,          934L,   "yes",
        3L,         1807L,      NA,
        4L,         1807L,    "no"),
-    department_key = c(1L, 1L, 1L, 2L))
+    department_key = c(1L, 1L, 1L, 2L)))
   for (rows in c("groups", "ontology")) {
     r <- get_abr_infection_rate_table(ds, use_cache = FALSE, rows = rows)
     gcr <- r[r$abr == "3gcr", ]
     total <- gcr[gcr$group == "Total", ]
     expect_equal(
       c(total$n, total$total, total$quartile_departments, total$n_total_only),
-      c(1L, 200L, 2L, 1L), info = rows)
+      c(3L, 600L, 6L, 3L), info = rows)
     node_rows <- gcr[gcr$group != "Total", ]
     expect_gt(nrow(node_rows), 0L)
     expect_true(all(node_rows$n == 0L), info = rows)
-    expect_true(all(node_rows$total == 100L), info = rows)
-    expect_true(all(node_rows$quartile_departments == 1L), info = rows)
+    expect_true(all(node_rows$total == 300L), info = rows)
+    expect_true(all(node_rows$quartile_departments == 3L), info = rows)
   }
 
   # Department 1: Candida albicans (2273), recorded MRSA resistant, which no
@@ -4238,18 +4246,18 @@ test_that("a resistance block's Total counts as its own an infection whose depar
   # takes the department out of the MRSA Total. Department 2: S. aureus, not
   # MRSA resistant. The Total leaves department 1's infection out of its count
   # of its own as well.
-  ds <- make_sepsis_findings_test_ds(tibble::tribble(
+  ds <- repeat_departments(make_sepsis_findings_test_ds(tibble::tribble(
     ~form, ~pathogen_key, ~mrsa,
        1L,         2273L, "yes",
        2L,          934L,    NA,
        3L,          934L,  "no"),
-    department_key = c(1L, 1L, 2L))
+    department_key = c(1L, 1L, 2L)))
   for (rows in c("groups", "ontology")) {
     r <- get_abr_infection_rate_table(ds, use_cache = FALSE, rows = rows)
     total <- r[r$abr == "mrsa" & r$group == "Total", ]
     expect_equal(
       c(total$n, total$total, total$quartile_departments, total$n_total_only),
-      c(0L, 100L, 1L, 0L), info = rows)
+      c(0L, 300L, 3L, 0L), info = rows)
   }
 })
 
@@ -4441,31 +4449,32 @@ test_that("a department leaves a density row's quartiles and pooled figures by i
   #      (390), 3GCR blank;
   #   2. E. coli, 3GCR not resistant;
   #   3. "Not listed" (0), 3GCR blank, its only detection.
-  ds <- make_sepsis_findings_test_ds(
+  # Each stands 3 times, since a reference shows a row from 3 departments on.
+  ds <- repeat_departments(make_sepsis_findings_test_ds(
     tibble::tribble(
       ~form, ~pathogen_key, ~`3gcr`,
          1L,         1807L,   "yes",
          2L,          390L,      NA,
          3L,         1807L,    "no",
          4L,            0L,      NA),
-    department_key = c(1L, 1L, 2L, 3L))
+    department_key = c(1L, 1L, 2L, 3L)))
   r <- get_abr_infection_rate_table(ds, use_cache = FALSE, rows = "ontology")
   row <- function(group) r[r$abr == "3gcr" & r$group == group, ]
   figures <- function(row) c(row$n, row$total, row$quartile_departments)
 
   # Department 1 tested its E. coli, so it enters E. coli's rows and their
   # parents; department 3 has no E. coli and enters at 0.
-  expect_equal(figures(row("Escherichia coli")), c(1L, 300L, 3L))
-  expect_equal(figures(row("Enterobacterales")), c(1L, 300L, 3L))
+  expect_equal(figures(row("Escherichia coli")), c(3L, 900L, 9L))
+  expect_equal(figures(row("Enterobacterales")), c(3L, 900L, 9L))
   # Department 1 tested none of its K. pneumoniae, so it leaves the rows of
   # Klebsiella, quartiles and pooled density alike, which departments 2 and 3,
   # without K. pneumoniae, enter at 0.
-  ci <- neoipcr:::.wired_rate_figure(c(0, 0), c(100, 100), multiplier = 1000,
+  ci <- neoipcr:::.wired_rate_figure(rep(0, 6), rep(100, 6), multiplier = 1000,
                             role = "reference", family = "poisson",
                             basis = "count")
   for (group in c("Klebsiella", "Klebsiella pneumoniae")) {
     k <- row(group)
-    expect_equal(figures(k), c(0L, 200L, 2L), info = group)
+    expect_equal(figures(k), c(0L, 600L, 6L), info = group)
     expect_equal(k$pooled, 0, info = group)
     expect_equal(c(k$ci_lower, k$ci_upper),
                  c(ci$ci_lower, ci$ci_upper), info = group)
@@ -4473,13 +4482,13 @@ test_that("a department leaves a density row's quartiles and pooled figures by i
   # The Total tests all of a department's detections to which 3GCR applies:
   # department 3's "Not listed" has no result, so it leaves the Total, and
   # only the Total.
-  expect_equal(figures(row("Total")), c(1L, 200L, 2L))
+  expect_equal(figures(row("Total")), c(3L, 600L, 6L))
 
   r <- get_abr_infection_rate_table(ds, use_cache = FALSE, rows = "groups")
   gcr <- r[r$abr == "3gcr", ]
-  expect_equal(figures(gcr[gcr$group == "Total", ]), c(1L, 200L, 2L))
+  expect_equal(figures(gcr[gcr$group == "Total", ]), c(3L, 600L, 6L))
   expect_equal(figures(gcr[gcr$group == "Enterobacterales", ]),
-               c(1L, 300L, 3L))
+               c(3L, 900L, 9L))
 })
 
 test_that("the resistance rates per infectious agent and the testing's completeness take the departments with 5 infections or detections in a row's denominator", {
