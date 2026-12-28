@@ -1048,7 +1048,9 @@ wilson_ci_cols <- function(x, n, scale = 1, conf.level = 0.95) {
 #' @param minimum `NULL`, or for a figure whose reference's intervals have a
 #'   minimum of their own the least number of contributing departments and the
 #'   least denominator of a row with an interval, the first 2 elements of a list
-#'   ([ssi_rate_interval_minimum], [.ssi_figure_minimum()]).
+#'   ([ssi_rate_interval_minimum], [.ssi_figure_minimum()]). Its element
+#'   `coarse_ratio`, `TRUE`, gives the upper limit of a ratio at most 2 digits
+#'   whatever its row ([.stored_limits()]).
 #' @param effective `NULL`, or the effective value the row's sparse flag tests
 #'   where it is not the one its interval rests on, as for the mean days per
 #'   exposed patient, flagged on their effective number of exposed patients:
@@ -1191,8 +1193,10 @@ wilson_ci_cols <- function(x, n, scale = 1, conf.level = 0.95) {
     effective = effective, df = df, n_contrib = n_contrib,
     no_interval = no_interval, threshold = threshold,
     counts_patients_once = counts_patients_once,
-    is_share = family == "binomial" && basis == "denominator",
-    below_minimum = below_minimum)
+    figure = if (family == "poisson") "ratio" else
+      if (basis == "denominator") "share" else "share_of_days",
+    below_minimum = below_minimum,
+    coarse_ratio = isTRUE(minimum$coarse_ratio))
 }
 
 #' The stored row of one wired figure
@@ -1203,9 +1207,8 @@ wilson_ci_cols <- function(x, n, scale = 1, conf.level = 0.95) {
 #' published edition may hold (§13.1.4, item 2): with fewer contributing
 #' departments than [reference_interval_minimum_departments], and with more
 #' at any finer precision, the interval or the numbers behind it give single
-#' departments' counts back, so its limits stand at 1 decimal or, for a share
-#' flagged sparse, in whole percents, rounded outwards
-#' ([.stored_lower_limit()], [.stored_upper_limit()]), neither the
+#' departments' counts back, so its limits stand at 1 decimal or coarser,
+#' rounded outwards ([.stored_limits()]), neither the
 #' effective value nor the degrees of freedom are stored, and
 #' `few_departments` tells a row the minimum leaves without an interval from
 #' one whose uncertainty the data cannot give. The flags are taken before
@@ -1222,15 +1225,13 @@ wilson_ci_cols <- function(x, n, scale = 1, conf.level = 0.95) {
 #' @param no_interval Logical scalar.
 #' @param threshold Numeric scalar. The sparse-data threshold.
 #' @param counts_patients_once Logical scalar, as in [.figure_flags()].
-#' @param is_share Logical scalar. Whether the figure is a share in percent
-#'   whose flag tests its effective denominator, no share of patient-days:
-#'   where it is flagged sparse, a reference stores its limits in whole
-#'   percents.
+#' @param figure,coarse_ratio As in [.stored_limits()]: `"share"` is a share in
+#'   percent whose flag tests its effective denominator, `"share_of_days"` one of
+#'   patient-days, whose flag tests its effective count.
 #' @param below_minimum Logical scalar for a figure whose reference's intervals
 #'   have a minimum of their own ([ssi_rate_interval_minimum]), and `NULL` for
 #'   any other: whether the row lies below it, which it then says in
-#'   `below_interval_minimum`. The limits of such a figure's sparse row have at
-#'   most 2 digits, but for a share's, which stand in whole percents.
+#'   `below_interval_minimum`.
 #'
 #' @returns A one-row tibble.
 #'
@@ -1239,7 +1240,8 @@ wilson_ci_cols <- function(x, n, scale = 1, conf.level = 0.95) {
                               upper = NA_real_, effective = NA_real_,
                               df = NA_real_, n_contrib, no_interval,
                               threshold = 16, counts_patients_once = FALSE,
-                              is_share = FALSE, below_minimum = NULL) {
+                              figure = "ratio", below_minimum = NULL,
+                              coarse_ratio = FALSE) {
   own <- identical(role, "own")
   flags <- .figure_flags(
     effective_value = effective,
@@ -1250,14 +1252,12 @@ wilson_ci_cols <- function(x, n, scale = 1, conf.level = 0.95) {
     counts_patients_once = counts_patients_once,
     no_interval = no_interval,
     threshold = threshold)
-  precision <- if (!flags$sparse_data) "decimal"
-    else if (is_share) "whole"
-    else if (!is.null(below_minimum)) "digits"
-    else "decimal"
+  limits <- if (own) list(lower = lower, upper = upper) else
+    .stored_limits(lower, upper, figure, sparse = flags$sparse_data,
+                   n_departments = n_contrib, of_ssi = !is.null(below_minimum),
+                   coarse_ratio = coarse_ratio)
   tibble::new_tibble(c(
-    list(pooled = pooled,
-         ci_lower = if (own) lower else .stored_lower_limit(lower, precision),
-         ci_upper = if (own) upper else .stored_upper_limit(upper, precision)),
+    list(pooled = pooled, ci_lower = limits$lower, ci_upper = limits$upper),
     if (own) list(effective_value = as.numeric(effective), ci_df = df),
     list(no_interval = no_interval,
          few_departments = !own && .few_departments(pooled, n_contrib)),
@@ -1323,10 +1323,8 @@ ssi_rate_interval_minimum <- list(
 #' are rounded outwards, the lower one down and the upper one up, so that no
 #' interval is narrower than calculated or leaves its own figure out. The inner
 #' rounding keeps a product a binary fraction leaves a hair beside a tenth from
-#' being moved to the next one. A share whose row is flagged sparse has whole
-#' percents, since in so small a row 1 decimal still singles many splits out,
-#' and the rate of surgical site infections, which is no share, has at most 2
-#' digits there.
+#' being moved to the next one. [.stored_limits()] gives the precision of each
+#' figure.
 #'
 #' @param x Numeric vector.
 #' @param precision `"decimal"` for 1 decimal, `"whole"` for whole percents, or
@@ -1349,6 +1347,51 @@ ssi_rate_interval_minimum <- list(
          decimal = 10,
          whole = 1,
          digits = 10^base::pmin(1, 1 - floor(log10(x))))
+
+#' The limits of a pooled figure as a reference stores them
+#'
+#' Coarser the less a row rests on, so that single departments' counts stay
+#' protected (§13.1.4, item 2), and always rounded outwards:
+#'
+#' 1. a share whose flag tests its effective denominator has whole percents in a
+#'    row flagged sparse, and 1 decimal otherwise, as a share of patient-days
+#'    has throughout;
+#' 2. a rate or ratio has 1 decimal, but its upper limit at most 2 digits in a
+#'    row flagged sparse and from fewer than
+#'    [fine_upper_limit_minimum_departments] departments. Over surgical site
+#'    infections alone, the lower limit of a sparse row has them too.
+#'
+#' @param lower,upper Numeric scalars, `NA` without an interval.
+#' @param figure `"share"`, `"share_of_days"`, or `"ratio"`, a rate included.
+#' @param sparse Logical scalar. Whether the row is flagged sparse.
+#' @param n_departments Integer scalar. The contributing departments.
+#' @param of_ssi Logical scalar. Whether the figure is one over surgical site
+#'   infections alone.
+#' @param coarse_ratio Logical scalar. Whether the upper limit of a ratio has at
+#'   most 2 digits whatever its row.
+#'
+#' @returns A list of `lower` and `upper`.
+#'
+#' @noRd
+.stored_limits <- function(lower, upper,
+                           figure = c("share", "share_of_days", "ratio"),
+                           sparse, n_departments, of_ssi = FALSE,
+                           coarse_ratio = FALSE) {
+  figure <- rlang::arg_match(figure)
+  precision <- if (figure == "share" && sparse) c("whole", "whole") else
+    if (figure == "ratio") c(
+      if (sparse && of_ssi) "digits" else "decimal",
+      if (sparse || coarse_ratio ||
+            n_departments < fine_upper_limit_minimum_departments)
+        "digits" else "decimal")
+    else c("decimal", "decimal")
+  list(lower = .stored_lower_limit(lower, precision[[1L]]),
+       upper = .stored_upper_limit(upper, precision[[2L]]))
+}
+
+# The least number of contributing departments from which a reference stores the
+# upper limit of a rate or ratio at 1 decimal throughout.
+fine_upper_limit_minimum_departments <- 8L
 
 #' The precision at which a reference stores a design effect
 #'

@@ -1271,7 +1271,60 @@ test_that("a reference's limits are rounded outwards, one that has their precisi
                c(0, 0.2, 10, 10, 11, 100, 140, NA), tolerance = 1e-12)
 })
 
-test_that("a sparse share's limits stand in whole percents, a rate's and a share's of days at 1 decimal", {
+test_that("the upper limit of a pooled rate has at most 2 digits from fewer than 8 departments and in a sparse row", {
+  # `events` of each of `n` departments, alike but for the first two, over 100
+  # each: the limits before the rounding come from the gamma quantiles.
+  limits <- function(n, events, multiplier = 100, ...) {
+    y <- rep(events, n) + c(1, -1, rep(0, n - 2L))
+    w <- rep(100, n)
+    d <- neoipcr:::.design_effect(y, w)$effect
+    raw <- c(stats::qgamma(0.025, sum(y) / d),
+             stats::qgamma(0.975, sum(y) / d + 1)) / (sum(w) / d) * multiplier
+    row <- neoipcr:::.wired_rate_figure(
+      y, w, multiplier = multiplier, role = "reference", basis = "count", ...)
+    list(raw = raw, stored = c(row$ci_lower, row$ci_upper), sparse = row$sparse_data)
+  }
+  tenths <- \(x) c(floor(x[[1L]] * 10), ceiling(x[[2L]] * 10)) / 10
+
+  # 7 departments: whole numbers from 10 on, tens from 100 on. The lower limit
+  # keeps its decimal.
+  few <- limits(7L, 30)
+  expect_false(few$sparse)
+  expect_gt(few$raw[[1L]], 10)
+  expect_equal(few$stored, c(tenths(few$raw)[[1L]], ceiling(few$raw[[2L]])))
+  expect_false(isTRUE(all.equal(few$stored, tenths(few$raw))))
+  hundreds <- limits(7L, 30, multiplier = 1000)
+  expect_equal(hundreds$stored[[2L]], ceiling(hundreds$raw[[2L]] / 10) * 10)
+  # Below 10, 1 decimal says no more than 2 digits.
+  small <- limits(7L, 30, multiplier = 10)
+  expect_equal(small$stored, tenths(small$raw))
+  # 8 departments: 1 decimal, but in a sparse row.
+  enough <- limits(8L, 33)
+  expect_false(enough$sparse)
+  expect_equal(enough$stored, tenths(enough$raw))
+  expect_false(enough$stored[[2L]] == round(enough$stored[[2L]]))
+  sparse <- limits(8L, 33, threshold = 1e6)
+  expect_true(sparse$sparse)
+  expect_equal(sparse$stored, c(tenths(sparse$raw)[[1L]], ceiling(sparse$raw[[2L]])))
+  # A figure whose table asks for it has the 2 digits whatever its row.
+  coarse <- limits(8L, 33, minimum = list(departments = 0, denominator = 0,
+                                          coarse_ratio = TRUE))
+  expect_equal(coarse$stored, c(tenths(coarse$raw)[[1L]], ceiling(coarse$raw[[2L]])))
+  # A department's own limits stand in full, and a share's keep 1 decimal.
+  own <- neoipcr:::.wired_rate_figure(rep(30, 7), rep(100, 7), multiplier = 100,
+                                      role = "own", basis = "count")
+  expect_false(own$ci_upper == round(own$ci_upper, 1))
+  for (basis in c("count", "denominator")) {
+    share <- neoipcr:::.wired_rate_figure(
+      c(31, 29, rep(30, 5)), rep(100, 7), multiplier = 100, role = "reference",
+      family = "binomial", basis = basis)
+    expect_false(share$sparse_data)
+    expect_equal(share$ci_upper, round(share$ci_upper, 1))
+    expect_false(share$ci_upper == round(share$ci_upper))
+  }
+})
+
+test_that("a sparse share's limits stand in whole percents, a share's of days at 1 decimal, and a rate's upper one with 2 digits", {
   # Seven events over 26 of the denominator in 5 departments. The limits before
   # the rounding come from the beta and gamma quantiles on the counts over the
   # design effect.
@@ -1300,8 +1353,9 @@ test_that("a sparse share's limits stand in whole percents, a rate's and a share
   expect_equal(stored("binomial", "denominator", 1000), at(share, 1))
   expect_equal(stored("binomial", "denominator", 1), at(share, 10))
   expect_equal(stored("binomial", "count", 1000), at(share, 10))
-  expect_equal(stored("poisson", "count", 1000), at(rate, 10))
-  expect_equal(stored("poisson", "denominator", 1000), at(rate, 10))
+  coarser <- c(at(rate, 10)[[1L]], at(rate, 1)[[2L]])
+  expect_equal(stored("poisson", "count", 1000), coarser)
+  expect_equal(stored("poisson", "denominator", 1000), coarser)
   # A department's own limits are not rounded.
   expect_equal(stored("binomial", "denominator", 1000, role = "own"), share)
 })
@@ -1316,7 +1370,8 @@ test_that("a day-count row keeps the Poisson design effect and the gamma interva
   ci <- neoipcr:::.gamma_rate_ci(sum(y) / de$effect, sum(w) / de$effect,
                                  multiplier = 1000)
   expect_equal(row$ci_lower, floor(ci$lower * 10) / 10)
-  expect_equal(row$ci_upper, ceiling(ci$upper * 10) / 10)
+  # 16.4, with 2 digits from 6 departments.
+  expect_equal(row$ci_upper, ceiling(ci$upper))
   # 7.1 effective counts: the flag tests them though the reference stores
   # neither them nor the degrees of freedom.
   expect_lt(sum(y) / de$effect, 16)
@@ -1417,7 +1472,7 @@ test_that("the events of a cluster at a denominator of 0 count in the figure and
   ref <- neoipcr:::.wired_rate_figure(y, w, multiplier = 1000,
                                       role = "reference", basis = "count")
   expect_equal(ref$pooled, 3 / 110 * 1000)
-  expect_equal(ref$ci_upper, ceiling(own$ci_upper * 10) / 10)
+  expect_equal(ref$ci_upper, ceiling(own$ci_upper))
 
   # An infection only a patient without a device-day has is no 0: the figure
   # stands at 1 over the ten's days, on the fallback of an effect of 1.

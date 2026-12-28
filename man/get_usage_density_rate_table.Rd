@@ -63,10 +63,12 @@ clustering within the patients of a department's own table and within the
 departments of a reference (API design §13.1.4). A reference stores the
 limits at 1 decimal, the lower one rounded down and the upper one up, and
 those of a share flagged sparse in whole percents. A share is a figure in
-percent whose flag tests its denominator, no share of patient-days. The
-limits of a rate of surgical site infections flagged sparse, and of the
-infectious agents per 100 of these infections, have 1 decimal below 10 and at
-most 2 digits from there on.
+percent whose flag tests its denominator, no share of patient-days. The upper
+limit of a rate or ratio has 1 decimal below 10 and at most 2 digits from
+there on where fewer than 8 departments contribute and where the row is
+flagged sparse, and that of the infectious agents per 100 surgical site
+infections in every row. A sparse rate of these infections has a lower limit
+of at most 2 digits, too.
 \item \code{no_interval}, \code{TRUE} where the figure has none: a row without a
 denominator, a share whose days exceed their denominator, and in a
 reference also a pooled 0, a share of 100\%, a figure to which fewer than 5

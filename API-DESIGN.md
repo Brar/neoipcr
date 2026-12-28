@@ -253,7 +253,7 @@ counts in no period. Every SSI figure — the per-infectious-agent figures inclu
 
 **Delta from §4.2**:
 
-- The engine columns of §4.2 stand here too but `effective_value` and `ci_df`, which a reference does not store, and its limits stand at 1 decimal (§13.1.4 item 2); what changes besides is the clustering: every figure pools over the departments and takes the reference's role of §13.1.4, whose `few_departments` tells a figure without an interval for its fewer than 5 departments from one whose uncertainty cannot be estimated. `ssi_rate_table` carries `below_interval_minimum` besides, `TRUE` where a row of at least 5 departments has too few departments or procedures for an interval (§13.1.4 item 2), and always `FALSE` in a department's dataset. So do the figures of `infectious_agent_detection_rate_per_inf_type_table` (`below_interval_minimum`, `tested_below_interval_minimum`) and of `secondary_bsi_rate_table`, `TRUE` on the `ssi` row alone, and the SSI columns of both infectious-agent detection tables (`below_interval_minimum_ssi`), whose figures need the departments and procedures of the overall rate and a number of infections in their own denominator. `metadata$ssi_rate_interval_minimum` states the 3 numbers, `departments`, `procedures`, and `infections`, in every reference dataset that stores these tables.
+- The engine columns of §4.2 stand here too but `effective_value` and `ci_df`, which a reference does not store, and its limits stand at 1 decimal or, in small rows, coarser (§13.1.4 item 2); what changes besides is the clustering: every figure pools over the departments and takes the reference's role of §13.1.4, whose `few_departments` tells a figure without an interval for its fewer than 5 departments from one whose uncertainty cannot be estimated. `ssi_rate_table` carries `below_interval_minimum` besides, `TRUE` where a row of at least 5 departments has too few departments or procedures for an interval (§13.1.4 item 2), and always `FALSE` in a department's dataset. So do the figures of `infectious_agent_detection_rate_per_inf_type_table` (`below_interval_minimum`, `tested_below_interval_minimum`) and of `secondary_bsi_rate_table`, `TRUE` on the `ssi` row alone, and the SSI columns of both infectious-agent detection tables (`below_interval_minimum_ssi`), whose figures need the departments and procedures of the overall rate and a number of infections in their own denominator. `metadata$ssi_rate_interval_minimum` states the 3 numbers, `departments`, `procedures`, and `infections`, in every reference dataset that stores these tables.
 - Every result table gains `q1`, `q2`, `q3` (25th / 50th / 75th percentiles of department-level rates); `ssi_rate_table` gains them on its overall row alone (below).
 - `ssi_rate_table` stands in either edition (§13.10). In a reference dataset it is the surgical site infection rate of the whole network: its quartiles stand on the overall rate alone (§13.10.3), the departments' own overall rates with at least 5 procedures entering, with `design_effect` added besides — the CR2 design effect of the row's SSIs clustering in the network's patients, which a department's own figure takes as its fallback, at 1 decimal, rounded up, and which stores none where that estimate does not stand or the row's SSIs are too few, lie in too few departments, or lie mostly in 1 (§13.1.4 item 4). In a department dataset (§13.10) it is that department's own rate over the same rows and measures but without the `design_effect` column and without the quartiles: a row's interval rests on its own patient-clustering effect, or, where `calculate_department_data()` is given a whole-range reference dataset, on what §13.1.4 item 4 gives it — the row keeps its own effect at 8 or more degrees of freedom, takes the reference's effect for the row below that and where its own cannot be estimated, and falls back to what it takes without a reference where the reference stores none or takes the standing pooled or ancestor effect in place of one that the reference's §13.10.4 control withheld or that the row's few SSIs or departments left out (§13.1.4 item 4). A reference whose own import bounds birth weight or gestational age is refused too, as a figure takes the effect that a reference stores over its whole range.
 - Their order-statistic intervals §13.1.4 gives are stored with `q1_ci_lower` / `q1_ci_upper` / `q2_ci_lower` / `q2_ci_upper` / `q3_ci_lower` / `q3_ci_upper`, an open side `NA` with its flag among `q1_ci_lower_open` to `q3_ci_upper_open`, the note `q1_zero_note`, the counts `zero_departments` and `entering_departments`, and, in the tables that give them, `quartile_departments`.
@@ -1459,21 +1459,26 @@ department's figure, and a zero's upper limit (§13.1.3), while its quartiles ta
    out (§13.1.6). A department's own dataset stores all of these in full, being the department's
    own records.
 
+   The upper limit of a rate or ratio, the use rate of an ATC group included, has 1 decimal below 10 and at most 2 digits
+   from there on, rounded up, where fewer than 8 departments contribute and where the row carries the sparse-data flag,
+   so that single departments' counts stay protected: 15.3 per 1000 stands as 16, and 132 as 140. Its lower limit keeps 1
+   decimal, as both limits of a share of patient-days do.
+
    A share whose row carries the sparse-data flag has its limits in whole percents, rounded outwards as well, and the
    reports print them so. A share here is a figure in percent whose flag tests its effective denominator (§13.1.2), the
-   Access share and the shares of patients included; a rate over days, a share of patient-days included, keeps 1
-   decimal. In so small a row, 1 decimal still tells much, and nothing about the figure: for a reader whose department
-   has 1 event over 4 of the row's denominator, the limits of 5 events over 16 in 5 departments would single out 80 of the
-   181 ways in which the other departments' counts can lie, and those of 6 over 20, 112 of 696. In whole percents, they
-   single out 2 and none, and an interval of 5% to 71% reads the same as one of 5.4% to 70.9%.
+   Access share and the shares of patients included, but no share of patient-days. In so small a row, 1 decimal still
+   tells much, and nothing about the figure: for a reader whose department has 1 event over 4 of the row's denominator,
+   the limits of 5 events over 16 in 5 departments would single out 80 of the 181 ways in which the other departments'
+   counts can lie, and those of 6 over 20, 112 of 696. In whole percents, they single out 2 and none, and an interval of
+   5% to 71% reads the same as one of 5.4% to 70.9%.
 
    The rate of surgical site infections (§13.10.3) has an interval only in a row to which at least 8 departments and at
    least 100 procedures contribute, each row judged by its own, so that single departments' counts stay protected, and
-   where such a row carries the sparse-data flag, its limits have 1 decimal below 10 and at most 2 digits from there on,
-   rounded outwards as well. For the same reason, every other figure over surgical site infections alone, those of the SSI
-   rows of §13.5 and §13.8.4 and of the SSI column of §13.8.3, has an interval only where the overall rate has these
-   departments and procedures and at least 20 infections stand in the figure's own denominator; the limits of a sparse
-   Total of that column have at most 2 digits too. A figure below its minimum keeps its counts and its value, shows no
+   where such a row carries the sparse-data flag, its lower limit has at most 2 digits as well, rounded down. For the same
+   reason, every other figure over surgical site infections alone, those of the SSI rows of §13.5 and §13.8.4 and of the
+   SSI column of §13.8.3, has an interval only where the overall rate has these departments and procedures and at least
+   20 infections stand in the figure's own denominator; the Total of that column has its limits as the rate has them, but
+   its upper one with at most 2 digits in every row. A figure below its minimum keeps its counts and its value, shows no
    quartiles, is flagged, and says so in `below_interval_minimum`, unless fewer than 5 departments contribute, which
    `few_departments` says; the reference dataset states the 3 numbers in its metadata (`ssi_rate_interval_minimum`), and
    a note gives them.

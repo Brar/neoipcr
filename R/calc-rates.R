@@ -2873,8 +2873,9 @@ quartile_minimum_departments <- 15L
 # [.wired_rate_figure()] takes them for a reference (§13.1.4 item 2): the
 # infections of [ssi_rate_interval_minimum], and no number of departments suffices
 # where the overall rate has too few departments or procedures for an interval,
-# so that the figures stand and fall with it. A department's own figure
-# (`reference` `FALSE`) needs neither.
+# so that the figures stand and fall with it. The upper limit of a ratio, the
+# infectious agents per 100 infections, has at most 2 digits. A department's own
+# figure (`reference` `FALSE`) needs none of this.
 .ssi_figure_minimum <- function(x, reference, use_cache = TRUE) {
   if (!reference)
     return(list(departments = 0, denominator = 0))
@@ -2883,7 +2884,7 @@ quartile_minimum_departments <- 15L
   enough <- rate$n_departments >= ssi_rate_interval_minimum$departments &&
     rate$n_procedures >= ssi_rate_interval_minimum$procedures
   list(departments = if (enough) 0 else Inf,
-       denominator = ssi_rate_interval_minimum$infections)
+       denominator = ssi_rate_interval_minimum$infections, coarse_ratio = TRUE)
 }
 
 # The SSI rate table's rows and counts for one dataset's unsuppressed edition

@@ -2,8 +2,9 @@
 # from fewer than 5 contributing departments, with a flag that names this
 # reason; from 5 on, but for the rate of surgical site infections, which needs
 # more, the limits at 1 decimal, those of a share flagged sparse in
-# whole percents, rounded outwards, without the effective value and the
-# degrees of freedom behind them; and a design effect at 1 decimal, rounded up.
+# whole percents and the upper one of a rate or ratio with at most 2 digits in a
+# small row, rounded outwards, without the effective value and the degrees of
+# freedom behind them; and a design effect at 1 decimal, rounded up.
 
 # The figures of a table, a frame each, whatever prefix or suffix names their
 # columns: the figure, its limits, and the two flags that speak of a missing
@@ -75,46 +76,58 @@ test_that("from 5 departments on a reference stores its limits at 1 decimal, and
   expect_false(is.na(ssi$design_effect[ssi$row_kind == "overall"]))
 })
 
-test_that("a share flagged sparse stores its limits in whole percents, every other figure at 1 decimal", {
-  # The rates over days and the ratios, whose limits keep 1 decimal whatever
-  # their flag says, but for the rate of surgical site infections, which has no
-  # limits from 5 departments. In the tables of the infectious agents detected, the Total
-  # is one as well: it counts infectious agents per 100 infections. So are the mean
-  # days in the table of the patients exposed. The usage table's row of the Access
-  # share is a share.
-  rates <- c("usage_density_rate_table pooled",
-             "antibiotic_utilization_table pooled",
-             "surgery_rate_table pooled_operations",
-             "ssi_rate_table pooled",
-             "incidence_density_rate_table pooled",
-             "dev_ass_incidence_density_rate_table pooled",
-             "abr_infection_rate_table pooled",
-             "abr_infection_rate_ontology_table pooled")
-  tables <- calculate_interval_tables(calculate_reference_data, 5L)
-  seen <- character()
-  for (slot in names(tables)) {
-    tbl <- tables[[slot]]
-    ratio <- if (grepl("_detection_rate_per_agent_", slot)) tbl$level == 0L
-      else if (slot == "patients_exposed_table") tbl$measure == "mean_days"
-      else rep(FALSE, nrow(tbl))
-    access <- if (slot == "usage_density_rate_table")
-      tbl$factor == "access_share" else rep(FALSE, nrow(tbl))
-    for (lower in grep("^(tested_)?ci_lower(_|$)", names(tbl), value = TRUE)) {
-      column <- function(name) tbl[[sub("ci_lower", name, lower, fixed = TRUE)]]
-      figure <- paste(slot, sub("ci_lower", "pooled", lower, fixed = TRUE))
-      has <- !is.na(tbl[[lower]])
-      share <- access | !figure %in% rates & !ratio
-      sparse <- column("sparse_data") %in% TRUE
-      whole <- abs(tbl[[lower]] - round(tbl[[lower]])) < 1e-9 &
-        abs(column("ci_upper") - round(column("ci_upper"))) < 1e-9
-      expect_identical(whole[has], (share & sparse)[has], label = figure)
-      kind <- paste(ifelse(share, "share", "rate"),
-                    ifelse(sparse, "sparse", "not sparse"))
-      seen <- union(seen, rep_len(kind, nrow(tbl))[has])
-    }
+test_that("from 5 departments on, a sparse share's limits stand in whole percents, a ratio's upper one has 2 digits, and every other limit 1 decimal", {
+  # The kind of the figure in each row of a table, which decides the precision:
+  # a share, a share of patient-days, or a ratio, as the rates are. In the tables
+  # of the infectious agents detected, the Total is a ratio: it counts infectious
+  # agents per 100 infections.
+  kinds <- function(slot, tbl, figure) {
+    kind <- if (slot == "usage_density_rate_table")
+      ifelse(endsWith(as.character(tbl$factor), "_share"), "share",
+             ifelse(tbl$factor %in% c("a", "w", "r", "nc"), "ratio", "days"))
+    else if (slot == "antibiotic_utilization_table" && figure == "pooled")
+      ifelse(tbl$row_type == "substance", "days", "ratio")
+    else if (slot == "patients_exposed_table")
+      ifelse(tbl$measure == "mean_days", "ratio", "share")
+    else if (grepl("_detection_rate_per_agent_", slot))
+      ifelse(tbl$level == 0L, "ratio", "share")
+    else if (figure == "pooled_operations" ||
+               grepl("^(ssi|incidence|dev_ass|abr_infection)_", slot)) "ratio"
+    else "share"
+    rep_len(kind, nrow(tbl))
   }
-  expect_setequal(seen, c("share sparse", "share not sparse", "rate sparse",
-                          "rate not sparse"))
+  is_whole <- \(x) abs(x - round(x)) < 1e-9
+  tables <- calculate_interval_tables(calculate_reference_data, 5L)
+  # The rate of surgical site infections has no limits from 5 departments.
+  expect_true(all(is.na(tables$ssi_rate_table$ci_upper)))
+  rows <- purrr::list_rbind(purrr::imap(tables, \(tbl, slot) {
+    limits <- grep("^(tested_)?ci_lower(_|$)", names(tbl), value = TRUE)
+    purrr::list_rbind(lapply(limits, \(limit) {
+      column <- \(name) tbl[[sub("ci_lower", name, limit, fixed = TRUE)]]
+      figure <- sub("ci_lower", "pooled", limit, fixed = TRUE)
+      tibble::tibble(
+        kind = kinds(slot, tbl, figure), figure = paste(slot, .env$figure),
+        lower = column("ci_lower"), upper = column("ci_upper"),
+        sparse = column("sparse_data"))
+    }))
+  }))
+  rows <- rows[!is.na(rows$lower), ]
+  expect_setequal(paste(rows$kind, rows$sparse),
+                  c("share TRUE", "share FALSE", "days FALSE", "ratio TRUE",
+                    "ratio FALSE"))
+  ratio <- rows$kind == "ratio"
+  expect_identical((is_whole(rows$lower) & is_whole(rows$upper))[!ratio],
+                   (rows$kind == "share" & rows$sparse)[!ratio])
+  coarse <- ratio & rows$upper >= 10
+  expect_equal(rows$upper[coarse], signif(rows$upper[coarse], 2))
+  for (sparse in c(TRUE, FALSE)) {
+    expect_true(any(coarse & rows$upper >= 100 & rows$sparse == sparse))
+    expect_false(all(is_whole(rows$lower[ratio & rows$sparse == sparse])))
+  }
+  # Below 10, the upper limit of a ratio has its decimal.
+  small <- rows$figure == "surgery_rate_table pooled_operations"
+  expect_true(all(ratio[small] & rows$upper[small] < 10))
+  expect_false(any(is_whole(rows$upper[small])))
 })
 
 test_that("a reference stores its quartiles and their limits at 1 decimal, each the departments' own to that decimal", {

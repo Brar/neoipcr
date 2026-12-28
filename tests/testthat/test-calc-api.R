@@ -224,17 +224,35 @@ test_that("the benchmark keeps the unclassified count NA on the rows other than 
   expect_true(all(is.na(joined$n_agent_unclassified_ref[joined$inf != "bsi"])))
 })
 
-test_that("the incidence-density table is stamped at rate definitions version 1", {
-  # The table's rate definitions stand at version 1; a later bump must be
-  # decided here. The fixture names code 999999, which the list lacks, so
-  # the calculation warns of it, as it must.
-  ds <- make_infection_kinds_test_ds()
-  own <- NULL
-  expect_warning(
-    own <- calculate_department_data(ds, use_cache = FALSE),
-    class = "neoipcr_unknown_infectious_agent_code")
-  expect_identical(own$metadata$rate_definitions$version[
-    own$metadata$rate_definitions$table == "incidence_density_rate_table"], 1L)
+test_that("every result table is stamped at the version of its rate definitions", {
+  # A later bump must be decided here. Version 2 stands for one of these:
+  #   1. the upper limit of a rate or ratio has at most 2 digits in a small row of
+  #      a reference;
+  #   2. the mean days per exposed patient have an interval;
+  #   3. a reference's figure over surgical site infections alone has an interval
+  #      only where their rate has one and from 20 of them on;
+  #   4. a reference joins the procedure groups of fewer than 3 departments.
+  # At version 3, a reference's rate of surgical site infections has an interval
+  # only from 8 departments and 100 procedures.
+  own <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
+  stamps <- own$metadata$rate_definitions
+  expected <- c(
+    usage_density_rate_table = 2L, patients_exposed_table = 2L,
+    antibiotic_utilization_table = 2L, surgery_rate_table = 2L,
+    ssi_rate_table = 3L, incidence_density_rate_table = 2L,
+    dev_ass_incidence_density_rate_table = 2L,
+    infectious_agent_detection_rate_per_agent_table = 2L,
+    infectious_agent_detection_rate_per_agent_ontology_table = 2L,
+    abr_infection_rate_table = 2L, abr_infection_rate_ontology_table = 2L,
+    infectious_agent_resistance_rate_table = 1L,
+    infectious_agent_resistance_rate_ontology_table = 1L,
+    secondary_bsi_rate_table = 2L,
+    infectious_agent_detection_rate_per_inf_type_table = 2L,
+    resistance_test_rate_table = 1L)
+  tables <- grep("_table$", stamps$table, value = TRUE)
+  expect_setequal(tables, names(expected))
+  expect_identical(stats::setNames(stamps$version, stamps$table)[tables],
+                   expected[tables])
 })
 
 test_that("both case-mix figures are stamped at rate definitions version 4", {
@@ -250,38 +268,6 @@ test_that("both case-mix figures are stamped at rate definitions version 4", {
   for (figure in c("birth_weight_figure", "gestational_age_figure"))
     expect_identical(own$metadata$rate_definitions$version[
       own$metadata$rate_definitions$table == figure], 4L, label = figure)
-})
-
-test_that("the table of surgical site infection rates is stamped at rate definitions version 3", {
-  # The table's rate definitions stand at version 3: a reference's rate has an
-  # interval only from 8 departments and 100 procedures, and the limits of its
-  # sparse rows have at most 2 digits from 10 on. A later bump must be decided
-  # here.
-  own <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
-  expect_identical(own$metadata$rate_definitions$version[
-    own$metadata$rate_definitions$table == "ssi_rate_table"], 3L)
-})
-
-test_that("the table of the patients exposed is stamped at rate definitions version 2", {
-  # The table's rate definitions stand at version 2: the mean days per exposed
-  # patient have an interval, and their flag on few degrees of freedom speaks of
-  # it. A later bump must be decided here.
-  own <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
-  expect_identical(own$metadata$rate_definitions$version[
-    own$metadata$rate_definitions$table == "patients_exposed_table"], 2L)
-})
-
-test_that("the tables with figures over surgical site infections alone are stamped at rate definitions version 2", {
-  # These stand at version 2: a reference's figure over these infections alone
-  # has an interval only where their rate has one and from 20 of them on. A later
-  # bump must be decided here.
-  own <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
-  stamps <- own$metadata$rate_definitions
-  for (slot in c("infectious_agent_detection_rate_per_agent_table",
-                 "infectious_agent_detection_rate_per_agent_ontology_table",
-                 "secondary_bsi_rate_table",
-                 "infectious_agent_detection_rate_per_inf_type_table"))
-    expect_identical(stamps$version[stamps$table == slot], 2L, label = slot)
 })
 
 test_that("both calculation functions carry both versions of the table of the infectious agents detected", {

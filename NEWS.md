@@ -1210,11 +1210,13 @@ section above it for the next changes.
   reference stores its limits at one decimal and neither `effective_value` nor `ci_df`, since finer
   numbers can single out how the row's counts split over its departments; for the same reason, a
   pooled figure to which fewer than five departments contribute has no interval, and
-  `few_departments` names this reason. It stores the departments' quartiles and the limits of their
+  `few_departments` names this reason. The upper limit of a rate or ratio has one decimal below 10
+  and at most two digits from there on where fewer than eight departments contribute and where the
+  row is flagged sparse. A reference stores the departments' quartiles and the limits of their
   intervals at one decimal as well, as the reports print them, since each is one department's own
-  figure or lies between two. The
-  infectious-agent tables carry these columns for their per-type figures too, under
-  the type's suffix, and for the tested shares, under their `tested_` prefix. A rate of counts
+  figure or lies between two. The infectious-agent tables carry these columns for their per-type
+  figures too, under the type's suffix, and for the tested shares, under their `tested_` prefix. A
+  rate of counts
   per patients, patient-days, or device-days takes the exact Poisson (gamma) interval on the
   effective count over the effective exposure; a share takes the exact binomial
   (Clopper-Pearson) interval on effective counts, so no limit passes its whole.
