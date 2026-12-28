@@ -37,14 +37,6 @@ section above it for the next changes.
   it asks the server for only where the dataset shows the countries' names. It also runs with
   `include_hospital = "pseudo"` and with a World Bank class in a dataset without countries, both of which
   ended with an error as well.
-* The confidence intervals of a reference's pooled rates, ratios, and shares allow for departments that
-  differ more the higher the rate, or the closer the share to 50%. The upper limit of a rate and a share's
-  limit on the side of 50% lie further out, by up to 10% of the interval's width where the departments
-  differ moderately and more where they differ strongly; the other limit and the figures themselves stand.
-  Where rates differ strongly, the intervals held the true rate less often than in 95 of 100 cases. A
-  department's own mean days per exposed patient take their upper limit alike. The
-  tables carry a new version of their rate definitions, so that `get_benchmark_data()` joins none of them
-  with one that has the earlier intervals.
 * `bootstrap_quantile_ci()` is removed. No table and no report took an interval from it: the intervals of
   the departments' quartiles are order-statistic ones, and each table carries its own.
 * The options of a dataset that `import_dhis2()` returns now keep an exception list only where
@@ -434,8 +426,7 @@ section above it for the next changes.
   testing are withheld. `metadata$infectious_agent_minimum_departments` gives the number. The version of
   the table of the infectious agents detected over the full ontology has no columns by infection type any
   more, in a department's dataset either. `get_benchmark_data()` leaves the reference's side of a row that
-  it lacks empty and no longer gives it as 0. The `layout` of these tables' rows rises to 2, so that none
-  of them is joined with that of a dataset calculated before.
+  it lacks empty and no longer gives it as 0.
 * A row of a reference's two resistance tables, in either version, whose resistance only one or two
   departments found shows no number of it: the new column `resistant_in_few_departments` is `TRUE`,
   and the count, the rate, its interval and flags, and the quartiles are empty, while the denominator
@@ -597,7 +588,7 @@ section above it for the next changes.
   bin's, as the reference does, so a run of near-equal records keeps the curve
   within the height of their bars, and records all sharing one value keep it
   visible above that value instead of flattening far below its bar. The version
-  of both figures' rate definitions rises to 4: the
+  of both figures' rate definitions rises to 3: the
   counts came into `location_parameters`, the reference's counts per bin and curve
   leave its sparse ends out, and both curves now stand on the mass on their grid
   points, so `get_benchmark_data()` joins neither figure across datasets
@@ -1241,10 +1232,13 @@ section above it for the next changes.
   own figure stores besides the effective count or denominator that the sparse-data flag tests
   (`effective_value`), the degrees of freedom of its own design effect (`ci_df`), and the number of
   its patients that contribute a positive denominator of the row (`n_contributing_patients`). A
-  reference stores its limits at one decimal and neither `effective_value` nor `ci_df`, since finer
-  numbers can single out how the row's counts split over its departments; for the same reason, a
+  reference stores its limits at one decimal and neither `effective_value` nor `ci_df`, so that single
+  departments' counts stay protected; for the same reason, a
   pooled figure to which fewer than five departments contribute has no interval, and
-  `few_departments` names this reason. The upper limit of a rate or ratio has one decimal below 10
+  `few_departments` names this reason. Each limit of a pooled figure, and of a department's own mean days
+  per exposed patient, takes the design effect that the figure would have there, since departments that
+  differ alike differ more the higher the rate, or the closer the share to 50%: without this step, the
+  upper limit of a rate lay too low where the departments differ strongly. The upper limit of a rate or ratio has one decimal below 10
   and at most two digits from there on where fewer than eight departments contribute and where the
   row is flagged sparse. A reference stores the departments' quartiles and the limits of their
   intervals at one decimal as well, as the reports print them, since each is one department's own
@@ -1317,8 +1311,8 @@ section above it for the next changes.
   `design_effect` under the figure's prefix or suffix. It stands at one decimal, rounded up, and only
   where the row has at least 12 events in at least five departments, and for a share as many units
   without an event in as many. Where one department has more than half of these, it stands only if the
-  reference tells in another way that they lie in at least five departments, since it would otherwise
-  tell this department how the others' events split. The denominator has to reach 16 infections,
+  reference tells in another way that they lie in at least five departments, so that the others' counts
+  stay protected. The denominator has to reach 16 infections,
   detections, or patients operated on, or in a row over days 16 patients, but for the surgical site
   infection rate. A reference
   over a birth-weight class or a gestational-age range stores none. Given that reference as `ref`,

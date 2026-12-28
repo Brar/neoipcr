@@ -45,9 +45,9 @@
 # denominator stays below the minimum, where the events, or, for a share, the
 # units without one, are too few or lie in too few departments
 # (.effect_has_events()), and where nothing can be estimated, as from a 0 or a
-# share of 100%. The conditions are on the events and not on the denominator
-# because an effect tells how the events split over the patients who have one,
-# the more surely the more patients have none (§13.1.4 item 4). Beside it stand
+# share of 100%. The conditions are on the events and not on the denominator, so
+# that a row of few events stays protected however many patients have none
+# (§13.1.4 item 4). Beside it stand
 # the 2 columns by which .settle_network_effects() decides whether the reference
 # stores it: whether 1 department has more than half of the events, and of a
 # share's units without one.

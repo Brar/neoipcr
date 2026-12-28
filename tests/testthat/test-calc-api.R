@@ -225,41 +225,18 @@ test_that("the benchmark keeps the unclassified count NA on the rows other than 
 })
 
 test_that("every result table is stamped at the version of its rate definitions", {
-  # A later bump must be decided here. Version 2 stands for one of these:
-  #   1. the upper limit of a rate or ratio has at most 2 digits in a small row of
-  #      a reference;
-  #   2. the mean days per exposed patient have an interval;
-  #   3. a reference's figure over surgical site infections alone has an interval
-  #      only where their rate has one and from 20 of them on;
-  #   4. a reference joins the procedure groups of fewer than 3 departments;
-  #   5. a reference has no row for an infectious agent of fewer than 3
-  #      departments, and gives no number of a resistance that 1 or 2 found;
-  #   6. each limit of a pooled figure takes the design effect that it has there.
-  # At version 3, a reference's rate of surgical site infections has an interval
-  # only from 8 departments and 100 procedures, which takes alternative 6 too.
+  # A later bump must be decided here.
   own <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
   stamps <- own$metadata$rate_definitions
-  expected <- c(
-    usage_density_rate_table = 2L, patients_exposed_table = 2L,
-    antibiotic_utilization_table = 2L, surgery_rate_table = 2L,
-    ssi_rate_table = 3L, incidence_density_rate_table = 2L,
-    dev_ass_incidence_density_rate_table = 2L,
-    infectious_agent_detection_rate_per_agent_table = 2L,
-    infectious_agent_detection_rate_per_agent_ontology_table = 2L,
-    abr_infection_rate_table = 2L, abr_infection_rate_ontology_table = 2L,
-    infectious_agent_resistance_rate_table = 2L,
-    infectious_agent_resistance_rate_ontology_table = 2L,
-    secondary_bsi_rate_table = 2L,
-    infectious_agent_detection_rate_per_inf_type_table = 2L,
-    resistance_test_rate_table = 2L)
   tables <- grep("_table$", stamps$table, value = TRUE)
-  expect_setequal(tables, names(expected))
-  expect_identical(stats::setNames(stamps$version, stamps$table)[tables],
-                   expected[tables])
+  expect_length(tables, 16L)
+  version <- stats::setNames(stamps$version, stamps$table)[tables]
+  expect_identical(version[["ssi_rate_table"]], 2L)
+  expect_true(all(version[tables != "ssi_rate_table"] == 1L))
 })
 
-test_that("both case-mix figures are stamped at rate definitions version 4", {
-  # The figures' definitions stand at version 4: the counts are in
+test_that("both case-mix figures are stamped at rate definitions version 3", {
+  # The figures' definitions stand at version 3: the counts are in
   # `location_parameters`, the reference's bars and curve are over the records
   # between its trim points and those of the bins that a class or range keeps at
   # its own bounds, and both curves stand on the mass of their grid points; a
@@ -270,15 +247,16 @@ test_that("both case-mix figures are stamped at rate definitions version 4", {
   own <- calculate_department_data(ds, use_cache = FALSE)
   for (figure in c("birth_weight_figure", "gestational_age_figure"))
     expect_identical(own$metadata$rate_definitions$version[
-      own$metadata$rate_definitions$table == figure], 4L, label = figure)
+      own$metadata$rate_definitions$table == figure], 3L, label = figure)
 })
 
 test_that("both calculation functions carry both versions of the table of the infectious agents detected", {
-  ds <- make_calc_test_ds()
+  ds <- make_sepsis_findings_test_ds(tibble::tibble(
+    form = 1:2, pathogen_key = c(1L, 503L)))
   own <- calculate_department_data(ds, use_cache = FALSE)
   # The reference shows what 3 departments found, here one that stands three
-  # times over, and its overall SSI rate stands, which its table over the full
-  # ontology needs (§13.10.4).
+  # times over. It withholds no overall SSI rate, with which its table over the
+  # full ontology would go (§13.10.4).
   ref <- calculate_reference_data(repeat_departments(ds), use_cache = FALSE)
   for (calculated in list(own, ref)) {
     groups <- calculated$infectious_agent_detection_rate_per_agent_table
@@ -326,12 +304,23 @@ test_that("both calculation functions carry both versions of the resistance tabl
                 own$abr_infection_rate_ontology_table$node_id)
   expect_false("organism_resistance_rate_table" %in% names(own))
 
+  # The department's infections with Acinetobacter baumannii recorded resistant to
+  # 3GCR count in the rows above it, though the list applies this category to no
+  # infectious agent of the order: the reference has no such rows, and their
+  # cells stay empty.
+  lacking <- list(
+    groups = c("oxygen_requirement|aerobic", "gram-negative-bacilli",
+               "non-fermenting-gram-negative-bacilli"),
+    ontology = "LPSN|order/pseudomonadales")
   benchmark <- get_benchmark_data(own = own, ref = ref)
   for (slot in slots) {
     joined <- benchmark[[slot]]
-    expect_equal(paste(joined$abr, joined$node_id),
-                 paste(own[[slot]]$abr, own[[slot]]$node_id))
-    expect_equal(joined$n_ref, ref[[slot]]$n)
+    key <- \(table) paste(table$abr, table$node_id)
+    expect_equal(key(joined), key(own[[slot]]))
+    expect_equal(joined$n_ref, ref[[slot]]$n[match(key(joined), key(ref[[slot]]))])
+    expect_setequal(
+      key(joined)[is.na(joined$n_ref)],
+      paste("3gcr", lacking[[if (grepl("ontology", slot)) "ontology" else "groups"]]))
     expect_equal(joined$pooled_own, own[[slot]]$pooled)
   }
 })

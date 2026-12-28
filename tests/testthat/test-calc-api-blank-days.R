@@ -289,10 +289,13 @@ test_that("the reference table loses the blank stay's detections with its days",
   whole$substanceDays <- whole$substanceDays[
     !(whole$substanceDays$event_key %in% ev3), ]
 
-  ref <- get_abr_infection_rate_table(blanked, use_cache = FALSE)
+  # Each department stands three times over, since a resistance that fewer than 3
+  # departments found shows no number in a reference.
+  ref <- get_abr_infection_rate_table(repeat_departments(blanked), use_cache = FALSE)
   expect_identical(
     ref,
-    get_abr_infection_rate_table(whole, use_cache = FALSE))
+    get_abr_infection_rate_table(repeat_departments(whole), use_cache = FALSE))
+  expect_false(any(ref$resistant_in_few_departments))
   # The own edition's leave-out counts read the same narrowed data as its
   # days do, so the identity holds there too and the leg is pinned in both
   # editions (§13.1.4 item 5).

@@ -1369,9 +1369,8 @@ ssi_rate_interval_minimum <- list(
 
 #' The precision at which a reference stores an interval's limits
 #'
-#' The 1 decimal the reports print, since at a finer one the limits single out
-#' how a row's counts split over the departments (§13.1.4, items 1 and 2). They
-#' are rounded outwards, the lower one down and the upper one up, so that no
+#' The 1 decimal the reports print, so that single departments' counts stay
+#' protected (§13.1.4, items 1 and 2). They are rounded outwards, the lower one down and the upper one up, so that no
 #' interval is narrower than calculated or leaves its own figure out. The inner
 #' rounding keeps a product a binary fraction leaves a hair beside a tenth from
 #' being moved to the next one. [.stored_limits()] gives the precision of each
@@ -1447,9 +1446,8 @@ fine_upper_limit_minimum_departments <- 8L
 #' The precision at which a reference stores a design effect
 #'
 #' Up to the next 1 decimal, so that the interval a department takes it for is
-#' never too narrow: in full precision, an effect singles out how a small
-#' row's counts split over its patients in most cases (§13.1.4, item 4). The
-#' inner rounding keeps a product a binary fraction leaves a hair above a
+#' never too narrow and a small row's counts stay protected (§13.1.4, item 4).
+#' The inner rounding keeps a product a binary fraction leaves a hair above a
 #' tenth from being raised to the next one; an effect of 1 stays 1.
 #'
 #' @param x Numeric vector >= 1.

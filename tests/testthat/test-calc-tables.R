@@ -2060,12 +2060,12 @@ test_that("patients_exposed_table gives the departments' quartiles where 15 ente
                       result$measure == "mean_days", ]
   expect_equal(hm_mean$quartile_departments, 15L)
   expect_equal(c(hm_mean$q1, hm_mean$q2, hm_mean$q3), c(2, 3, 4))
-  # The pooled mean's gamma interval, 2.27 to 3.89, stands beside the quartiles'
+  # The pooled mean's gamma interval, 2.268 to 4.004, stands beside the quartiles'
   # order-statistic intervals of §13.1.4, which count each department's mean
   # once. Of 15 means, the first quartile's upper limit and the third's lower
   # one are the 8th lowest, 3, and the median's limits the 4th and the 12th, 2
   # and 4; the first quartile's lower end and the third's upper one are open.
-  expect_equal(c(hm_mean$ci_lower, hm_mean$ci_upper), c(2.2, 3.9))
+  expect_equal(c(hm_mean$ci_lower, hm_mean$ci_upper), c(2.2, 4.1))
   expect_identical(is.na(hm_mean$q1_ci_lower), hm_mean$q1_ci_lower_open)
   expect_equal(hm_mean$q1_ci_upper, 3)
   expect_false(hm_mean$q2_ci_lower_open)
@@ -4401,7 +4401,8 @@ test_that("the completeness of antimicrobial susceptibility testing counts each 
   expect_equal(
     names(r),
     c("abr", "cond", "n", "total", "pooled", "ci_lower", "ci_upper",
-      reference_engine_cols, neoipcr:::department_quartile_cols))
+      reference_engine_cols, neoipcr:::department_quartile_cols,
+      "resistant_in_few_departments"))
   expect_s3_class(r, "neoipcr_tbl_rtr_ref")
 })
 

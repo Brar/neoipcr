@@ -1448,6 +1448,11 @@ department's figure, and a zero's upper limit (§13.1.3), while its quartiles ta
    effect enters whole, its widening included, so that both limits rest on the row's counts and this one number. Of a
    department's own figures, only the mean days per exposed patient are calculated so (§13.6.2).
 
+   An interval still holds the true figure in less than 95% of cases where the values behind it differ strongly: that of
+   a pooled rate in 94% of the simulated networks whose departments' rates differ with a standard deviation of 1 on the
+   log scale; and that of a department's own mean days in 93% to 94% where the days of 15 to 80 exposed patients differ
+   so, and in 91% to 93% at a standard deviation of 1.3, the true mean lying above the interval in nearly every miss.
+
    The figure counts every event and all of the denominator that the row counts; only its design effect rests on the
    clusters with a positive denominator of the row, a cluster without one having nothing to divide its events by. The
    same holds for a department's own figure (item 4), whose clusters are its patients: 3 CVC-associated sepses over 110
@@ -1455,22 +1460,20 @@ department's figure, and a zero's upper limit (§13.1.3), while its quartiles ta
 
    A pooled interval is given from 5 contributing departments, those with a positive denominator of the row but those
    that §13.8.5 leaves out of a row of its density, and one that rests on fewer than 8 degrees of freedom is flagged. From
-   fewer, an interval gives the departments' counts back to a reader who is one of them and knows the row's totals: tried
-   on 1 set of invented counts, the limits at 1 decimal fitted the true split of the counts alone with 3 departments, 44
-   splits with 4, and 1,342 of 637,224 with 5. A pooled 0 and a pooled share of 100% leave no variance to estimate a
-   design effect from, and have no interval either. A figure without an interval is flagged (§13.1.2), and a note gives
-   the reason: that fewer than 5 departments contribute (`few_departments`), whatever else would leave the interval out;
-   for a figure over surgical site infections alone, that it lies below the minimum of its interval
-   (`below_interval_minimum`, below); or else that the figure's uncertainty cannot be estimated from the data.
+   fewer, no interval is given, so that single departments' counts stay protected. A pooled 0 and a pooled share of 100%
+   leave no variance to estimate a design effect from, and have no interval either. A figure without an interval is
+   flagged (§13.1.2), and a note gives the reason: that fewer than 5 departments contribute (`few_departments`),
+   whatever else would leave the interval out; for a figure over surgical site infections alone, that it lies below the
+   minimum of its interval (`below_interval_minimum`, below); or else that the figure's uncertainty cannot be estimated
+   from the data.
 
    For the same reason, a reference stores the limits at 1 decimal, the precision at which the reports print them, and
-   stores neither the effective number nor the degrees of freedom behind them, which at 4 decimals fitted the true split
-   alone with 3, 4, and 5 departments. The limits are rounded outwards, the lower one down and the upper one up, so that no
-   interval is narrower than calculated or leaves its own figure out: 3 events in 200,000 days, 0.015 per 1000, have the
-   limits 0.0027 and 0.0463, which stand as 0 and 0.1. The figures themselves stand unrounded, since the
-   dataset holds the counts they divide, but for a usage figure that would tell the patient-days of stays its row leaves
-   out (§13.1.6). A department's own dataset stores all of these in full, being the department's
-   own records.
+   stores neither the effective number nor the degrees of freedom behind them. The limits are rounded outwards, the lower
+   one down and the upper one up, so that no interval is narrower than calculated or leaves its own figure out: 3 events
+   in 200,000 days, 0.015 per 1000, have the limits 0.0027 and 0.0463, which stand as 0 and 0.1. The figures themselves
+   stand unrounded, since the dataset holds the counts they divide, but for a usage figure that would tell the
+   patient-days of stays its row leaves out (§13.1.6). A department's own dataset stores all of these in full, being the
+   department's own records.
 
    The upper limit of a rate or ratio, the use rate of an ATC group included, has 1 decimal below 10 and at most 2 digits
    from there on, rounded up, where fewer than 8 departments contribute and where the row carries the sparse-data flag,
@@ -1479,11 +1482,9 @@ department's figure, and a zero's upper limit (§13.1.3), while its quartiles ta
 
    A share whose row carries the sparse-data flag has its limits in whole percents, rounded outwards as well, and the
    reports print them so. A share here is a figure in percent whose flag tests its effective denominator (§13.1.2), the
-   shares of substance-days and of patients included, but no share of patient-days. In so small a row, 1 decimal still
-   tells much, and nothing about the figure: for a reader whose department has 1 event over 4 of the row's denominator,
-   the limits of 5 events over 16 in 5 departments would single out 80 of the 181 ways in which the other departments'
-   counts can lie, and those of 6 over 20, 112 of 696. In whole percents, they single out 2 and none, and an interval of
-   5% to 71% reads the same as one of 5.4% to 70.9%.
+   shares of substance-days and of patients included, but no share of patient-days. In so small a row, whole percents
+   protect single departments' counts and lose nothing of the figure: an interval of 5% to 71% reads the same as one of
+   5.4% to 70.9%.
 
    The rate of surgical site infections (§13.10.3) has an interval only in a row to which at least 8 departments and at
    least 100 procedures contribute, each row judged by its own, so that single departments' counts stay protected, and
@@ -3268,7 +3269,7 @@ other's patient records and patient-days and, to within a bin, its infants' valu
 report's figures, which print in every case, give the counts per bin of a class's birth weights or a range's
 gestational ages between their own trim points, and a range's patient records as their sum, where only 1 or 2
 departments contribute to them, which the edition accepts, as the opening of this section says, and the methods texts
-say so. Beside the overall report, a per-class report can tell 2 things more of its infants, which the edition accepts
+say so. Beside the overall report, a per-class report can tell 3 things more of its infants, which the edition accepts
 as well:
 
 1. how many of them lie beyond a trim point of the overall figure, where that point falls within the class or range,
@@ -3276,7 +3277,9 @@ as well:
 2. for a birth-weight class, how many of them lie on its side of its bounds, which cut the bins of 500, 1000, and
    1500 g. An infant there can so be placed to within 25 g, closer than its bin. The class's own figure prints a bar for
    them where they pass the department test by themselves (§13.11.1), and the reports together can give the exact number
-   of the infants in the half of a bin at any of these bounds, a group from only 1 or 2 departments among them.
+   of the infants in the half of a bin at any of these bounds, a group from only 1 or 2 departments among them;
+3. how many of them lie in each week or 50 g bin that the class's or range's own figure shows and the overall figure
+   leaves out.
 
 A per-class report compares a department with patients like its own at the price of statistical power: with fewer
 departments and patients, its intervals widen, more quartiles fail the display test, and more rows carry the flag or

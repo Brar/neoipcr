@@ -448,7 +448,7 @@ get_cumulative_incidence <- function(x, windows, event_types)
 # their levels, the residual and summary rows, and the keys and labels each
 # row carries. It changes with any change to these, so that tables laid out
 # otherwise are not compared.
-infectious_agent_table_layout <- 2L
+infectious_agent_table_layout <- 1L
 
 # The infection types of the infectious-agent tables, in the order of their
 # rows and columns.

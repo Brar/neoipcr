@@ -309,7 +309,7 @@ splits_of <- function(kinds, events, exposure, members = NULL) {
   do.call(rbind, found)
 }
 
-test_that("a stored share, its limits, and its flags single out no split of the others' counts", {
+test_that("a stored share, its limits, and its flags keep single departments' counts protected", {
   # A reader's department has 1 of the row's events over 4 of its denominator,
   # and the row 6 over 20 in `n_dep` departments. Every split of the remaining 5
   # over 16 among the other departments is tried; those whose stored row equals
@@ -331,21 +331,17 @@ test_that("a stored share, its limits, and its flags single out no split of the 
   # From 3 and 4 departments the row stores the same whatever the split is.
   expect_identical(told_apart(3L)[["rows"]], 1L)
   expect_identical(told_apart(4L)[["rows"]], 1L)
-  # From 5 on, whole percents, which the limits of so small a share stand in,
-  # leave every split among others. At 1 decimal 112 of the 696 would stand
-  # alone, and at 4 decimals 492.
+  # From 5 on, the limits of so small a share stand in whole percents.
   five <- told_apart(5L)
   expect_identical(five[["splits"]], 696L)
   expect_identical(five[["singled_out"]], 0L)
 })
 
-test_that("a stored design effect singles out few patterns of the patients' procedures and SSIs, and more beside the number of patients", {
+test_that("a stored design effect keeps the counts of the patients' procedures and SSIs protected, also beside the number of patients", {
   # Every way 12 SSIs and 16 or 24 procedures can fall to patients with 1 to 3
   # procedures and no more SSIs than these, at least 5 of whom have an SSI, as
-  # the 5 departments of a stored effect ask: at 1 decimal, rounded up, it
-  # singles out 1 pattern of 407 and 1 of 5,475. A reference also stores the
-  # row's number of patients in `table_contributors`; the two together single
-  # out 1 and 6.
+  # the 5 departments of a stored effect ask. A reference also stores the row's
+  # number of patients in `table_contributors`.
   singled_out <- function(n_ssi, n_procedures) {
     kinds <- expand.grid(y = 0:n_ssi, w = 3:1)
     kinds <- kinds[kinds$y <= kinds$w, ]
