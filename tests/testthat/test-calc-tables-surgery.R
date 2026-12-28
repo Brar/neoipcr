@@ -813,6 +813,18 @@ test_that("a group that the table of the operations joins has no row of its own 
   expect_false("pooled" %in% both$row_kind)
   expect_identical(both$n_procedures[both$row_kind == "group" &
                                        both$level == "abdominal_surgery"], 25L)
+
+  # Neurosurgery in 1 department goes with abdominal surgery in 3, this one among
+  # them, whose 17 procedures would keep their row by this table's own minimum.
+  ds <- make_groups_ds(list(
+    neurosurgery = rep(1L, 10L), abdominal_surgery = rep(1:3, c(8L, 5L, 4L)),
+    inguinal_umbilical_hernia_repair = rep(1:5, 6L)))
+  surgery <- get_ref_surgery_rate_table(ds, use_cache = FALSE)
+  expect_identical(surgery$joined_groups[surgery$pro_cat == "joined"],
+                   "neurosurgery,abdominal_surgery")
+  ssi <- get_ref_ssi_rate_table(ds, use_cache = FALSE)
+  expect_true(is.na(ssi$n_procedures[ssi$row_kind == "group" &
+                                       ssi$level == "abdominal_surgery"]))
 })
 
 test_that("the surgical counts come from the surgery table's overall row", {

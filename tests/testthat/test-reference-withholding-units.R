@@ -315,6 +315,24 @@ test_that("the Watch and the Reserve share leave a class report with their categ
   # Without the Access row no share prints, which would give all substance-days,
   # and so no further row leaves.
   expect_identical(printed(usage_of("J01XA02", "J01CA04")), c("w", "r", "nc"))
+
+  # 2 departments in the rest, so that the 500–999 g report withholds its counts
+  # and its rows over patient-days. The rest has no Watch days, so the 1000–1499 g
+  # report withholds the Watch row with it, by no days of its own that fail the
+  # rule, and the Reserve row as the further one. Its counts and the Access share
+  # print.
+  x <- make_row_test_ds(1:12, birth_weights = c(rep(700L, 5), rep(1200L, 5),
+                                                rep(300L, 2)))
+  x$substanceDays <- make_test_substance_days(
+    rep(13L + 0:11L, times = 4L),
+    substance_code = rep(c("J01CA04", "J01XA02", "J01DI03", "J01CF04"),
+                         each = 12L),
+    days = c(rep(c(2L, 9L, 2L), c(5L, 5L, 2L)), rep(c(3L, 3L, 0L), c(5L, 5L, 2L)),
+             rep(c(1L, 1L, 1L), c(5L, 5L, 2L)), rep(c(1L, 4L, 1L), c(5L, 5L, 2L))))
+  ref <- calculate_reference_data(x, edition = "1000–1499 g", use_cache = FALSE)
+  expect_false(anyNA(ref$n_patients$total))
+  expect_identical(printed(ref$usage_density_rate_table),
+                   c("a", "nc", "access_share"))
 })
 
 test_that("a withheld counts report carries into the support's rows, chosen once by its days", {

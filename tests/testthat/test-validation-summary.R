@@ -142,6 +142,14 @@ test_that("only records inside the period and the filters count, none cancelled 
   ds <- import_stays(late(substances = without_days), surveillance_end_to = long)
   expect_identical(of_rule(ds, 52L)$n_removed, 2L)
   expect_identical(all_rules(ds)$n_removed[1:2], c(1L, 2L))
+  # So it is with a form of that admission: rule 20 names the sepsis, and its
+  # other forms count in no number.
+  ds <- import_stays(
+    late(sepsis_on(5L, list(3L, 0L, name = "An agent the list lacks"),
+                   from_dol = 140L)),
+    surveillance_end_to = long)
+  expect_identical(of_rule(ds, 20L)$n_removed, 1L)
+  expect_identical(all_rules(ds)$n_removed, c(1L, 2L, 3L))
 })
 
 test_that("an admission without its form counts as removed where a rule names it, and as exempted nowhere", {

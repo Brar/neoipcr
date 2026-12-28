@@ -158,7 +158,7 @@ test_that("the table by infection type shows no quartiles of a share of the surg
   expect_false(anyNA(above[c("q1", "q2", "q3")]))
 })
 
-test_that("the infectious agents per 100 surgical site infections end at the most that a form can name, and have at most 2 digits where sparse", {
+test_that("the infectious agents per 100 surgical site infections end at the most that a form can name, and their upper limit has at most 2 digits", {
   # 20 SSIs with an infectious agent in each of their 6 slots.
   ds <- make_ssi_figures_ds(at_minimum, 20L, 20L, 20L, found = 20L)
   ds$infectiousAgentFindings <- make_test_iaf(
@@ -176,6 +176,12 @@ test_that("the infectious agents per 100 surgical site infections end at the mos
   expect_true(sparse$sparse_data_ssi)
   expect_false(sparse$no_interval_ssi)
   expect_equal(sparse$ci_upper_ssi, signif(sparse$ci_upper_ssi, 2))
+
+  # 50 SSIs with an infectious agent each, in 12 departments: neither sparse nor
+  # of few departments, where the limit of another ratio would stand at 138.
+  many <- total(make_ssi_figures_ds(rep(10L, 12L), 50L, 50L, 50L))
+  expect_false(many$sparse_data_ssi)
+  expect_equal(many$ci_upper_ssi, 140)
 })
 
 test_that("the benchmark says of no row that one side lacks that its surgical site infections are too few", {

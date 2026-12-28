@@ -1103,6 +1103,14 @@ test_that("the limits of a sparse row of a reference's rate have at most 2 digit
     expect_equal(limit, signif(limit, 2))
   expect_lt(row$ci_lower, row$pooled)
   expect_gt(row$ci_upper, row$pooled)
+
+  # The lower limit too from 10 on: 12.3 stands as 12.
+  tbl <- get_ref_ssi_rate_table(make_ssi_minimum_ds(
+    c(rep(12L, 4L), rep(13L, 4L)), ssi_cases = seq(4L, 88L, by = 4L)))
+  row <- tbl[tbl$row_kind == "overall", ]
+  expect_true(row$sparse_data)
+  expect_identical(row$n_ssi, 22L)
+  expect_equal(row$ci_lower, 12)
 })
 
 test_that("a reference dataset states the minimum that its rate table's intervals need", {
