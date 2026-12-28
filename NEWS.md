@@ -25,6 +25,9 @@ section above it for the next changes.
   knitr runs, nor where the option `rlib_interactive` or `rlang_interactive` is `FALSE`. There a token that
   neoipcr cannot use is an error as before, now of class `neoipcr_invalid_token`, and it says what is wrong.
   An error about a credential holds none of it.
+* `import_dhis2()` runs with `include_country = "pseudo"`, and with a `country_filter` or a World Bank class
+  beside countries that the dataset does not name. It ended with an error on the missing column `name`, which
+  it asks the server for only where the dataset shows the countries' names.
 * `bootstrap_quantile_ci()` is removed. No table and no report took an interval from it: the intervals of
   the departments' quartiles are order-statistic ones, and each table carries its own.
 * The options of a dataset that `import_dhis2()` returns now keep an exception list only where

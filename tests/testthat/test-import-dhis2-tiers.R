@@ -546,7 +546,7 @@ test_that("a filtered import of departments without any stay returns a dataset w
   # with the events of every department the account reaches.
   fixtures <- tier_fixtures(list())
   import <- function(tier, validated, ...) {
-    m <- new_dhis2_mock(fixtures, honour_fields = TRUE)
+    m <- new_dhis2_mock(fixtures)
     ds <- httr2::with_mocked_responses(m$mock, import_dhis2(
       dhis2_connection_options(session_id = "test", hostname = "dhis2.example.org"),
       tier_opts(tier, include_invalid_patients = !validated, ...)))
@@ -674,6 +674,44 @@ test_that("a pseudonymized import that asks for the open enrolments alone is tol
     class = "neoipcr_validation_rule_skipped")
   expect_match(conditionMessage(cnd), "include_incomplete", fixed = TRUE)
   expect_no_match(conditionMessage(cnd), "full", fixed = TRUE)
+})
+
+test_that("an import that takes the countries runs under every mix of the tiers beside them, and places each stay alike", {
+  # What the requests ask for changes with these tiers, and the mocked server
+  # answers with nothing else. Two departments of each of two countries.
+  stays <- .tier_sound_stays()[c(1L, 5L, 13L, 17L)]
+  fixtures <- tier_fixtures(stays)
+  tiers <- c("no", "pseudo", "full")
+  import_with <- function(...) {
+    options <- list(include_department = "pseudo", include_patient = "pseudo",
+                    include_enrollment = "pseudo", include_event = "pseudo", ...)
+    import_tier(do.call(dhis2_dataset_options, options), fixtures)
+  }
+  # The stays by the unit that `key` names: how many it holds, in any order.
+  stays_per <- function(ds, key) sort(as.integer(table(ds$enrollments[[key]])))
+  mixes <- expand.grid(country = c("pseudo", "full"), class = tiers,
+                       hospital = tiers, stringsAsFactors = FALSE)
+  for (i in seq_len(nrow(mixes))) {
+    mix <- mixes[i, ]
+    label <- paste(names(mix), mix, collapse = ", ")
+    ds <- expect_no_error(import_with(
+      include_country = mix$country, include_world_bank_class = mix$class,
+      include_hospital = mix$hospital))
+    expect_equal(nrow(ds$enrollments), 4L, label = label)
+    held <- c(department_key = TRUE, hospital_key = mix$hospital != "no",
+              country_key = TRUE, world_bank_class_key = mix$class != "no")
+    expect_setequal(intersect(names(held), names(ds$enrollments)), names(held)[held])
+    # Each hospital has one department here, and each class one country.
+    for (key in names(held)[held])
+      expect_identical(
+        stays_per(ds, key),
+        if (key %in% c("department_key", "hospital_key")) rep(1L, 4L) else c(2L, 2L),
+        label = paste(label, key))
+  }
+  for (country in tiers) {
+    ds <- expect_no_error(import_with(include_country = country, country_filter = "DE"))
+    expect_equal(nrow(ds$enrollments), 2L, label = country)
+  }
 })
 
 test_that("make_pseudo_calc_test_ds() has the shape a validated pseudonymized import returns", {

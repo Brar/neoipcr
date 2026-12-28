@@ -2532,7 +2532,7 @@ audit_fixtures <- function(version = "2.40.12.0") {
 utc <- function(x) as.POSIXct(x, tz = "UTC")
 
 test_that("import_dhis2 parses the event and data-value timestamps under include_timestamps", {
-  m <- new_dhis2_mock(audit_fixtures(), honour_fields = TRUE)
+  m <- new_dhis2_mock(audit_fixtures())
   httr2::local_mocked_responses(m$mock)
 
   ds <- import_dhis2(test_conn(), import_test_opts(include_timestamps = TRUE))
@@ -2586,7 +2586,7 @@ test_that("import_dhis2 reads a declared event instant no event carries as NA", 
     event
   })
   fx$events <- as.character(jsonlite::toJSON(body, auto_unbox = TRUE, null = "null"))
-  m <- new_dhis2_mock(fx, honour_fields = TRUE)
+  m <- new_dhis2_mock(fx)
   httr2::local_mocked_responses(m$mock)
 
   ds <- import_dhis2(test_conn(), import_test_opts(include_timestamps = TRUE))
@@ -2600,7 +2600,7 @@ for (mode in c("pseudo", "full")) {
   local({
     include_user <- mode
     test_that(sprintf("import_dhis2 resolves the data-value users under include_user = \"%s\"", include_user), {
-      m <- new_dhis2_mock(audit_fixtures(), honour_fields = TRUE)
+      m <- new_dhis2_mock(audit_fixtures())
       httr2::local_mocked_responses(m$mock)
 
       ds <- import_dhis2(test_conn(), import_test_opts(include_user = include_user))
@@ -2650,7 +2650,7 @@ for (mode in c("pseudo", "full")) {
 
     test_that(sprintf("import_dhis2 reads records without a stored creator under include_user = \"%s\"", include_user), {
       m <- new_dhis2_mock(
-        audit_fixtures_without(c("createdBy", "updatedBy")), honour_fields = TRUE)
+        audit_fixtures_without(c("createdBy", "updatedBy")))
       httr2::local_mocked_responses(m$mock)
 
       ds <- import_dhis2(test_conn(), import_test_opts(include_user = include_user))
@@ -2668,7 +2668,7 @@ for (mode in c("pseudo", "full")) {
     })
 
     test_that(sprintf("import_dhis2 reads records without storedBy under include_user = \"%s\"", include_user), {
-      m <- new_dhis2_mock(audit_fixtures_without("storedBy"), honour_fields = TRUE)
+      m <- new_dhis2_mock(audit_fixtures_without("storedBy"))
       httr2::local_mocked_responses(m$mock)
 
       ds <- import_dhis2(test_conn(), import_test_opts(include_user = include_user))
@@ -2690,7 +2690,7 @@ for (mode in c("pseudo", "full")) {
         note = "NOTE_1", value = "A note", storedBy = "neoipc_user",
         storedAt = "2024-01-02T12:10:00.000"))
       fx$events <- as.character(jsonlite::toJSON(body, auto_unbox = TRUE, null = "null"))
-      m <- new_dhis2_mock(fx, honour_fields = TRUE)
+      m <- new_dhis2_mock(fx)
       httr2::local_mocked_responses(m$mock)
 
       ds <- import_dhis2(test_conn(), import_test_opts(
@@ -2714,7 +2714,7 @@ for (mode in c("pseudo", "full")) {
           uid = "meUser0001", username = "not_in_the_map", firstName = "Test",
           surname = "User", displayName = "Test User")))
       fx$events <- as.character(jsonlite::toJSON(body, auto_unbox = TRUE, null = "null"))
-      m <- new_dhis2_mock(fx, honour_fields = TRUE)
+      m <- new_dhis2_mock(fx)
       httr2::local_mocked_responses(m$mock)
 
       ds <- import_dhis2(test_conn(), import_test_opts(
@@ -2753,7 +2753,7 @@ with_enrollment_notes <- function(fx, author = list(
 }
 
 test_that("import_dhis2 reads the enrolment notes without the DHIS2 enrolment ids", {
-  m <- new_dhis2_mock(with_enrollment_notes(audit_fixtures()), honour_fields = TRUE)
+  m <- new_dhis2_mock(with_enrollment_notes(audit_fixtures()))
   httr2::local_mocked_responses(m$mock)
 
   ds <- import_dhis2(test_conn(), import_test_opts(include_notes = "enrollments"))
@@ -2779,7 +2779,7 @@ for (mode in c("pseudo", "full")) {
   local({
     include_user <- mode
     test_that(sprintf("import_dhis2 resolves the enrolment notes' authors under include_user = \"%s\"", include_user), {
-      m <- new_dhis2_mock(with_enrollment_notes(audit_fixtures()), honour_fields = TRUE)
+      m <- new_dhis2_mock(with_enrollment_notes(audit_fixtures()))
       httr2::local_mocked_responses(m$mock)
 
       ds <- import_dhis2(test_conn(), import_test_opts(
@@ -2799,7 +2799,7 @@ for (mode in c("pseudo", "full")) {
 
       # A response in which no note names an author.
       m <- new_dhis2_mock(
-        with_enrollment_notes(audit_fixtures(), author = NULL), honour_fields = TRUE)
+        with_enrollment_notes(audit_fixtures(), author = NULL))
       httr2::local_mocked_responses(m$mock)
       ds <- import_dhis2(test_conn(), import_test_opts(
         include_user = include_user, include_notes = "enrollments"))
@@ -2810,7 +2810,7 @@ for (mode in c("pseudo", "full")) {
 }
 
 test_that("import_dhis2 keeps the notes of the enrolments it keeps and no others", {
-  m <- new_dhis2_mock(with_enrollment_notes(audit_fixtures()), honour_fields = TRUE)
+  m <- new_dhis2_mock(with_enrollment_notes(audit_fixtures()))
   httr2::local_mocked_responses(m$mock)
 
   # A reporting period from February holds the second enrolment only.

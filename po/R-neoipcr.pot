@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: neoipcr 0.0.0.9008\n"
 "Report-Msgid-Bugs-To: https://github.com/NeoIPC/neoipcr/issues\n"
-"POT-Creation-Date: 2026-12-28 09:00+0100\n"
+"POT-Creation-Date: 2026-12-28 10:14+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -615,7 +615,7 @@ msgstr ""
 #: R/dhis2-metadata-reference.R:176
 #: R/dhis2-metadata-reference.R:195
 #: R/dhis2-metadata-reference.R:213
-#: R/dhis2-metadata-reference.R:628
+#: R/dhis2-metadata-reference.R:629
 msgid "Invalid DHIS2 metadata. The %s list is missing."
 msgstr ""
 
@@ -688,7 +688,7 @@ msgstr ""
 msgid "A trial is an organisation unit group of the group set %s, named by its code."
 msgstr ""
 
-#: R/dhis2-metadata-reference.R:639
+#: R/dhis2-metadata-reference.R:640
 msgid "Invalid DHIS2 metadata. The %s list does not contain elements with code %s."
 msgstr ""
 

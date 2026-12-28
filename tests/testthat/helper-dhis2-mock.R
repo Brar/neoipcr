@@ -116,23 +116,16 @@ build_metadata_response <- function(version = "2.40.3.2",
   am <- read_fx("antimicrobials.json")
   md$options        <- c(md$options, am$options)
   md$optionGroupSets <- c(md$optionGroupSets, am$optionGroupSets)
-  # The sex option set: the baseline program's sex attribute names an option
-  # set by id only, so a selected sex never gains factor levels and stays text.
-  # Give it a code and two options here, on the same serialization path as every
-  # other fixture merge, so the reader pins sex to a factor as a real instance's
-  # option set would.
-  if (sex) {
-    tea <- md$programs[[1]]$programTrackedEntityAttributes
-    sex_at <- which(vapply(tea, function(a)
-      identical(a$trackedEntityAttribute$code, "NEOIPC_TEA_SEX"), logical(1)))
-    tea[[sex_at]]$trackedEntityAttribute$optionSet$code <- "NEOIPC_SEX"
-    md$programs[[1]]$programTrackedEntityAttributes <- tea
+  # The options of the sex attribute's option set, which the baseline program
+  # names and whose options it does not hold: two of them here, on the same
+  # serialization path as every other fixture merge, so the reader pins a
+  # selected sex to a factor as a real instance's option set would.
+  if (sex)
     md$options <- c(md$options, list(
       list(code = "M", displayName = "Male", displayFormName = "Male",
-           sortOrder = 1L, optionSet = list(id = "R2yCnsqxamL", code = "NEOIPC_SEX")),
+           sortOrder = 1L, optionSet = list(code = "NEOIPC_SEX_VALUES")),
       list(code = "F", displayName = "Female", displayFormName = "Female",
-           sortOrder = 2L, optionSet = list(id = "R2yCnsqxamL", code = "NEOIPC_SEX"))))
-  }
+           sortOrder = 2L, optionSet = list(code = "NEOIPC_SEX_VALUES"))))
   # The reconciliation and NEC/HAP fixtures both carry the shared
   # NEOIPC_YES_NO_NO_FOLLOWUP set, so its rows arrive twice when both
   # flags are on; DHIS2 lists each option once, and a reader that feeds
@@ -159,10 +152,10 @@ build_metadata_response <- function(version = "2.40.3.2",
 # A request whose URL matches no fixture ABORTS: a NULL return from the mock
 # would silently fall through to a real network call, the one failure mode the
 # no-real-HTTP test rule must forbid.
-# With `honour_fields`, each tracker response keeps only the fields its
-# request's `fields` selector names, as a server's does; without it the mock
-# serves every fixture whole, whatever the request asks for.
-new_dhis2_mock <- function(fixtures, status = list(), honour_fields = FALSE) {
+# Each response keeps only the fields its request's `fields` selectors name, as
+# a server's does, so that a reader which needs a field the request does not
+# ask for fails here as it would there. A `filter` is not applied.
+new_dhis2_mock <- function(fixtures, status = list()) {
   seen <- character()
 
   endpoint_of <- function(url) {
@@ -209,9 +202,7 @@ new_dhis2_mock <- function(fixtures, status = list(), honour_fields = FALSE) {
     # per-org-unit fan-out returns each department's own events.
     body <- fixtures[[key]]
     if (is.function(body)) body <- body(req)
-    if (honour_fields && key %in% c("trackedEntities", "enrollments", "events"))
-      body <- select_requested_fields(
-        body, httr2::url_parse(req$url)$query$fields)
+    body <- select_requested_fields(body, parsed_url$query, key)
     # A function-valued status answers per request, so one endpoint can fail
     # just the probe-shaped request while the plain read stays served.
     key_status <- status[[key]]
@@ -222,16 +213,40 @@ new_dhis2_mock <- function(fixtures, status = list(), honour_fields = FALSE) {
   list(mock = mock, urls = function() seen)
 }
 
-# A tracker response body narrowed to a request's `fields` selector: every
-# instance of each collection in it keeps only the selected fields.
-select_requested_fields <- function(body, fields) {
-  if (is.character(body))
-    body <- jsonlite::fromJSON(body, simplifyVector = FALSE)
-  selector <- parse_fields_selector(fields)
-  body <- lapply(body, \(collection)
-    if (is.list(collection)) select_fields(collection, selector)
-    else collection)
-  jsonlite::toJSON(body, auto_unbox = TRUE, null = "null")
+# The body of a response of the endpoint `key`, narrowed to what the request's
+# `query` selects:
+#   1. `/me` is one object, which keeps the fields that `fields` names.
+#   2. `/metadata` holds the collections that a parameter `<collection>:fields`
+#      asks for, each narrowed by its own, and the system's description, which
+#      a server always adds.
+#   3. In any other body, every instance of each collection keeps the fields
+#      that `fields` names. The pager beside them stays whole.
+# A request without a selector gets the body as it is, and so does any request
+# whose fixture is no JSON, as a login page or a broken answer.
+select_requested_fields <- function(body, query, key) {
+  if (!any(grepl("(^|:)fields$", names(query))))
+    return(body)
+  parsed <- if (is.character(body)) tryCatch(
+    jsonlite::fromJSON(body, simplifyVector = FALSE), error = \(cnd) NULL)
+    else body
+  if (!is.list(parsed))
+    return(body)
+  if (identical(key, "metadata")) {
+    asked <- grep(":fields$", names(query), value = TRUE)
+    names(asked) <- sub(":fields$", "", asked)
+    asked <- asked[names(asked) %in% names(parsed)]
+    parsed <- c(
+      parsed[intersect(names(parsed), "system")],
+      purrr::imap(asked, \(parameter, collection) select_fields(
+        parsed[[collection]], parse_fields_selector(query[[parameter]]))))
+  } else {
+    selector <- parse_fields_selector(query$fields)
+    parsed <- if (identical(key, "me")) select_fields(parsed, selector)
+      else lapply(parsed, \(part)
+        if (is.list(part) && is.null(names(part))) select_fields(part, selector)
+        else part)
+  }
+  jsonlite::toJSON(parsed, auto_unbox = TRUE, null = "null")
 }
 
 # Parse a DHIS2 `fields` selector such as `a,b[c,d[e]]` into a named list with
