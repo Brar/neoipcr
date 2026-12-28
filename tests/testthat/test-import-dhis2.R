@@ -446,9 +446,10 @@ test_that("import_dhis2 keeps an enrolment without an admission form only when i
   rule_26 <- ds$validationSummary[ds$validationSummary$rule_id %in% 26L, ]
   expect_equal(rule_26$n_removed, 0L)
   expect_equal(rule_26$n_exempted, 1L)
+  # The rows for all rules count the records that are still in the dataset.
   totals <- ds$validationSummary[is.na(ds$validationSummary$rule_id), ]
   expect_equal(totals$n_removed, c(0L, 0L, 0L))
-  expect_equal(totals$n_exempted, c(2L, 2L, 0L))
+  expect_equal(totals$n_exempted, c(1L, 1L, 0L))
 })
 
 # ---------------------------------------------------------------------------
@@ -1733,9 +1734,8 @@ test_that("import_dhis2 keeps the records an exception list names", {
   expect_equal(nrow(removed$patients), 0L)
   expect_setequal(removed$validationResults$rule_id, c(3L, 25L))
   # The summary: both enrolment-level rules flagged both enrolments, which
-  # count once in the totals row of their kind, and the two patients the
-  # import removed count in theirs; the admission forms the rules compared
-  # are not events concerned.
+  # count once in the row for all rules of their kind, and the two patients
+  # the import removed count in theirs with the admission form of each.
   per_rule <- removed$validationSummary[!is.na(removed$validationSummary$rule_id), ]
   expect_equal(per_rule$rule_id, c(3L, 25L))
   expect_equal(as.character(per_rule$record_kind), c("enrollments", "enrollments"))
@@ -1743,7 +1743,7 @@ test_that("import_dhis2 keeps the records an exception list names", {
   expect_equal(per_rule$n_exempted, c(0L, 0L))
   totals <- removed$validationSummary[is.na(removed$validationSummary$rule_id), ]
   expect_equal(as.character(totals$record_kind), c("patients", "enrollments", "events"))
-  expect_equal(totals$n_removed, c(2L, 2L, 0L))
+  expect_equal(totals$n_removed, c(2L, 2L, 2L))
   expect_equal(totals$n_exempted, c(0L, 0L, 0L))
 
   kept <- import_dhis2(test_conn(), import_test_opts(
@@ -1775,12 +1775,13 @@ test_that("import_dhis2 keeps the records an exception list names", {
   expect_equal(per_rule$n_removed, c(1L, 1L))
   expect_equal(per_rule$n_exempted, c(1L, 1L))
   totals <- partial$validationSummary[is.na(partial$validationSummary$rule_id), ]
-  expect_equal(totals$n_removed, c(1L, 1L, 0L))
+  expect_equal(totals$n_removed, c(1L, 1L, 1L))
   expect_equal(totals$n_exempted, c(1L, 1L, 0L))
 
   # An exception keeps a record from the rule it names, not from the
   # others: exempted under rule 3 and still flagged under rule 25, both
-  # enrolments are removed and count in both columns.
+  # enrolments are removed, so that they count in the row of each rule, and
+  # in the rows for all rules as removed alone.
   one_rule <- import_dhis2(test_conn(), import_test_opts(
     include_department       = "full",
     include_invalid_patients = flagged[flagged$RULE_ID == 3L, ]))
@@ -1790,8 +1791,8 @@ test_that("import_dhis2 keeps the records an exception list names", {
   expect_equal(per_rule$n_removed, c(0L, 2L))
   expect_equal(per_rule$n_exempted, c(2L, 0L))
   totals <- one_rule$validationSummary[is.na(one_rule$validationSummary$rule_id), ]
-  expect_equal(totals$n_removed, c(2L, 2L, 0L))
-  expect_equal(totals$n_exempted, c(2L, 2L, 0L))
+  expect_equal(totals$n_removed, c(2L, 2L, 2L))
+  expect_equal(totals$n_exempted, c(0L, 0L, 0L))
 
   # With a second department in the import the records join on the
   # department code as well.
@@ -1899,8 +1900,9 @@ test_that("import_dhis2 runs the open-enrolment rules on the active enrolments i
   expect_equal(per_rule$n_removed, c(2L, 1L, 0L))
   expect_equal(per_rule$n_warned, c(0L, 0L, 1L))
   totals <- removed$validationSummary[is.na(removed$validationSummary$rule_id), ]
-  expect_equal(totals$n_removed, c(2L, 2L, 0L))
-  expect_equal(totals$n_warned, c(1L, 1L, 0L))
+  expect_equal(totals$n_removed, c(2L, 2L, 2L))
+  # The warned enrolment left with its patient.
+  expect_equal(totals$n_warned, c(0L, 0L, 0L))
   finding <- removed$validationResults[removed$validationResults$rule_id == 43L, ]
   expect_equal(nrow(finding), 1L)
   expect_equal(finding$context[[1L]]$days_open,
@@ -1926,7 +1928,7 @@ test_that("import_dhis2 runs the open-enrolment rules on the active enrolments i
   expect_equal(per_rule$n_exempted, c(1L, 0L, 0L))
   expect_equal(per_rule$n_warned, c(0L, 0L, 1L))
   totals <- kept$validationSummary[is.na(kept$validationSummary$rule_id), ]
-  expect_equal(totals$n_removed, c(1L, 1L, 0L))
+  expect_equal(totals$n_removed, c(1L, 1L, 1L))
   expect_equal(totals$n_warned, c(1L, 1L, 0L))
 
   # Requested with the active enrolments but only the completed events, the
@@ -2158,7 +2160,7 @@ test_that("import_dhis2 keeps an admission without a day of life for its pass, w
   expect_equal(as.character(per_rule$record_kind), "enrollments")
   expect_equal(per_rule$n_removed, 1L)
   totals <- ds$validationSummary[is.na(ds$validationSummary$rule_id), ]
-  expect_equal(totals$n_removed, c(1L, 1L, 0L))
+  expect_equal(totals$n_removed, c(1L, 1L, 1L))
 })
 
 test_that("import_dhis2 keeps a patient with neither birth weight nor gestational age for its pass, which reports it under rule 57", {
@@ -2370,7 +2372,8 @@ test_that("import_dhis2 narrows a reporting period to the enrolments that ended 
   expect_equal(per_rule$rule_id, c(1L, 3L))
   expect_equal(per_rule$n_removed, c(1L, 1L))
   totals <- removed$validationSummary[is.na(removed$validationSummary$rule_id), ]
-  expect_equal(totals$n_removed, c(2L, 1L, 0L))
+  # The second patient's admission left with its 2 forms.
+  expect_equal(totals$n_removed, c(2L, 1L, 2L))
   # Under the March period the first patient is outside it, not invalid:
   # the pass counts the same two findings and no more.
   removed <- import_dhis2(test_conn(), import_test_opts(
@@ -3978,8 +3981,7 @@ test_that("import_dhis2 judges rule 49 by an infection of a stay outside the per
   expect_equal(as.character(totals$record_kind),
                c("patients", "enrollments", "events"))
   # The rule removed the infection, not the patient or the stay: only the
-  # event row counts a removal; the finding still concerns its patient and
-  # its enrolment, but neither of those totals counts a rule that keeps them.
+  # event row counts a removal.
   expect_equal(totals$n_removed, c(0L, 0L, 1L))
 })
 

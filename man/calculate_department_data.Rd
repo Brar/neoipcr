@@ -47,7 +47,9 @@ of the dataset's: an exception list is replaced by the marker
 \code{"exception_list_applied"}, while the department filter — the
 department's own — is kept. \code{validationSummary} is the dataset's
 validation summary (see \code{\link[=import_dhis2]{import_dhis2()}}); a dataset without it is
-refused. \code{reconciliationSummary} is the dataset's reconciliation summary
+refused. \code{metadata$validation_summary_version} is the import's number for
+what its rows for all rules count, absent for a dataset imported before there
+was one. \code{reconciliationSummary} is the dataset's reconciliation summary
 (see \code{\link[=import_dhis2]{import_dhis2()}}), \code{NULL} for a dataset written before the summary
 existed; a summary of another shape is refused. \code{withheld} is the dataset's
 index of the cells its report withholds — the rows, counts, figures, and

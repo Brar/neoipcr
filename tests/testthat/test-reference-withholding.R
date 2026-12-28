@@ -1162,7 +1162,8 @@ test_that("a dataset without usable kept recount content is refused for an editi
   # names the slot it misses; re-importing at the whole range is the way to
   # an edition over such a dataset, and the message says so.
   x <- make_calc_test_ds()
-  slots <- c("validationExempted", "editionClassValues", "reconciliationLog")
+  slots <- c("validationExempted", "validationRemovals", "editionClassValues",
+             "reconciliationLog")
   for (slot in slots) {
     stale <- x
     stale[[slot]] <- NULL
@@ -1179,7 +1180,8 @@ test_that("a dataset without usable kept recount content is refused for an editi
   # word. Each of these drops one of the columns the import keeps.
   narrowed_shapes <- list(
     validationExempted  = c("rule_id", "patient_key", "enrollment_key"),
-    editionClassValues  = c("patient_key", "birth_weight",
+    validationRemovals  = c("patient_key", "n_enrollments"),
+    editionClassValues = c("patient_key", "birth_weight",
                             "total_gestation_days"),
     reconciliationLog   = c("reconciliation_id", "patient_key",
                             "enrollment_key", "event_key"))
@@ -1192,7 +1194,7 @@ test_that("a dataset without usable kept recount content is refused for an editi
       class = "neoipcr_edition_needs_kept_slots")
     expect_match(conditionMessage(err), slot, fixed = TRUE)
   }
-  # The same dataset without any of the three reads as before for a run
+  # The same dataset without any of the four reads as before for a run
   # without an edition: the refusal guards the recount alone.
   stale <- x
   for (slot in slots) stale[[slot]] <- NULL
@@ -1216,9 +1218,10 @@ test_that("the reference dataset carries the recounted summaries and none of the
   whole <- edition_recount_import()
   bounds <- list(birth_weight_from = 1000L, birth_weight_to = 1499L)
   via_edition <- calculate_reference_data(whole, edition = bounds, use_cache = FALSE)
-  expect_null(via_edition$validationExempted)
-  expect_null(via_edition$editionClassValues)
-  expect_null(via_edition$reconciliationLog)
+  kept <- c("validationExempted", "validationRemovals", "editionClassValues",
+            "reconciliationLog")
+  expect_true(all(kept %in% names(whole)))
+  expect_false(any(kept %in% names(via_edition)))
   bounded <- do.call(edition_recount_import, bounds)
   # The import that carries its own bound runs the unwithheld route: the
   # published route refuses it, and the summaries the two routes build are
@@ -1232,14 +1235,21 @@ test_that("the reference dataset carries the recounted summaries and none of the
   # JSON carries them without one of the kept slots.
   json <- as.character(write_json(via_edition))
   expect_match(json, "\"validationSummary\"", fixed = TRUE)
-  for (slot in c("validationExempted", "editionClassValues", "reconciliationLog"))
+  for (slot in kept)
     expect_false(grepl(slot, json, fixed = TRUE))
-  # The department-report dataset, the other published shape carrying the
-  # summaries, sheds the kept content the same way.
-  report <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
-  expect_null(report$validationExempted)
-  expect_null(report$editionClassValues)
-  expect_null(report$reconciliationLog)
+  # The other calculated datasets that carry the summaries, the department
+  # report's, the reference over the whole range, the unwithheld one, and the
+  # benchmark's of both, shed the kept content the same way.
+  report <- calculate_department_data(whole, use_cache = FALSE)
+  reference <- calculate_reference_data(whole, use_cache = FALSE)
+  unwithheld <- calculate_unwithheld_reference_data(whole, use_cache = FALSE)
+  benchmark <- get_benchmark_data(own = report, ref = reference)
+  for (calculated in list(report, reference, unwithheld, benchmark)) {
+    expect_false(any(kept %in% names(calculated)))
+    json <- as.character(write_json(calculated))
+    for (slot in kept)
+      expect_false(grepl(slot, json, fixed = TRUE))
+  }
 })
 
 test_that("the recount judges an unreconciled infant with no stored total by its text", {

@@ -4030,6 +4030,9 @@ make_test_ds <- function(
   # edition refuses.
   validation_exempted <- if (ncol(validation_results) == 0L) NULL else
     validation_results[, c("rule_id", "patient_key", "enrollment_key", "event_key")]
+  validation_removals <- if (ncol(validation_results) == 0L) NULL else
+    tibble::tibble(patient_key = integer(), n_enrollments = integer(),
+                   n_events = integer())
   edition_class_values <- if (ncol(validation_results) == 0L) NULL else
     tibble::tibble(patient_key = integer(), birth_weight = integer(),
                    total_gestation_days = integer(), gest_age = character())
@@ -4055,6 +4058,7 @@ make_test_ds <- function(
       validationSummary     = validation_summary,
       reconciliationSummary = reconciliation_summary,
       validationExempted    = validation_exempted,
+      validationRemovals    = validation_removals,
       editionClassValues    = edition_class_values,
       reconciliationLog     = reconciliation_log,
       metadata              = structure(metadata, class = c("neoipcr_metadata", class(metadata))),

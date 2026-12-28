@@ -14,6 +14,13 @@ section above it for the next changes.
 
 # neoipcr (development version)
 
+* The three rows of `validationSummary` for all rules together, those without a `rule_id`, now say what
+  became of the dataset. Their `n_removed` counts everything that the validation of `import_dhis2()` took
+  out: the patients removed, all their admissions and forms and not only the flagged ones, and the infections
+  that a rule removes alone. Their `n_exempted` and `n_warned` count only records that are still in the
+  dataset. The rows of the single rules stand. `metadata$validation_summary_version` is 2 for this count,
+  and `calculate_reference_data()` and `calculate_department_data()` carry it; a dataset without it was
+  imported while these rows counted the records that the findings concern.
 * `import_dhis2()` reads the follow-up mark of the events from DHIS2 2.42 and later. These name the field
   `followUp`, and the import asked for `followup`, so that the column `followup` of `events` was missing on
   every event.
@@ -224,7 +231,7 @@ section above it for the next changes.
 * Every calculation that reads records now refuses a dataset whose stays still carry a stay a cancellation ended, a deleted record, or records whose cancellation or deletion cannot be told, aborting with class `neoipcr_unmet_import_options` and, where a cancelled or a deleted record actually stands, naming `filter_for_calculation()`, the new export that drops the records its `status` or `deleted` columns mark together with the events, forms, and notes keyed to them so the calculations accept the import — a pseudonymized import asked for with `include_deleted = TRUE` carries no `deleted` column, so its deleted records stay and the gate keeps refusing it until a re-import at the full tier. A caller who imported with `include_cancelled_enrollments = TRUE` or a full-tier `include_deleted = TRUE` runs it once before any rate, table, or figure. `validate()` shares the ask and refuses a patient table imported with `include_deleted = TRUE` that carries no `deleted` column, naming the `include_patient` tier that brings it and the `include_deleted` ask. This is a breaking change for a caller who read a calculation straight from such an import: the records a cancellation or a deletion ended once left a result silently and now stop it, and the pre-alpha package offers no compatibility path for the old reading.
 * The same gate refuses a dataset that still holds a patient with no stay — the patient `include_unenrolled_patients` keeps for the Validation Report — which the birth-weight and gestational-age case-mix figures once counted while every stay-based figure left it out of the cohort, so the two sides silently disagreed over whom the figures describe. The refusal aborts with the same class and names `filter_for_calculation()`, which now drops these patients too, with what is keyed to that patient alone; a dataset whose options kept these patients but whose enrolments lost the patient link cannot tell them and is refused for a re-import without the option instead. A Validation Report import reaches its `validate()` untouched: rule 1 still reports the patient with no stay there. This is a breaking change for a caller who read a calculation straight from such an import, and the pre-alpha package offers no compatibility path for the old reading.
 * `get_secondary_bsi_rates()` now passes through the same gate: the exported counts ran on cancelled stays and on patients without a stay alike, while the secondary-BSI table built from those counts refused both. The gate stands ahead of the cache read, so counts stored earlier cannot answer for a refused dataset.
-* `filter_for_calculation()` now recounts `reconciliationSummary` from the `reconciliationLog` the import kept beside the public tables: the import counted its repairs over the records it held, so a repair on a cancelled stay or a patient without a stay stood counted in the dataset that no longer held it. A dataset stored without that log keeps the summary as it came.
+* `filter_for_calculation()` now recounts `reconciliationSummary` from the `reconciliationLog` the import kept beside the public tables: the import counted its repairs over the records it held, so a repair on a cancelled stay or a patient without a stay stood counted in the dataset that no longer held it. The rows of `validationSummary` for all rules are recounted likewise. A dataset stored without the content that a summary is counted from keeps it as it came.
 * `import_dhis2()` now refuses a tracked-entity read the server cut off at
   its row ceiling: DHIS2 truncates such an unpaged read in silence, and a
   dataset built on one would count fewer patients than the surveillance
@@ -1412,7 +1419,8 @@ section above it for the next changes.
   `edition` argument, and such an edition's report now counts its own part in the validation and
   reconciliation summaries. The whole-range import keeps, beside the public tables, what that
   recount reads from: `validationExempted` (the exempted findings, trimmed to the rule and the
-  three key columns), `editionClassValues` (the birth weight, the total gestation days, and the
+  three key columns), `validationRemovals` (the numbers of enrolments and events that the pass took out,
+  for each patient that an error names), `editionClassValues` (the birth weight, the total gestation days, and the
   gestational-age text of every patient a finding names, the pass-removed patients included,
   holding only the columns the returned patients table carries), and `reconciliationLog` (the
   per-record reconciliation log, trimmed to reconciliation, action, and keys) — each present

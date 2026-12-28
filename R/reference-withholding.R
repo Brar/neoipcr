@@ -240,7 +240,7 @@
   # bounds. The gates are the import's own, so a summary its options left
   # 0×0 stays 0×0 here.
   if (.validation_pass_runs(opts))
-    out$validationSummary <- .recount_validation_summary(x, opts)
+    out$validationSummary <- .recount_validation_summary(x, opts, out)
   if (.reconciliation_runs(opts))
     out$reconciliationSummary <- .reconciliation_summary(
       x$reconciliationLog, out)
@@ -252,8 +252,10 @@
 # the findings an import at those bounds would record, and the membership
 # is the same judgment the bounded import makes at the read — it is taken
 # from the class values the import kept, which hold the removed patients
-# the public tables no longer show.
-.recount_validation_summary <- function(x, opts) {
+# the public tables no longer show. What the pass took out of the dataset with
+# each of them stands in the numbers the import kept, and what the exempted and
+# warned records left in it is asked of `narrowed`, the dataset of the part.
+.recount_validation_summary <- function(x, opts, narrowed) {
   kept <- filter_patients(
     x$editionClassValues,
     birth_weight_from             = opts$birth_weight_from,
@@ -261,13 +263,11 @@
     gestational_age_from          = opts$gestational_age_from,
     gestational_age_to            = opts$gestational_age_to,
     include_ineligible_patients   = opts$include_ineligible_patients)
-  in_part <- function(findings)
-    findings[findings$patient_key %in% kept$patient_key, ]
-  v <- in_part(x$validationResults)
-  warned <- v$rule_id %in% .warning_rule_ids()
-  .validation_summary(
-    v[!warned, ], in_part(x$validationExempted), v[warned, ],
-    patient_rules = setdiff(validation_rule_ids(), .infection_removal_rules))
+  in_part <- function(rows)
+    rows[rows$patient_key %in% kept$patient_key, ]
+  .pass_summary(
+    in_part(x$validationResults), in_part(x$validationExempted),
+    in_part(x$validationRemovals), narrowed)
 }
 
 # The content an edition's recount of the summaries reads from, which an
@@ -291,9 +291,12 @@
   }
   missing <- character()
   if (.validation_pass_runs(opts))
-    missing <- c(missing, c("validationExempted", "editionClassValues")[
+    missing <- c(missing, c(
+      "validationExempted", "validationRemovals", "editionClassValues")[
       !c(kept("validationExempted",
               c("rule_id", "patient_key", "enrollment_key", "event_key")),
+         kept("validationRemovals",
+              c("patient_key", "n_enrollments", "n_events")),
          kept("editionClassValues",
               c("patient_key", "birth_weight", "total_gestation_days",
                 "gest_age")))])

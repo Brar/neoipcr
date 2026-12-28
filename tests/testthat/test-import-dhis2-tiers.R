@@ -189,7 +189,7 @@ test_that("a validated pseudonymized import holds nothing its unvalidated twin l
   # findings' context and the attribution's dates and form answers, which the
   # pseudonymized tier returns on the events and the forms.
   filled <- c("validationResults", "validationSummary", "validationExempted",
-              "editionClassValues", "ssiAttribution")
+              "validationRemovals", "editionClassValues", "ssiAttribution")
   expect_setequal(setdiff(names(validated), filled), setdiff(names(unvalidated), filled))
   for (slot in setdiff(names(validated), c(filled, "metadata", ".cache"))) {
     # The summary counts the records each dataset holds.

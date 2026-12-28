@@ -81,7 +81,9 @@ reference data names neither the records a list exempted nor the
 departments it was built from. \code{validationSummary} is the dataset's
 validation summary (see \code{\link[=import_dhis2]{import_dhis2()}}), or, where a non-NULL \code{edition}
 narrowed the import, that part's own recount of it (see \code{edition}); a
-dataset without it is refused. \code{reconciliationSummary} is the dataset's
+dataset without it is refused. \code{metadata$validation_summary_version} is the
+import's number for what its rows for all rules count, absent for a dataset
+imported before there was one. \code{reconciliationSummary} is the dataset's
 reconciliation summary (see \code{\link[=import_dhis2]{import_dhis2()}}), the part's recount under an
 \code{edition} likewise, \code{NULL} for a dataset written before the summary
 existed; a summary of another shape is refused. \code{withheld} is the dataset's

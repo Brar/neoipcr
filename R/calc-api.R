@@ -8,7 +8,9 @@
 #' departments it was built from. `validationSummary` is the dataset's
 #' validation summary (see [import_dhis2()]), or, where a non-NULL `edition`
 #' narrowed the import, that part's own recount of it (see `edition`); a
-#' dataset without it is refused. `reconciliationSummary` is the dataset's
+#' dataset without it is refused. `metadata$validation_summary_version` is the
+#' import's number for what its rows for all rules count, absent for a dataset
+#' imported before there was one. `reconciliationSummary` is the dataset's
 #' reconciliation summary (see [import_dhis2()]), the part's recount under an
 #' `edition` likewise, `NULL` for a dataset written before the summary
 #' existed; a summary of another shape is refused. `withheld` is the dataset's
@@ -477,6 +479,7 @@ calculate_unwithheld_reference_data <- function(x, edition = NULL,
           # dataset without the record states its own span.
           if (!is.null(edition_bounds))
             list(effective_analysis_period_is_whole_range_import = TRUE),
+          .validation_summary_stamp(x),
           list(countries = get_countries_with_wb_class(x),
                sparse_threshold = sparse_threshold),
           # The numbers that a report's note names where a rate of surgical site
@@ -537,7 +540,9 @@ calculate_unwithheld_reference_data <- function(x, edition = NULL,
 #' `"exception_list_applied"`, while the department filter — the
 #' department's own — is kept. `validationSummary` is the dataset's
 #' validation summary (see [import_dhis2()]); a dataset without it is
-#' refused. `reconciliationSummary` is the dataset's reconciliation summary
+#' refused. `metadata$validation_summary_version` is the import's number for
+#' what its rows for all rules count, absent for a dataset imported before there
+#' was one. `reconciliationSummary` is the dataset's reconciliation summary
 #' (see [import_dhis2()]), `NULL` for a dataset written before the summary
 #' existed; a summary of another shape is refused. `withheld` is the dataset's
 #' index of the cells its report withholds — the rows, counts, figures, and
@@ -786,31 +791,34 @@ calculate_department_data <- function(x, use_cache = TRUE, ref = NULL,
   structure(
     c(
       list(
-        metadata = list(
-          calculated = lubridate::now("UTC"),
-          neoipcr_version = .neoipcr_version(),
-          rate_definitions = .rate_definitions(
-            substances = x$metadata$antimicrobialSubstances,
-            carried = .carried_tables(tables)),
-          infectious_agent_tables = .infectious_agent_tables(),
-          dataset_options = ds_opts,
-          data_up_to = x$metadata$system$date,
-          effective_analysis_period = get_effective_analysis_period(x),
-          hospitals = x$metadata$hospitals,
-          departments = x$metadata$departments,
-          countries = get_countries_with_wb_class(x),
-          kish_effective_patients = kish_effective_patients,
-          sparse_threshold = sparse_threshold,
-          # The reference that offered the figures its design effects, so that a 0
-          # the benchmark fills in takes them too (§13.1.4 item 4). The surgical site
-          # infection rate, which the benchmark fills with none, says nothing of
-          # the other tables: a reference stored before these held effects has
-          # its alone.
-          network_effects = if (length(setdiff(
-            names(x$metadata$network$tables), "ssi_rate_table")) > 0L)
-            x$metadata$network$id
-          else
-            NA_character_)),
+        metadata = c(
+          list(
+            calculated = lubridate::now("UTC"),
+            neoipcr_version = .neoipcr_version(),
+            rate_definitions = .rate_definitions(
+              substances = x$metadata$antimicrobialSubstances,
+              carried = .carried_tables(tables)),
+            infectious_agent_tables = .infectious_agent_tables(),
+            dataset_options = ds_opts,
+            data_up_to = x$metadata$system$date,
+            effective_analysis_period = get_effective_analysis_period(x)),
+          .validation_summary_stamp(x),
+          list(
+            hospitals = x$metadata$hospitals,
+            departments = x$metadata$departments,
+            countries = get_countries_with_wb_class(x),
+            kish_effective_patients = kish_effective_patients,
+            sparse_threshold = sparse_threshold,
+            # The reference that offered the figures its design effects, so that a
+            # 0 the benchmark fills in takes them too (§13.1.4 item 4). The
+            # surgical site infection rate, which the benchmark fills with none,
+            # says nothing of the other tables: a reference stored before these
+            # held effects has its alone.
+            network_effects = if (length(setdiff(
+              names(x$metadata$network$tables), "ssi_rate_table")) > 0L)
+              x$metadata$network$id
+            else
+              NA_character_))),
       tables),
     class = c("neoipcr_rep_ds", "list"))
 }
