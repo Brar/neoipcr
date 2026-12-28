@@ -2519,10 +2519,10 @@ test_that("the benchmark keeps the surgery share empty for a side without patien
   # The department holds no patient, so no share of infants operated on
   # reads off its side: every row keeps its counts with an empty share,
   # since a share over no patients is empty. Both sides carry all nine
-  # rows, so the join backfills no category row; the operations measure
+  # rows; the operations measure
   # still reads on the department's side, where its one procedure supplies
-  # its own operated-on denominator. The reference's own 3 patients carry a
-  # group it did not operate as a share of 0 with no interval: a reference's
+  # its own operated-on denominator. The reference's own 3 patients, one in
+  # each of 3 departments, carry a group it did not operate as a share of 0 with no interval: a reference's
   # pooled 0 has none (API design §13.1.4 item 2).
   own_ds <- make_calc_test_ds()
   own_ds$patients <- own_ds$patients[0L, ]
@@ -2531,7 +2531,8 @@ test_that("the benchmark keeps the surgery share empty for a side without patien
   # procedure of.
   own_ds$surgeryData$main_procedure_code <- "KBF.QQ.AB"
   own <- calculate_department_data(own_ds, use_cache = FALSE)
-  ref <- calculate_reference_data(make_calc_test_ds(), use_cache = FALSE)
+  ref <- calculate_reference_data(
+    make_ssi_min_ds(rep("PAM.MK.AA", 3L), 1:3), use_cache = FALSE)
   surgery <- get_benchmark_data(own = own, ref = ref)$surgery_rate_table
 
   # The department's rows for its own procedure: counts stand, shares over
@@ -2557,92 +2558,6 @@ test_that("the benchmark keeps the surgery share empty for a side without patien
   expect_true(is.na(abdominal_ref$ci_lower_share_ref))
   expect_true(is.na(abdominal_ref$ci_upper_share_ref))
   expect_identical(abdominal_ref$pooled_operations_ref, NA_real_)
-
-  # A row the side truly lacks stays empty there too, where a side with
-  # patients would read a share of 0: the backfill leaves the share and its
-  # bounds alone because the side has no patients to take a share of.
-  own_gapped <- own
-  own_gapped$surgery_rate_table <- own$surgery_rate_table[
-    own$surgery_rate_table$pro_cat != "inguinal_umbilical_hernia_repair", ]
-  gapped <- get_benchmark_data(own = own_gapped, ref = ref)$surgery_rate_table
-  hernia_gap <- gapped[gapped$pro_cat == "inguinal_umbilical_hernia_repair", ]
-  expect_identical(hernia_gap$n_operations_own, 0L)
-  expect_identical(hernia_gap$pooled_share_own, NA_real_)
-  expect_true(is.na(hernia_gap$ci_lower_share_own))
-  expect_true(is.na(hernia_gap$ci_upper_share_own))
-})
-
-test_that("a backfilled surgery row reads as a zero row of its side, in
-           either role", {
-  # A row one side of the benchmark lacks is a share of 0 of no infant
-  # operated on over that side's patients, and the row says so: its
-  # denominator is the side's own patients, the department's 0 keeps its
-  # interval and the reference's 0 takes none (§13.1.4, item 2).
-  ds <- make_calc_test_ds()
-  srt <- "surgery_rate_table"
-  own <- calculate_department_data(ds, use_cache = FALSE)
-  ref <- calculate_reference_data(ds, use_cache = FALSE)
-  # A procedure group row, the way a stored table really lacks one: the
-  # overall row never leaves the fixed set of rows.
-  lacking <- own[[srt]]$pro_cat[2]
-  ref_gap <- ref
-  ref_gap[[srt]] <- ref[[srt]][ref[[srt]]$pro_cat != lacking, ]
-  merged_ref <- get_benchmark_data(own = own, ref = ref_gap)
-  ref_row <- merged_ref[[srt]][merged_ref[[srt]]$pro_cat == lacking, ]
-  expect_equal(ref_row$n_patients_operated_ref, 0L)
-  expect_equal(ref_row$n_patients_ref, 3)
-  expect_equal(ref_row$pooled_share_ref, 0)
-  expect_true(is.na(ref_row$ci_lower_share_ref))
-  expect_true(is.na(ref_row$ci_upper_share_ref))
-  own_gap <- own
-  own_gap[[srt]] <- own[[srt]][own[[srt]]$pro_cat != lacking, ]
-  merged_own <- get_benchmark_data(own = own_gap, ref = ref)
-  own_row <- merged_own[[srt]][merged_own[[srt]]$pro_cat == lacking, ]
-  expect_equal(own_row$n_patients_operated_own, 0L)
-  expect_equal(own_row$n_patients_own, 3)
-  expect_equal(own_row$pooled_share_own, 0)
-  expect_equal(own_row$ci_lower_share_own, 0)
-  expect_equal(own_row$ci_upper_share_own,
-               neoipcr:::.clopper_pearson_ci(0L, 3L, scale = 100)$upper)
-  # The repaired row carries the §13.1.2 columns of both measures, as every
-  # other wired table's repair writes them. The department's share has its
-  # patients as its effective value and its contributing patients, no degrees
-  # of freedom, and never few_patients; a reference stores neither number and
-  # prints no interval, here for its two departments as well. The ratio over no
-  # infant operated on rests empty on either side, is sparse, and carries its
-  # department's few_patients; without a figure, it names no department as the
-  # reason. (§13.1.2, §13.1.4 items 2 and 4.)
-  expect_identical(ref_row$no_interval_share_ref, TRUE)
-  expect_identical(ref_row$few_departments_share_ref, TRUE)
-  expect_identical(ref_row$sparse_data_share_ref, TRUE)
-  expect_identical(ref_row$df_low_share_ref, FALSE)
-  expect_identical(ref_row$few_patients_share_ref, FALSE)
-  expect_identical(ref_row$n_contributing_patients_share_ref, NA_integer_)
-  expect_identical(ref_row$no_interval_operations_ref, TRUE)
-  expect_identical(ref_row$few_departments_operations_ref, FALSE)
-  expect_identical(ref_row$sparse_data_operations_ref, TRUE)
-  expect_identical(ref_row$few_patients_operations_ref, FALSE)
-  expect_identical(ref_row$n_contributing_patients_operations_ref, NA_integer_)
-  for (fam in c("share", "operations")) {
-    for (side in c("q1_ci_lower_open", "q1_ci_upper_open",
-                   "q2_ci_lower_open", "q2_ci_upper_open",
-                   "q3_ci_lower_open", "q3_ci_upper_open"))
-      expect_identical(ref_row[[paste0(side, "_", fam, "_ref")]], TRUE,
-                       label = paste(side, fam))
-    expect_identical(ref_row[[paste0("q1_zero_note_", fam, "_ref")]], FALSE)
-  }
-  expect_identical(own_row$no_interval_share_own, FALSE)
-  expect_equal(own_row$effective_value_share_own, 3)
-  expect_true(is.na(own_row$ci_df_share_own))
-  expect_identical(own_row$sparse_data_share_own, TRUE)
-  expect_identical(own_row$df_low_share_own, FALSE)
-  expect_identical(own_row$few_patients_share_own, FALSE)
-  expect_equal(own_row$n_contributing_patients_share_own, 3L)
-  expect_identical(own_row$no_interval_operations_own, TRUE)
-  expect_true(is.na(own_row$effective_value_operations_own))
-  expect_identical(own_row$sparse_data_operations_own, TRUE)
-  expect_identical(own_row$few_patients_operations_own, TRUE)
-  expect_equal(own_row$n_contributing_patients_operations_own, 0L)
 })
 
 
@@ -2696,12 +2611,8 @@ test_that("the benchmark runs over a surgery table serialized before the share
   # and none of the patients-operated-on columns. Only the overall row and
   # the groups with procedures stand, as the serialized table gave. Its
   # rows join and their counts stand, but the joined table gains no share
-  # column for that side, not even over the rows backfilled onto it, whose
-  # counts read 0 and whose rate the backfill leaves empty. The department
-  # side, whose table holds the full column set, fills as usual on the
-  # backfilled row of its own: the share of 0 over its own patients with
-  # Clopper-Pearson's upper limit of the 0.
-  ds <- make_calc_test_ds()
+  # column for that side. A row that one side lacks stays empty there.
+  ds <- make_ssi_min_ds(rep("PAM.MK.AA", 3L), 1:3)
   own <- calculate_department_data(ds, use_cache = FALSE)
   ref <- calculate_reference_data(ds, use_cache = FALSE)
   # A row the serialized format still holds (it counts procedures, and the
@@ -2739,49 +2650,12 @@ test_that("the benchmark runs over a surgery table serialized before the share
   expect_true(all(c("n_ref", "pooled_ref", "ci_lower_ref", "ci_upper_ref") %in%
                     names(joined)))
   expect_equal(joined$n_ref[joined$pro_cat == "overall"], old$n_operations[1L])
-  # The row the serialized format never held: its count backfills to 0 and
-  # stays there, the backfilled rate and interval stand empty, and no share
-  # of that side's fires.
+  # The row the serialized format never held, and the one the department lacks.
   row <- joined[joined$pro_cat == era_lacking, ]
-  expect_equal(row$n_ref, 0L)
-  expect_true(is.na(row$pooled_ref))
-  expect_true(is.na(row$ci_lower_ref))
-  # The row the department lacks: its own counts backfill to 0, and the
-  # fill fires on them over the side's own patients.
-  filled <- joined[joined$pro_cat == own_lacking, ]
-  expect_equal(filled$n_patients_operated_own, 0L)
-  expect_equal(filled$n_patients_own, 3)
-  expect_equal(filled$pooled_share_own, 0)
-  expect_equal(filled$ci_lower_share_own, 0)
-  expect_equal(filled$ci_upper_share_own,
-               neoipcr:::.clopper_pearson_ci(0L, 3L, scale = 100)$upper)
-})
-
-test_that("the benchmark's surgery fill reaches an unnamed first dataset's rows", {
-  # get_benchmark_data(own, ref = ref) leaves the first dataset unnamed, its
-  # columns without a suffix. The surgery fill reads that side too: the row
-  # the unnamed side's table lacks backfills its counts of the patients
-  # operated on to 0 and takes the share of 0 over that side's own patients
-  # with the department's Clopper-Pearson bounds, under the unsuffixed
-  # names (API design §13.9.3); the operations measure takes no fill.
-  own <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
-  ref <- calculate_reference_data(make_calc_test_ds(), use_cache = FALSE)
-  lacking <- ref$surgery_rate_table$pro_cat[2]
-  own$surgery_rate_table <- own$surgery_rate_table[
-    own$surgery_rate_table$pro_cat != lacking, ]
-  joined <- get_benchmark_data(own, ref = ref)$surgery_rate_table
-
-  expect_true(all(c("pooled_share", "ci_lower_share", "ci_upper_share",
-                    "n_patients_operated", "n_patients") %in%
-                    names(joined)))
-  row <- joined[joined$pro_cat == lacking, ]
-  expect_identical(row$n_patients_operated, 0L)
-  expect_equal(row$n_patients, 3)
-  expect_equal(row$pooled_share, 0)
-  expect_identical(row$ci_lower_share, 0)
-  expect_equal(row$ci_upper_share,
-               neoipcr:::.clopper_pearson_ci(0L, 3L, scale = 100)$upper)
-  expect_true(is.na(row$pooled_operations))
+  expect_true(all(is.na(row[c("n_ref", "pooled_ref", "ci_lower_ref")])))
+  row <- joined[joined$pro_cat == own_lacking, ]
+  expect_true(all(is.na(row[
+    grep("_own$", names(joined), value = TRUE)])))
 })
 
 test_that("the benchmark's n_any_antibiotic reads each side's own count on the backfilled rows too", {

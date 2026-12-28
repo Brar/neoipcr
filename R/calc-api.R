@@ -497,6 +497,16 @@ calculate_unwithheld_reference_data <- function(x, edition = NULL,
         keys = c(row_kind = ssi_rate_pair$withheld$row_kind[[i]],
                  level = ssi_rate_pair$withheld$level[[i]],
                  parent_group = ssi_rate_pair$withheld$parent_group[[i]]))
+  # Where only 1 or 2 departments operate, the overall row of the operations is
+  # withheld with the totals taken from it (§13.9.3).
+  if (.surgery_reference_rows(x, use_cache = use_cache)$withheld) {
+    if (!is.null(ref$surgery_rate_table))
+      ref <- withhold_cells(ref, "surgery_rate_table",
+                            keys = c(pro_cat = "overall"))
+    for (slot in c("n_surgical_departments", "n_surgical_patients",
+                   "n_surgical_procedures"))
+      ref <- withhold_cells(ref, slot)
+  }
   ref
 }
 
@@ -1484,173 +1494,19 @@ get_benchmark_data <- function(...) {
       tbl <- ds$surgery_rate_table
       tbl <- tbl |>
         dplyr::rename_with(~ paste0(.x, suffix), !"pro_cat")
-      tbl <- .mark_withheld_measure_rows(
-        tbl, suffix, ds[["withheld"]], "surgery_rate_table")
 
       if (is.null(output$surgery_rate_table)) {
         output$surgery_rate_table <- tbl
       } else if (!joins[["surgery_rate_table"]]) {
         leave_empty("surgery_rate_table", tbl, "pro_cat")
       } else {
+        # A row that one side lacks stays empty there. A reference lacks the
+        # groups that it joins into the row "joined", and a department lacks that
+        # row (§13.9.3): a 0 would be false for either.
         output$surgery_rate_table <- output$surgery_rate_table |>
           dplyr::full_join(tbl, dplyr::join_by("pro_cat")) |>
-          # The counts backfill to 0; the measures and the interval
-          # columns stay as the join left them, and the share fill below
-          # reaches every side's backfilled rows, named or not, wherever
-          # that side has patients of its own.
-          dplyr::mutate(
-            # A row that joined from one side keeps the other side's absent
-            # contributing-patient count absent: a reference's pooled figure
-            # stores none, and a department's comes with the row's repair.
-            dplyr::across(
-              c(tidyselect::matches("^n$|^n_"),
-                -tidyselect::matches("^n_contributing_patients$|^n_contributing_patients_")),
-              ~ tidyr::replace_na(.x, 0L)),
-            dplyr::across(
-              c(tidyselect::matches("^pooled$|^pooled_"), dplyr::starts_with("q"),
-                tidyselect::matches("^ci_lower$|^ci_lower_"),
-                tidyselect::matches("^ci_upper$|^ci_upper_")),
-              ~ tidyr::replace_na(.x, NA_real_)))
-
-        # The backfilled share rows: a row one side lacks is a share of 0
-        # of no infant operated on over that side's patients, whose number
-        # the row states as its denominator and whose upper limit the
-        # department side keeps and the reference side leaves empty, as a
-        # pooled 0 has no interval (§13.1.4 item 2). The operations
-        # measure takes no fill: its empty row is no patient operated on,
-        # a figure over no denominator rather than a zero event over a
-        # known one (§13.9.3).
-        for (j in seq_along(suffixes)) {
-          sfx <- suffixes[j]
-          n_col <- paste0("n_patients_operated", sfx)
-          n_pat_col <- paste0("n_patients", sfx)
-          share_col <- paste0("pooled_share", sfx)
-          lo_col <- paste0("ci_lower_share", sfx)
-          hi_col <- paste0("ci_upper_share", sfx)
-          d_col <- paste0("total", sfx)
-          tbl <- output$surgery_rate_table
-          # NEOIPC-PERMANENT(dataset-format): the guard below skips a side
-          # by name when its surgery table lacks any of these four columns.
-          # A side serialized before that table held a share carries none of
-          # them and keeps its share columns absent (the benchmark test of a
-          # surgery table serialized before the share columns asserts that
-          # absence); a side carrying only some of them must likewise not be
-          # handed the rest, since an assignment below would write a missing
-          # column into its table as 0s and `NA`s it never reported. Without
-          # the guard, a side lacking all four would still skip the fill at
-          # the zero test below: indexing the absent columns collapses that
-          # test to `logical(0)`, whose `any()` is false. The name guard
-          # makes the skip independent of the zero test, so that a later
-          # change to that test cannot write share columns into a stored
-          # table. A file on disk outlives the code that wrote it.
-          if (!all(c(n_col, share_col, lo_col, hi_col) %in% names(tbl)) ||
-              !(d_col %in% names(denominators$n_patients)))
-            next
-          zero <- !is.na(tbl[[n_col]]) & tbl[[n_col]] == 0L &
-            is.na(tbl[[share_col]])
-          # A row whose count and share the side withholds reads like a row
-          # it lacks once the join has set the blanked count to 0: the
-          # marker keeps the fill off it, as in the antibiotic fill above,
-          # so the fill writes no zero-event bound over a real one the
-          # withholding left standing.
-          marker <- paste0(neoipcr_withheld_measure_column, sfx)
-          if (marker %in% names(tbl))
-            zero <- zero & !(!is.na(tbl[[marker]]) & tbl[[marker]])
-          if (!any(zero) || !isTRUE(denominators$n_patients[[d_col]] > 0))
-            next
-          tbl[[share_col]][zero] <- 0
-          if (n_pat_col %in% names(tbl))
-            tbl[[n_pat_col]][zero] <- denominators$n_patients[[d_col]]
-          # The repaired row takes the §13.1.2 columns of both measures that
-          # every other wired table's repair writes, as the builders give them
-          # for a 0 over the side's patients. The share counts each patient
-          # once at an effect of 1, so its effective value is its patients, its
-          # degrees of freedom stand empty, it is never few_patients, and a
-          # department's side contributes its patients while a reference stores
-          # none. The ratio rests on no infant operated on, a figure over no
-          # denominator: it prints no interval, its effective value stands
-          # empty, it is sparse, and its contributing count is the 0 operations
-          # on a department and unknown on a reference. Its quartiles, where the
-          # reference edition carries them, are open on every side with the
-          # zero-note off (§13.1.2, §13.1.4 items 2 and 4).
-          pat_val <- if (n_pat_col %in% names(tbl))
-            denominators$n_patients[[d_col]] else NA_real_
-          if (paste0("effective_value_share", sfx) %in% names(tbl))
-            tbl[[paste0("effective_value_share", sfx)]][zero] <- pat_val
-          if (paste0("ci_df_share", sfx) %in% names(tbl))
-            tbl[[paste0("ci_df_share", sfx)]][zero] <- NA_real_
-          if (paste0("df_low_share", sfx) %in% names(tbl))
-            tbl[[paste0("df_low_share", sfx)]][zero] <- FALSE
-          if (paste0("few_patients_share", sfx) %in% names(tbl))
-            tbl[[paste0("few_patients_share", sfx)]][zero] <- FALSE
-          if (paste0("effective_value_operations", sfx) %in% names(tbl))
-            tbl[[paste0("effective_value_operations", sfx)]][zero] <- NA_real_
-          if (paste0("ci_df_operations", sfx) %in% names(tbl))
-            tbl[[paste0("ci_df_operations", sfx)]][zero] <- NA_real_
-          if (paste0("no_interval_operations", sfx) %in% names(tbl))
-            tbl[[paste0("no_interval_operations", sfx)]][zero] <- TRUE
-          if (paste0("sparse_data_operations", sfx) %in% names(tbl))
-            tbl[[paste0("sparse_data_operations", sfx)]][zero] <- TRUE
-          if (paste0("df_low_operations", sfx) %in% names(tbl))
-            tbl[[paste0("df_low_operations", sfx)]][zero] <- FALSE
-          if (paste0("few_patients_operations", sfx) %in% names(tbl))
-            tbl[[paste0("few_patients_operations", sfx)]][zero] <-
-              !is_reference[[j]]
-          # The side's own rows divide the same patients, so they say whether
-          # too few departments contribute to the share; the ratio is no figure
-          # (§13.1.4 item 2).
-          departments_col <- paste0("few_departments_share", sfx)
-          if (departments_col %in% names(tbl))
-            tbl[[departments_col]][zero] <- any(
-              tbl[[departments_col]] %in% TRUE)
-          departments_col <- paste0("few_departments_operations", sfx)
-          if (departments_col %in% names(tbl))
-            tbl[[departments_col]][zero] <- FALSE
-          if (paste0("n_contributing_patients_operations", sfx) %in% names(tbl))
-            tbl[[paste0("n_contributing_patients_operations", sfx)]][zero] <-
-              if (is_reference[[j]]) NA_integer_ else 0L
-          for (open_base in c("q1_ci_lower_open", "q1_ci_upper_open",
-                              "q2_ci_lower_open", "q2_ci_upper_open",
-                              "q3_ci_lower_open", "q3_ci_upper_open"))
-            for (measure in c("_share", "_operations")) {
-              open_col <- paste0(open_base, measure, sfx)
-              if (open_col %in% names(tbl))
-                tbl[[open_col]][zero] <- TRUE
-            }
-          for (measure in c("_share", "_operations")) {
-            note_col <- paste0("q1_zero_note", measure, sfx)
-            if (note_col %in% names(tbl))
-              tbl[[note_col]][zero] <- FALSE
-          }
-          if (!is_reference[[j]]) {
-            tbl[[lo_col]][zero] <- 0
-            tbl[[hi_col]][zero] <- .clopper_pearson_ci(
-              0L, denominators$n_patients[[d_col]], scale = 100)$upper
-            if (paste0("no_interval_share", sfx) %in% names(tbl))
-              tbl[[paste0("no_interval_share", sfx)]][zero] <- FALSE
-            if (paste0("sparse_data_share", sfx) %in% names(tbl))
-              # The sparse flag rides the same configurable threshold the
-              # engine's own rows take (.figure_flags()), never a second
-              # literal that would drift when that threshold is set. The
-              # share counts each patient once, so it is never few_patients.
-              tbl[[paste0("sparse_data_share", sfx)]][zero] <- .figure_flags(
-                effective_value = pat_val,
-                counts_patients_once = TRUE,
-                threshold = sparse_threshold)$sparse_data
-            if (paste0("n_contributing_patients_share", sfx) %in% names(tbl))
-              tbl[[paste0("n_contributing_patients_share", sfx)]][zero] <-
-                as.integer(pat_val)
-          } else {
-            if (paste0("no_interval_share", sfx) %in% names(tbl))
-              tbl[[paste0("no_interval_share", sfx)]][zero] <- TRUE
-            if (paste0("sparse_data_share", sfx) %in% names(tbl))
-              tbl[[paste0("sparse_data_share", sfx)]][zero] <- TRUE
-            if (paste0("n_contributing_patients_share", sfx) %in% names(tbl))
-              tbl[[paste0("n_contributing_patients_share", sfx)]][zero] <-
-                NA_integer_
-          }
-          output$surgery_rate_table <- tbl
-        }
+          dplyr::arrange(
+            match(.data$pro_cat, c(.surgery_row_levels, "joined")))
       }
     }
     if (!is.na(joins[["incidence_density_rate_table"]])) {
@@ -1945,32 +1801,28 @@ get_benchmark_data <- function(...) {
 
 # Mark the rows of the dataset's own table `tbl` (already suffixed by `suffix`)
 # that the dataset's withheld index marks, in the slot `table`, on the rate's
-# count or bounds, the antibiotic table's receiving count, or the share and
-# share bounds the antibiotic and surgery tables share, so
-# `fix_zero_event_ci()` and the antibiotic's and the surgery table's
-# zero-event share fills leave those rows alone. The index's keys match the
+# count or bounds, or the antibiotic table's receiving count, share, or share
+# bounds, so `fix_zero_event_ci()` and the antibiotic table's
+# zero-event share fill leave those rows alone. The index's keys match the
 # unsuffixed key columns the own table keeps through `rename_with()`; a
 # whole-row or whole-table mark (an empty part) covers the count too. A row
 # the dataset reports with a zero count — a level its builder backfilled, or
 # a real zero — is not in the index, so it stays unmarked and keeps its
 # zero-event interval. The join zero-fills a blanked `n` exactly as it fills
-# a row the dataset lacks, and zeroes a blanked `n_receiving` or
-# `n_patients_operated` just as freely; reading the mark from the index, not
+# a row the dataset lacks, and zeroes a blanked `n_receiving` just as freely;
+# reading the mark from the index, not
 # the blanked figure, is what tells a withheld count apart from that zero, so
 # the withheld count keeps its real upper bound. The global pass in
 # `get_benchmark_data()` strips the marker once every join has run.
 .mark_withheld_measure_rows <- function(tbl, suffix, index, table) {
   # The parts whose marks mean a fill must leave the row alone: the rate's
-  # count and bounds, the antibiotic table's receiving count, and the share
-  # and share bounds the antibiotic and surgery tables share. The join
+  # count and bounds, and the antibiotic table's receiving count, share, and
+  # share bounds. The join
   # zeroes a blanked count and a blanked share reads as a row the side
   # lacks, and each fill overwrites the bounds beside the figure it
-  # recomputes: the antibiotic's and the surgery table's zero-event share
-  # fills.
+  # recomputes.
   # n_any_antibiotic is not here: the backfill above restores the side's
-  # own count into it before any fill. Neither is n_patients_operated: a
-  # withheld count beside a share the table printed never passes the
-  # surgery fill's zero test, which asks for an empty share.
+  # own count into it before any fill.
   marked_parts <- c("n", "ci_lower", "ci_upper", "n_receiving",
                     "pooled_share", "ci_lower_share", "ci_upper_share")
   marker <- rep(FALSE, nrow(tbl))
@@ -2919,7 +2771,7 @@ rate_definition_versions <- c(
   usage_density_rate_table = 1L,
   patients_exposed_table = 2L,
   antibiotic_utilization_table = 1L,
-  surgery_rate_table = 1L,
+  surgery_rate_table = 2L,
   ssi_rate_table = 3L,
   incidence_density_rate_table = 1L,
   dev_ass_incidence_density_rate_table = 1L,
@@ -3412,12 +3264,12 @@ rate_definition_columns <- c(
 # `get_benchmark_data()` once the joins are done, so it is never a figure there.
 neoipcr_row_present_column <- "neoipcr_withheld_row_present"
 
-# A column the usage, antibiotic, surgery, and incidence tables carry into the
+# A column the usage, antibiotic, and incidence tables carry into the
 # benchmark join, suffixed like their measures, marking the rows whose count,
 # bounds, receiving count, share, or share bounds that dataset's withheld index
 # marks. Unlike the presence marker above, it marks a WITHHELD row, not a
-# reported one: `fix_zero_event_ci()` and the antibiotic's and the surgery
-# table's zero-event share fills skip their fills on the rows it marks alone,
+# reported one: `fix_zero_event_ci()` and the antibiotic table's
+# zero-event share fill skip their fills on the rows it marks alone,
 # so a withheld count keeps its real upper bound while a row the dataset
 # reports with a zero count — a level its builder backfilled — still gets its
 # zero-event bounds. The global pass in `get_benchmark_data()` strips it once

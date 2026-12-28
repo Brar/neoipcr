@@ -406,6 +406,15 @@ section above it for the next changes.
   `below_interval_minimum` (`tested_below_interval_minimum`,
   `below_interval_minimum_ssi`), unless fewer than five departments contribute. The
   third number stands in `metadata$ssi_rate_interval_minimum` as `infections`.
+* A reference's `surgery_rate_table` joins the procedure groups in which fewer than three
+  departments operate into one row, keyed `"joined"` in `pro_cat` and last in the table,
+  whose groups the new column `joined_groups` names, so that single departments' numbers
+  stay protected; further groups join until the row holds at least two groups and the
+  operations of at least three departments. Where fewer than three departments operate at
+  all, the overall row and the dataset's three surgical totals are withheld, and the table
+  has no other row. `get_benchmark_data()` leaves the cells of a row that one side lacks
+  empty and no longer gives them as 0. A department's own table keeps a row for every
+  group. The reference's `ssi_rate_table` pools the groups that the other table joins.
 * `calculate_department_data()` now carries the department's own `ssi_rate_table`
   (§13.10), the surgical site infection rate of one department over the rows and
   measures of the dataset edition and without its `design_effect` column. Each

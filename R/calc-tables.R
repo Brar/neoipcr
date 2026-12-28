@@ -1593,6 +1593,51 @@ get_antibiotic_utilization_table <- function(
 # surgical procedure of its group (§13.9.3).
 .surgery_row_levels <- append("overall", as.character(.procedure_group_levels))
 
+# What a reference shows of its operations, by the departments that operate, each
+# with at least 1 surgical procedure, so that single departments' numbers stay
+# protected (§13.9.3):
+#   1. `withheld`: whether only 1 or 2 departments operate at all. The table then
+#      has no row by group, and its overall row and the dataset's 3 surgical
+#      totals are withheld.
+#   2. `joined`: the groups that go together into the row "joined", in the order of
+#      §13.9.2: those in which only 1 or 2 departments operate, and, until the row
+#      holds at least 2 groups and the operations of at least 3 departments, the
+#      group with the fewest operations of the others, the earlier one of 2 alike.
+# A stay recorded under no department stands as no department of its own.
+.surgery_reference_rows <- function(x, use_cache = TRUE) {
+  counts <- get_surgery_counts(
+    x, group_cols = c("enrollment_department_key", "pro_cat"),
+    use_cache = use_cache)
+  departments_of <- \(groups) .known_department_count(
+    counts$enrollment_department_key[counts$pro_cat %in% groups])
+  groups <- intersect(.procedure_group_levels, as.character(counts$pro_cat))
+  operating <- departments_of(groups)
+  if (operating < surgery_minimum_departments)
+    return(list(withheld = operating > 0L, joined = character()))
+  joined <- groups[vapply(groups, departments_of, integer(1)) <
+                     surgery_minimum_departments]
+  while (length(joined) > 0L &&
+         (length(joined) < 2L ||
+          departments_of(joined) < surgery_minimum_departments)) {
+    others <- setdiff(groups, joined)
+    operations <- vapply(
+      others, \(group) sum(counts$n_operations[counts$pro_cat %in% group]),
+      numeric(1))
+    joined <- c(joined, others[[which.min(operations)]])
+  }
+  list(withheld = FALSE, joined = intersect(.procedure_group_levels, joined))
+}
+
+# The least number of departments that a reference's numbers of operations rest on.
+surgery_minimum_departments <- 3L
+
+# The rows of a reference's table over `rows`, what .surgery_reference_rows()
+# decides: the joined row last.
+.surgery_reference_levels <- function(rows)
+  if (rows$withheld) "overall" else
+    c(setdiff(.surgery_row_levels, rows$joined),
+      if (length(rows$joined) > 0L) "joined")
+
 # The grid a surgical measure is read over for the design effect and the
 # quartiles: `row_levels` under each of the `department_keys`, which the
 # callers' filters restrict to the entering departments, with each pair's
@@ -1627,14 +1672,21 @@ get_antibiotic_utilization_table <- function(
 # at 8 degrees of freedom or more. No lower
 # limit of the ratio prints below one operation, where the measure can
 # never fall below it (§13.1.4).
-.surgery_rate_measures <- function(x, reference = TRUE, use_cache = TRUE) {
+#
+# `rows` is what .surgery_reference_rows() decides for the reference edition, `NULL`
+# for the dataset edition, which has every row.
+.surgery_rate_measures <- function(x, rows = NULL, use_cache = TRUE) {
+  reference <- !is.null(rows)
+  joined <- if (reference) rows$joined else character()
+  row_levels <- if (reference) .surgery_reference_levels(rows) else
+    .surgery_row_levels
   thr <- .dataset_threshold(x)
   patients <- get_risk_population(x, use_cache = use_cache)
   patients_by_dept <- get_risk_population(
     x, group_cols = "enrollment_department_key", use_cache = use_cache)
   counts <- get_surgery_counts(x, use_cache = use_cache)
   counts_by_group <- get_surgery_counts(
-    x, group_cols = "pro_cat", use_cache = use_cache) |>
+    x, group_cols = "pro_cat", use_cache = use_cache, joined = joined) |>
     dplyr::mutate(pro_cat = as.character(.data$pro_cat))
   counts_by_dept <- get_surgery_counts(
     x, group_cols = "enrollment_department_key", use_cache = use_cache) |>
@@ -1642,7 +1694,7 @@ get_antibiotic_utilization_table <- function(
   counts_by_dept_group <- get_surgery_counts(
     x,
     group_cols = c("enrollment_department_key", "pro_cat"),
-    use_cache = use_cache) |>
+    use_cache = use_cache, joined = joined) |>
     dplyr::rename(department_key = "enrollment_department_key") |>
     dplyr::mutate(pro_cat = as.character(.data$pro_cat))
   # The department edition's operations ratio estimates its own design
@@ -1655,7 +1707,7 @@ get_antibiotic_utilization_table <- function(
       x, group_cols = c("patient_key", "pro_cat"), use_cache = use_cache) |>
       dplyr::mutate(pro_cat = as.character(.data$pro_cat))
 
-  r <- tibble::tibble(pro_cat = .surgery_row_levels) |>
+  r <- tibble::tibble(pro_cat = row_levels) |>
     dplyr::left_join(counts_by_group, by = "pro_cat", na_matches = "na") |>
     dplyr::mutate(
       n_patients_operated = dplyr::coalesce(.data$n_patients_operated, 0L),
@@ -1679,7 +1731,7 @@ get_antibiotic_utilization_table <- function(
     counts_by_dept |> dplyr::mutate(pro_cat = "overall"),
     counts_by_dept_group)
   grid <- .surgery_department_grid(
-    .surgery_row_levels, department_keys, dept_counts) |>
+    row_levels, department_keys, dept_counts) |>
     dplyr::mutate(
       n_patients_operated = dplyr::coalesce(.data$n_patients_operated, 0L),
       n_operations = dplyr::coalesce(.data$n_operations, 0L)) |>
@@ -1735,7 +1787,8 @@ get_antibiotic_utilization_table <- function(
       ci_lower_operations = .cut_ci_lower(
         .data$ci_lower_operations,
         .measure_minimum("operations_per_patient")),
-      pro_cat = factor(.data$pro_cat, levels = .surgery_row_levels))
+      pro_cat = factor(.data$pro_cat, levels = c(
+        .surgery_row_levels, if (reference) "joined")))
   r
 }
 
@@ -1861,7 +1914,7 @@ get_surgery_rate_table <- function(x, use_cache = TRUE) {
   # lack the pair.
   assert_hierarchy_pair(x, fn_name = "get_surgery_rate_table")
 
-  r <- .surgery_rate_measures(x, reference = FALSE, use_cache = use_cache) |>
+  r <- .surgery_rate_measures(x, use_cache = use_cache) |>
     add_class("neoipcr_tbl_sr") |>
     cache(x, cache_key)
   r
@@ -1887,6 +1940,15 @@ get_surgery_rate_table <- function(x, use_cache = TRUE) {
 #' quartiles' intervals are the order-statistic ones (§13.1.4 item 1), and
 #' no lower limit of the operations quartiles prints below one operation.
 #'
+#' So that single departments' numbers stay protected, the procedure groups in
+#' which only 1 or 2 departments operate go together into one row, `"joined"`,
+#' last in the table, with the group of the fewest operations of the others until
+#' the row holds at least 2 groups and the operations of at least 3 departments.
+#' It counts a patient operated on in several of its groups once. Where only 1 or
+#' 2 departments operate at all, the table has the overall row alone, every
+#' column `NA`, which `calculate_reference_data()` records as withheld together
+#' with the dataset's three surgical totals.
+#'
 #' @param ref The reference data set, either a `neoipcr_ref_ds` or a
 #'  `neoipcr_ds` object. A `neoipcr_ds` is read as [get_surgery_rate_table()]
 #'  reads it: imported with `include_patient`, `include_enrollment`,
@@ -1902,7 +1964,10 @@ get_surgery_rate_table <- function(x, use_cache = TRUE) {
 #' @inheritSection get_usage_density_rate_table The interval, its flags, and the quartiles
 #' @returns A table with the rows, counts, and figures of
 #'  [get_surgery_rate_table()], `pooled_share` and `pooled_operations`, each with
-#'  its interval, its flags, and the departments' quartiles under its suffix.
+#'  its interval, its flags, and the departments' quartiles under its suffix, and
+#'  last `joined_groups`, which names the groups of the row `"joined"` by their
+#'  keys, comma-separated, and is `NA` in every other row. These groups have no row
+#'  of their own.
 #' @export
 get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
   check_neoipcr_ds_or_ref_ds(ref)
@@ -1935,7 +2000,10 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
   # get_surgery_rate_table(): it guards recomputation only.
   assert_hierarchy_pair(ref, fn_name = "get_ref_surgery_rate_table")
 
-  r <- .surgery_rate_measures(ref, reference = TRUE, use_cache = use_cache)
+  rows <- .surgery_reference_rows(ref, use_cache = use_cache)
+  row_levels <- .surgery_reference_levels(rows)
+  r <- .surgery_rate_measures(ref, rows = rows, use_cache = use_cache)
+  row_factor <- \(pro_cat) factor(pro_cat, levels = levels(r$pro_cat))
 
   patients_by_dept <- get_risk_population(
     ref, group_cols = "enrollment_department_key", use_cache = use_cache)
@@ -1945,7 +2013,7 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
   counts_by_dept_group <- get_surgery_counts(
     ref,
     group_cols = c("enrollment_department_key", "pro_cat"),
-    use_cache = use_cache) |>
+    use_cache = use_cache, joined = rows$joined) |>
     dplyr::rename(department_key = "enrollment_department_key") |>
     dplyr::mutate(pro_cat = as.character(.data$pro_cat))
   dept_counts <- dplyr::bind_rows(
@@ -1957,7 +2025,7 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
   # period, the engine's minimum of 5 patients applying within them; the
   # pooled figure's every department stands outside their number.
   share_grid <- .surgery_department_grid(
-    .surgery_row_levels, unique(dept_counts$department_key), dept_counts) |>
+    row_levels, unique(dept_counts$department_key), dept_counts) |>
     dplyr::mutate(n_patients_operated = dplyr::coalesce(
       .data$n_patients_operated, 0L)) |>
     dplyr::left_join(
@@ -1979,8 +2047,7 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
           dplyr::rename(pooled = "pooled_share") |>
           dplyr::mutate(pro_cat = as.character(.data$pro_cat)),
         fam = "share", multiplier = 100, minimum = 0) |>
-        dplyr::mutate(pro_cat = factor(.data$pro_cat,
-                                       levels = .surgery_row_levels)),
+        dplyr::mutate(pro_cat = row_factor(.data$pro_cat)),
       by = "pro_cat", na_matches = "na")
 
   # The operations' quartile departments: the departments with at least 5
@@ -1988,7 +2055,7 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
   # procedure enters none of them with its 0, which the minimum leaves out
   # by itself.
   operations_grid <- .surgery_department_grid(
-    .surgery_row_levels,
+    row_levels,
     patients_by_dept$enrollment_department_key, dept_counts) |>
     dplyr::mutate(
       n_patients_operated = dplyr::coalesce(
@@ -2010,9 +2077,15 @@ get_ref_surgery_rate_table <- function(ref, use_cache = TRUE) {
           dplyr::mutate(pro_cat = as.character(.data$pro_cat)),
         fam = "operations", multiplier = 1,
         minimum = .measure_minimum("operations_per_patient")) |>
-        dplyr::mutate(pro_cat = factor(.data$pro_cat,
-                                       levels = .surgery_row_levels)),
-       by = "pro_cat", na_matches = "na")
+        dplyr::mutate(pro_cat = row_factor(.data$pro_cat)),
+       by = "pro_cat", na_matches = "na") |>
+    dplyr::mutate(joined_groups = dplyr::if_else(
+      .data$pro_cat == "joined", paste(rows$joined, collapse = ","),
+      NA_character_))
+  # `calculate_reference_data()` records what is blank here as withheld. By row, so
+  # that the columns keep their types.
+  if (rows$withheld)
+    r[seq_len(nrow(r)), setdiff(names(r), "pro_cat")] <- NA
 
   r |>
     add_class("neoipcr_tbl_sr_ref") |>

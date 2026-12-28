@@ -23,7 +23,10 @@ a \code{neoipcr_ref_ds} object.}
 \value{
 A table with the rows, counts, and figures of
 \code{\link[=get_surgery_rate_table]{get_surgery_rate_table()}}, \code{pooled_share} and \code{pooled_operations}, each with
-its interval, its flags, and the departments' quartiles under its suffix.
+its interval, its flags, and the departments' quartiles under its suffix, and
+last \code{joined_groups}, which names the groups of the row \code{"joined"} by their
+keys, comma-separated, and is \code{NA} in every other row. These groups have no row
+of their own.
 }
 \description{
 The dataset table of \code{\link[=get_surgery_rate_table]{get_surgery_rate_table()}} with the reference's
@@ -42,6 +45,16 @@ departments enter and the entering departments' median denominator
 exceeds the denominator in which the pooled figure gives 1 event; the
 quartiles' intervals are the order-statistic ones (§13.1.4 item 1), and
 no lower limit of the operations quartiles prints below one operation.
+}
+\details{
+So that single departments' numbers stay protected, the procedure groups in
+which only 1 or 2 departments operate go together into one row, \code{"joined"},
+last in the table, with the group of the fewest operations of the others until
+the row holds at least 2 groups and the operations of at least 3 departments.
+It counts a patient operated on in several of its groups once. Where only 1 or
+2 departments operate at all, the table has the overall row alone, every
+column \code{NA}, which \code{calculate_reference_data()} records as withheld together
+with the dataset's three surgical totals.
 }
 \section{The interval, its flags, and the quartiles}{
 

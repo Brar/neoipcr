@@ -1424,31 +1424,12 @@ test_that("the builders' added zero-event rows keep their bounds on the departme
   expect_true(all(is.na(surgical$ci_upper_share_ref[zero_ref])))
 })
 
-test_that("the surgery table's zero-event share fill respects the withheld marker both ways", {
-  # Surgery's zero-fill backfills the counts and the department's own share
-  # bounds over that side's patients, matching every count column but leaving
-  # every `q`/`ci` column and the withheld marker alone: coercing a marked
-  # value would let a withheld row be recomputed as a zero-event one and lose
-  # its real upper bound. The operations measure takes no fill, so its bounds
-  # stay empty. A row the department lacks still gets its share bounds; the
-  # reference's row with a withheld count keeps its real upper bound, as the
-  # department's row with a withheld count and share keeps the upper bound
-  # its own table built.
-  ds <- make_calc_test_ds()
+test_that("a withheld count of the surgery table stays blank in the benchmark, and the figures beside it stand", {
+  ds <- make_ssi_min_ds(rep("PAM.MK.AA", 6L), rep(1:6))
   srt <- "surgery_rate_table"
   own <- calculate_department_data(ds, use_cache = FALSE)
   ref <- calculate_reference_data(ds, use_cache = FALSE)
-  head_lacking <- own[[srt]]$pro_cat[2]
-  own[[srt]] <- own[[srt]][own[[srt]]$pro_cat != head_lacking, ]
   plain <- get_benchmark_data(own = own, ref = ref)
-  khl <- which(plain[[srt]]$pro_cat == head_lacking)
-  expect_equal(plain[[srt]]$n_operations_own[khl], 0L)
-  expect_equal(plain[[srt]]$n_patients_own[khl], 3)
-  expect_equal(plain[[srt]]$ci_lower_share_own[khl], 0)
-  expect_false(is.na(plain[[srt]]$ci_upper_share_own[khl]))
-  # The operations measure is a figure over no denominator, not a zero event
-  # over a known one, so the fill leaves its empty bounds empty.
-  expect_true(is.na(plain[[srt]]$ci_lower_operations_own[khl]))
   withheld <- withhold_cells(
     ref, srt, part = "n_patients_operated", keys = c(pro_cat = "overall"))
   withheld <- withhold_cells(
@@ -1460,10 +1441,7 @@ test_that("the surgery table's zero-event share fill respects the withheld marke
   expect_equal(merged[[srt]]$ci_upper_share_ref[mw],
                plain[[srt]]$ci_upper_share_ref[wo])
   # The department's own overall row, withholding its count, share, and
-  # lower bound but not the upper bound its table built. The blanked count
-  # and missing share read to the fill like a row the department lacks; its
-  # marker keeps the fill's zero-event upper bound from standing in place of
-  # the real one.
+  # lower bound but not the upper bound its table built.
   withheld_own <- withhold_cells(
     own, srt, part = "n_patients_operated", keys = c(pro_cat = "overall"))
   withheld_own <- withhold_cells(
@@ -1478,9 +1456,8 @@ test_that("the surgery table's zero-event share fill respects the withheld marke
 })
 
 test_that("a withheld share of a genuine zero row stays blank through the benchmark", {
-  # A genuine zero row whose share the department withheld reads to the
-  # benchmark's fill exactly like a row to complete: the count stands at 0
-  # and the share is missing. What a report may print is the end state: the
+  # A genuine zero row whose share the department withheld: the count stands at
+  # 0 and the share is missing. What a report may print is the end state: the
   # withheld share stays blank, and the row's own zero-event bounds, which
   # no part withheld, stand as its table built them — the benchmark may
   # leave no figure of its own in a cell the index marks withheld, however
@@ -1494,7 +1471,6 @@ test_that("a withheld share of a genuine zero row stays blank through the benchm
   key <- own[[srt]]$pro_cat[zero_rows[1]]
   own_plain <- calculate_department_data(ds, use_cache = FALSE)
   ref <- calculate_reference_data(ds, use_cache = FALSE)
-  ref[[srt]] <- ref[[srt]][ref[[srt]]$pro_cat != key, ]
   plain <- get_benchmark_data(own = own_plain, ref = ref)
   own <- withhold_cells(own, srt, part = "pooled_share",
                         keys = c(pro_cat = key))

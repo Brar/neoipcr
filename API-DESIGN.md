@@ -81,7 +81,7 @@ Where a row's return-class slug is scheduled for rename by task 1.2 (the class-s
 | 10 | `get_usage_density_rate_table` | [R/calc-tables.R](R/calc-tables.R) | `(x, use_cache, include_quartiles)` | `neoipcr_tbl_udr` / `_udr_ref` (→ `neoipcr_usage_density_rate_table`) | internal-stable | stable | — | Part of rate-table family (@family grouping — §11). |
 | 11 | `get_antibiotic_utilization_table` | [R/calc-tables.R](R/calc-tables.R) | `(x, use_cache, include_quartiles)` | `tibble` with class markers | internal-stable | stable | — | Return class slug deferred; no dedicated slug in task 1.2. |
 | 12 | `get_surgery_rate_table` | [R/calc-tables.R](R/calc-tables.R) | `(x, use_cache)` | `neoipcr_tbl_sr` (→ `neoipcr_surgery_rate_table`) | internal-stable | stable | — | The two measures of operated infants of §13.9; 10 columns, see §4.4. |
-| 13 | `get_ref_surgery_rate_table` | [R/calc-tables.R](R/calc-tables.R) | `(ref, use_cache)` | `neoipcr_tbl_sr_ref` (→ `neoipcr_surgery_rate_table_ref` — candidate) | internal-stable | stable | — | Reference variant with the departments' quartiles of both measures; 30 columns, see §4.4. For a raw dataset it refuses one still carrying a stay a cancellation ended or a deleted record, as its dataset twin does (class `neoipcr_unmet_import_options`); a classed reference dataset's stored table is returned ungated. |
+| 13 | `get_ref_surgery_rate_table` | [R/calc-tables.R](R/calc-tables.R) | `(ref, use_cache)` | `neoipcr_tbl_sr_ref` (→ `neoipcr_surgery_rate_table_ref` — candidate) | internal-stable | stable | — | Reference variant with the departments' quartiles of both measures and the groups of too few departments joined into one row; see §4.4. For a raw dataset it refuses one still carrying a stay a cancellation ended or a deleted record, as its dataset twin does (class `neoipcr_unmet_import_options`); a classed reference dataset's stored table is returned ungated. |
 | 14 | `get_incidence_density_rate_table` | [R/calc-tables.R](R/calc-tables.R) | `(x, use_cache, include_quartiles)` | `neoipcr_tbl_idr` (→ `neoipcr_incidence_density_rate_table`) | internal-stable | stable | — | — |
 | 15 | `get_dev_ass_incidence_density_rate_table` | [R/calc-tables.R](R/calc-tables.R) | `(x, use_cache, include_quartiles)` | `neoipcr_tbl_daidr` (→ `neoipcr_device_associated_incidence_density_rate_table`) | internal-stable | stable | — | Long name — D-E recommends keeping. |
 | 16 | `get_infectious_agent_detection_rate_per_inf_type_table` | [R/calc-tables.R](R/calc-tables.R) | `(x, use_cache, include_quartiles)` | `neoipcr_tbl_iadrpit` (→ `neoipcr_infectious_agent_detection_rate_per_infection_type_table`) | internal-stable | stable | — | — |
@@ -287,7 +287,7 @@ counts in no period. Every SSI figure — the per-infectious-agent figures inclu
 
 | Column | Type | Semantics |
 |---|---|---|
-| `pro_cat` | factor | Procedure group code — `"overall"` or one of the 8 procedure groups of §13.9.2, in their fixed order. |
+| `pro_cat` | factor | Procedure group code — `"overall"` or one of the 8 procedure groups of §13.9.2, in their fixed order; in the reference edition also `"joined"`, last, the row of the groups in which too few departments operate (§13.9.3). |
 | `n_patients` | integer | Patients of the risk population, the share's denominator. |
 | `n_patients_operated` | integer | Patients with at least one surgical procedure of the row. |
 | `n_operations` | integer | Surgical procedures of the row. |
@@ -311,10 +311,11 @@ counts in no period. Every SSI figure — the per-infectious-agent figures inclu
 | `quartile_departments_operations` | integer | Departments entering the operations' quartiles. |
 | `entering_departments_operations`, `zero_departments_operations` | integer | The note's two counts (§13.1.4 item 1): departments entering the operations' interval with a positive denominator, and of those with no operation; `q1_zero_note_operations` prints them. |
 | `design_effect_operations` | double | Reference edition alone. The network's design effect of the operations per patient operated on (§13.1.4 item 4); the share, which counts each patient once, has none. |
+| `joined_groups` | character | Reference edition alone. The keys of the groups that the `"joined"` row holds, comma-separated in the order of §13.9.2; `NA` in every other row. |
 
 **Invariants**:
 
-- Fixed group vocabulary: nine rows, `"overall"` first, then the 8 procedure groups of §13.9.2 in their fixed order. A group the dataset holds no surgical procedure of stands at `n_patients_operated = 0`, `n_operations = 0`, `pooled_operations = NA`, its share a 0 over the row's patients.
+- Fixed group vocabulary: nine rows in the dataset edition, `"overall"` first, then the 8 procedure groups of §13.9.2 in their fixed order. The reference edition has the same rows, but for the groups that its `"joined"` row names, which have none; where only 1 or 2 departments operate, it has the overall row alone, withheld (§13.9.3). A group the dataset holds no surgical procedure of stands at `n_patients_operated = 0`, `n_operations = 0`, `pooled_operations = NA`, its share a 0 over the row's patients.
 - Dataset edition: the share's patients are their own clusters at a design effect of 1 (§13.1.4 item 4); the ratio falls back to one effective operation per patient operated on, and where its own design effect over the patients operated on rests on fewer than 8 degrees of freedom it takes the larger of the two without a reference and the network's effect with one, which stands before the fallback as well, while at 8 degrees of freedom or more it keeps its own (§13.1.4 item 4).
 - Reference edition: the pooled intervals divide the counts by the CR2 design effect of the clustering in the departments and leave no interval where none can be estimated (§13.1.4 item 2).
 - The share's quartiles take the departments that operate in the period (a group row counts a non-operating group as 0 in them), entering at 5 patients; the operations' quartiles enter at 5 patients operated on; both are shown where at least 15 departments enter and their median denominator exceeds `scale / pooled`, and stand empty — points and intervals alike — where either of the two fails; the quartiles are points of the entering departments, so the spread among them is no condition.
@@ -2680,16 +2681,31 @@ group opens a tract. A code that is no valid ICHI code fails validation as an er
 
 #### §13.9.3. Measures
 
-The rows are "Overall" and the 8 groups, each listed even where it is small or empty, its small cells flagged rather
-than pooled: a group in which a dataset has no surgical procedure shows 0 patients operated on, and no operations per
-patient operated on, since it has no patient operated on.
+The rows are "Overall" and the 8 groups, each listed even where it is small or empty: a group in which a dataset has no
+surgical procedure shows 0 patients operated on, and no operations per patient operated on, since it has no patient
+operated on. In a department's own dataset every group has its row, its small cells flagged. In a reference, so that
+single departments' numbers stay protected:
+
+1. **small groups go together into 1 row**, keyed `"joined"` in `pro_cat` and last in the table: every group in which
+   only 1 or 2 departments operate, and, until the row holds at least 2 groups and the operations of at least 3
+   departments, the group with the fewest operations of the others, the earlier one of 2 alike. The row counts a patient
+   operated on in several of its groups once and has every figure of a group's row. Its column `joined_groups` names
+   them by their keys, comma-separated in the order of §13.9.2; it is `NA` in every other row. A joined group has no row
+   of its own and no contributors (§13.1.6), and the table of the surgical site infections counts it as below its
+   minimum too (§13.10.4). A group without a surgical procedure keeps its row at 0.
+2. **where only 1 or 2 departments operate at all**, the table has no row but the overall one, which is withheld with
+   the 3 surgical totals taken from it (§13.9.4).
+
+`get_benchmark_data()` leaves the reference's cells of a joined group empty beside a department's own, and the
+department's cells of the joined row, since a 0 would be false for either.
 
 | Measure | Counted | Over | Scale | Interval | Flag | Quartiles |
 | --- | --- | --- | --- | --- | --- | --- |
 | Patients operated on | patients with at least 1 surgical procedure of the group ("Overall": of any group) | all patients | % | Clopper-Pearson | effective denominator < 16 | departments that operated in the period, with ≥ 5 patients, at 0 where they operated on none in the group |
 | Operations per patient operated on | surgical procedures of the group | patients with at least 1 surgical procedure of the group | per patient, at least 1 | gamma | effective count < 16 | ≥ 5 patients operated on in the group |
 
-The groups' procedures add up to the overall row's, since each surgical procedure falls in 1 group; their patients
+The groups' procedures, those of a joined row included, add up to the overall row's, since each surgical procedure falls
+in 1 group; their patients
 operated on need not, since a patient can be operated on in several groups. The pooled rates take every department,
 those that do not operate included. Only departments with at least 1 surgical procedure in the period enter the
 quartiles, their intervals, and the display test, since a department that transfers its patients elsewhere for surgery
@@ -2704,7 +2720,8 @@ of a surgical procedure above and joins no antibiotic data, so a patient operate
 records an antibiotic. The dataset's slots `n_surgical_departments`, `n_surgical_patients`, and
 `n_surgical_procedures`, in both `calculate_reference_data()` and `calculate_department_data()`, take their totals from
 the table: the departments with at least 1 surgical procedure, and the overall row's patients operated on and surgical
-procedures, without a distribution over the departments (§13.2). Where the joint rules of §13.11.2 withhold a per-class report's overview counts, its three surgical totals stand withheld beside them: the surgery paragraph quotes the very overview those counts head, and an unmarked total would publish what the report omits. The surgery paragraph replaces today's, which says that SSI
+procedures, without a distribution over the departments (§13.2). A reference in which only 1 or 2 departments operate
+withholds all 3 with the overall row (§13.9.3). Where the joint rules of §13.11.2 withhold a per-class report's overview counts, its three surgical totals stand withheld beside them: the surgery paragraph quotes the very overview those counts head, and an unmarked total would publish what the report omits. The surgery paragraph replaces today's, which says that SSI
 rates are not calculated; §13.10 gives them.
 
 ### §13.10. Surgical Site Infections per 100 Surgical Procedures
@@ -2928,7 +2945,9 @@ departments that neither of the 2 largest can attribute the others' SSIs to 1 de
 cells to a minimum, where the overall report's other rates flag a small figure (§13.1.2), since its cells are small by
 design: it splits few procedures by group, stratum, and depth, so many of its cells come from 1 or 2 departments, while
 every other rate is a row over the whole network to which most departments contribute, where a row from 1 or 2
-departments is rare and its flag shows it. Where the largest department holds 10 or fewer procedures, any further
+departments is rare and its flag shows it. The table of the operations, which splits the same procedures by group,
+joins its groups of fewer than 3 departments instead (§13.9.3); a group so joined counts as below the minimum here too,
+whatever its procedures. Where the largest department holds 10 or fewer procedures, any further
 department meets the 10%, so the p% test withholds no cell that the other conditions pass below 22 procedures (11, 10,
 and 1 from 3 departments). The SSIs themselves, which the rule does not test, one department can bound for another only
 to within those of the remaining departments, which may be none: a cell of 3 departments leaves each the others' sum,

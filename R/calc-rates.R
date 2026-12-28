@@ -1261,8 +1261,8 @@ get_resistance_test_counts <- function(
     x, use_cache = use_cache, include_quartiles = FALSE)$inf)
   exposed_rows <- as.character(unique(get_patients_exposed_table(
     x, use_cache = use_cache, include_quartiles = FALSE)$factor))
-  surgery_rows <- as.character(
-    get_surgery_rate_table(x, use_cache = use_cache)$pro_cat)
+  surgery_rows <- .surgery_reference_levels(
+    .surgery_reference_rows(x, use_cache = use_cache))
   # The SSI rate table's per-row denominators, each a procedure scope: its
   # contributors are the departments and patients standing in that scope, read
   # through `.ssi_rate_contributors()`, the same scope the row's printed
@@ -3199,10 +3199,13 @@ quartile_minimum_departments <- 15L
       order_i[kind_i == "stratum"] <- match(rows$level[kind_i == "stratum"],
                                             .ssi_stratum_levels)
       order_i[kind_i == "remainder"] <- length(.ssi_stratum_levels) + 1L
-      decision <- decide_ssi_disclosure(.ssi_disclosure_frame(
-        tibble::tibble(key = rows$key, kind = kind_i, parent = parent_i,
-                       order = order_i),
-        cell_grid_of(den_scope), before_cells))
+      joined <- .surgery_reference_rows(x, use_cache = use_cache)$joined
+      decision <- decide_ssi_disclosure(
+        .ssi_disclosure_frame(
+          tibble::tibble(key = rows$key, kind = kind_i, parent = parent_i,
+                         order = order_i),
+          cell_grid_of(den_scope), before_cells),
+        joined_groups = paste0("group:", joined, recycle0 = TRUE))
       members <- decision$row[decision$is_pool]
       if (length(members) > 0L) {
         member_rows <- rows[rows$key %in% members, ]

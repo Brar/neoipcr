@@ -1660,12 +1660,9 @@ test_that("procedures count for the stay's department, not the recording desk's"
   dept_table <- get_surgery_rate_table(ds, use_cache = FALSE)
   expect_equal(
     dept_table$n_operations[dept_table$pro_cat == "overall"], 1L)
-  ref_table <- get_ref_surgery_rate_table(ds, use_cache = FALSE)
-  expect_equal(
-    ref_table$n_operations[ref_table$pro_cat == "overall"], 1L)
-  ref <- calculate_reference_data(ds, use_cache = FALSE)
-  expect_equal(as.integer(ref$n_surgical_departments), 1L)
-  expect_equal(ref$n_surgical_procedures$total, 1L)
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  expect_equal(as.integer(own$n_surgical_departments), 1L)
+  expect_equal(own$n_surgical_procedures$total, 1L)
   counts <- get_surgery_counts(
     ds, group_cols = "enrollment_department_key", use_cache = FALSE)
   expect_equal(as.integer(counts$enrollment_department_key), 2L)
@@ -2403,7 +2400,8 @@ test_that("secondary_bsi_rate_table has 3 types, all zero", {
 # --- Reference surgery rate table ---
 
 test_that("get_ref_surgery_rate_table returns tibble with quartile columns", {
-  result <- get_ref_surgery_rate_table(calc_ds, use_cache = FALSE)
+  result <- get_ref_surgery_rate_table(
+    make_ssi_min_ds(rep("PAM.MK.AA", 3L), 1:3), use_cache = FALSE)
   expect_s3_class(result, "tbl_df")
   expect_true(all(c("pro_cat", "n_patients", "n_patients_operated",
     "n_operations", "pooled_share", "pooled_operations",
@@ -2413,7 +2411,7 @@ test_that("get_ref_surgery_rate_table returns tibble with quartile columns", {
   # Same base data as surgery_rate_table: the nine standing rows.
   expect_equal(nrow(result), 9L)
   overall <- result[result$pro_cat == "overall", ]
-  expect_equal(overall$n_operations, 1L)
+  expect_equal(overall$n_operations, 3L)
   # No department reaches the five-patient entry → both quartile families
   # stand dropped
   expect_true(is.na(overall$q1_share))
