@@ -281,7 +281,7 @@ local_somebody <- function(username = "typed-user", password = "typed-password",
     value
   }
   testthat::local_mocked_bindings(
-    can_ask = function(at_terminal = TRUE) TRUE,
+    can_ask = function() TRUE,
     ask_username = answer(username), ask_password = answer(password),
     .package = "neoipcr", .env = env)
   asked
@@ -343,7 +343,9 @@ test_that("a token that the server refuses leads to the question, with the reaso
     list("The API token does not exists", "The server does not know it."),
     list("The API token owner does not exists.", "no longer exists"),
     list("The API token does not have any owner.", "no longer exists"),
-    list("The API token is disabled, locked or 2FA is enabled.", "two-factor authentication"),
+    list("The API token is disabled, locked or 2FA is enabled.",
+         "The account that it belongs to is disabled, locked, or expired, its password has expired, or it uses two-factor authentication.",
+         "Please sign in with another account instead."),
     list("Failed to authenticate API token, request ip address is not allowed.",
          "restricted to other addresses"),
     list("Unauthorized", "The server gives no reason."))
@@ -354,9 +356,13 @@ test_that("a token that the server refuses leads to the question, with the reaso
     told <- expect_message(
       options <- dhis2_connection_options(hostname = test_host),
       class = "neoipcr_token_not_used")
-    expect_match(conditionMessage(told), "refuses the personal access token of NEOIPC_DHIS2_TOKEN",
-                 fixed = TRUE)
+    expect_match(conditionMessage(told),
+                 "refuses the personal access token given in NEOIPC_DHIS2_TOKEN.", fixed = TRUE)
     expect_match(conditionMessage(told), reason[[2]], fixed = TRUE)
+    # An account that cannot sign in with a token cannot with a password.
+    expect_match(conditionMessage(told),
+                 if (length(reason) > 2L) reason[[3]]
+                 else "Please sign in with a username and a password instead.", fixed = TRUE)
     expect_no_match(conditionMessage(told), test_token_v2, fixed = TRUE)
     expect_equal(options$username, "typed-user", label = reason[[1]])
     expect_null(options$token)
@@ -364,8 +370,13 @@ test_that("a token that the server refuses leads to the question, with the reaso
     expect_equal(httr2::url_parse(server$requests[[1]]$url)$path, "/api/me")
   }
   # A refusal whose body is no web message.
-  local_server(function(req) httr2::response(status_code = 401L, url = req$url))
+  local_server(function(req) httr2::response(
+    status_code = 401L, url = req$url, headers = list(`WWW-Authenticate` = "ApiToken")))
   expect_message(dhis2_connection_options(hostname = test_host), "gives no reason")
+  # The argument as the source.
+  local_no_credentials()
+  expect_message(dhis2_connection_options(test_token_v2, hostname = test_host),
+                 "refuses the personal access token given in `token`.", fixed = TRUE)
 })
 
 test_that("a refused checksum says what is wrong by the token's version", {
@@ -386,6 +397,11 @@ test_that("a token stays where the server takes it or says nothing of it", {
     accepted = accepted,
     forbidden = function(req) httr2::response(status_code = 403L, url = req$url),
     `another bad request` = function(req) httr2::response(status_code = 400L, url = req$url),
+    `a proxy's own refusal` = function(req) httr2::response(
+      status_code = 401L, url = req$url, headers = list(`WWW-Authenticate` = "Basic realm=\"proxy\"")),
+    # The token does not go along to another address.
+    `another address's refusal` = function(req) httr2::response(
+      status_code = 401L, url = "https://login.example.net/api/me"),
     `not found` = function(req) httr2::response(status_code = 404L, url = req$url),
     `gone wrong` = function(req) httr2::response(status_code = 502L, url = req$url),
     `a login page` = function(req) httr2::response(
@@ -438,11 +454,10 @@ test_that("no answer to a question ends the call", {
   suppressMessages(expect_error(
     dhis2_connection_options(hostname = test_host), "No username provided"))
   expect_length(asked$prompts, 1L)
-  for (nothing in list("", NULL)) {
-    local_somebody(password = nothing)
-    suppressMessages(expect_error(
-      dhis2_connection_options(hostname = test_host), "No password provided"))
-  }
+  asked <- local_somebody(password = "")
+  suppressMessages(expect_error(
+    dhis2_connection_options(hostname = test_host), "No password provided"))
+  expect_length(asked$prompts, 2L)
 })
 
 test_that("where nobody turns out to be there, the error is the one of the token or of no credentials", {
@@ -462,6 +477,96 @@ test_that("where nobody turns out to be there, the error is the one of the token
                class = "neoipcr_no_credentials")
   # The username is asked for each time, the password never.
   expect_length(asked$prompts, 3L)
+
+  # Whoever typed the username has left before the password.
+  local_somebody(password = NULL)
+  expect_error(dhis2_connection_options(hostname = test_host),
+               class = "neoipcr_no_credentials")
+  local_no_credentials(NEOIPC_DHIS2_TOKEN = "no-token")
+  suppressMessages(expect_error(
+    dhis2_connection_options(hostname = test_host), class = "neoipcr_invalid_token"))
+  local_no_credentials(NEOIPC_DHIS2_USER = "admin")
+  expect_error(dhis2_connection_options(hostname = test_host), "No password found")
+})
+
+test_that("an account without a password is asked for it at the terminal of a script", {
+  # can_ask() stands as it is, for a script at a terminal.
+  asked <- character()
+  testthat::local_mocked_bindings(
+    in_terminal = function() TRUE,
+    ask_username = function(prompt) stop("The username is known."),
+    ask_password = function(prompt) {
+      asked <<- c(asked, prompt)
+      "typed-password"
+    }, .package = "neoipcr")
+  withr::local_envvar(TESTTHAT = NA, CI = NA)
+  withr::local_options(knitr.in.progress = NULL, rlib_interactive = NULL,
+                       rlang_interactive = NULL)
+  account <- list(username = "admin", password = "typed-password")
+
+  local_no_credentials(NEOIPC_DHIS2_USER = "admin")
+  options <- dhis2_connection_options(hostname = test_host)
+  expect_equal(options[c("username", "password")], account)
+  local_no_credentials()
+  options <- dhis2_connection_options(username = "admin", hostname = test_host)
+  expect_equal(options[c("username", "password")], account)
+
+  local_no_credentials(NEOIPC_DHIS2_TOKEN = "no-token", NEOIPC_DHIS2_USER = "admin")
+  expect_message(options <- dhis2_connection_options(hostname = test_host),
+                 "The account of NEOIPC_DHIS2_USER is used instead.", fixed = TRUE)
+  expect_equal(options[c("username", "password")], account)
+  expect_length(asked, 3L)
+  expect_match(asked, paste0("your password for https://", test_host), fixed = TRUE)
+})
+
+test_that("a typed username never goes with the password of NEOIPC_DHIS2_PASSWORD", {
+  typed <- list(username = "typed-user", password = "typed-password")
+  asked <- local_somebody()
+  local_no_credentials(NEOIPC_DHIS2_PASSWORD = "of-another-account")
+  options <- dhis2_connection_options(hostname = test_host)
+  expect_equal(options[c("username", "password")], typed)
+  local_no_credentials(NEOIPC_DHIS2_TOKEN = "no-token",
+                       NEOIPC_DHIS2_PASSWORD = "of-another-account")
+  suppressMessages(options <- dhis2_connection_options(hostname = test_host))
+  expect_equal(options[c("username", "password")], typed)
+  suppressMessages(options <- dhis2_connection_options("no-token", hostname = test_host))
+  expect_equal(options[c("username", "password")], typed)
+  expect_length(asked$prompts, 6L)
+})
+
+test_that("no error about a credential holds one", {
+  # The caller's own code stands in a trace, with what it passes on.
+  sign_in <- function(...) dhis2_connection_options(...)
+  holds_none <- function(error, label) {
+    expect_null(conditionCall(error), label = label)
+    shown <- c(conditionMessage(error), capture.output(print(error)), format(error$trace))
+    for (secret in c("S3cret", test_token_v2, "typed-user"))
+      expect_false(any(grepl(secret, shown, fixed = TRUE)), label = label)
+  }
+  local_no_credentials()
+  withr::local_envvar(NEOIPC_DHIS2_HOST = NA)
+  holds_none(expect_error(sign_in("S3cret-Argument"), class = "neoipcr_missing_hostname"),
+             "no hostname")
+  holds_none(expect_error(sign_in("S3cret-One", "S3cret-Two", hostname = test_host),
+                          "Exactly one of"), "two credentials")
+  holds_none(expect_error(sign_in(username = "S3cret-User", hostname = test_host),
+                          "No password found"), "no password found")
+
+  local_server(refused("The API token does not exists"))
+  for (token in c("S3cret-Argument", test_token_v2)) {
+    local_somebody(username = "")
+    holds_none(suppressMessages(expect_error(
+      sign_in(token, hostname = test_host), "No username provided")), "no username typed")
+    local_somebody(password = "")
+    holds_none(suppressMessages(expect_error(
+      sign_in(token, hostname = test_host), "No password provided")), "no password typed")
+    local_somebody(username = NULL)
+    holds_none(suppressMessages(expect_error(
+      sign_in(token, hostname = test_host), class = "neoipcr_invalid_token")), "nobody there")
+  }
+  local_no_credentials(NEOIPC_DHIS2_PASSWORD = "S3cret-Password")
+  holds_none(expect_error(sign_in(hostname = test_host), class = "neoipcr_no_credentials"),
+             "no credentials")
 })
 
 test_that("what is typed stands in no variable, option, message, or log line", {
@@ -483,6 +588,15 @@ test_that("what is typed stands in no variable, option, message, or log line", {
   expect_match(lines, "/api/me", fixed = TRUE, all = FALSE)
   for (secret in c("typed-user", "typed-password", test_token_v2))
     expect_false(any(grepl(secret, c(lines, told), fixed = TRUE)), label = secret)
+
+  # Another address answers, whose query can hold a secret of its own.
+  local_server(function(req) httr2::response(
+    url = "https://login.example.net/sign-in?ticket=S3cret-Ticket"))
+  dhis2_connection_options(hostname = test_host)
+  lines <- setdiff(readLines(log), lines)
+  expect_match(lines, "/api/me", fixed = TRUE, all = FALSE)
+  expect_match(lines, "answered by https://login.example.net/sign-in", fixed = TRUE, all = FALSE)
+  expect_false(any(grepl("S3cret", lines, fixed = TRUE)))
 })
 
 # --- can_ask() ---
@@ -494,7 +608,6 @@ test_that("nobody is asked where R runs unattended", {
   withr::local_options(knitr.in.progress = NULL, rlib_interactive = NULL,
                        rlang_interactive = NULL)
   expect_true(neoipcr:::can_ask())
-  expect_identical(neoipcr:::can_ask(at_terminal = FALSE), interactive())
   withr::with_envvar(c(TESTTHAT = "true"), expect_false(neoipcr:::can_ask()))
   withr::with_envvar(c(CI = "true"), expect_false(neoipcr:::can_ask()))
   withr::with_envvar(c(CI = "1"), expect_false(neoipcr:::can_ask()))
@@ -527,6 +640,45 @@ test_that("a script without a terminal waits for no answer", {
     out <- run(input)
     expect_null(attr(out, "status"), label = input)
     expect_match(out, "answered: FALSE", fixed = TRUE, all = FALSE, label = input)
+  }
+})
+
+test_that("a script at a terminal takes what is typed, and waits no longer than its limit", {
+  # A pseudo-terminal of util-linux's `script`, which types what its input
+  # holds. Windows has none, and the one of macOS takes other arguments.
+  skip_on_cran()
+  skip_on_os(c("windows", "mac", "solaris"))
+  skip_if(!nzchar(Sys.which("script")), "`script` is not installed")
+  functions <- withr::local_tempfile(fileext = ".R")
+  dump(c("can_ask", "in_terminal", "read_terminal_line"),
+       functions, envir = asNamespace("neoipcr"))
+  code <- withr::local_tempfile(fileext = ".R", lines = c(
+    "given <- commandArgs(TRUE)",
+    "source(given[1])",
+    "started <- Sys.time()",
+    "line <- if (can_ask()) read_terminal_line('', given[2] == 'hidden', as.integer(given[3])) else 'not asked'",
+    "cat('characters:', if (is.null(line)) 'none' else nchar(line), '\\n')",
+    "cat('waited:', Sys.time() - started >= as.integer(given[3]), '\\n')"))
+  withr::local_envvar(TESTTHAT = NA, CI = NA, R_TESTS = NA)
+  run <- function(typing, ...) {
+    command <- paste(c(shQuote(file.path(R.home("bin"), "Rscript")), "--vanilla",
+                       shQuote(code), shQuote(functions), ...), collapse = " ")
+    paste(system2("sh", c("-c", shQuote(sprintf(
+      "{ %s; } | script -qec %s /dev/null", typing, shQuote(command)))),
+      stdout = TRUE), collapse = "\n")
+  }
+  typing <- "sleep 3; echo 'an answer'; sleep 3"
+  out <- run(typing, "shown", 60L)
+  expect_match(out, "characters: 9", fixed = TRUE)
+  expect_match(out, "waited: FALSE", fixed = TRUE)
+  expect_match(out, "an answer", fixed = TRUE)
+  out <- run(typing, "hidden", 60L)
+  expect_match(out, "characters: 9", fixed = TRUE)
+  expect_no_match(out, "an answer", fixed = TRUE)
+  for (kind in c("shown", "hidden")) {
+    out <- run("sleep 8", kind, 1L)
+    expect_match(out, "characters: none", fixed = TRUE, label = kind)
+    expect_match(out, "waited: TRUE", fixed = TRUE, label = kind)
   }
 })
 
@@ -605,14 +757,13 @@ test_that("an empty NEOIPC_DHIS2_PASSWORD counts as none, as the other variables
   # R on Windows can inherit an empty variable and not set one, so that this
   # tests the empty one elsewhere alone.
   withr::with_envvar(c(NEOIPC_DHIS2_PASSWORD = ""), {
-    expect_equal(
-      neoipcr:::get_password("https://example.com", username_from_env = FALSE,
-                             may_ask = TRUE),
-      "typed-password")
     expect_error(
-      neoipcr:::get_password("https://example.com", username_from_env = TRUE,
-                             may_ask = FALSE),
+      neoipcr:::get_password("https://example.com", username_from_env = TRUE),
       "No password found")
+    local_mocked_bindings(can_ask = function() TRUE, .package = "neoipcr")
+    expect_equal(
+      neoipcr:::get_password("https://example.com", username_from_env = FALSE),
+      "typed-password")
   })
 })
 

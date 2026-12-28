@@ -19,8 +19,8 @@ dhis2_connection_options(
 of a file that holds one}
 
 \item{username}{The username to use for authentication. The password comes
-from the environment variable \code{NEOIPC_DHIS2_PASSWORD}, or an interactive
-session asks for it.}
+from the environment variable \code{NEOIPC_DHIS2_PASSWORD}, or neoipcr asks for it
+where somebody can answer.}
 
 \item{session_id}{The session id to use for authentication}
 
@@ -50,7 +50,8 @@ first of these that is set:
 \item \code{NEOIPC_DHIS2_TOKEN}, a personal access token or the path of a file that
 holds one;
 \item \code{NEOIPC_DHIS2_USER} with \code{NEOIPC_DHIS2_PASSWORD}, an account;
-\item a username and a password that somebody types.
+\item a username and a password that somebody types. \code{NEOIPC_DHIS2_PASSWORD} is
+not used with a typed username.
 }
 
 neoipcr asks for a username and a password only where somebody can answer: in
@@ -59,6 +60,13 @@ Elsewhere, as in a service, on a build server (where the variable \code{CI} is
 set), and while knitr runs, missing credentials are an error. The options
 \code{rlib_interactive = FALSE} and \code{rlang_interactive = FALSE} turn the questions
 off as well.
+
+A terminal can be there that nobody sees. In a script on Linux and macOS, a
+question waits 5 minutes for its answer, and the call then ends as where nobody
+can answer. On Windows, it waits without an end, also in the hidden console of
+a script that another program starts without a window in a signed-in session.
+For such a job, set the environment variable \code{CI} to \code{true} or the option
+\code{rlib_interactive} to \code{FALSE}.
 
 Where somebody can answer, a token that does not work does not end the call:
 one that is no token and names no file with one, and one that the server

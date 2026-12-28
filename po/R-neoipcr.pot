@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: neoipcr 0.0.0.9008\n"
 "Report-Msgid-Bugs-To: https://github.com/NeoIPC/neoipcr/issues\n"
-"POT-Creation-Date: 2026-12-28 11:39+0100\n"
+"POT-Creation-Date: 2026-12-28 14:29+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -456,156 +456,158 @@ msgstr ""
 msgid "%s and %s must have the same length."
 msgstr ""
 
-#: R/dhis2-connect.R:62
+#: R/dhis2-connect.R:70
 msgid "No DHIS2 hostname provided."
 msgstr ""
 
-#: R/dhis2-connect.R:64
+#: R/dhis2-connect.R:72
 msgid "Pass a %s (e.g. %s), or set the %s environment variable."
 msgstr ""
 
-#: R/dhis2-connect.R:67
+#: R/dhis2-connect.R:75
 msgid "neoipcr does not default to any deployment's host; the caller supplies it."
 msgstr ""
 
-#: R/dhis2-connect.R:81
-#: R/dhis2-connect.R:400
-msgid "Please sign in with a username and a password instead."
-msgstr ""
-
-#: R/dhis2-connect.R:95
+#: R/dhis2-connect.R:105
 msgid "Base URL: %s"
 msgstr ""
 
-#: R/dhis2-connect.R:97
-#: R/dhis2-connect.R:99
-#: R/dhis2-connect.R:103
+#: R/dhis2-connect.R:107
+#: R/dhis2-connect.R:109
+#: R/dhis2-connect.R:113
 msgid "Authentication: %s"
 msgstr ""
 
-#: R/dhis2-connect.R:104
+#: R/dhis2-connect.R:114
 msgid "Username: %s"
 msgstr ""
 
-#: R/dhis2-connect.R:142
+#: R/dhis2-connect.R:152
 msgid "%s is not a single string."
 msgstr ""
 
-#: R/dhis2-connect.R:152
+#: R/dhis2-connect.R:162
 msgid "%s holds neither a token nor the path of an existing file."
 msgstr ""
 
-#: R/dhis2-connect.R:155
+#: R/dhis2-connect.R:165
 msgid "%s holds the path of a folder, not of a file with a token."
 msgstr ""
 
-#: R/dhis2-connect.R:164
+#: R/dhis2-connect.R:174
 msgid "The file that %s names cannot be read."
 msgstr ""
 
-#: R/dhis2-connect.R:169
+#: R/dhis2-connect.R:179
 msgid "The file that %s names holds no token."
 msgstr ""
 
-#: R/dhis2-connect.R:176
-#: R/dhis2-connect.R:264
+#: R/dhis2-connect.R:191
+#: R/dhis2-connect.R:284
 msgid "Invalid DHIS2 personal access token."
 msgstr ""
 
-#: R/dhis2-connect.R:181
+#: R/dhis2-connect.R:196
 msgid "A personal access token begins with %s or %s and is created in the user profile of DHIS2."
 msgstr ""
 
-#: R/dhis2-connect.R:221
+#: R/dhis2-connect.R:238
 msgid "DHIS2 2.41 and later no longer accept a token of its version. Create a new one."
 msgstr ""
 
-#: R/dhis2-connect.R:223
+#: R/dhis2-connect.R:240
 msgid "Its checksum does not fit, so at least one of its characters is wrong."
 msgstr ""
 
-#: R/dhis2-connect.R:230
+#: R/dhis2-connect.R:247
 msgid "It has expired."
 msgstr ""
 
-#: R/dhis2-connect.R:232
+#: R/dhis2-connect.R:249
 msgid "The account that it belongs to no longer exists."
 msgstr ""
 
-#: R/dhis2-connect.R:234
+#: R/dhis2-connect.R:251
 msgid "The server does not know it. It may have been deleted, or belong to another server."
 msgstr ""
 
-#: R/dhis2-connect.R:236
-msgid "The account that it belongs to is disabled or locked, or uses two-factor authentication, with which DHIS2 accepts neither a token nor a password here."
+#: R/dhis2-connect.R:254
+msgid "The account that it belongs to is disabled, locked, or expired, its password has expired, or it uses two-factor authentication."
 msgstr ""
 
-#: R/dhis2-connect.R:238
+#: R/dhis2-connect.R:257
 msgid "It is restricted to other addresses, referrers, or methods than those of this request."
 msgstr ""
 
-#: R/dhis2-connect.R:240
+#: R/dhis2-connect.R:259
 msgid "The server gives no reason."
 msgstr ""
 
-#: R/dhis2-connect.R:261
-msgid "The DHIS2 server at %s refuses the personal access token of %s."
+#: R/dhis2-connect.R:281
+msgid "The DHIS2 server at %s refuses the personal access token given in %s."
 msgstr ""
 
-#: R/dhis2-connect.R:366
+#: R/dhis2-connect.R:288
+msgid "Please sign in with another account instead."
+msgstr ""
+
+#: R/dhis2-connect.R:290
+msgid "Please sign in with a username and a password instead."
+msgstr ""
+
+#: R/dhis2-connect.R:402
 msgid "No password found"
 msgstr ""
 
-#: R/dhis2-connect.R:368
+#: R/dhis2-connect.R:404
 msgid "%s is set but %s is not."
 msgstr ""
 
-#: R/dhis2-connect.R:370
+#: R/dhis2-connect.R:406
 msgid "A username was given, but %s is not set."
 msgstr ""
 
-#: R/dhis2-connect.R:372
+#: R/dhis2-connect.R:408
 msgid "Set the %s environment variable, or use a personal access token (%s) instead."
 msgstr ""
 
-#: R/dhis2-connect.R:374
-msgid "Interactive password prompting is only available in interactive R sessions."
+#: R/dhis2-connect.R:410
+msgid "neoipcr asks for a password only in an interactive R session or in a terminal."
 msgstr ""
 
-#: R/dhis2-connect.R:376
+#: R/dhis2-connect.R:417
 msgid "Please enter your password for %s:"
 msgstr ""
 
-#: R/dhis2-connect.R:379
+#: R/dhis2-connect.R:418
 msgid "No password provided"
 msgstr ""
 
-#: R/dhis2-connect.R:380
-#: R/dhis2-connect.R:433
+#: R/dhis2-connect.R:425
 msgid "Please provide username and password, a personal access token, or a session ID to authenticate to DHIS2."
 msgstr ""
 
-#: R/dhis2-connect.R:398
+#: R/dhis2-connect.R:440
 msgid "The account of %s is used instead."
 msgstr ""
 
-#: R/dhis2-connect.R:418
+#: R/dhis2-connect.R:458
 msgid "No authentication credentials found"
 msgstr ""
 
-#: R/dhis2-connect.R:420
+#: R/dhis2-connect.R:460
 msgid "Set the %s, %s, or %s environment variable."
 msgstr ""
 
-#: R/dhis2-connect.R:422
+#: R/dhis2-connect.R:462
 msgid "neoipcr asks for a username and a password only in an interactive R session or in a terminal."
 msgstr ""
 
-#: R/dhis2-connect.R:428
+#: R/dhis2-connect.R:469
 msgid "Please enter your username for %s:"
 msgstr ""
 
-#: R/dhis2-connect.R:432
+#: R/dhis2-connect.R:471
 msgid "No username provided"
 msgstr ""
 
@@ -615,7 +617,7 @@ msgstr ""
 #: R/dhis2-metadata-reference.R:176
 #: R/dhis2-metadata-reference.R:195
 #: R/dhis2-metadata-reference.R:213
-#: R/dhis2-metadata-reference.R:631
+#: R/dhis2-metadata-reference.R:634
 msgid "Invalid DHIS2 metadata. The %s list is missing."
 msgstr ""
 
@@ -688,7 +690,7 @@ msgstr ""
 msgid "A trial is an organisation unit group of the group set %s, named by its code."
 msgstr ""
 
-#: R/dhis2-metadata-reference.R:642
+#: R/dhis2-metadata-reference.R:645
 msgid "Invalid DHIS2 metadata. The %s list does not contain elements with code %s."
 msgstr ""
 
@@ -737,57 +739,57 @@ msgstr ""
 msgid "the %s test-unit lookup for capture unit %s"
 msgstr ""
 
-#: R/dhis2-metadata.R:573
+#: R/dhis2-metadata.R:553
 msgid "Invalid DHIS2 metadata. The %s tracked-entity type is missing."
 msgstr ""
 
-#: R/dhis2-options.R:466
+#: R/dhis2-options.R:468
 msgid "`%s` must be a whole number or `NULL`, not a character `NA`."
 msgstr ""
 
-#: R/dhis2-options.R:474
+#: R/dhis2-options.R:476
 msgid "`%s` must be a whole number or `NULL`, not the string \"%s\"."
 msgstr ""
 
-#: R/dhis2-options.R:503
+#: R/dhis2-options.R:505
 msgid "`birth_weight_from` must not be above `birth_weight_to`."
 msgstr ""
 
-#: R/dhis2-options.R:507
+#: R/dhis2-options.R:509
 msgid "`gestational_age_from` must not be above `gestational_age_to`."
 msgstr ""
 
-#: R/dhis2-options.R:539
+#: R/dhis2-options.R:541
 msgid "`patient_columns` cannot select \"id\" at the pseudonymized patient tier."
 msgstr ""
 
-#: R/dhis2-options.R:540
+#: R/dhis2-options.R:542
 msgid "`include_patient` is \"pseudo\"; \"id\" names the patient's DHIS2 id, which only the \"full\" tier carries."
 msgstr ""
 
-#: R/dhis2-options.R:541
+#: R/dhis2-options.R:543
 msgid "Set %s, or drop \"id\" from %s."
 msgstr ""
 
-#: R/dhis2-options.R:578
+#: R/dhis2-options.R:580
 msgid "`%s` must be a date, a string written as YYYY-MM-DD, or `NULL`."
 msgstr ""
 
-#: R/dhis2-options.R:590
+#: R/dhis2-options.R:592
 msgid "`surveillance_end_from` must not be after `surveillance_end_to`."
 msgstr ""
 
-#: R/dhis2-options.R:601
-#: R/dhis2-options.R:605
-#: R/dhis2-options.R:609
+#: R/dhis2-options.R:603
+#: R/dhis2-options.R:607
+#: R/dhis2-options.R:611
 msgid "`%s` is \"pseudo\"; only the full tier carries its `deleted` flag, so a deleted record would stand as a live one."
 msgstr ""
 
-#: R/dhis2-options.R:613
+#: R/dhis2-options.R:615
 msgid "`include_deleted` is not available below the full tier."
 msgstr ""
 
-#: R/dhis2-options.R:616
+#: R/dhis2-options.R:618
 msgid "Set %s, or import every entity you keep at %s."
 msgstr ""
 
@@ -919,66 +921,66 @@ msgstr ""
 msgid "DHIS2 %s returned HTTP %s.\nResponse body:\n%s"
 msgstr ""
 
-#: R/import-dhis2.R:1444
+#: R/import-dhis2.R:1443
 msgid "DHIS2 version %s is outside neoipcr's supported range."
 msgstr ""
 
-#: R/import-dhis2.R:1446
+#: R/import-dhis2.R:1445
 msgid "Supported DHIS2 lines: %s."
 msgstr ""
 
-#: R/import-dhis2.R:1449
+#: R/import-dhis2.R:1448
 msgid "Reading an unsupported server is unverified: it may fail outright, or return incomplete data without reporting an error."
 msgstr ""
 
-#: R/import-dhis2.R:1641
-#: R/import-dhis2.R:1661
+#: R/import-dhis2.R:1640
+#: R/import-dhis2.R:1660
 msgid "The import could not read the DHIS2 tracked-entity read limit."
 msgstr ""
 
-#: R/import-dhis2.R:1642
+#: R/import-dhis2.R:1641
 msgid "The read of the %s setting met HTTP 403, which DHIS2 itself does not answer for this setting; a proxy in front of it or a future build might answer it."
 msgstr ""
 
-#: R/import-dhis2.R:1644
+#: R/import-dhis2.R:1643
 msgid "An unpaged tracked-entity read cut off at the server's limit would go unnoticed."
 msgstr ""
 
-#: R/import-dhis2.R:1663
+#: R/import-dhis2.R:1662
 msgid "The read of the %s setting met %s."
 msgstr ""
 
-#: R/import-dhis2.R:1666
+#: R/import-dhis2.R:1665
 msgid "The answer to the %s setting held no whole number."
 msgstr ""
 
-#: R/import-dhis2.R:1668
-#: R/import-dhis2.R:1699
-#: R/import-dhis2.R:1708
+#: R/import-dhis2.R:1667
+#: R/import-dhis2.R:1698
+#: R/import-dhis2.R:1707
 msgid "The import cannot tell whether its tracked-entity read was cut off at the server's limit, and never imports one that may be truncated. Retry the import."
 msgstr ""
 
-#: R/import-dhis2.R:1696
+#: R/import-dhis2.R:1695
 msgid "The tracked-entity read returned exactly the server's limit of %s rows, and the verification read met %s."
 msgstr ""
 
-#: R/import-dhis2.R:1706
+#: R/import-dhis2.R:1705
 msgid "The tracked-entity read returned exactly the server's limit of %s rows, and the verification read answered with a body the check could not read."
 msgstr ""
 
-#: R/import-dhis2.R:1724
+#: R/import-dhis2.R:1723
 msgid "The DHIS2 answer to the tracked-entity limit probe carried no usable total."
 msgstr ""
 
-#: R/import-dhis2.R:1725
+#: R/import-dhis2.R:1724
 msgid "The check whether an unpaged tracked-entity read was cut off at the server's limit is skipped."
 msgstr ""
 
-#: R/import-dhis2.R:1731
+#: R/import-dhis2.R:1730
 msgid "The tracked-entity read returned exactly the server's limit of %s rows, but the server counts %s in the import's scope: the read is truncated."
 msgstr ""
 
-#: R/import-dhis2.R:1734
+#: R/import-dhis2.R:1733
 msgid "Raise the server's %s setting, or narrow the import, for instance with %s, and import again."
 msgstr ""
 

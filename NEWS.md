@@ -21,11 +21,16 @@ section above it for the next changes.
   `NEOIPC_DHIS2_USER` is set, its account takes the place of the token of `NEOIPC_DHIS2_TOKEN`. To find out
   whether the server takes a token, the function sends it one request, only where somebody can answer.
 * `dhis2_connection_options()` now also asks in a script that `Rscript` runs in a terminal, no longer in an
-  interactive session alone. It asks nobody in a service, on a build server (where `CI` is set), or while
-  knitr runs, nor where the option `rlib_interactive` or `rlang_interactive` is `FALSE`. There a token that
-  neoipcr cannot use is an error as before, now of class `neoipcr_invalid_token`, and it says what is wrong.
-  An error about a credential holds none of it.
-* An empty `NEOIPC_DHIS2_PASSWORD` counts as none, as the other variables of the connection do.
+  interactive session alone, for the missing password of `NEOIPC_DHIS2_USER` or of the argument `username`
+  too. It asks nobody in a service, on a build server (where `CI` is set), or while knitr runs, nor where
+  the option `rlib_interactive` or `rlang_interactive` is `FALSE`. There a token that neoipcr cannot use is
+  an error as before, now of class `neoipcr_invalid_token`, and it says what is wrong. An error about a
+  credential holds none of it. In a script on Linux and macOS a question waits 5 minutes for its answer. On
+  Windows it waits without an end, also in the hidden console of a script started without a window, for
+  which the help page gives the settings that turn the questions off.
+* `NEOIPC_DHIS2_PASSWORD` is the password of `NEOIPC_DHIS2_USER` and of the argument `username`. Whoever
+  types a username is now asked for the password as well. An empty `NEOIPC_DHIS2_PASSWORD` counts as none,
+  as the other variables of the connection do.
 * `import_dhis2()` runs with `include_country = "pseudo"`, and with a `country_filter` or a World Bank class
   beside countries that the dataset does not name. It ended with an error on the missing column `name`, which
   it asks the server for only where the dataset shows the countries' names. It also runs with

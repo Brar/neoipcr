@@ -8,7 +8,8 @@
 #' 2. `NEOIPC_DHIS2_TOKEN`, a personal access token or the path of a file that
 #'    holds one;
 #' 3. `NEOIPC_DHIS2_USER` with `NEOIPC_DHIS2_PASSWORD`, an account;
-#' 4. a username and a password that somebody types.
+#' 4. a username and a password that somebody types. `NEOIPC_DHIS2_PASSWORD` is
+#'    not used with a typed username.
 #'
 #' neoipcr asks for a username and a password only where somebody can answer: in
 #' an interactive session, and in a script that `Rscript` runs in a terminal.
@@ -16,6 +17,13 @@
 #' set), and while knitr runs, missing credentials are an error. The options
 #' `rlib_interactive = FALSE` and `rlang_interactive = FALSE` turn the questions
 #' off as well.
+#'
+#' A terminal can be there that nobody sees. In a script on Linux and macOS, a
+#' question waits 5 minutes for its answer, and the call then ends as where nobody
+#' can answer. On Windows, it waits without an end, also in the hidden console of
+#' a script that another program starts without a window in a signed-in session.
+#' For such a job, set the environment variable `CI` to `true` or the option
+#' `rlib_interactive` to `FALSE`.
 #'
 #' Where somebody can answer, a token that does not work does not end the call:
 #' one that is no token and names no file with one, and one that the server
@@ -31,8 +39,8 @@
 #' @param token The personal access token to use for authentication, or the path
 #'  of a file that holds one
 #' @param username The username to use for authentication. The password comes
-#'  from the environment variable `NEOIPC_DHIS2_PASSWORD`, or an interactive
-#'  session asks for it.
+#'  from the environment variable `NEOIPC_DHIS2_PASSWORD`, or neoipcr asks for it
+#'  where somebody can answer.
 #' @param session_id The session id to use for authentication
 #' @param scheme The url scheme to use. The default is "https"
 #' @param hostname The hostname of the DHIS2 server to connect to (e.g.
@@ -58,7 +66,7 @@ dhis2_connection_options <- function(
     hostname <- if(nzchar(env_host)) env_host else NULL
   }
   if(is.null(hostname))
-    rlang::abort(c(
+    abort_without_call(c(
       gettext("No DHIS2 hostname provided."),
       "i" = gettextf(
         "Pass a %s (e.g. %s), or set the %s environment variable.",
@@ -73,12 +81,14 @@ dhis2_connection_options <- function(
     base_url = httr2::url_build(
       structure(list(scheme = scheme, hostname = hostname, port = port, path = path), class = "httr2_url")))
 
-  ret <- switch(
+  given <- tryCatch(
     rlang::check_exclusive(token, username, session_id, .require = FALSE),
+    error = function(cnd) abort_without_call(conditionMessage(cnd)))
+  ret <- switch(
+    given,
     token = c(ret, token_auth_data(
       ret$base_url, token, "`token`",
-      instead = function() typed_auth_data(ret$base_url),
-      instead_by = gettext("Please sign in with a username and a password instead."))),
+      instead = function() typed_auth_data(ret$base_url))),
     username = c(ret, list(
       username = username,
       password = get_password(ret$base_url, username_from_env = FALSE))),
@@ -170,20 +180,25 @@ read_token <- function(token, source = "`token`")
   content
 }
 
-# Refuses a token by `problem`, a sentence on what is wrong with it. An error
-# about a credential holds none of it, so this one has no call and no trace.
+# Ends the call where a credential is missing or does not work. An error about a
+# credential holds none of it, so this one has no call and no trace.
+abort_without_call <- function(message, class = NULL, ...)
+  rlang::abort(message, class = class, ...,
+               call = NULL, trace = rlang::trace_back()[0L, ])
+
+# Refuses a token by `problem`, a sentence on what is wrong with it.
 abort_unusable_token <- function(
     problem, headline = gettext("Invalid DHIS2 personal access token."))
-  rlang::abort(c(
+  abort_without_call(c(
     headline,
     "x" = problem,
     "i" = gettextf(
       "A personal access token begins with %s or %s and is created in the user profile of DHIS2.",
       "`d2p_`", "`d2pat_`")),
-    class = "neoipcr_invalid_token", problem = problem,
-    call = NULL, trace = rlang::trace_back()[0L, ])
+    class = "neoipcr_invalid_token", problem = problem)
 
-# Why the server refuses `token`, as a sentence, or `NULL` where it does not.
+# Why the server refuses `token`, or `NULL` where it does not: `problem`, a
+# sentence, and `account`, whether its account cannot sign in at all.
 #
 # Every supported DHIS2 line answers a token that it refuses alike (2.40.12,
 # 2.41.11, 2.42.7.1, and 2.43.3): `Dhis2ApiTokenFilter` hands it to
@@ -195,58 +210,63 @@ abort_unusable_token <- function(
 # token passes there. The reason stands in the message of the answer's body,
 # whose wording these lines share but for a full stop.
 #
-# No connection, a time-out, and any other answer say nothing of the token. The
-# import meets them again and reports them itself.
+# No connection, a time-out, and any other answer say nothing of the token, one
+# without that header included: a proxy gives a 401 of its own, and a redirect to
+# another address goes there without the token. The import meets them again and
+# reports them itself.
 token_refusal <- function(url, token)
 {
-  resp <- tryCatch(
-    dhis2_request(list(base_url = url, token = token)) |>
-      httr2::req_url_path_append("me") |>
-      httr2::req_url_query(fields = "id") |>
-      httr2::req_timeout(10) |>
-      httr2::req_error(is_error = function(resp) FALSE) |>
-      httr2::req_perform(),
-    error = function(cnd) NULL)
+  req <- dhis2_request(list(base_url = url, token = token)) |>
+    httr2::req_url_path_append("me") |>
+    httr2::req_url_query(fields = "id") |>
+    httr2::req_timeout(10) |>
+    httr2::req_error(is_error = function(resp) FALSE)
+  resp <- tryCatch(httr2::req_perform(req), error = function(cnd) NULL)
   if(is.null(resp)) return(NULL)
-  log_dhis2_request(resp, "me")
+  log_dhis2_request(resp, "me", req = req)
 
   status <- httr2::resp_status(resp)
   challenge <- httr2::resp_header(resp, "WWW-Authenticate", default = "")
-  bad_checksum <- status == 400L && startsWith(tolower(challenge), "apitoken")
-  if(status != 401L && !bad_checksum) return(NULL)
+  if(!status %in% c(400L, 401L) || !startsWith(tolower(challenge), "apitoken"))
+    return(NULL)
 
+  refusal <- function(problem, account = FALSE)
+    list(problem = problem, account = account)
   # NEOIPC-COMPAT(dhis2-version-1-token): see is_token_shape(). With the
   # version-1 alternative this sentence goes too.
-  if(bad_checksum && startsWith(token, "d2pat_"))
-    return(gettext("DHIS2 2.41 and later no longer accept a token of its version. Create a new one."))
-  if(bad_checksum)
-    return(gettext("Its checksum does not fit, so at least one of its characters is wrong."))
+  if(status == 400L && startsWith(token, "d2pat_"))
+    return(refusal(gettext("DHIS2 2.41 and later no longer accept a token of its version. Create a new one.")))
+  if(status == 400L)
+    return(refusal(gettext("Its checksum does not fit, so at least one of its characters is wrong.")))
 
   message <- tryCatch(
     httr2::resp_body_json(resp)$message, error = function(cnd) NULL)
   says <- function(text)
     rlang::is_string(message) && grepl(text, message, fixed = TRUE)
   if(says("has expired"))
-    gettext("It has expired.")
+    refusal(gettext("It has expired."))
   else if(says("owner"))
-    gettext("The account that it belongs to no longer exists.")
+    refusal(gettext("The account that it belongs to no longer exists."))
   else if(says("does not exist"))
-    gettext("The server does not know it. It may have been deleted, or belong to another server.")
+    refusal(gettext("The server does not know it. It may have been deleted, or belong to another server."))
+  # DHIS2 has this one message for all five.
   else if(says("2FA"))
-    gettext("The account that it belongs to is disabled or locked, or uses two-factor authentication, with which DHIS2 accepts neither a token nor a password here.")
+    refusal(gettext("The account that it belongs to is disabled, locked, or expired, its password has expired, or it uses two-factor authentication."),
+            account = TRUE)
   else if(says("not allowed"))
-    gettext("It is restricted to other addresses, referrers, or methods than those of this request.")
+    refusal(gettext("It is restricted to other addresses, referrers, or methods than those of this request."))
   else
-    gettext("The server gives no reason.")
+    refusal(gettext("The server gives no reason."))
 }
 
 # The authentication by `token`, or, where the token does not work and somebody
 # can answer, by what `instead` gives, a function without arguments, after a
-# message that says why. `instead_by` is the last line of that message. Where
-# nobody can answer, or nobody turns out to be there, a token that neoipcr
-# cannot use ends the call. Whether the server takes one is asked only where
-# somebody can answer, and shows at the import's first request elsewhere.
-token_auth_data <- function(url, token, source, instead, instead_by)
+# message that says why. `instead_by` is the last line of that message, by default
+# that somebody is to sign in. Where nobody can answer, or nobody turns out to be
+# there, a token that neoipcr cannot use ends the call. Whether the server takes
+# one is asked only where somebody can answer, and shows at the import's first
+# request elsewhere.
+token_auth_data <- function(url, token, source, instead, instead_by = NULL)
 {
   if(!can_ask())
     return(list(token = read_token(token, source)))
@@ -258,11 +278,16 @@ token_auth_data <- function(url, token, source, instead, instead_by)
     refusal <- token_refusal(url, usable$token)
     if(is.null(refusal)) return(usable)
     headline <- gettextf(
-      "The DHIS2 server at %s refuses the personal access token of %s.", url, source)
-    usable$problem <- refusal
+      "The DHIS2 server at %s refuses the personal access token given in %s.", url, source)
+    usable <- refusal
   } else
     headline <- gettext("Invalid DHIS2 personal access token.")
 
+  if(is.null(instead_by))
+    instead_by <- if(isTRUE(usable$account))
+      gettext("Please sign in with another account instead.")
+    else
+      gettext("Please sign in with a username and a password instead.")
   rlang::inform(
     c(headline, "x" = usable$problem, "i" = instead_by),
     class = "neoipcr_token_not_used")
@@ -270,23 +295,25 @@ token_auth_data <- function(url, token, source, instead, instead_by)
     abort_unusable_token(usable$problem, headline))
 }
 
-# Whether somebody can answer a question: in an interactive session, and, where
-# `at_terminal` allows it, in a script that Rscript runs in a terminal. A
-# question that nobody answers would hold a service or a build for ever, so
-# everything that runs unattended counts as a no: knitr, testthat, a build
-# server (`CI`, which the common ones set), and a session whose options say so.
-can_ask <- function(at_terminal = TRUE)
+# Whether somebody can answer a question: in an interactive session, and in a
+# script that Rscript runs in a terminal. A question that nobody answers would
+# hold a service or a build, so everything that runs unattended counts as a no:
+# knitr, testthat, a build server (`CI`, which the common ones set), and a
+# session whose options say so.
+can_ask <- function()
 {
   unattended <- isTRUE(as.logical(getOption("knitr.in.progress"))) ||
     identical(Sys.getenv("TESTTHAT"), "true") ||
     !tolower(Sys.getenv("CI")) %in% c("", "false") ||
     isFALSE(getOption("rlib_interactive")) ||
     isFALSE(getOption("rlang_interactive"))
-  !unattended && (interactive() || (at_terminal && in_terminal()))
+  !unattended && (interactive() || in_terminal())
 }
 
 # Whether R reads from a terminal and shows its messages there. The standard
 # output says nothing of it, since it often goes to a file or through a pipe.
+# Nothing tells a terminal that nobody sees, such as the hidden console of a
+# script started without a window or the terminal of a container.
 in_terminal <- function()
   isatty(stdin()) && isatty(stderr()) &&
     (.Platform$OS.type != "windows" || in_signed_in_console())
@@ -311,16 +338,18 @@ in_signed_in_console <- function()
 ask_username <- function(prompt)
   if(interactive()) readline(prompt) else read_terminal_line(prompt)
 
-# The password that somebody types without its showing, `NULL` or "" where
-# nobody does. Outside Windows, askpass reads through `readline()`, which
-# answers at once in a session that is not interactive.
+# The password that somebody types without its showing, "" where they type none,
+# and `NULL` where nobody is there. Outside Windows, askpass reads through
+# `readline()`, which answers at once in a session that is not interactive.
 ask_password <- function(prompt)
 {
   if(interactive() || .Platform$OS.type == "windows" ||
      !is.null(getOption("askpass"))) {
     old <- options(rlib_interactive = TRUE)
     on.exit(options(old))
-    return(askpass::askpass(prompt))
+    # askpass gives `NULL` for a dialog that somebody closes, too.
+    password <- askpass::askpass(prompt)
+    return(if(is.null(password) && interactive()) "" else password)
   }
   on.exit(cat("\n", file = stderr()))
   read_terminal_line(prompt, hidden = TRUE)
@@ -328,10 +357,11 @@ ask_password <- function(prompt)
 
 # One line from the terminal of a session that is not interactive, where
 # `readline()` does not wait, or `NULL` where the input ends without one, as it
-# does where nobody is there. `hidden` keeps the terminal from showing it, for
-# which Windows has askpass. The question goes to the standard error, since the
-# standard output can be a file.
-read_terminal_line <- function(prompt, hidden = FALSE)
+# does where nobody is there, or where none comes within `limit` seconds outside
+# Windows. `hidden` keeps the terminal from showing it, for which Windows has
+# askpass. The question goes to the standard error, since the standard output can
+# be a file.
+read_terminal_line <- function(prompt, hidden = FALSE, limit = 300L)
 {
   if(.Platform$OS.type == "windows") {
     # The null device passes for a terminal here and would swallow a question
@@ -343,26 +373,32 @@ read_terminal_line <- function(prompt, hidden = FALSE)
     return(if(length(line)) line)
   }
 
-  # The shell reads, since R takes a Ctrl+C only once the line has ended.
+  # The shell reads, since R takes a Ctrl+C only once the line has ended. It keeps
+  # the time as well: with a time limit, `system()` runs its command in a process
+  # group of its own, which cannot read from the terminal. A process beside the
+  # shell ends it when the time is over, and is ended by it before that.
   cat(prompt, file = stderr())
-  command <- "IFS= read -r line && printf '%s\\n' \"$line\""
-  if(hidden) command <- paste(
-    "trap 'stty echo' EXIT; trap 'exit 130' HUP INT TERM; stty -echo &&", command)
+  command <- paste0(
+    if(hidden) "trap 'stty echo' EXIT; trap 'exit 130' HUP INT TERM; stty -echo; ",
+    "(trap 'kill $!' TERM; sleep ", limit, " & wait $! && kill $$)",
+    " </dev/null >/dev/null 2>&1 & ",
+    "IFS= read -r line; read=$?; kill $!; ",
+    "[ $read = 0 ] && printf '%s\\n' \"$line\"")
   line <- suppressWarnings(system(command, intern = TRUE))
   if(length(line) && is.null(attr(line, "status"))) line
 }
 
-# `username_from_env` says whether the username came from NEOIPC_DHIS2_USER
-# rather than from the `username` argument or the prompt, so that the message
-# names the environment variable only where it is the source. `may_ask` says
-# whether the password can be asked for. A caller whose username was typed just
-# now sets it, since somebody is there.
-get_password <- function(url, username_from_env, may_ask = can_ask(at_terminal = FALSE))
+# The password of the account that NEOIPC_DHIS2_USER or the `username` argument
+# names, from NEOIPC_DHIS2_PASSWORD or from somebody who types it.
+# `username_from_env` says which of the two names it, so that the message names
+# the environment variable only where it is the source.
+get_password <- function(url, username_from_env)
 {
   pw <- Sys.getenv("NEOIPC_DHIS2_PASSWORD")
   if(nzchar(pw)) return(pw)
 
-  if(!may_ask) rlang::abort(c(
+  pw <- if(can_ask()) typed_password(url)
+  if(is.null(pw)) abort_without_call(c(
     gettext("No password found"),
     "i" = if(username_from_env)
       gettextf("%s is set but %s is not.", "NEOIPC_DHIS2_USER", "NEOIPC_DHIS2_PASSWORD")
@@ -371,16 +407,22 @@ get_password <- function(url, username_from_env, may_ask = can_ask(at_terminal =
     "i" = gettextf(
       "Set the %s environment variable, or use a personal access token (%s) instead.",
       "NEOIPC_DHIS2_PASSWORD", "NEOIPC_DHIS2_TOKEN"),
-    "i" = gettext("Interactive password prompting is only available in interactive R sessions.")))
-
-  pw <- ask_password(gettextf("Please enter your password for %s: ", url))
-
-  if(is.null(pw) || !nzchar(pw)) rlang::abort(c(
-    gettext("No password provided"),
-    "i" = gettext("Please provide username and password, a personal access token, or a session ID to authenticate to DHIS2.")))
-
+    "i" = gettext("neoipcr asks for a password only in an interactive R session or in a terminal.")))
   pw
 }
+
+# The password that somebody types, or `NULL` where nobody is there.
+typed_password <- function(url)
+{
+  pw <- ask_password(gettextf("Please enter your password for %s: ", url))
+  if(!is.null(pw) && !nzchar(pw)) abort_nothing_typed(gettext("No password provided"))
+  pw
+}
+
+abort_nothing_typed <- function(headline)
+  abort_without_call(c(
+    headline,
+    "i" = gettext("Please provide username and password, a personal access token, or a session ID to authenticate to DHIS2.")))
 
 get_auth_data <- function(url)
 {
@@ -395,9 +437,7 @@ get_auth_data <- function(url)
       url, env_token, "NEOIPC_DHIS2_TOKEN",
       instead = function() user_auth_data(url, env_user),
       instead_by = if(nzchar(env_user))
-        gettextf("The account of %s is used instead.", "NEOIPC_DHIS2_USER")
-      else
-        gettext("Please sign in with a username and a password instead.")))
+        gettextf("The account of %s is used instead.", "NEOIPC_DHIS2_USER")))
 
   user_auth_data(url, env_user)
 }
@@ -414,7 +454,7 @@ user_auth_data <- function(url, env_user)
 }
 
 abort_no_credentials <- function()
-  rlang::abort(c(
+  abort_without_call(c(
     gettext("No authentication credentials found"),
     "i" = gettextf(
       "Set the %s, %s, or %s environment variable.",
@@ -422,16 +462,15 @@ abort_no_credentials <- function()
     "i" = gettext("neoipcr asks for a username and a password only in an interactive R session or in a terminal.")),
     class = "neoipcr_no_credentials")
 
-# The authentication by a username and a password that somebody types.
+# The authentication by a username and a password that somebody types. The
+# password of NEOIPC_DHIS2_PASSWORD belongs to another account.
 typed_auth_data <- function(url)
 {
   user <- ask_username(gettextf("Please enter your username for %s: ", url))
-
   if(is.null(user)) abort_no_credentials()
-  if(!nzchar(user)) rlang::abort(c(
-    gettext("No username provided"),
-    "i" = gettext("Please provide username and password, a personal access token, or a session ID to authenticate to DHIS2.")))
+  if(!nzchar(user)) abort_nothing_typed(gettext("No username provided"))
 
-  list(username = user,
-       password = get_password(url, username_from_env = FALSE, may_ask = TRUE))
+  password <- typed_password(url)
+  if(is.null(password)) abort_no_credentials()
+  list(username = user, password = password)
 }
