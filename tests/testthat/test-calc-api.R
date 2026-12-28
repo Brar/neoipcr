@@ -252,6 +252,16 @@ test_that("both case-mix figures are stamped at rate definitions version 4", {
       own$metadata$rate_definitions$table == figure], 4L, label = figure)
 })
 
+test_that("the table of surgical site infection rates is stamped at rate definitions version 3", {
+  # The table's rate definitions stand at version 3: a reference's rate has an
+  # interval only from 8 departments and 100 procedures, and the limits of its
+  # sparse rows have at most 2 digits from 10 on. A later bump must be decided
+  # here.
+  own <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
+  expect_identical(own$metadata$rate_definitions$version[
+    own$metadata$rate_definitions$table == "ssi_rate_table"], 3L)
+})
+
 test_that("both calculation functions carry both versions of the table of the infectious agents detected", {
   ds <- make_calc_test_ds()
   own <- calculate_department_data(ds, use_cache = FALSE)

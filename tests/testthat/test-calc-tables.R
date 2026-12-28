@@ -742,17 +742,20 @@ test_that("a range's figure leaves out an outermost week that does not pass the 
 })
 
 test_that("the reference of a gestational-age range takes the weeks that the overall reference shows", {
-  week <- rep(23:32, each = 12L)
+  # The infants of the week 24, in 3 departments, pass the department test as
+  # those of the week 27 do, but the overall reference leaves that week out
+  # together with the two infants before it, who lie in 1 other department.
+  week <- c(22L, 23L, rep(24L, 3L), rep(25:33, each = 7L))
   ds <- make_row_test_ds(
-    rep_len(1:6, length(week)), 500L + 60L * (week - 22L),
+    c(1L, 1L, 2:4, rep(1:7, 9L)), 500L + 60L * (week - 22L),
     gest_texts = paste0(week, "+3"))
   ds$patients$total_gestation_days <- week * 7L + 3L
   overall <- calculate_reference_data(ds, use_cache = FALSE)$gestational_age_figure
   range <- calculate_reference_data(
     ds, edition = "24–27 weeks", use_cache = FALSE)$gestational_age_figure
-  expect_equal(weeks_shown(range), 24:27)
-  expect_true(all(weeks_shown(range) %in% weeks_shown(overall)))
-  expect_identical(range$frequency$n, rep(12L, 4L))
+  expect_equal(weeks_shown(overall), 25:32)
+  expect_equal(weeks_shown(range), 25:27)
+  expect_identical(range$frequency$n, rep(7L, 3L))
 })
 
 test_that("a department's case-mix curves store their mass per grid point", {
