@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: neoipcr 0.1.0\n"
 "Report-Msgid-Bugs-To: https://github.com/NeoIPC/neoipcr/issues\n"
-"POT-Creation-Date: 2026-12-28 15:29+0100\n"
+"POT-Creation-Date: 2026-12-28 15:36+0100\n"
 "PO-Revision-Date: 2025-05-27 16:54+0200\n"
 "Last-Translator: Brar Piening <brar.piening@charite.de>\n"
 "Language-Team: NeoIPC-Support <NeoIPC-Support@charite.de>\n"
@@ -692,7 +692,7 @@ msgstr "Kein Benutzername angegeben"
 #: R/dhis2-metadata-options.R:8 R/dhis2-metadata-reference.R:70
 #: R/dhis2-metadata-reference.R:167 R/dhis2-metadata-reference.R:176
 #: R/dhis2-metadata-reference.R:195 R/dhis2-metadata-reference.R:213
-#: R/dhis2-metadata-reference.R:634
+#: R/dhis2-metadata-reference.R:693
 msgid "Invalid DHIS2 metadata. The %s list is missing."
 msgstr ""
 
@@ -781,7 +781,33 @@ msgid ""
 "A trial is an organisation unit group of the group set %s, named by its code."
 msgstr ""
 
-#: R/dhis2-metadata-reference.R:645
+#: R/dhis2-metadata-reference.R:580
+msgid ""
+"Invalid DHIS2 metadata. The organisation unit group COUNTRY is missing or "
+"holds no country."
+msgstr ""
+
+#: R/dhis2-metadata-reference.R:581
+msgid "The dataset options need it: %s."
+msgstr ""
+
+#: R/dhis2-metadata-reference.R:606
+msgid "%s stands in %d groups: %s."
+msgstr ""
+
+#: R/dhis2-metadata-reference.R:613
+msgid ""
+"Invalid DHIS2 metadata. One country stands in more than one World Bank class "
+"of a fiscal year, which gives each country one class."
+msgstr ""
+
+#: R/dhis2-metadata-reference.R:615
+msgid ""
+"Invalid DHIS2 metadata. Some countries stand in more than one World Bank "
+"class of a fiscal year, which gives each country one class."
+msgstr ""
+
+#: R/dhis2-metadata-reference.R:704
 msgid ""
 "Invalid DHIS2 metadata. The %s list does not contain elements with code %s."
 msgstr ""
@@ -836,7 +862,7 @@ msgstr ""
 msgid "the %s test-unit lookup for capture unit %s"
 msgstr ""
 
-#: R/dhis2-metadata.R:553
+#: R/dhis2-metadata.R:556
 msgid "Invalid DHIS2 metadata. The %s tracked-entity type is missing."
 msgstr ""
 

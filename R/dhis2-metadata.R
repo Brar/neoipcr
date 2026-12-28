@@ -223,11 +223,14 @@ get_metadata_request <- function(req_base, user_info, dataset_options)
       req <- req |>
         httr2::req_url_query(
           `organisationUnitGroups:fields` = "code,organisationUnits[id,name,code,displayName,displayShortName,displayDescription]")
-    else if(length(dataset_options$country_filter) > 0)
+    # The country's code serves the filter, and names a country that stands in
+    # two World Bank classes in the error about it.
+    else if(length(dataset_options$country_filter) > 0 ||
+            dataset_options$include_world_bank_class != "no")
       req <- req |>
         httr2::req_url_query(
           `organisationUnitGroups:fields` = "code,organisationUnits[id,code]")
-    else # include_country == "pseudo", or include_world_bank_class != "no"
+    else # include_country == "pseudo" alone
       req <- req |>
         httr2::req_url_query(
           `organisationUnitGroups:fields` = "code,organisationUnits[id]")

@@ -14,6 +14,17 @@ section above it for the next changes.
 
 # neoipcr (development version)
 
+* `import_dhis2()` reads the follow-up mark of the events from DHIS2 2.42 and later. These name the field
+  `followUp`, and the import asked for `followup`, so that the column `followup` of `events` was missing on
+  every event.
+* `import_dhis2()` with a `country_filter`, `include_country`, or `include_world_bank_class` ends with an
+  error of class `neoipcr_metadata_countries_missing` where the server's metadata hold no organisation unit
+  group `COUNTRY`, or one without a country. The error names the group and the options that need it. The
+  import ended with an error on a missing column or on a `NULL`, which named neither.
+* `import_dhis2()` with a World Bank class ends with an error of class
+  `neoipcr_metadata_double_world_bank_class`, which names the country and its groups, where a country stands
+  in two classes of one fiscal year. The import held each patient and stay of such a country several times,
+  so that the validation removed all its patients.
 * `dhis2_connection_options()` asks for a username and a password where a personal access token does not
   work, as it does without one: where the value of `NEOIPC_DHIS2_TOKEN` or of the argument `token` is no
   token and names no file with one, and where the server refuses the token, because it has expired or been

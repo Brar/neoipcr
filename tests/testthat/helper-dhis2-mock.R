@@ -201,6 +201,8 @@ new_dhis2_mock <- function(fixtures, status = list()) {
     # per-org-unit fan-out returns each department's own events.
     body <- fixtures[[key]]
     if (is.function(body)) body <- body(req)
+    if (identical(key, "events"))
+      body <- spell_event_follow_up(body, fixtures$metadata)
     body <- select_requested_fields(body, parsed_url$query, key)
     # A function-valued status answers per request, so one endpoint can fail
     # just the probe-shaped request while the plain read stays served.
@@ -210,6 +212,31 @@ new_dhis2_mock <- function(fixtures, status = list()) {
   }
 
   list(mock = mock, urls = function() seen)
+}
+
+# The body of an events answer with the follow-up mark, which every fixture
+# spells `followup`, under the names that the DHIS2 version of the `metadata`
+# fixture gives it: `followup` on 2.40, both names on 2.41, and `followUp` on
+# every later line (`Event.java` of the tracker's views at 2.40.12, 2.41.11,
+# 2.42.7.1, and 2.43.3). A body that is no JSON, or beside a metadata fixture
+# without a version, stays as it is.
+spell_event_follow_up <- function(body, metadata) {
+  read_json <- function(text) tryCatch(
+    jsonlite::fromJSON(text, simplifyVector = FALSE), error = \(cnd) NULL)
+  answer <- if (is.character(body)) read_json(body) else body
+  version <- purrr::pluck(
+    if (is.character(metadata)) read_json(metadata), "system", "version")
+  if (!is.list(answer$events) || is.null(version))
+    return(body)
+  version <- as.numeric_version(version)
+  answer$events <- lapply(answer$events, \(event) {
+    mark <- event$followup
+    if (is.null(mark)) return(event)
+    if (version >= "2.41") event$followUp <- mark
+    if (version >= "2.42") event$followup <- NULL
+    event
+  })
+  answer
 }
 
 # The body of a response of the endpoint `key`, narrowed to what the request's

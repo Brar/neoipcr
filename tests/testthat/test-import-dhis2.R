@@ -525,6 +525,26 @@ for (v in c(matrix_supported_versions, matrix_unsupported_versions)) {
       expect_setequal(
         as.character(ds$patients$patient_id), c("PAT_1", "PAT_2"))
     })
+
+    # NEOIPC-COMPAT(dhis2-240-event-follow-up): see get_events_request(); the
+    # 2.40 case goes with it. A server leaves a field that it does not know out
+    # of its answer without an error, so that a mark asked for under the wrong
+    # name is missing on every event.
+    test_that(sprintf("an event keeps its follow-up mark at DHIS2 %s", version), {
+      fx <- import_test_fixtures(version, me_fixture_for(version))
+      ev <- jsonlite::fromJSON(fx$events, simplifyVector = FALSE)
+      ev$events[[1L]]$followup <- TRUE
+      fx$events <- as.character(jsonlite::toJSON(ev, auto_unbox = TRUE, null = "null"))
+      m <- new_dhis2_mock(fx)
+      httr2::local_mocked_responses(m$mock)
+      ds <- without_unsupported_warning(
+        import_dhis2(test_conn(), import_test_opts()))
+
+      marks <- ds$events[order(ds$events$occurredAt), ]
+      expect_identical(marks$occurredAt, as.Date(c("2024-01-02", "2024-01-06")))
+      expect_identical(marks$followup, c(TRUE, FALSE))
+      expect_false("followUp" %in% names(ds$events))
+    })
   })
 }
 
