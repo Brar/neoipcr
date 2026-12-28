@@ -71,7 +71,8 @@ For such a job, set the environment variable \code{CI} to \code{true} or the opt
 Where somebody can answer, a token that does not work does not end the call:
 one that is no token and names no file with one, and one that the server
 refuses, because it has expired or been deleted, say. A message then says
-what is wrong with it, and the credentials after it in the list above take
+what is wrong with it, for a refused one as far as the server gives a reason,
+which DHIS2 2.40 does not. The credentials after it in the list above take
 its place, or, for the argument \code{token}, the username and the password that
 somebody types. For this check the function sends the server one request.
 Where nobody can answer, it sends none, and a token that the server refuses

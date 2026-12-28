@@ -17,9 +17,10 @@ section above it for the next changes.
 * `dhis2_connection_options()` asks for a username and a password where a personal access token does not
   work, as it does without one: where the value of `NEOIPC_DHIS2_TOKEN` or of the argument `token` is no
   token and names no file with one, and where the server refuses the token, because it has expired or been
-  deleted, say. A message says where the token came from and what is wrong with it. Where
-  `NEOIPC_DHIS2_USER` is set, its account takes the place of the token of `NEOIPC_DHIS2_TOKEN`. To find out
-  whether the server takes a token, the function sends it one request, only where somebody can answer.
+  deleted, say. A message says where the token came from and what is wrong with it, for a refused token as
+  far as the server gives a reason, which DHIS2 2.40 does not. Where `NEOIPC_DHIS2_USER` is set, its
+  account takes the place of the token of `NEOIPC_DHIS2_TOKEN`. To find out whether the server takes a
+  token, the function sends it one request, only where somebody can answer.
 * `dhis2_connection_options()` now also asks in a script that `Rscript` runs in a terminal, no longer in an
   interactive session alone, for the missing password of `NEOIPC_DHIS2_USER` or of the argument `username`
   too. It asks nobody in a service, on a build server (where `CI` is set), or while knitr runs, nor where

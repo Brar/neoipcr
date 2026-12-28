@@ -336,10 +336,10 @@ test_that("a token that is none leads to the question for a username and a passw
 })
 
 test_that("a token that the server refuses leads to the question, with the reason", {
-  # The messages of 2.40.12 and of 2.41.11, 2.42.7.1, and 2.43.3.
+  # The messages of 2.41.11, 2.42.7.1, and 2.43.3, and one that is none of them.
+  no_reason <- "The server gives no reason. The token may have expired or been deleted."
   reasons <- list(
     list("Failed to authenticate API token, token has expired.", "It has expired."),
-    list("The API token does not exists.", "The server does not know it."),
     list("The API token does not exists", "The server does not know it."),
     list("The API token owner does not exists.", "no longer exists"),
     list("The API token does not have any owner.", "no longer exists"),
@@ -348,7 +348,7 @@ test_that("a token that the server refuses leads to the question, with the reaso
          "Please sign in with another account instead."),
     list("Failed to authenticate API token, request ip address is not allowed.",
          "restricted to other addresses"),
-    list("Unauthorized", "The server gives no reason."))
+    list("Unauthorized", no_reason))
   local_no_credentials(NEOIPC_DHIS2_TOKEN = test_token_v2)
   for (reason in reasons) {
     asked <- local_somebody()
@@ -371,8 +371,27 @@ test_that("a token that the server refuses leads to the question, with the reaso
   }
   # A refusal whose body is no web message.
   local_server(function(req) httr2::response(
-    status_code = 401L, url = req$url, headers = list(`WWW-Authenticate` = "ApiToken")))
-  expect_message(dhis2_connection_options(hostname = test_host), "gives no reason")
+    status_code = 401L, url = req$url,
+    headers = list(`WWW-Authenticate` = "ApiToken", `Content-Type` = "text/html"),
+    body = charToRaw("<html>")))
+  expect_message(dhis2_connection_options(hostname = test_host), no_reason, fixed = TRUE)
+  # The refusal of 2.40.12, whose body is empty, for a token of either version.
+  empty <- function(req) httr2::response(
+    status_code = 401L, url = req$url,
+    headers = list(`WWW-Authenticate` = "ApiToken", `Content-Length` = "0"))
+  for (token in c(test_token, test_token_v2)) {
+    local_no_credentials(NEOIPC_DHIS2_TOKEN = token)
+    server <- local_server(empty)
+    told <- expect_message(
+      options <- dhis2_connection_options(hostname = test_host),
+      class = "neoipcr_token_not_used")
+    expect_match(conditionMessage(told), no_reason, fixed = TRUE)
+    expect_match(conditionMessage(told),
+                 "Please sign in with a username and a password instead.", fixed = TRUE)
+    expect_no_match(conditionMessage(told), token, fixed = TRUE)
+    expect_equal(options$username, "typed-user")
+    expect_length(server$requests, 1L)
+  }
   # The argument as the source.
   local_no_credentials()
   expect_message(dhis2_connection_options(test_token_v2, hostname = test_host),

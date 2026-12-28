@@ -28,7 +28,8 @@
 #' Where somebody can answer, a token that does not work does not end the call:
 #' one that is no token and names no file with one, and one that the server
 #' refuses, because it has expired or been deleted, say. A message then says
-#' what is wrong with it, and the credentials after it in the list above take
+#' what is wrong with it, for a refused one as far as the server gives a reason,
+#' which DHIS2 2.40 does not. The credentials after it in the list above take
 #' its place, or, for the argument `token`, the username and the password that
 #' somebody types. For this check the function sends the server one request.
 #' Where nobody can answer, it sends none, and a token that the server refuses
@@ -200,15 +201,16 @@ abort_unusable_token <- function(
 # Why the server refuses `token`, or `NULL` where it does not: `problem`, a
 # sentence, and `account`, whether its account cannot sign in at all.
 #
-# Every supported DHIS2 line answers a token that it refuses alike (2.40.12,
-# 2.41.11, 2.42.7.1, and 2.43.3): `Dhis2ApiTokenFilter` hands it to
-# `DhisApiTokenAuthenticationEntryPoint`, which sets the header
-# `WWW-Authenticate: ApiToken` and has the answer written with the status of
-# the error. That is 401 (`ApiTokenErrors.invalidToken()`), and 400 for a
-# checksum that does not fit (`ApiTokenErrors.invalidRequest()` in
-# `ApiTokenResolver`), which 2.41 and later check first and which no version-1
-# token passes there. The reason stands in the message of the answer's body,
-# whose wording these lines share but for a full stop.
+# Every supported DHIS2 line answers a token that it refuses with the header
+# `WWW-Authenticate: ApiToken`, which `Dhis2ApiTokenFilter` has
+# `DhisApiTokenAuthenticationEntryPoint` set:
+#   1. 2.40.12 sends the status 401 with an empty body, whatever is wrong with
+#      the token, so that it gives no reason.
+#   2. 2.41.11, 2.42.7.1, and 2.43.3 send 401 (`ApiTokenErrors.invalidToken()`)
+#      with the reason in the message of the body, in one wording, and 400 for a
+#      checksum that does not fit (`ApiTokenErrors.invalidRequest()` in
+#      `ApiTokenResolver`), which they check first and which no version-1 token
+#      passes there.
 #
 # No connection, a time-out, and any other answer say nothing of the token, one
 # without that header included: a proxy gives a 401 of its own, and a redirect to
@@ -256,7 +258,7 @@ token_refusal <- function(url, token)
   else if(says("not allowed"))
     refusal(gettext("It is restricted to other addresses, referrers, or methods than those of this request."))
   else
-    refusal(gettext("The server gives no reason."))
+    refusal(gettext("The server gives no reason. The token may have expired or been deleted."))
 }
 
 # The authentication by `token`, or, where the token does not work and somebody
