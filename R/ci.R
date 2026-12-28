@@ -1323,8 +1323,8 @@ wilson_ci_cols <- function(x, n, scale = 1, conf.level = 0.95) {
 
 #' The least number of contributing departments a reference's interval needs
 #'
-#' From fewer, a pooled interval gives single departments' counts back to a
-#' reader who is one of the departments (§13.1.4, item 2).
+#' From fewer, none is given, so that single departments' counts stay protected
+#' (§13.1.4, item 2).
 #'
 #' @noRd
 reference_interval_minimum_departments <- 5L
@@ -1464,9 +1464,8 @@ design_effect_minimum_events <- 12L
 
 #' Whether a row has the events that a stored design effect needs
 #'
-#' At least 12 of them, in at least 5 departments (§13.1.4, item 4). That an
-#' effect stands tells every reader so, whatever its value: of 5 events in at
-#' least 5 departments, each has exactly 1.
+#' At least 12 of them, in at least 5 departments (§13.1.4, item 4), so that the
+#' presence of an effect tells nothing of a single department's events.
 #'
 #' @param events Numeric vector. The row's events in each department, without
 #'   those that belong to none: a patient's with stays in several departments,
@@ -1481,9 +1480,9 @@ design_effect_minimum_events <- 12L
 
 #' Whether 1 department has more than half of a row's events
 #'
-#' An effect of such a row tells this department that the others are at least 4,
-#' and so, where they have 4 events, that each has 1. The reference stores it
-#' only where it tells their number anyway ([.settle_network_effects()]).
+#' The reference stores the effect of such a row only where it tells anyway that at
+#' least 5 departments have the events ([.settle_network_effects()]), so that the
+#' others' counts stay protected.
 #'
 #' @inheritParams .effect_has_events
 #'

@@ -1247,10 +1247,8 @@ day_denominator_columns <- c("patient_days", "vs_days",
 # The number of patient-days that a usage figure at 1 decimal has to hide, and
 # that no department's stays left out of its row may reach, about 2 infants'
 # stays (API-DESIGN.md §13.1.6). It is one number for every row, report, and
-# department: a line of each row's or table's own would let the figures that
-# stand and those that are withheld bracket the patient-days of the same stays
-# between them, and one for all departments' stays together would do so for a
-# department that knows its own among them, which differ from row to row.
+# department, never one of a row's or a table's own or one for all departments'
+# stays together, so that several figures together tell no more than one.
 .usage_row_open_days <- 100L
 
 # The fewest patient-days of a table in which such a figure stands: the stays
@@ -1258,35 +1256,28 @@ day_denominator_columns <- c("patient_days", "vs_days",
 # then at most 5 in 100 of them, by which the figure lies below the row's own.
 .usage_row_least_table_days <- 8000L
 
-# How a reference may store the usage figure of each factor, so that nobody can
-# work out the patient-days of stays that too few departments left blank
-# (API-DESIGN.md §13.1.6). A row's days over its figure are the patient-days of
-# the stays that answered it, so the table's patient-days, or those of another
-# row, less these are the patient-days of the stays that only one of the two
-# counts. Where the stays that a row leaves out come from fewer than 5
-# departments, its figure stands at 1 decimal, over all of the table's
+# How a reference may store the usage figure of each factor, so that the
+# patient-days of stays that too few departments left blank stay protected
+# (API-DESIGN.md §13.1.6). Where the stays that a row leaves out come from fewer
+# than 5 departments, its figure stands at 1 decimal, over all of the table's
 # patient-days, if these are at least `.usage_row_least_table_days`, 1 decimal
 # hides `.usage_row_open_days` of them, and each department left out fewer, and
 # else not at all. It then reads the same over the row's own patient-days where 1
-# department left stays out, and at most 0.4 lower where 4 did. The first 2
-# conditions rest on numbers that every reader has. The third one tells whether a
-# department's patient-days left out reach that number, and no more, since every
-# row and report draws the same line for each. Stays without a department count
-# together as those of 1 more.
+# department left stays out, and at most 0.4 lower where 4 did. Stays without a
+# department count together as those of 1 more.
 #
 # The rows are taken in the order of the patient-days they leave out, each
 # compared with the table and with the rows before it whose patient-days stand
-# exactly. Three rows tell more than their pairs: the row of any ventilatory
-# support leaves out the stays that lack either kind of days, so that it and the
-# rows of the 2 kinds together give the patient-days of the stays that lack 1
-# kind alone and of those that lack both, which are compared with the other rows
-# as well.
+# exactly. The row of any ventilatory support, which leaves out the stays that
+# lack either kind of days, is judged together with the rows of the 2 kinds: the
+# stays that lack 1 kind alone and those that lack both are compared with the
+# other rows as well.
 #
 # Returns a row per factor: `figure`, "calculated", "rounded", or "withheld";
 # `contributors`, whether the row's number of contributing departments and
 # patients stays; and `counts`, whether its days do: those of any ventilatory
-# support go where its 2 kinds' days together less these give days that fewer
-# than 5 departments' stays state of 1 kind beside a blank of the other.
+# support go where fewer than 5 departments have stays that state days of 1 kind
+# beside a blank of the other.
 .usage_row_storage <- function(stays) {
   of_few <- function(of)
     any(of) && length(unique(stats::na.omit(stays$department[of]))) <

@@ -1336,12 +1336,8 @@ Report's interpretation texts call a department's rate above Q₃ (below Q₁) o
 (below) the pooled rate, and say of the others that chance can explain the difference.
 
 The minimum of 15 departments protects them, since each quartile is 1 department's rate or lies between 2, and the rows
-of a table tell more together than each alone. For a reader who is one of the departments, a search was made in invented
-networks for other numbers of patient-days and infections that give the same quartiles, limits, and pooled intervals at
-1 decimal in 7 rows of §13.3. With 5 to 11 departments, it found none in which the largest or the middle one of the
-others has patient-days more than 1% from the true ones; with 13, it found some 11% away, with 15 some 20%, and with 20
-some 30%. From 15 on, a reader thus learns the others' sizes only roughly, and never whose they are. The pooled figure
-with its interval stands beside a department's own whatever the number that enter.
+of a table tell more together than each alone. The pooled figure with its interval stands beside a department's own
+whatever the number that enter.
 
 #### §13.1.2. Sparse-Data Flag
 
@@ -1395,7 +1391,7 @@ item 2). Both are set only where the row has a figure, and never in a department
 department's table stores besides the effective number the sparse-data flag tests (`effective_value`), the degrees of
 freedom of a design effect that the steps of §13.1.4 estimate from the figure's own clusters (`ci_df`), and the number
 of its patients that contribute a positive denominator of the row (`n_contributing_patients`). A reference has neither
-`effective_value` nor `ci_df`, which would give single departments' counts back (§13.1.4, item 2), and leaves
+`effective_value` nor `ci_df`, so that single departments' counts stay protected (§13.1.4, item 2), and leaves
 `n_contributing_patients` `NA`, since §13.1.6 counts who contributes to it.
 
 #### §13.1.3. Zeros
@@ -1547,16 +1543,10 @@ department's figure, and a zero's upper limit (§13.1.3), while its quartiles ta
    3. none of the departments has more than half of the row's events or, for a share, of its units without one, unless the
       finished reference tells in another way that they are at least 5.
 
-   Conditions 1 and 3 answer to what it tells that an effect stands, or that none does, whatever its value. An effect
-   that stands tells every reader that at least 5 departments have the row's events. Beside 5 events, it would say that
-   each has exactly 1, and beside 6, the department with 2 would know that every other has 1, hence the 12 events of
-   condition 1. Of so many, only a department with more than half can still tell the others' by it: one with 8 of 12, that
-   they are 4 of 1 each. Condition 3 holds the effect back there.
-   But where the reference states how many departments have an event, as `table_contributors` does for the sepses, the
-   department with 8 knows so without the effect, while the condition would tell every reader something new: of 12 events
-   in 6 departments, a missing effect would say that 1 has more than half, and so that it has 7 and each of the others 1.
-   There the condition falls, and an effect that stands or is missing tells nothing of the departments that the reference
-   does not state itself.
+   Conditions 1 and 3 keep the presence or absence of an effect from telling of a single department's events. Where the
+   reference states how many departments have an event, as `table_contributors` does for the sepses, condition 3 falls,
+   since an effect that stands or is missing then tells nothing of the departments that the reference does not state
+   itself.
 
    What a reference tells is read from the finished dataset, after everything that it withholds has left it, as the
    least number of departments with an event, a unit, and a unit without an event of each row. It is stated
@@ -1578,35 +1568,23 @@ department's figure, and a zero's upper limit (§13.1.3), while its quartiles ta
    patient-days, and an SSI is recorded in the department of its procedure, since that of an infant operated on elsewhere
    is not eligible. The numbers beside the quartiles leave out the departments with too few units. Where at least 5 of those that
    enter have an event, they tell what an effect that stands would; where fewer have, they leave it open, and condition 3
-   holds. A department can know of more by its own records: where the reference tells of 4, one that has an event of the row
-   without being counted among them, or whose own events are among those that a row containing this one counts beside it,
-   knows that they are at least 5, and reads from the missing effect that 1 department has more than half. This remains,
-   since condition 3 goes by what the reference tells everyone.
+   holds. A department can know of more by its own records, which remains, since condition 3 goes by what the reference
+   tells everyone.
 
-   The value tells more, to everyone who has the reference: part of how the events split over the patients who have one,
-   however many have none, since those hardly move it. Of the 43 ways in which 12 infections can fall on 5 patients or more
-   among 192, 10 have an effect of their own. In a row of 12 or 13 events over the days of some hundred patients, it is 1.1
-   where nobody has more than 1 event, 1.2 where 1 patient has 2, and higher with each further one. Beside the number of
-   patients with an infection of the type, in `table_contributors`, this tells in which kind of a type a patient's 2
-   infections lie; between 2 references that differ by 1 department, how this department's events split over its patients;
-   and a department with half of 12 events, in some cases how the others' lie. It names no patient and no department. In
-   the operations per patient and the Total of the infectious agents detected, every unit of the denominator holds an
-   event, so that the effect tells how the events beyond each unit's first one split.
+   An effect that stands reflects how strongly the row's events cluster in patients. It names no patient and no
+   department, and it stands at 1 decimal and only under the 3 conditions, so that single departments' counts stay
+   protected; the edition accepts what remains. Condition 2 leaves out estimates from too little. The surgical site
+   infection table, whose cells have a minimum of procedures of their own (§13.10.4), asks for conditions 1 and 3 alone,
+   and counts every infection at the department of its procedure, that of a patient with stays in several departments as
+   well. `get_ref_ssi_rate_table()` over an import takes condition 3 by what the table alone tells, and no other table
+   that an accessor builds from an import holds an effect.
 
-   Where a row stores none, but the row that counts its events and the others counted there do, their effects together can
-   tell how its events split: for 2 to 4 events beside a row of 12 in 14% of the ways. Condition 2 leaves out estimates
-   from too little. The surgical site infection table, whose cells have a minimum of procedures of their own (§13.10.4),
-   asks for conditions 1 and 3 alone, and counts every infection at the department of its procedure, that of a patient with
-   stays in several departments as well. `get_ref_ssi_rate_table()` over an import takes condition 3 by what the table
-   alone tells, and no other table that an accessor builds from an import holds an effect.
-
-   A reference stores no effect for a birth-weight class. An effect that stands for a class would tell that it has at
-   least 12 of the row's events, in 5 departments, and in a row of few more that it has nearly all of them, which its own
-   report can withhold (§13.11.2). A department's figures over a class or range take the effect over all patients instead. In
-   invented networks of 10 to 40 departments, this gives 1 in 4 intervals of the tables that a class's report prints other
-   limits than an effect of the class's own would: over 500–999 g they are narrower by 8% in the median, over 1000–1499 g
-   wider by 21%. A reference over a class or range stores none either, since beside the effect over all patients it would
-   tell that of the patients outside it.
+   A reference stores no effect for a birth-weight class, since one that stands would tell of the class's events, which
+   its own report can withhold (§13.11.2). A department's figures over a class or range take the effect over all patients
+   instead. In invented networks of 10 to 40 departments, this gives 1 in 4 intervals of the tables that a class's report
+   prints other limits than an effect of the class's own would: over 500–999 g they are narrower by 8% in the median, over
+   1000–1499 g wider by 21%. A reference over a class or range stores none either, since beside the effect over all
+   patients it would tell that of the patients outside it.
 
    A reference holds an effect back where a condition is not met, a row to which fewer than 5 departments or none
    contribute included, and where it withholds the row. The figure then takes the effect of the row above it in the
@@ -1779,9 +1757,8 @@ contributing departments and patients per row as well. A per-class report that w
 (§13.11.2) states its departments but not its patients beneath each table it keeps, "Pooled: {departments}
 departments.", and its dataset stores those numbers of patients as withheld, so that a Partner Report compared with it
 states only the reference's departments too, since a table's patients, those that contribute a positive denominator,
-come close to all its patients where nearly every infant has the device, as with peripheral catheters, and would be all
-of them were the statement to count every patient of the pooled departments, the overall report's patients less the
-printed parts' then giving back the rest's (§13.11.2).
+come close to the withheld number of all patients where nearly every infant has the device, as with peripheral
+catheters.
 
 `calculate_reference_data()` carries these counts in its `table_contributors` slot, keyed by `table`, `abr`, and `row`,
 with the contributing departments in `n_departments` and the contributing patients in `n_patients`. Each pooled table
@@ -1822,82 +1799,46 @@ a blank, so its usage row prints `0` and keeps the patient-day contributors; onl
 device's own days, gives it `0` and `0`. A table whose rows each divide one whole denominator keeps every row's entry on
 the table's counts, even where that row's own printed figure is blank.
 
-A usage row's days over its figure are the patient-days of the stays that answered it, so that the table's patient-days
-less these are those of the stays that left it, and the row's contributors say the same of their patients. In an invented
-network of 7 departments, one that states no kangaroo-care days would so give back its 712 patient-days and its 16
-patients, and a single blank count the length of 1 infant's stay. `calculate_reference_data()` therefore withholds the
-entry in `table_contributors` of a row whose left-out stays come from fewer than 5 departments, and the row's figure
+A usage row whose left-out stays come from fewer than 5 departments could tell of these stays.
+`calculate_reference_data()` therefore withholds its entry in `table_contributors`, and the row's figure
 
 1. stands at 1 decimal where the table has 8,000 patient-days or more, each department's stays left out have fewer than
    100, and the figure, taken over all of the table's patient-days, reads the same with 100 of them fewer. Its interval
-   then rests on all of the table's patient-days. So 1 stay of 46 days is hidden beside 14,988 CVC-days in 60,000
-   patient-days: the figure is 25.0 with the stay and without it, as it would be without up to 167 patient-days. Where 2
-   to 4 departments left stays out, the figure can lie below that over the row's own patient-days, before rounding by the
-   share of the table's patient-days that these stays have. Those of 4 departments have at most 396, which is 5 in 100 of
-   8,000, and at 1 decimal the figure is at most 0.2 too low with 2 departments and 0.4 with 4. Stays without a
+   then rests on all of the table's patient-days. Where 2 to 4 departments left stays out, the figure can lie below that
+   over the row's own patient-days, at 1 decimal by at most 0.2 with 2 departments and 0.4 with 4. Stays without a
    department count together as those of 1 more;
 2. is withheld otherwise, with its interval and flags: in a smaller table, as a class's can be; where 1 decimal hides
-   fewer than 100 patient-days, as at 25 per 100 beside 15,000; or where a department's stays left out have 100 or more.
-   A row at 0 tells nothing of its patient-days and stands.
+   fewer than 100 patient-days; or where a department's stays left out have 100 or more. A row at 0 tells nothing of its
+   patient-days and stands.
 
-A reader can work out for each row above 0 whether the table is large enough and 1 decimal hides 100 patient-days, from
-the row's days and the table's patient-days. Where both hold, a figure that stands at 1 decimal thus says that no
-department left out 100 or more, and a withheld one that a department, or the stays without one, did, unless it is
-withheld beside another row or, in a class's report, for the stays outside it (both below). The 100 are the same for
-every row, every report, and every department, so that several rows, or the overall report and that of a class, which
-leave out the same stays, tell no more together than 1 of them alone. Two other lines would let the figures that stand
-and those that are withheld bracket the patient-days of a stay whose form states no count, as a search in invented
-networks of 1,200 stays shows:
-
-1. Were a figure to stand wherever its own decimal hides the patient-days left out, every reader would know a stay of
-   100 to 160 days to within 20 days in 9% of the networks.
-2. Were the 100 a limit for all departments' stays together, a department would subtract its own among them, which differ
-   from row to row. With 4 stays of its own that leave 1 count blank each, it would know another department's stay of 20
-   to 150 days to within 20 days in 9% of the networks, and to within 50 days in 37%.
+The 100 patient-days are one number for every row, every report, and every department, so that several figures together
+tell no more than 1 of them alone.
 
 The same holds between 2 rows. Where a row stands as calculated, stays of 5 or more departments having left it, and the
 stays that only 1 of it and another row counts come from fewer than 5, the one that leaves out more patient-days is
-withheld with its entry, whether or not 1 decimal would hide its own stays. Three combinations stay open, since each
-needs blank counts in 5 or more departments, in several patterns that a reader can only suppose:
+withheld with its entry, whether or not 1 decimal would hide its own stays. Of 3 figures and more together, only those of
+the ventilatory support (below) are judged. The edition accepts the rest, since each needs blank counts in 5 or more
+departments, in patterns that a reader can only suppose.
 
-1. Where the stays that leave a second row are those that leave a first and some of those that leave a third, the 3 rows,
-   each standing as calculated, give the patient-days of the other stays that leave the third.
-2. The figures of a birth-weight class and of a gestational-age range give the patient-days of the stays that only the
-   one leaves out less those of the stays that only the other does. Each division is decided on its own (§13.11.2), and
-   the 2 tables' whole patient-days give such a difference as well.
-3. Where 2 rows each leave out stays of 5 departments and share those of 4, a department whose stay is the fifth of the
-   one row learns whether the fifth of the other is longer, since the row that leaves out more is the one withheld.
-
-What this protects is the patient-days of the stays without an answer. Of their number and their departments, the
-reference tells the following:
-
-1. That fewer than 5 departments have such stays, the withheld entry says itself, and `quartile_departments` gives the
-   number of departments with at least 50 patient-days on stays that state the factor. Where a figure stands and
-   `few_departments` says that only 4 departments state the factor, the same number for the overview's patient-days
-   (§13.2) tells how many of the others, 4 at most, have at least 50 patient-days: in a report of 5 departments, whether
-   the one without an answer has.
-2. The validation summary gives the number of stays whose form leaves any of the 8 counts blank (rule 74), as it does the
-   records of every other rule, and names neither the count nor the department. The withheld entry would give, for each
-   count by itself, the patients without an answer and the number of departments without any.
-3. The patients exposed (§13.6.2) count the patients without an answer as not exposed, so that where every other infant
-   has the factor, the table's patients less the exposed are theirs.
+What this protects is the patient-days of the stays without an answer. That fewer than 5 departments have such stays,
+the withheld entry says itself; the validation summary gives the number of stays whose form leaves any of the 8 counts
+blank (rule 74), as it does the records of every other rule, and names neither the count nor the department; and the
+patients exposed (§13.6.2) count the patients without an answer as not exposed.
 
 The row's days and its quartiles stand either way: the days stand in §13.6.2 and, for a device, behind the rates of §13.4
 as well, so that withholding them here would hide nothing. So does its design effect (§13.1.4, item 4), which a
-department's figure of the row takes. The row of any ventilatory support is the exception for the days. It counts the stays that state both INV-days and NIV-days, so that these 2 rows and its own together tell of the stays that lack 1
-or both:
+department's figure of the row takes. The row of any ventilatory support is the exception for the days. It counts the
+stays that state both INV-days and NIV-days, and is judged together with the rows of these 2:
 
-1. The INV-days and NIV-days together less its own are the days that stays state of 1 kind beside a blank of the other.
-   Where fewer than 5 departments have such stays with a day, its row leaves this table and that of §13.4 but for its
-   quartiles.
-2. The patient-days that the rows of INV and of NIV leave out, less those that its own leaves out, are those of the stays
-   that lack both. Where these come from fewer than 5 departments and 1 of the 3 rows stands as calculated, its figure is
-   withheld here. So it is where all 3 stand and the stays that lack both, or 1 kind alone, differ from those that
-   another row standing as calculated leaves out by stays of fewer than 5 departments.
+1. Where fewer than 5 departments have stays that state days of 1 kind beside a blank of the other, its row leaves this
+   table and that of §13.4 but for its quartiles.
+2. Where the stays that lack both kinds come from fewer than 5 departments and 1 of the 3 rows stands as calculated, its
+   figure is withheld here. So it is where all 3 stand and the stays that lack both, or 1 kind alone, differ from those
+   that another row standing as calculated leaves out by stays of fewer than 5 departments.
 
 In a report of a birth-weight class or gestational-age range, the stays outside it are judged likewise, all of them and
-those in neither part of its division, since the overall report's figures less the parts' give those of the rest; where
-they come from fewer than 5 departments, the figure is withheld, also where 1 decimal would hide them.
+those in neither part of its division; where they come from fewer than 5 departments, the figure is withheld, also where
+1 decimal would hide them.
 `calculate_unwithheld_reference_data()` applies none of this.
 
 `row` holds the row's own id in the vocabulary the table prints: the infection kind of the incidence-density and per-infection-type tables, the
@@ -2027,9 +1968,7 @@ records, and only a mark of the whole figure hides it. For a dataset without the
 
 A reference stores no quartiles and no mean of any of these counts
 over the departments, nor of the infections (`n_infections`) or the surgical counts (§13.9.4), since they would tell
-single departments' sizes: with 20 departments, the quartiles of patient-days gave a reader who is one of them the
-middle one's exactly, beside tables whose own quartiles leave it some 30% open (§13.1.1), and the mean of an infection
-type over the departments that recorded one gave their number. `get_benchmark_data()` leaves such columns of an older
+single departments' sizes. `get_benchmark_data()` leaves such columns of an older
 reference behind. The reports' introductions print the counts and
 the mean surveillance time per admission, which replaces today's average surveillance period per patient record, a
 per-class report only where at least 3 departments contribute patient records and its division's joint rule lets it
@@ -2405,11 +2344,11 @@ opens each category's block with one; the resistance rates per infectious agent 
   at least 3 departments found an infectious agent of it, over all infection types, a residual or a summary row
   included. The infections of a row left out count in the rows above it. Beneath each node with rows left out, and at the
   top level, 1 last row, "Further infectious agents, not shown", stands for them. Its `n` is the number of infections
-  with an infectious agent of 1 of them, each infection once, and it has no other figure. It names none: where the list
-  leaves a single infectious agent that it could stand for over the full ontology, the row beside it with the fewest
-  infections joins those it stands for. No such row stands for summary rows. In a resistance category's block, at least
-  3 departments must have found an infectious agent of the row to which the list applies the category, and no row stands
-  for the others. A category names its infectious agents, MRSA 1 species complex and VRE 1 genus: where fewer than 3
+  with an infectious agent of 1 of them, each infection once, and it has no other figure. The table over the full
+  ontology names none of them by itself: where the list leaves a single infectious agent that the row could stand for
+  there, the row beside it with the fewest infections joins those it stands for. No such row stands for summary rows. In
+  a resistance category's block, at least 3 departments must have found an infectious agent of the row to which the list
+  applies the category, and no row stands for the others. A category names its infectious agents, MRSA 1 species complex and VRE 1 genus: where fewer than 3
   departments found one of them, none included, its Totals (§13.8.5) and its rows of §13.8.7 are withheld.
   `metadata$infectious_agent_minimum_departments` gives the 3 for the note beneath the tables. In the benchmark, the
   reference's side of a row that it lacks stays empty, since the row's absence does not say that no department found the
@@ -3003,11 +2942,9 @@ joins its groups of fewer than 3 departments instead (§13.9.3); a group so join
 whatever its procedures, and where only 1 or 2 departments operate at all, the overall row, withheld, is the only one
 here too. Where the largest department holds 10 or fewer procedures, any further
 department meets the 10%, so the p% test withholds no cell that the other conditions pass below 22 procedures (11, 10,
-and 1 from 3 departments). The SSIs themselves, which the rule does not test, one department can bound for another only
-to within those of the remaining departments, which may be none: a cell of 3 departments leaves each the others' sum,
-whatever the rule. This is accepted, and the methods texts say so, since a test of the SSIs too would withhold most
-cells, whose few SSIs come from 1 or 2 departments. A cell below the minimum is suppressed, its counts with its rate,
-and further cells are suppressed wherever a total would give a suppressed one back, until the suppressed cells meet the
+and 1 from 3 departments). The rule does not test the SSIs themselves, which is accepted, and the methods texts say so,
+since such a test would withhold most cells, whose few SSIs come from 1 or 2 departments. A cell below the minimum is
+suppressed, its counts with its rate, and further cells are suppressed wherever a total would give a suppressed one back, until the suppressed cells meet the
 minimum together. Within the SSI rate table itself, a suppressed overall row withholds every row beneath it that would
 otherwise print — its depths, which ride the overall row's procedures, and its groups, strata and remainders, each a
 figure that counts some of the overall row's SSIs apart — since a printed one would give the withheld overall row's SSIs
@@ -3195,13 +3132,12 @@ Its height is over all `n` records of the figure. What the figure tells of the i
 2. The curve begins and ends at the trim points, and at the end of the axis where the outermost bin of a class or range
    keeps its bar. The bars alone do not always show the trim points, as where the bin beside one holds no record. The
    curve adds nothing else to the bars.
-3. Beyond the trim points, the figure tells how many records the ends left out hold together, and it can tell how many
-   each holds, since its quartiles and mean are those of all the records. That gives nothing away: each end left out
-   holds records and passes the department test by itself, so that its number could print. How the records lie in an end
-   decides the trim points and the axis, and nothing else of the bars and the curve.
+3. Beyond the trim points, the figure tells how many records the ends left out hold. That gives nothing away: each end
+   left out holds records and passes the department test by itself, so that its number could print. How the records lie in
+   an end decides the trim points and the axis, and nothing else of the bars and the curve.
 4. The axis runs from the edges of the outermost bins, not from the exact extremes, which would place the lightest or
-   the heaviest infant within half a bin, so that no figure by itself singles out an infant closer than its bin. Where
-   the bounds of a birth-weight class cut a bin, 2 reports together can (§13.11.2).
+   the heaviest infant within half a bin, so that no figure by itself singles out an infant closer than its bin. What the
+   edition accepts at the bounds of a class stands in §13.11.2.
 
 Both curves stand on the scale of mass per grid point: each value is the estimate's density times the grid step, the
 difference of two adjacent stored `x`, a reference's as a share of all its records, so the values of either curve sum
@@ -3213,14 +3149,13 @@ records to it, its division's joint rule lets it, and the report prints its over
 #### §13.11.2. Birth-Weight Classes and Gestational-Age Ranges
 
 The withholding of the reports of the birth-weight classes and gestational-age ranges protects this: no reader, a
-participating department included with its own figures subtracted, can work out from the edition's reports together, the
-overall report among them, a single department's events, days, or patients in a class or range, or attribute a row's
-events there to 1 department, except that where only 2 departments contribute to a span of birth weights or gestational
-ages, either can work out from the case-mix figures how many of the other's infants fall in each bin of it, and where 1
-alone contributes, anyone can work out how many of its infants do, though in neither case can a reader tell, from the
-reports alone, which department it is (§13.11.1). The overall report, which flags rather than withholds a small figure,
-the SSI rate's minimum cell (§13.10.4), the operations of few departments (§13.9.3), and the usage rows that stays with a
-blank day count leave (§13.1.6) aside, protects only how its own rows divide among the classes and ranges.
+participating department included, can work out from the edition's reports together, the overall report among them, a
+single department's events, days, or patients in a class or range, or attribute a row's events there to 1 department,
+except that the case-mix figures give the number of the infants in a bin also where these are from only 1 or 2
+departments, without telling which departments they are (§13.11.1). The overall report, which flags rather than
+withholds a small figure, the SSI rate's minimum cell (§13.10.4), the operations of few departments (§13.9.3), and the
+usage rows that stays with a blank day count leave (§13.1.6) aside, protects only how its own rows divide among the
+classes and ranges.
 
 The dataset options `birth_weight_from` and `birth_weight_to` of `dhis2_dataset_options()` bound the birth weight
 inclusively, in grams, and `gestational_age_from` and `gestational_age_to` the gestational age inclusively, in completed
@@ -3269,8 +3204,7 @@ of §13.5, §13.7, §13.8 with its opening, §13.9, and §13.10, as NEO-KISS's r
 resistance over all classes; its header names its class or range. It prints its overview's counts (§13.2) only where at
 least 3 departments contribute patient records, which a published report always meets, so that only the joint rule below
 can withhold them, and each of its case-mix figures only where at least 3 departments contribute records to the figure,
-those with its variable recorded (§13.11.1), since with 2 each could subtract its own counts and figures and read the
-other's patient records and patient-days and, to within a bin, its infants' values of the other variable; the overall
+those with its variable recorded (§13.11.1), since the figures of 2 would tell each about the other; the overall
 report's figures, which print in every case, give the counts per bin of a class's birth weights or a range's
 gestational ages between their own trim points, and a range's patient records as their sum, where only 1 or 2
 departments contribute to them, which the edition accepts, as the opening of this section says, and the methods texts
@@ -3280,9 +3214,7 @@ as well:
 1. how many of them lie beyond a trim point of the overall figure, where that point falls within the class or range,
    which can be the infants of a single week or 50 g bin;
 2. for a birth-weight class, how many of them lie on its side of its bounds, which cut the bins of 500, 1000, and
-   1500 g. An infant there can so be placed to within 25 g, closer than its bin. The class's own figure prints a bar for
-   them where they pass the department test by themselves (§13.11.1), and the reports together can give the exact number
-   of the infants in the half of a bin at any of these bounds, a group from only 1 or 2 departments among them;
+   1500 g, whichever departments the few infants at a bound are from;
 3. how many of them lie in each week or 50 g bin that the class's or range's own figure shows and the overall figure
    leaves out.
 

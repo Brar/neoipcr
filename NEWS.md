@@ -1124,9 +1124,8 @@ section above it for the next changes.
   count taken per row. Each of these tables gives the number of departments that enter a row's
   quartiles as `quartile_departments`, whether or not the row shows them. A department below the
   minimum leaves the row's quartiles, its count, and its gate but stays in the pooled rate, and a row
-  with fewer than 15 entering departments shows its pooled rate and interval only, since the quartiles
-  of a table's rows together can tell the departments' sizes and counts to a reader who is one of
-  them, almost exactly with up to 11 departments (API design §13.1.1). The surgery table's quartiles
+  with fewer than 15 entering departments shows its pooled rate and interval only, so that single
+  departments' sizes and counts stay protected (API design §13.1.1). The surgery table's quartiles
   and the follow-up quartiles have the same minimum.
 * `get_resistance_test_rate_table()` gives, for each category, the share of the detections to which
   the list applies it that have a result, a blank counting as undocumented in the denominator, where
@@ -1299,8 +1298,7 @@ section above it for the next changes.
   where that would still tell, a department's stays left out have 100 patient-days or more, or the
   table has fewer than 8,000, withholds it with its interval, while the row's days and
   quartiles stand (API design §13.1.6). The row of any ventilatory support can lose its days as well,
-  in both tables, since the two kinds' days together less these are those of the stays that state only
-  one kind. A row that every stay leaves
+  in both tables, where too few departments have stays that state only one kind. A row that every stay leaves
   stores no figure and a flag instead of stopping the calculation. The count and the rate stand on
   every event and day the row counts, those of a patient or department without the row's
   denominator included, which only the design effect leaves out: 3 device-associated sepses over

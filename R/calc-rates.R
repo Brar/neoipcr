@@ -2447,9 +2447,9 @@ infectious_agent_not_shown_suffix <- "~not_shown"
 quartile_minimum_denominator <- c(count = 5L, days = 50L)
 
 # The least number of departments that enter a row with which it shows its
-# quartiles. They are single departments' rates or lie between two, and the
-# rows of a table together give the departments' sizes and counts back to a
-# reader who is one of them, the more closely the fewer they are (§13.1.1).
+# quartiles. They are single departments' rates or lie between two, so that the
+# departments' sizes and counts stay protected only among enough of them
+# (§13.1.1).
 quartile_minimum_departments <- 15L
 
 # The quartiles of the departments' rates `events / exposure * scale` and their

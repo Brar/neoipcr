@@ -4345,9 +4345,8 @@ withheld_is_withheld <- function(index, table, part = "",
   if (!.withheld_ssi_trigger_hit(ds[["ssi_rate_table"]], keys))
     return(ds)
   # The marks of whole resistance categories go with their tables, whose removal
-  # covers them. Standing, they would say which category's infectious agents
-  # fewer than 3 departments found, the SSIs counted, and a gap in the numbers of
-  # the cells would say how many there were.
+  # covers them, and the cells are numbered anew, so that the index tells nothing
+  # of a category.
   if (!is.null(ds$withheld)) {
     index <- ds$withheld[!.withheld_category_marks(ds$withheld), ]
     index$cell <- match(index$cell, unique(index$cell))
