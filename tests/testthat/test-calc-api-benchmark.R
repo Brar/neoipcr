@@ -2448,18 +2448,55 @@ test_that("the benchmark keeps the surgery share empty for a side without patien
 })
 
 
+test_that("the benchmark gives no number of the Watch and the Reserve share on the side whose dataset lacks their rows", {
+  # Watch days in every department, and Reserve days in none.
+  ds <- make_calc_test_ds()
+  ds$substanceDays$substance_code <- "J01XA02"
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  own <- calculate_department_data(ds, use_cache = FALSE, ref = ref)
+  shares <- c("watch_share", "reserve_share")
+  without <- function(dataset) {
+    tbl <- dataset$usage_density_rate_table
+    dataset$usage_density_rate_table <- tbl[!tbl$factor %in% shares, ]
+    dataset
+  }
+  rows_of <- function(tbl) {
+    tbl <- tbl[tbl$factor %in% shares, ]
+    tbl[order(match(tbl$factor, shares)), ]
+  }
+  both <- rows_of(get_benchmark_data(own = own, ref = ref)$usage_density_rate_table)
+  expect_identical(both$days_own, c(9L, 0L))
+  expect_identical(both$n_ref, c(9L, 0L))
+  for (lacking in c("own", "ref")) {
+    datasets <- list(own = own, ref = ref)
+    datasets[[lacking]] <- without(datasets[[lacking]])
+    for (order in list(c("own", "ref"), c("ref", "own"))) {
+      joined <- rows_of(do.call(
+        get_benchmark_data, datasets[order])$usage_density_rate_table)
+      expect_identical(as.character(joined$factor), shares)
+      of_lacking <- endsWith(names(joined), paste0("_", lacking))
+      figures <- grep("^(days|n|rate|pooled|ci_lower|ci_upper)_(own|ref)$",
+                      names(joined), value = TRUE)
+      where <- paste(lacking, "lacking,", order[[1L]], "first")
+      expect_true(all(is.na(joined[intersect(figures, names(joined)[of_lacking])])),
+                  label = where)
+      # The other side's figures stand as they do beside both.
+      others <- setdiff(figures, names(joined)[of_lacking])
+      expect_identical(as.list(joined[others]), as.list(both[others]), label = where)
+    }
+  }
+})
+
 test_that("the benchmark leaves the Access share row empty on the side whose dataset predates it, and fills a category row's rate without an interval", {
   # The department recorded the Access substance J01CA04, the reference the
   # substance J01CF04, for which its AWaRe metadata names no category. The
   # reference's table here stands as a dataset serialized before the Access
   # share row existed: it holds no row for the not-classified category and
-  # none for the Access share. Both rows are backfilled onto its side at a
-  # count of 0 over its own patient-days. The not-classified row is a rate per
-  # 100 patient-days and fills to that rate of 0, without an interval: the
-  # side is a reference's, and a reference's pooled 0 has no interval
-  # (§13.1.4 item 2); the Access share counts substance-days over
-  # substance-days, so no Poisson rate over patient-days belongs in it and its
-  # backfilled state stays empty.
+  # none for the Access share. The not-classified row is backfilled onto its
+  # side at a count of 0 over its own patient-days and fills to that rate of 0,
+  # without an interval: the side is a reference's, and a reference's pooled 0
+  # has no interval (§13.1.4 item 2). The Access share stays empty, its count
+  # included, since the dataset says nothing of it.
   own_ds <- make_calc_test_ds()
   ref_ds <- make_calc_test_ds()
   ref_ds$substanceDays$substance_code <- "J01CF04"
@@ -2476,7 +2513,7 @@ test_that("the benchmark leaves the Access share row empty on the side whose dat
   expect_identical(share$n_own, 9L)
   expect_identical(share$pooled_own, 100)
   expect_true(is.na(share$ci_lower_own))
-  expect_identical(share$n_ref, 0L)
+  expect_identical(share$n_ref, NA_integer_)
   expect_true(is.na(share$pooled_ref))
   expect_true(is.na(share$ci_lower_ref))
   expect_true(is.na(share$ci_upper_ref))

@@ -2180,13 +2180,14 @@ its option group set `WHO_AWARE` holds the substances of each category in an opt
 the metadata carries, and `get_benchmark_data()` compares this table and the antibiotic use (§13.7) only across datasets
 whose metadata give every substance the same category (§13.1.7). A substance without an AWaRe category counts in Not
 classified, and in the denominator of the 3 shares but in none of their numerators, so that they add up to 100% less the
-share of Not classified. No target stands beside the Access share: the
-World Health Organization's target for 2023, at least 60% of each country's total antibiotic consumption (target 4b of
-its Thirteenth General Programme of Work), and that of the political declaration on antimicrobial resistance that the
-United Nations General Assembly adopted on 7 October 2024, at least 70% of human antibiotic use globally by 2030
-(resolution 79/2, paragraph 64), concern antibiotic use in human health as a whole, not the care of high-risk neonates,
-for which no realistic benchmark is known, so the departments' quartiles are the reference. A department whose policy
-excludes a factor, such as probiotics or donor milk, has a true 0, which enters the pooled rate and the quartiles.
+share of Not classified. In the benchmark, a side whose dataset lacks the row of a share has no figure of it, not even a
+0, since the dataset says nothing of these days. No target stands beside the Access share: the World Health
+Organization's target for 2023, at least 60% of each country's total antibiotic consumption (target 4b of its Thirteenth
+General Programme of Work), and that of the political declaration on antimicrobial resistance that the United Nations
+General Assembly adopted on 7 October 2024, at least 70% of human antibiotic use globally by 2030 (resolution 79/2,
+paragraph 64), concern antibiotic use in human health as a whole, not the care of high-risk neonates, for which no
+realistic benchmark is known, so the departments' quartiles are the reference. A department whose policy excludes a
+factor, such as probiotics or donor milk, has a true 0, which enters the pooled rate and the quartiles.
 
 #### §13.6.2. Patients Exposed and Their Days of Exposure
 

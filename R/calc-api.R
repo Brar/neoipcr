@@ -1219,11 +1219,14 @@ get_benchmark_data <- function(...) {
       } else {
         prev <- output$usage_density_rate_table
         joined <- dplyr::full_join(prev, tbl, dplyr::join_by("factor"))
-        # A row that a side lacks reads 0 days there. A row that it holds
-        # without a count, since every stay left it (§13.1.6), keeps its days
-        # unknown. The contributing patients follow with the row's repair.
+        # A row that a side lacks reads 0 days there, but for the Access, the
+        # Watch, and the Reserve share: a dataset calculated before such a row
+        # existed says nothing of its days. A row that a side holds without a
+        # count, since every stay left it (§13.1.6), keeps its days unknown. The
+        # contributing patients follow with the row's repair.
         for (side in list(prev, tbl)) {
-          lacking <- !joined$factor %in% side$factor
+          lacking <- !joined$factor %in%
+            c(as.character(side$factor), usage_density_aware_share_levels)
           for (column in grep("^(days|n)(_|$)", names(side), value = TRUE))
             if (!startsWith(column, "n_contributing_patients"))
               joined[[column]][lacking] <- 0L
