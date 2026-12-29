@@ -3617,15 +3617,22 @@ make_clustered_calc_test_ds <- function(stays, forms = NULL, findings = NULL,
   adm_keys <- seq_len(n_stays)
   end_keys <- n_stays + adm_keys
   inf_keys <- 2L * n_stays + seq_len(n_forms)
+  # Each row's hierarchy keys name the unit of that row's own department,
+  # so the department vector stands in for all four; a plain key name
+  # reaches both event legs, as it already does for the department key.
+  dep_leg <- c(stays$department_key, stays$department_key,
+               forms$department_key)
   events <- make_test_events(
-    n               = 2L * n_stays + n_forms,
-    enrollment_keys = c(adm_keys, adm_keys, forms$stay),
-    patient_keys    = c(stays$patient_key, stays$patient_key,
-                        stays$patient_key[forms$stay]),
-    event_type_keys = c(rep("adm", n_stays), rep("end", n_stays),
-                        forms$event_type_key),
-    department_key  = c(stays$department_key, stays$department_key,
-                        forms$department_key))
+    n                    = 2L * n_stays + n_forms,
+    enrollment_keys      = c(adm_keys, adm_keys, forms$stay),
+    patient_keys         = c(stays$patient_key, stays$patient_key,
+                             stays$patient_key[forms$stay]),
+    event_type_keys      = c(rep("adm", n_stays), rep("end", n_stays),
+                             forms$event_type_key),
+    department_key       = dep_leg,
+    hospital_key         = dep_leg,
+    country_key          = dep_leg,
+    world_bank_class_key = dep_leg)
 
   # A stored value replaces the builder's default in the builder's type, so
   # that a code stays a factor level as the reader leaves it.
@@ -3669,12 +3676,15 @@ make_clustered_calc_test_ds <- function(stays, forms = NULL, findings = NULL,
 
   make_test_ds(
     metadata                = md,
-    patients                = make_test_patients(n_pat,
-                                                 department_key = pat_dep),
+    patients                = make_test_patients(
+      n_pat, department_key = pat_dep,
+      country_key = pat_dep, world_bank_class_key = pat_dep),
     enrollments             = make_test_enrollments(
       n_stays, patient_keys = stays$patient_key,
       department_key = stays$department_key,
-      country_key = stays$department_key),
+      hospital_key = stays$department_key,
+      country_key = stays$department_key,
+      world_bank_class_key = stays$department_key),
     events                  = events,
     admissionData           = make_test_admission_data(adm_keys),
     surveillanceEndData     = do.call(

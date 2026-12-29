@@ -1614,3 +1614,17 @@ test_that("the unwithheld route still runs on a range-bound import", {
   expect_false("n_patients_without_birth_weight" %in% names(twin))
 })
 
+test_that("get_countries_with_wb_class names the countries of the stays' departments", {
+  # The list is built on the enrolments' own country and World Bank-class
+  # keys, which must therefore name the units of the stay's department; in
+  # the clustered fixture's metadata there is one country and one class
+  # per department. The gapped department set is the case that catches a
+  # key built on the row number: it would name the skipped department, in
+  # which no stay lies, and miss the department a stay actually lies in.
+  ds <- make_clustered_calc_test_ds(tibble::tibble(
+    patient_key = c(1L, 2L), department_key = c(1L, 3L),
+    patient_days = c(5L, 7L)))
+  res <- neoipcr:::get_countries_with_wb_class(ds)
+  expect_equal(as.character(res$name), c("Country 1", "Country 3"))
+  expect_equal(as.character(res$wb_class), c("L", "UM"))
+})
