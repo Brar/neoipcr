@@ -69,7 +69,6 @@ Where a row's return-class slug is scheduled for rename by task 1.2 (the class-s
 | # | Symbol | File | Signature sketch | Returns class | Audience tier | Lifecycle | Rename proposal | Notes |
 |---|--------|------|------------------|---------------|---------------|-----------|-----------------|-------|
 | 1 | `import_dhis2` | [R/import-dhis2.R](R/import-dhis2.R) | `(connection_options, dataset_options)` | `neoipcr_ds` | external-stable | stable | — | Core entry point; invokes the 5-step auth chain. The dataset carries the validation pass's findings (`validationResults`, the five columns `validate()` returns, without its `rules_run`, `rules_skipped` and `findings_exempted` attributes) and their counts (`validationSummary`: per rule the distinct records removed, exempted, and warned of, at the rule's record kind, and a totals row per record kind; the pass removes what an error flags — the infection for rules 19, 29, 30, 33, 34, 37, 38, and 49, which keep the patient record, and the patient for every other error — and keeps what only a warning flags); both are 0×0 when the pass does not run, under `include_invalid_patients = TRUE` or without patients. It also stores the wide read's attribution (`ssiAttribution`: one row per completed, dated SSI attributed to a procedure, so an SSI recorded on a readmission outside the period counts with its attributed procedure even where its form left the dataset, and a period's own SSI attributed to a procedure of an earlier period is left out of this period's event-based figures (§13.10.1, §13.1.5); rows flagged by a rule that judges their SSI form count in no figure, and a carried row counts only where its own stay would survive the pass, so an SSI on a stay the surveillance does not admit counts in no period; 0×0 when the pass does not run). It also carries the counts of the NeoIPC coordinating centre's reconciliation, which repairs before the filters and the pass the stored values Tracker Capture derives or hides and the partner never chooses (`reconciliationSummary`: per reconciliation the distinct records of the returned dataset repaired and reported, at the reconciliation's record kind, zero rows included, `NA` where the import could not read the records a reconciliation acts on, and no totals rows); it is 0×0 under `reconcile = FALSE` or without patients. Beside the public tables it keeps the content an edition's per-part recount of the two summaries reads from — `validationExempted`, `editionClassValues`, and `reconciliationLog`, each present where the summary it feeds is populated (§4.1). It refuses metadata that place one substance in 2 groups of the `WHO_AWARE` or of the `ATC5` option group set, which each classification excludes (§13.1.7). It refuses an unpaged tracked-entity read the server cut off at its ceiling on one such read (`neoipcr_tracked_entity_limit_reached`), verified by a one-row paged probe over the read's own criteria. A read below the ceiling, one the probe finds complete, an empty read, a read under a ceiling of zero or below (where the server caps nothing), and a read of an import that keeps no patients (`include_patient = "no"`, which leaves the dataset nothing the read could change) are not checked; it proceeds on one warning (`neoipcr_tracked_entity_limit_unverified`) only where an answer settles the check without verifying: the settings read answered 403, which DHIS2 itself does not answer for this setting on the supported lines, so it comes from something in front of the server or from a future build, or the probe answered without a usable count; every other way the check cannot finish (the settings read fails or answers no whole number, the verification read fails or answers a body that cannot be read) refuses (`neoipcr_tracked_entity_limit_check_failed`), since a read that may be truncated is never imported and a retry settles a failed read or an unreadable answer. |
-
 | 2 | `dhis2_connection_options` | [R/dhis2-connect.R](R/dhis2-connect.R) | `(token, username, session_id, scheme, hostname, port, path)` | `neoipcr_dhis2_conopt` (→ `neoipcr_dhis2_connection_options`) | external-stable | stable | — | Auth entry; documents auth fallback chain. Without a working token it asks for a username and a password where somebody can answer, in an interactive session or in a script at a terminal, and errors elsewhere (`neoipcr_invalid_token`, `neoipcr_no_credentials`). |
 | 3 | `dhis2_dataset_options` | [R/dhis2-options.R](R/dhis2-options.R) | `(..., reconcile = TRUE, translate = TRUE, locale = NULL)` | `neoipcr_dhis2_dsopt` (→ `neoipcr_dhis2_dataset_options`) | external-stable | stable | — | Data-protection gates + locale entry point. `reconcile` switches the coordinating centre's reconciliation, on by default; `FALSE` keeps every value as stored, which a copy of the stored record under Article 15 of the GDPR and `reconciliation_details()` need. |
 | 4 | `calculate_reference_data` | [R/calc-api.R](R/calc-api.R) | `(x, edition = NULL, use_cache = TRUE, sparse_threshold = 16L)` | `neoipcr_ref_ds` (→ `neoipcr_reference_ds`) | internal-stable | stable | — | Reference-Report entry, with the `edition` argument of §4.3 reporting one birth-weight class or gestational-age range; a non-NULL `edition` runs the calculation over a whole-range import narrowed to that part on a fresh cache, and the `validationSummary` and `reconciliationSummary` are then recounted for that part from the content the import kept (§4.1), so the part states its own counts and reads as an import at the edition's bounds; an import missing the kept content its populated summary recounts from or keeping it in a shape this version's import does not write is refused (`neoipcr_edition_needs_kept_slots`). Takes `sparse_threshold`, a whole number at least 1 (a lesser one refused), the effective count or denominator below which a row's figure is flagged sparse (§13.1.2); it is recorded in `metadata$sparse_threshold` so every table this dataset builds flags against it. Carries `validationSummary` and a serializable copy of the options: an exception list replaced by `"exception_list_applied"`, a department filter by `"applied"` (an empty one leaves as `NULL`), and the emitted copy asserted to hold no data frame and to name no department. Refuses a dataset without the summary. Refuses a dataset counting procedures on stays with no department, as its reference SSI rate table judges every cell by department (`neoipcr_unmapped_departments`). Carries `reconciliationSummary` as well, `NULL` for a raw dataset written before that slot existed; a slot of another shape is refused (`neoipcr_malformed_reconciliation_summary`). Stamps every table with the version of its rate definitions, the digests of what it reads from the bundled infectious-agent list, and, for the exposure rates and the antibiotic use, the digests of the AWaRe category and the ATC group the dataset's substance metadata gives its substances (`metadata$rate_definitions`), and names the list's release (`metadata$infectious_agent_tables`) and the package version (`metadata$neoipcr_version`), as §13.1.7 defines them; warns once (`neoipcr_unknown_infectious_agent_code`) where the findings hold codes the list lacks. An edition of a published birth-weight class or gestational-age range marks and blanks the cells §13.11.2 withholds for its part and stores only the tables its report prints, the rest of its table slots `NULL`; a run that bounds nothing takes a whole-range import and refuses one that carries a range bound of its own (`neoipcr_invalid_edition`), naming the whole-range import with `edition` as the way. |
@@ -1331,9 +1330,10 @@ by the pooled rate, so that a row whose pooled rate is 0 shows none. A row that 
 its interval only. The quartiles are those of the departments' observed rates, chance included: the fewer events a
 department can expect, the further its rate can lie from its underlying rate, so that in rows of rare events Q₁ is
 often 0 and the quartiles spread wider than the departments' underlying rates, and a rate above Q₃ or below Q₁ is a
-reason to look closer, not by itself evidence of an excess or a deficit, which the methods texts say. The Partner
-Report's interpretation texts call a department's rate above Q₃ (below Q₁) only where its 95% interval lies wholly above
-(below) the pooled rate, and say of the others that chance can explain the difference.
+reason to look closer, not by itself evidence of an excess or a deficit. The Partner Report's comparison texts, which
+print only in a report built with them, name a department's rate above Q₃ or below Q₁ by its value alone. Where the
+reference gives no quartiles, they name a rate as high where it lies above the upper limit of the pooled rate's interval,
+and as low only where it is less than a tenth of the pooled rate and its interval lies wholly below the pooled rate's.
 
 The minimum of 15 departments protects them, since each quartile is 1 department's rate or lies between 2, and the rows
 of a table tell more together than each alone. The pooled figure with its interval stands beside a department's own
@@ -1400,8 +1400,8 @@ Where a department has a row's denominator but none of its events, its rate is 0
 interval, with the upper limit of the row's own 95% interval (§13.1.4), Clopper-Pearson's for a share and the gamma
 interval for a rate over days or a ratio, on the counts divided by the design effect that §13.1.4 gives it (item 4), so
 that every value of a row comes from a single method; a pooled 0 has no interval (§13.1.4, item 2). Where the
-department lacks the denominator, the row has no rate, and the Partner Report prints "No data." The reports'
-interpretation texts keep their note that a 0 may mean incomplete data capture.
+department lacks the denominator, the row has no rate, and the Partner Report prints "No data." That report's
+interpretation texts on a 0 say that its meaning depends on how completely the events or days were recorded.
 
 #### §13.1.4. Intervals
 
@@ -1519,7 +1519,7 @@ department's figure, and a zero's upper limit (§13.1.3), while its quartiles ta
    too. Where the reference holds the row's effect back or lacks the row (§13.8.2), they take that of the row above it
    (below). Where no row above stores one either, or where the network's figure is itself 0 or 100%, they take what they
    take without a reference, so that such a 0 of a row that does not count days counts the department's events as
-   independent, which the methods texts say. Without a reference, such a figure takes the following: one that counts
+   independent. Without a reference, such a figure takes the following: one that counts
    days, a share of days or a ratio of days over patient-days (the Access, Watch, Reserve, and Not classified rows of
    §13.6.1 and an ATC group's use rate, §13.7), the design effect that makes its effective denominator Kish's effective
    number of the department's patients (item 3); the mean days per exposed
@@ -1967,7 +1967,7 @@ A reference stores no quartiles and no mean of any of these counts
 over the departments, nor of the infections (`n_infections`) or the surgical counts (§13.9.4), since they would tell
 single departments' sizes. `get_benchmark_data()` leaves such columns of an older
 reference behind. The reports' introductions print the counts and
-the mean surveillance time per admission, which replaces today's average surveillance period per patient record, a
+the mean surveillance time per admission, a
 per-class report only where at least 3 departments contribute patient records and its division's joint rule lets it
 (§13.11.2); the overall Reference Report also prints the number of patient records without a recorded birth weight. None
 of them has an interval or flag. A reference dataset's `n_patient_days` also gives
@@ -2014,11 +2014,11 @@ dataset `q1`, `q2`, and `q3` with their limits (§13.1.4), `q1_ci_lower` to `q3_
 
 Patient-days include days of life 1 to 3 and days 1 and 2 of a stay, on which a sepsis/BSI, a pneumonia, or an NEC
 counts only where an exception keeps it, and the 13 days after an infection, in which the NeoIPC Core Protocol registers
-no new infection of the same type; the protocol's formula counts every patient-day, which the reports' methods texts say
-(here and below, what the methods texts say is a statement for the reworked reports' methods texts, which today's do not
-hold). Since departments differ in how many of these days their stays hold, a rate over every patient-day can order 2
-departments otherwise than one over the days at risk alone, and since the 13 days dilute a rate the more, the higher it
-is, they draw a department's ratio to the reference towards 1, which the methods texts say. A patient with a sepsis/BSI
+no new infection of the same type; the protocol's formula counts every patient-day. Since departments differ in how many
+of these days their stays hold, a rate over every patient-day can order 2 departments otherwise than one over the days
+at risk alone. The table's methods text in the reports names these days and says that a department with many short stays
+therefore tends to have lower rates. Since the 13 days dilute a rate the more, the higher it is, they draw a
+department's ratio to the reference towards 1. A patient with a sepsis/BSI
 and a pneumonia counts once for each in severe infection, and a further episode of the same type counts where it begins
 14 days or more after the previous one of that type that does not itself fail this rule, and after a period without
 symptoms of infection, as the protocol requires 14 days "to register the same type of infection again" (version 1.2,
@@ -2044,12 +2044,12 @@ that the keys the import assigns at random do not decide which fails, and `valid
 completed forms of the stays its dataset holds that no cancellation ended, as the import's wide read does
 (§13.10.1), breaks the tie as the import's validation pass does. A failing repeat leaves with its
 infectious agents: a positive blood culture recorded as a new infection 5 days after a clinical sepsis leaves that
-episode counted as clinical sepsis and the culture's infectious agent in no table, which the methods texts say, and the
+episode counted as clinical sepsis and the culture's infectious agent in no table, and the
 Validation Report's finding asks the department to record the later finding on the earlier infection's form. An SSI's
 onset is otherwise judged by its procedure's follow-up window alone (§13.10.1), although the protocol states both
 cut-offs for every infection it records, SSIs included, in the general text of its section on infection data collection:
 an SSI within its procedure's window is hospital-acquired by its definition, and the cut-off of day 3 would drop the
-SSIs on days 1 and 2 of a readmission that §13.10.1 counts, which the methods texts say. The protocol gives the cut-off
+SSIs on days 1 and 2 of a readmission that §13.10.1 counts. The protocol gives the cut-off
 of day 3 of the stay for transfers and readmissions; §13 applies it to a sepsis/BSI, a pneumonia, or an NEC in every
 stay, as NHSN (Patient Safety Component Manual, ch. 2) and ITS-KISS, the intensive-care component of the German hospital
 infection surveillance system (KISS; Nationales Referenzzentrum für Surveillance von nosokomialen Infektionen.
@@ -2073,7 +2073,7 @@ records `NEOIPC_NEC_BOWEL_NECROSIS`, `NEOIPC_NEC_PNEUMATOSIS_INTESTINALIS_SURG`,
 `NEOIPC_NEC_PNEUMOPERITONEUM`, the pneumoperitoneum standing in for the intestinal perforation that the form does
 not record. The row is thus wider than the protocol's definition of the same name, whose findings are bowel necrosis
 and pneumatosis intestinalis at surgery or on pathology, a pneumoperitoneum on imaging being a sign of its
-symptom-based definition, and "Medical NEC" is no term of the protocol; the reports' methods texts say both.
+symptom-based definition, and "Medical NEC" is no term of the protocol; a footnote of the reports' table says both.
 
 The reports' section on nosocomial infections opens with counts only, since an average per patient has no time
 base: the severe infections (`n` of the severe-infection row), the patients with at least 1
@@ -2099,23 +2099,21 @@ high-flow nasal cannula), with `n`, `pooled`, `ci_lower`, `ci_upper`, and the qu
 | NIV-associated pneumonia | pneumonia associated with NIV | NIV-days | per 1000 | gamma | effective count < 16 | ≥ 50 NIV-days |
 
 An infection is associated with the device its form records, by a single rule for every device, ventilation included, as
-the protocol's data dictionary and the forms state it: the device is in place on at least its third day, the day of
+the protocol (version 1.2, p. 20) and the forms state it: the device is in place on at least its third day, the day of
 placement being day 1, on the day of infection or the day before, a CVC taking precedence over a PVC and INV over NIV;
-the association is temporal, not proven causal. The protocol's note on device-associated pneumonia, which asks for at
-least 4 calendar days of ventilation, departs from this rule, and the note and the reports' methods text, which follows
-the note today, are to follow the rule; since neoipcr counts the association that the form records, a department that
-followed the note recorded none where ventilation lasted exactly 3 calendar days, which the methods texts say, citing
-version 1.2's rule for every device (p. 20), until the protocol's next release corrects the note. A catheter day has the
+the association is temporal, not proven causal. Version 1.2's note on device-associated pneumonia asked for at least 4
+calendar days of ventilation instead; since neoipcr counts the association that the form records, a department that
+followed the note recorded none where ventilation lasted exactly 3 calendar days. A catheter day has the
 catheter in place for at least 12 hours that calendar day, and a day of INV or NIV more than 12 hours of that support,
 as the protocol's draft and the canonical metadata define them; version 1.2 of the NeoIPC Core Protocol (pp. 35 and 41)
 and the forms in use count at least 12 hours for every device, and the forms take the draft's definition with the
 migration of production to the canonical metadata. A stay's days of INV and NIV are counted as the forms on which its
-surveillance-end form was completed define them, so that an edition names at least 12 hours where all its stays were
-completed before that migration, more than 12 hours where all were completed after it, and both definitions and the date
-of the migration where some were completed before it and some after it, as the stays of a period that ends before it can
-be, which the methods texts say. A device's first 2 days, which cannot carry an associated infection, stay in its
+surveillance-end form was completed define them, so that an edition can hold stays counted by either definition; the
+reports' methods text on the risk and protective factors gives 1 definition for every stay, at least 12 hours. A
+device's first 2 days, which cannot carry an associated infection, stay in its
 denominator, since the day counts carry no dates by which to remove them. The sepsis/BSI rows include clinical sepsis,
-so the CVC row is not the central line–associated BSI rate of the National Healthcare Safety Network (NHSN). The
+which the table's methods text in the reports says, so the CVC row is not the central line–associated BSI rate of the
+National Healthcare Safety Network (NHSN). The
 protocol's definition of a PVC day makes no exception for a CVC, so a day with both catheters counts for both; a
 department that counts such days otherwise makes its PVC rates differ by that convention.
 
@@ -2191,7 +2189,7 @@ factor, such as probiotics or donor milk, has a true 0, which enters the pooled 
 A table of its own gives, for CVC, PVC, INV, NIV, any antibiotic, human milk, probiotics, and kangaroo care, the breadth
 and the duration of exposure, which the days per 100 patient-days cannot tell apart. The mean days per exposed patient
 ties the duration to the exposure rate; since durations are skewed, a few long exposures raise it above the typical
-patient's days, which the methods texts say.
+patient's days, which the table's methods text in the reports says.
 
 | Measure | Counted | Over | Scale | Interval | Flag | Quartiles |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -2226,16 +2224,13 @@ the exposure rates (§13.6.1), which give all substance-days.
 | Use rate | days of therapy of the substance, or of the group's substances summed | patient-days | per 1000 | Clopper-Pearson for a substance; gamma for a group | effective count of days < 16 | ≥ 50 patient-days |
 | Patients receiving it | patients given the substance, or a substance of the group | patients given any antibiotic | % | Clopper-Pearson | effective denominator < 16 | ≥ 5 patients given an antibiotic |
 
-The use rate is per 1000 patient-days, as the NeoIPC Core Protocol's text defines it, in its published version 1.2 of
-2023-08-01 (p. 44) and its current draft alike, and as version 1.2's formula computes it; the current draft's formula
-reads ×100, against the sentence above it, and is to follow it, as is the reports' methods text, which gives
-substance-days per 100 patient-days today. A substance's days of therapy in a stay are bounded by its patient-days,
+The use rate is per 1000 patient-days, as the NeoIPC Core Protocol defines it, in its published version 1.2 of
+2023-08-01 (p. 44) and its current draft alike. A substance's days of therapy in a stay are bounded by its patient-days,
 which validation checks as an error (§13.1.5), so its rate is a share of patient-days (§13.1.4), while a group's counts
 2 of its substances given on 1 day twice and so is a ratio, and the substances' days of therapy can add up to more than
 the antibiotic days. The share of patients receiving a substance or group shows the choice of antibiotic. It is over the
-patients given any antibiotic, as the protocol's text defines it (version 1.2, p. 44, whose formula also divides
-patients by patients); the current draft's formula repeats that of the use rate, days of therapy over patient-days, and
-is to follow the text. A patient receives a substance where an entry records it, whether or not the entry records its
+patients given any antibiotic, as the protocol defines it (version 1.2, p. 44). A patient receives a
+substance where an entry records it, whether or not the entry records its
 days. The patients given any antibiotic are those with at least 1 entry that records a substance in a stay counted in
 the period, so that every patient receiving a substance is among them; their count can differ from the patients exposed
 to any antibiotic (§13.6.2), who go by the form's antibiotic days, where an entry stands on a form without antibiotic
@@ -2475,13 +2470,11 @@ whether a deviation is explained, and by what. The follow-up for a secondary BSI
 enters neither share, so that a lack of it cannot move them: §13.5 gives it beside the secondary-BSI rate, which
 counts the infections with an infectious agent found in the blood.
 
-Both reports open their infectious-agent section with figures of §13.8.3's Total and of this table, in place of today's
-detection rate over all infection types, which this section leaves out: the infectious agents and the confirmed
+Both reports open their infectious-agent section with figures of §13.8.3's Total and of this table: the infectious agents and the confirmed
 infections that the Total counts; for primary sepsis/BSI, `n` of `total`; and for pneumonia and SSI, `total`, `tested`,
 and `n`, with both shares, the reference's SSI figures and the Total's left out where the SSI table withholds its
 overall cell, the Partner Report keeping the department's own with a note (§13.10.4). The Partner Report gives the
-department's figures first, then the reference's. The opening no longer reads the slot `n_infections`, nor does the
-surgery paragraph (§13.9.4), so no report reads it; it stays as the dataset's count of infections of each type, NEC and
+department's figures first, then the reference's. No report prints the slot `n_infections`; it is the dataset's count of infections of each type, NEC and
 all types together included, its SSIs and all types together withheld where the SSI table withholds its overall cell.
 
 Its result columns are `inf` (the type); `n` (the positive infections), `tested` (the positive share's denominator),
@@ -2515,7 +2508,7 @@ carbapenem resistance, colistin resistance, methicillin-resistant *Staphylococcu
 vancomycin-resistant *Enterococcus* (VRE), heads a block: its Total, then its rows of either version, as §13.8.2 derives
 them from the infectious agents to which the list applies the category. MRSA thus covers the *Staphylococcus aureus*
 complex, *Staphylococcus argenteus* included, where NEO-KISS, ECDC, and its European Antimicrobial Resistance
-Surveillance Network (EARS-Net) count it within *S. aureus* alone, and the reports' methods texts say so; VRE covers
+Surveillance Network (EARS-Net) count it within *S. aureus* alone; VRE covers
 *Enterococcus* and its species. The categories overlap: an infectious agent can meet more than 1.
 
 | Measure | Counted | Over | Scale | Interval | Flag | Quartiles |
@@ -2547,7 +2540,7 @@ completeness of antimicrobial susceptibility testing does, so that an infectious
 such as a streptococcus beneath the order of *Enterococcus*, does not lower a parent row's share. Counting each
 infection's infectious agent once keeps one that a primary and a secondary-BSI slot both record from counting twice. The
 rate counts every infection, not only an infant's first isolate as EARS-Net does, so infants with recurrent infections
-weigh more, and the methods texts say so. The Tested share beside each row shows how far the rate rests on the testing.
+weigh more. The Tested share beside each row shows how far the rate rests on the testing.
 Where the SSI rate withholds its overall cell, the Tested share, with its counts and interval, is withheld in every
 block of both versions, and with it the block's denominator, rate, and interval: less §13.8.3's counts of the other
 types, the denominator over every infection type gives the tested SSIs back from below, exactly where every infection of
@@ -2695,7 +2688,7 @@ in 1 group; their patients
 operated on need not, since a patient can be operated on in several groups. The pooled rates take every department,
 those that do not operate included. Only departments with at least 1 surgical procedure in the period enter the
 quartiles, their intervals, and the display test, since a department that transfers its patients elsewhere for surgery
-is not at risk of operations performed in it; the methods texts state how many departments operate.
+is not at risk of operations performed in it.
 
 #### §13.9.4. The Surgery Paragraph and the Dataset's Surgical Counts
 
@@ -2710,14 +2703,13 @@ procedures, without a distribution over the departments (§13.2). A reference in
 withholds all 3 with the overall row (§13.9.3), and a per-class report withholds them by the joint rule of §13.11.2 as
 well. Where the joint rules of §13.11.2 withhold a per-class report's overview counts, its three surgical totals stand
 withheld beside them: the surgery paragraph quotes the very overview those counts head, and an unmarked total would
-publish what the report omits. The surgery paragraph replaces today's, which says that SSI rates are not calculated;
-§13.10 gives them.
+publish what the report omits. §13.10 gives the SSI rates.
 
 ### §13.10. Surgical Site Infections per 100 Surgical Procedures
 
 The rate counts the SSIs that follow a surgical procedure per 100 surgical procedures, overall and for groups of similar
 procedures, crude and adjusted for nothing, as the NeoIPC Core Protocol defines it but for the points that §13.10.1 and
-§13.3 state with their reasons, which the reports' methods texts say: the rate leaves out an SSI present at surgery and
+§13.3 state with their reasons: the rate leaves out an SSI present at surgery and
 a procedure on the date of death, which the protocol's formula keeps; it follows a procedure's window into a
 readmission, where the protocol ends the follow-up at transfer and discharge; a revision on any date but that of death
 ends every earlier window, where the protocol ends only that of a procedure in the same area; a procedure whose codes
@@ -2730,8 +2722,8 @@ life 4 and day 3 of the stay for every infection it records, SSIs included. The 
 crude SSI rate: NHSN counts only the operative procedures of its code mapping done in an operating room (Patient
 Safety Component Manual, ch. 9, January 2026, p. 9-4), its crude rate only those closed primarily (p. 9-28), and it
 counts SSIs found after discharge, where this rate counts every surgical procedure of §13.9.1, cot-side ones and those
-not closed primarily included, and only the SSIs seen in hospital (§13.10.1), which the methods texts say. No report
-gives it today; both reports print it, on by default, its overall row and depths alone unless a parameter adds the
+not closed primarily included, and only the SSIs seen in hospital (§13.10.1). Both
+reports print it, on by default, its overall row and depths alone unless a parameter adds the
 groups and strata (§13.10.2).
 `get_ssi_rate_table()` builds it for a dataset unsuppressed, and `get_ref_ssi_rate_table()` builds the same rows and
 measures for the whole network, intervalled as the pooled figures of §13.1.4 item 2, with the effect of item 4 added
@@ -2802,7 +2794,7 @@ and the code does not yet hold.
   window also holds goes to the most recent all the same, and the validation reports it as a warning, since the form
   cannot say which procedure opened the infected site, as the definition of an organ/space SSI requires; a group can
   thus take an SSI of another group's earlier procedure, a frenotomy or a chest drain included, while the overall rate
-  is unaffected, which the methods texts say. Where 2 or more surgical procedures of the most recent date hold the SSI
+  is unaffected. Where 2 or more surgical procedures of the most recent date hold the SSI
   in their windows, these candidates take it once: in their group's row where they share a group, and otherwise in the
   overall row alone, and in a stratum's row only where they share the stratum, otherwise in their group's total alone;
   the validation reports this too. An SSI's eligible procedure is the surgical procedure, or the candidates of 1 date,
@@ -2825,7 +2817,7 @@ and the code does not yet hold.
   tables that count SSIs (§13.5, §13.8) and in `n_infections`, for its own stay (§13.1.5).
 - **Observation:** death ends the follow-up, while a readmission of the patient record continues it within the window,
   since an SSI belongs to its procedure's follow-up, which can run past a discharge into a readmission; the protocol
-  ends the follow-up at transfer and discharge as well, which the reports' methods texts say. An SSI that a later stay
+  ends the follow-up at transfer and discharge as well. An SSI that a later stay
   records counts with the procedure it is attributed to, in the period and for the department of the stay that holds the
   procedure (§13.1.5), so that a period's numerator and denominator hold the same procedures. A carried SSI counts only
   where the stay its own form stands on would itself survive the import's validation pass, the eligibility filter and the
@@ -2859,9 +2851,9 @@ and the code does not yet hold.
   Validation Reports' datasets do, imported without a period and with the stays not yet completed, it
   finds what the import's pass finds, while in a dataset imported with a period and without a validation pass (§13.1.5)
   its findings can differ wherever a stay of another period bears on them. An SSI not yet recorded when its procedure's
-  period is calculated is missing from that period, which the methods texts say. The rate thus counts the SSIs seen in
-  hospital, in the procedure's stay or a later one, and how much of the window a department observes depends on how long
-  its patients stay after surgery and whether they return, which the methods texts say.
+  period is calculated is missing from that period. The rate thus counts only the SSIs recorded in hospital, in the
+  procedure's stay or a later one in the same department, which the table's methods text in the reports says, and how
+  much of the window a department observes depends on how long its patients stay after surgery and whether they return.
 - **Attributed outside the period:** an SSI the wide read attributes to a procedure of another period — its own form
   stands on a stay of this period, while the procedure whose window holds it stands on a stay of another — counts with
   that procedure, in its period and department (§13.1.5). This period holds neither that procedure nor a stay to group
@@ -2940,9 +2932,9 @@ joins its groups of fewer than 3 departments instead (§13.9.3); a group so join
 whatever its procedures, and where only 1 or 2 departments operate at all, the overall row, withheld, is the only one
 here too. Where the largest department holds 10 or fewer procedures, any further
 department meets the 10%, so the p% test withholds no cell that the other conditions pass below 22 procedures (11, 10,
-and 1 from 3 departments). The rule does not test the SSIs themselves, which is accepted, and the methods texts say so,
-since such a test would withhold most cells, whose few SSIs come from 1 or 2 departments. A cell below the minimum is
-suppressed, its counts with its rate, and further cells are suppressed wherever a total would give a suppressed one back, until the suppressed cells meet the
+and 1 from 3 departments). The rule does not test the SSIs themselves, which is accepted, since such a test would
+withhold most cells, whose few SSIs come from 1 or 2 departments. A cell below the minimum is suppressed, its counts
+with its rate, and further cells are suppressed wherever a total would give a suppressed one back, until the suppressed cells meet the
 minimum together. Within the SSI rate table itself, a suppressed overall row withholds every row beneath it that would
 otherwise print — its depths, which ride the overall row's procedures, and its groups, strata and remainders, each a
 figure that counts some of the overall row's SSIs apart — since a printed one would give the withheld overall row's SSIs
@@ -3165,8 +3157,8 @@ of one import states the same period, where an import narrowed through the optio
 leaves it, and records beside the period that it is the import's
 (`metadata$effective_analysis_period_is_whole_range_import`), since the narrowed options it stamps are what an import
 bound at the import carries; no report stratifies within itself, and none adjusts for birth weight, days of life, or
-lengths of stay or calculates the NeoIPC Core Protocol's standardized infection rate (version 1.2, section 6.2.4), which
-the methods texts say. Beside the
+lengths of stay or calculates the NeoIPC Core Protocol's standardized infection rate (version 1.2, section 6.2.4); the
+reports' methods text on the patient population says that the rates are crude. Beside the
 overall Reference Report stand those of 2 of the protocol's 4 birth-weight classes and of 2 ranges of gestational age,
 each with a reference dataset of its own:
 
@@ -3179,7 +3171,7 @@ each with a reference dataset of its own:
 | "28–31 weeks" | gestational age 28+0 to 31+6 | `gestational_age_from = 28`, `gestational_age_to = 31` |
 
 The protocol's classes below 500 g and of 1500 g or more hold too few patients for a reference of their own, so no
-report is published for them, which the methods texts say, and a Partner Report over either compares with the overall
+report is published for them, and a Partner Report over either compares with the overall
 reference, its header noting that the birth-weight filter differs from the reference's. A patient without a recorded
 birth weight falls in no birth-weight class and counts in the birth-weight division's rest (below), the overall report
 stating their number (§13.1.5). `calculate_reference_data()` takes any bounds, but only the per-class reports in the
@@ -3205,8 +3197,8 @@ can withhold them, and each of its case-mix figures only where at least 3 depart
 those with its variable recorded (§13.11.1), since the figures of 2 would tell each about the other; the overall
 report's figures, which print in every case, give the counts per bin of a class's birth weights or a range's
 gestational ages between their own trim points, also where only 1 or 2 departments contribute to them, which the edition
-accepts, as the opening of this section says, and the methods texts say so. Beside the overall report, a per-class
-report can tell 3 things more of its infants, which the edition accepts as well:
+accepts, as the opening of this section says. Beside the overall report, a per-class report can tell 3 things more of
+its infants, which the edition accepts as well:
 
 1. how many of them lie beyond a trim point of the overall figure, where that point falls within the class or range,
    which can be the infants of a single week or 50 g bin;
@@ -3217,7 +3209,7 @@ report can tell 3 things more of its infants, which the edition accepts as well:
 
 A per-class report compares a department with patients like its own at the price of statistical power: with fewer
 departments and patients, its intervals widen, more quartiles fail the display test, and more rows carry the flag or
-are withheld, which the methods texts say. It prints a pooled figure only where at least 3 departments contribute to the
+are withheld. It prints a pooled figure only where at least 3 departments contribute to the
 figure's denominator, none contributing more than half of it and the departments beyond the 2 largest together at least
 10% of the largest one's part (§13.10.4), since a pooled figure from 1 or 2 departments shows their own rates, and so
 that neither of the 2 largest can attribute the others' events to 1 department. Where the departments with days of a
@@ -3266,7 +3258,8 @@ report holds its own rows to no such rule: it prints a row that every per-class 
 where small, keeping the rule of flagging small cells rather than suppressing them that its rates follow, the SSI rate's
 minimum cell (§13.10.4), the operations of few departments (§13.9.3), and the usage rows of §13.1.6 aside, so the
 withholding protects only the split among the parts that have a denominator of the row, a part without one showing that
-it holds none of it, which the methods texts say. The parts and the rest are read off the whole as the dataset's own options serve it, so a department the options drop falls out of the rest: it
+it holds none of it. The parts and the rest are read off the whole as the dataset's own options serve it, so a
+department the options drop falls out of the rest: it
 stands in no rest and holds no day there, since no report of the dataset prints its figures either.
 
 The overview's counts, with the mean surveillance time per admission, and each case-mix figure take the same joint rule:

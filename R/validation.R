@@ -474,13 +474,14 @@ validation_rules <- list(
   .with_status(x$events, .event_status_levels) |>
     dplyr::filter(is.na(.data$status) | .data$status == "COMPLETED")
 
-# The enrolments that are not cancelled. A cancelled stay bases and judges
-# nothing and covers no infection as a window; the keys the rules exclude
-# them by, the snapshot of stay departments that the department rule 65
-# reads, and, where that snapshot is absent, the dataset's own enrolments
-# the same rule compares, all run through this filter. A dataset that
-# carries no status column was fetched for completed records only, so
-# `.with_status()` reads every enrolment completed.
+# The enrolments that are not cancelled. `validate()` takes a cancelled stay
+# out of its copy of the dataset before any rule runs
+# (`.drop_cancelled_records()`), so no rule judges one or builds on one. What
+# reads the enrolments elsewhere too, such as the import where it collects
+# the stays rule 65 reads and the attribution of the surgical site
+# infections, takes them through this filter. A dataset that carries no
+# status column was fetched for completed records only, so `.with_status()`
+# reads every enrolment completed.
 .non_cancelled_enrolments <- function(enrollments)
   .with_status(enrollments, .enrollment_status_levels) |>
     dplyr::filter(is.na(.data$status) | .data$status != "CANCELLED")
@@ -1338,9 +1339,11 @@ validation_summary_version <- 2L
 #' could not settle, and are warnings that remove nothing: the SSI form names
 #' neither a procedure nor a site, so an SSI is attributed by date to the most
 #' recent surgical procedure of the patient's record, in any of its stays,
-#' whose follow-up window of 30 or 90 days holds it (its windows, endings by a
-#' revision and voidings by codes no group takes or by codeless forms in
-#' `.ssi_attribution()`). Rule 70 flags an SSI an earlier procedure's window
+#' whose follow-up window of 30 or 90 days holds it. A procedure recorded as a
+#' revision ends the windows of the procedures before it. A procedure of the
+#' same or a later date that has no code, or only codes that no procedure group
+#' takes, voids the attribution where its own window would hold the SSI.
+#' Rule 70 flags an SSI an earlier procedure's window
 #' holds beside the one it is attributed to: the record cannot tell which
 #' procedure opened the infected site, which an organ/space infection's
 #' definition asks of it (`procedure_description`, `procedure_code`, one

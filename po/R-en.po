@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: neoipcr 0.1.0\n"
 "Report-Msgid-Bugs-To: https://github.com/NeoIPC/neoipcr/issues\n"
-"POT-Creation-Date: 2026-12-28 20:47+0100\n"
+"POT-Creation-Date: 2026-12-28 22:28+0100\n"
 "PO-Revision-Date: 2025-05-27 16:56+0200\n"
 "Last-Translator: Brar Piening <brar.piening@charite.de>\n"
 "Language-Team: NeoIPC-Support <NeoIPC-Support@charite.de>\n"
@@ -1471,7 +1471,7 @@ msgstr ""
 msgid "Import with %s."
 msgstr ""
 
-#: R/validation-exceptions.R:333 R/validation.R:565
+#: R/validation-exceptions.R:333 R/validation.R:566
 msgid "%s must be a data frame of exception records."
 msgstr ""
 
@@ -1499,7 +1499,7 @@ msgid ""
 "code, which this dataset does not carry."
 msgstr ""
 
-#: R/validation-exceptions.R:429 R/validation.R:731
+#: R/validation-exceptions.R:429 R/validation.R:732
 msgid "Got %s."
 msgstr ""
 
@@ -1610,80 +1610,80 @@ msgstr ""
 msgid "An import records it on %s; pass %s to %s otherwise."
 msgstr ""
 
-#: R/validation.R:515
+#: R/validation.R:516
 msgid "The validation pass could not run every rule on this dataset."
 msgstr ""
 
-#: R/validation.R:517
+#: R/validation.R:518
 msgid ""
 "Rule %s did not run: the dataset lacks what it reads, which the log names."
 msgstr ""
 
-#: R/validation.R:519
+#: R/validation.R:520
 msgid ""
 "Rules %s did not run: the dataset lacks what they read, which the log names "
 "for each."
 msgstr ""
 
-#: R/validation.R:522
+#: R/validation.R:523
 msgid ""
 "Rule 43 reads the events that are not completed beside the enrolments that "
 "are not completed: name both in %s."
 msgstr ""
 
-#: R/validation.R:566
+#: R/validation.R:567
 msgid "Pass the list %s returns, or the key form %s returns."
 msgstr ""
 
-#: R/validation.R:582
+#: R/validation.R:583
 msgid ""
 "an exception record must name the dataset record it exempts through at least "
 "one of %s"
 msgstr ""
 
-#: R/validation.R:585
+#: R/validation.R:586
 msgid "%s must hold integer keys or %s"
 msgstr ""
 
-#: R/validation.R:589
+#: R/validation.R:590
 msgid "%s in key form must name existing rules through integer keys."
 msgstr ""
 
-#: R/validation.R:727
+#: R/validation.R:728
 msgid "%s must be a result of %s."
 msgstr ""
 
-#: R/validation.R:729
+#: R/validation.R:730
 msgid "It carries no %s attribute."
 msgstr ""
 
-#: R/validation.R:1446
+#: R/validation.R:1449
 msgid ""
 "`validate()` reads deleted records from the patient table, which the "
 "pseudonymized patient tier does not carry."
 msgstr ""
 
-#: R/validation.R:1448
+#: R/validation.R:1451
 msgid "Re-import via %s with %s at %s, or with %s unset."
 msgstr ""
 
-#: R/validation.R:1468
+#: R/validation.R:1471
 msgid "%s must be a vector of whole numbers naming validation rules."
 msgstr ""
 
-#: R/validation.R:1474
+#: R/validation.R:1477
 msgid "%s names validation rules that do not exist."
 msgstr ""
 
-#: R/validation.R:1476
+#: R/validation.R:1479
 msgid "Unknown rule id: %s."
 msgstr ""
 
-#: R/validation.R:1478
+#: R/validation.R:1481
 msgid "Unknown rule ids: %s."
 msgstr ""
 
-#: R/validation.R:1479
+#: R/validation.R:1482
 msgid "The rules are numbered %d to %d; see %s."
 msgstr ""
 
