@@ -384,7 +384,10 @@ test_that("rule 43 skips a dataset with active enrolments but only completed eve
   # rule 44's and says so instead of reporting the form missing.
   ds <- open_enrolment_ds(400)
   ds$events$status <- NULL
-  expect_null(neoipcr:::validation_rule_43(ds, NULL, open_enrolment_as_of))
+  captured <- capture_neoipcr_log_warns(
+    neoipcr:::validation_rule_43(ds, NULL, open_enrolment_as_of),
+    expected = rule_skip_pattern(43L))
+  expect_null(captured$value)
 })
 
 test_that("rule 43 judges whatever a surveillance-end bound left in the dataset", {
@@ -575,6 +578,8 @@ test_that("rule 48 honours exceptions", {
 test_that("rule 48 skips without a warning when the reason is absent", {
   ds <- death_ds(c("2024-01-01", "2024-03-01"), "2024-01-10", "2")
   ds$surveillanceEndData$reason <- NULL
-  expect_no_warning(result <- neoipcr:::validation_rule_48(ds, NULL))
-  expect_null(result)
+  captured <- capture_neoipcr_log_warns(
+    expect_no_warning(neoipcr:::validation_rule_48(ds, NULL)),
+    expected = rule_skip_pattern(48L))
+  expect_null(captured$value)
 })

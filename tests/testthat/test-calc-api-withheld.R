@@ -893,8 +893,11 @@ test_that("withholding the reference's count of a row leaves its other figures, 
   # fill and the blank meet on the same row.
   ds <- make_infectious_agent_calc_test_ds()
   slot <- "infectious_agent_detection_rate_per_agent_table"
-  own <- calculate_department_data(ds, use_cache = FALSE)
-  ref <- calculate_reference_data(repeat_departments(ds), use_cache = FALSE)
+  expect_warning(own <- calculate_department_data(ds, use_cache = FALSE),
+                 "not in the NeoIPC infectious-agent list")
+  expect_warning(
+    ref <- calculate_reference_data(repeat_departments(ds), use_cache = FALSE),
+    "not in the NeoIPC infectious-agent list")
   plain <- get_benchmark_data(own = own, ref = ref)
   withheld_ref <- withhold_cells(
     ref, slot, part = "n",
@@ -1058,8 +1061,11 @@ test_that("a dataset name with regular-expression characters still masks the wit
   # honest name and the metacharacter name must agree that it is missing.
   ds <- make_infectious_agent_calc_test_ds()
   slot <- "infectious_agent_detection_rate_per_agent_table"
-  own <- calculate_department_data(ds, use_cache = FALSE)
-  ref <- calculate_reference_data(repeat_departments(ds), use_cache = FALSE)
+  expect_warning(own <- calculate_department_data(ds, use_cache = FALSE),
+                 "not in the NeoIPC infectious-agent list")
+  expect_warning(
+    ref <- calculate_reference_data(repeat_departments(ds), use_cache = FALSE),
+    "not in the NeoIPC infectious-agent list")
   # Drop one reported node so the reference reports a row the department lacks.
   absent_node <- ref[[slot]]$node_id[2]
   own[[slot]] <- own[[slot]][!own[[slot]]$node_id %in% absent_node, ]
@@ -1083,8 +1089,11 @@ test_that("withholding the reference's count and denominator of a row keeps its 
   ds <- make_infectious_agent_calc_test_ds()
   slot <- "infectious_agent_detection_rate_per_agent_table"
   gp <- c(node_id = "gram_reaction|positive", group = "Gram-positive")
-  own <- calculate_department_data(ds, use_cache = FALSE)
-  ref <- calculate_reference_data(repeat_departments(ds), use_cache = FALSE)
+  expect_warning(own <- calculate_department_data(ds, use_cache = FALSE),
+                 "not in the NeoIPC infectious-agent list")
+  expect_warning(
+    ref <- calculate_reference_data(repeat_departments(ds), use_cache = FALSE),
+    "not in the NeoIPC infectious-agent list")
   plain <- get_benchmark_data(own = own, ref = ref)
   r <- which(plain[[slot]]$node_id == "gram_reaction|positive")
   expect_length(r, 1L)
@@ -1106,8 +1115,11 @@ test_that("withholding a department's whole count column fills a lacking row fro
   # whole column: the lacking row keeps the denominator the plain merge shared.
   ds <- make_infectious_agent_calc_test_ds()
   slot <- "infectious_agent_detection_rate_per_agent_table"
-  own <- calculate_department_data(ds, use_cache = FALSE)
-  ref <- calculate_reference_data(repeat_departments(ds), use_cache = FALSE)
+  expect_warning(own <- calculate_department_data(ds, use_cache = FALSE),
+                 "not in the NeoIPC infectious-agent list")
+  expect_warning(
+    ref <- calculate_reference_data(repeat_departments(ds), use_cache = FALSE),
+    "not in the NeoIPC infectious-agent list")
   absent_node <- ref[[slot]]$node_id[2]
   own[[slot]] <- own[[slot]][!own[[slot]]$node_id %in% absent_node, ]
   plain <- get_benchmark_data(own = own, ref = ref)
@@ -1130,8 +1142,11 @@ test_that("the completion never leaves a presence marker in a benchmark table", 
   # table without `node_id` — so those are the cases that would leak.
   ds <- make_infectious_agent_calc_test_ds()
   slot <- "infectious_agent_detection_rate_per_agent_table"
-  own <- calculate_department_data(ds, use_cache = FALSE)
-  ref <- calculate_reference_data(repeat_departments(ds), use_cache = FALSE)
+  expect_warning(own <- calculate_department_data(ds, use_cache = FALSE),
+                 "not in the NeoIPC infectious-agent list")
+  expect_warning(
+    ref <- calculate_reference_data(repeat_departments(ds), use_cache = FALSE),
+    "not in the NeoIPC infectious-agent list")
   withheld <- withhold_cells(
     ref, slot, part = "n",
     keys = c(node_id = "gram_reaction|positive", group = "Gram-positive"))
@@ -1162,8 +1177,11 @@ test_that("withholding a department's first row whole does not deny a lacking ro
   # the denominator the plain merge gave it, not a missing one.
   ds <- make_infectious_agent_calc_test_ds()
   slot <- "infectious_agent_detection_rate_per_agent_table"
-  own <- calculate_department_data(ds, use_cache = FALSE)
-  ref <- calculate_reference_data(repeat_departments(ds), use_cache = FALSE)
+  expect_warning(own <- calculate_department_data(ds, use_cache = FALSE),
+                 "not in the NeoIPC infectious-agent list")
+  expect_warning(
+    ref <- calculate_reference_data(repeat_departments(ds), use_cache = FALSE),
+    "not in the NeoIPC infectious-agent list")
   own[[slot]] <- own[[slot]][!own[[slot]]$node_id %in% "parasites", ]
   plain <- get_benchmark_data(own = own, ref = ref)
   withheld <- withhold_cells(

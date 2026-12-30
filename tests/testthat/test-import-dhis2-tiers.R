@@ -669,9 +669,11 @@ test_that("a pseudonymized import that asks for the open enrolments alone is tol
   enrolments$enrollments[[1L]]$status <- "ACTIVE"
   fixtures$enrollments <- as.character(jsonlite::toJSON(
     enrolments, auto_unbox = TRUE, null = "null"))
-  cnd <- expect_error(
-    import_tier(tier_opts("pseudo", include_incomplete = "enrollments"), fixtures),
-    class = "neoipcr_validation_rule_skipped")
+  cnd <- capture_neoipcr_log_warns(
+    expect_error(
+      import_tier(tier_opts("pseudo", include_incomplete = "enrollments"), fixtures),
+      class = "neoipcr_validation_rule_skipped"),
+    expected = rule_skip_pattern(43L))$value
   expect_match(conditionMessage(cnd), "include_incomplete", fixed = TRUE)
   expect_no_match(conditionMessage(cnd), "full", fixed = TRUE)
 })

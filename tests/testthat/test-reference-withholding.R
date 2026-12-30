@@ -1217,7 +1217,11 @@ test_that("a dataset without usable kept recount content is refused for an editi
 test_that("the reference dataset carries the recounted summaries and none of the kept content", {
   whole <- edition_recount_import()
   bounds <- list(birth_weight_from = 1000L, birth_weight_to = 1499L)
-  via_edition <- calculate_reference_data(whole, edition = bounds, use_cache = FALSE)
+  # The recount fixture carries no country metadata, so every reference
+  # build on it warns; the line is asserted at each build, not suppressed.
+  via_edition <- capture_neoipcr_log_warns(
+    calculate_reference_data(whole, edition = bounds, use_cache = FALSE),
+    expected = country_metadata_warn_pattern())$value
   kept <- c("validationExempted", "validationRemovals", "editionClassValues",
             "reconciliationLog")
   expect_true(all(kept %in% names(whole)))
@@ -1226,7 +1230,9 @@ test_that("the reference dataset carries the recounted summaries and none of the
   # The import that carries its own bound runs the unwithheld route: the
   # published route refuses it, and the summaries the two routes build are
   # the build's, which is what this compares.
-  via_bounds <- calculate_unwithheld_reference_data(bounded, use_cache = FALSE)
+  via_bounds <- capture_neoipcr_log_warns(
+    calculate_unwithheld_reference_data(bounded, use_cache = FALSE),
+    expected = country_metadata_warn_pattern())$value
   # The summaries are counts, not keys: they compare across the two
   # imports' per-import pseudonyms.
   expect_equal(via_edition$validationSummary, via_bounds$validationSummary)
@@ -1241,8 +1247,12 @@ test_that("the reference dataset carries the recounted summaries and none of the
   # report's, the reference over the whole range, the unwithheld one, and the
   # benchmark's of both, shed the kept content the same way.
   report <- calculate_department_data(whole, use_cache = FALSE)
-  reference <- calculate_reference_data(whole, use_cache = FALSE)
-  unwithheld <- calculate_unwithheld_reference_data(whole, use_cache = FALSE)
+  reference <- capture_neoipcr_log_warns(
+    calculate_reference_data(whole, use_cache = FALSE),
+    expected = country_metadata_warn_pattern())$value
+  unwithheld <- capture_neoipcr_log_warns(
+    calculate_unwithheld_reference_data(whole, use_cache = FALSE),
+    expected = country_metadata_warn_pattern())$value
   benchmark <- get_benchmark_data(own = report, ref = reference)
   for (calculated in list(report, reference, unwithheld, benchmark)) {
     expect_false(any(kept %in% names(calculated)))

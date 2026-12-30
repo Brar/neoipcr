@@ -66,8 +66,10 @@ test_that("rule 45 skips without a warning when the type or the day of life is a
   for (col in c("type", "dol")) {
     ds <- admission_ds(type = admission_type("3"), dol = 150L)
     ds$admissionData[[col]] <- NULL
-    expect_no_warning(result <- neoipcr:::validation_rule_45(ds, NULL))
-    expect_null(result)
+    captured <- capture_neoipcr_log_warns(
+      expect_no_warning(neoipcr:::validation_rule_45(ds, NULL)),
+      expected = rule_skip_pattern(45L))
+    expect_null(captured$value)
   }
 })
 
@@ -120,8 +122,10 @@ test_that("rule 46 skips without a warning when the type or the day of life is a
   for (col in c("type", "dol")) {
     ds <- admission_ds(type = admission_type("3"), dol = 1L)
     ds$admissionData[[col]] <- NULL
-    expect_no_warning(result <- neoipcr:::validation_rule_46(ds, NULL))
-    expect_null(result)
+    captured <- capture_neoipcr_log_warns(
+      expect_no_warning(neoipcr:::validation_rule_46(ds, NULL)),
+      expected = rule_skip_pattern(46L))
+    expect_null(captured$value)
   }
 })
 
@@ -220,6 +224,8 @@ test_that("rule 47 honours exceptions", {
 test_that("rule 47 skips without a warning when the type is absent", {
   ds <- readmission_ds(c("2024-01-01", "2024-03-01"), c("3", "1"))
   ds$admissionData$type <- NULL
-  expect_no_warning(result <- neoipcr:::validation_rule_47(ds, NULL))
-  expect_null(result)
+  captured <- capture_neoipcr_log_warns(
+    expect_no_warning(neoipcr:::validation_rule_47(ds, NULL)),
+    expected = rule_skip_pattern(47L))
+  expect_null(captured$value)
 })

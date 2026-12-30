@@ -593,7 +593,9 @@ test_that("validation_exception_usage counts nothing exempted for a rule the res
   # this dataset lacks.
   ds$surveillanceEndData$patient_days <- NULL
   ex <- written_exceptions()[1, ] |> dplyr::mutate(RULE_ID = 18L)
-  findings <- neoipcr::validate(ds, rules = c(3L, 18L), exceptions = ex)
+  findings <- capture_neoipcr_log_warns(
+    neoipcr::validate(ds, rules = c(3L, 18L), exceptions = ex),
+    expected = rule_skips_of)$value
   expect_identical(attr(findings, "rules_skipped"), 18L)
   expect_true(is.na(neoipcr::validation_exception_usage(ds, ex, findings)$n_exempted))
 })

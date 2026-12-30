@@ -107,7 +107,9 @@ test_that("validate measures an open enrolment against the import's server date,
   # among the rules skipped; rule 44 reads the completed-only events as such.
   without_event_status <- ds
   without_event_status$events$status <- NULL
-  skipped <- neoipcr::validate(without_event_status, rules = c(43L, 44L))
+  skipped <- capture_neoipcr_log_warns(
+    neoipcr::validate(without_event_status, rules = c(43L, 44L)),
+    expected = rule_skips_of)$value
   expect_equal(nrow(skipped), 0L)
   expect_identical(attr(skipped, "rules_skipped"), 43L)
   # Without either the dated rules cannot run, the default selection included;
@@ -194,7 +196,8 @@ rule_3_flagged_ds <- function()
     admissionData = make_test_admission_data(1L))
 
 test_that("validate returns a zero-row tibble on consistent data", {
-  result <- neoipcr::validate(clean_ds())
+  result <- capture_neoipcr_log_warns(
+    neoipcr::validate(clean_ds()), expected = rule_skips_of)$value
   expect_s3_class(result, "tbl_df")
   expect_equal(nrow(result), 0L)
   expect_named(result, c("rule_id", "patient_key", "enrollment_key", "event_key", "context"))
@@ -202,7 +205,9 @@ test_that("validate returns a zero-row tibble on consistent data", {
 
 test_that("validate runs only the rules named", {
   ds <- rule_3_flagged_ds()
-  expect_setequal(neoipcr::validate(ds)$rule_id, c(3L, 25L))
+  all_rules <- capture_neoipcr_log_warns(
+    neoipcr::validate(ds), expected = rule_skips_of)$value
+  expect_setequal(all_rules$rule_id, c(3L, 25L))
   result <- neoipcr::validate(ds, rules = 3L)
   expect_equal(result$rule_id, 3L)
 })
@@ -248,7 +253,10 @@ test_that("validate is exported and returns its result visibly", {
   namespace <- readLines(system.file("NAMESPACE", package = "neoipcr"))
   expect_true("export(validate)" %in% namespace)
   ds <- make_populated_test_ds()
-  expect_true(withVisible(neoipcr::validate(ds))$visible)
+  visible_run <- capture_neoipcr_log_warns(
+    withVisible(neoipcr::validate(ds)),
+    expected = \(run) rule_skips_of(run$value))$value
+  expect_true(visible_run$visible)
 })
 
 test_that("validate requires the full enrollment and event tiers, whose columns the rules read", {
@@ -270,7 +278,8 @@ test_that("validate always carries its five columns, whatever ran", {
   r <- neoipcr::validate(ds, rules = 1L)
   expect_named(r, shape)
   expect_type(r$context, "list")
-  expect_named(neoipcr::validate(ds), shape)
+  expect_named(capture_neoipcr_log_warns(
+    neoipcr::validate(ds), expected = rule_skips_of)$value, shape)
   # Every enrolment in this dataset is completed, so rule 2 finds no active
   # one; the shape still holds, with zero rows.
   r <- neoipcr::validate(ds, rules = 2L)
@@ -288,11 +297,15 @@ test_that("validate always carries its five columns, whatever ran", {
   # shape still holds, and the result names the rule it could not run.
   skipping <- ds
   skipping$surveillanceEndData$patient_days <- NULL
-  r <- neoipcr::validate(skipping, rules = 18L)
+  r <- capture_neoipcr_log_warns(
+    neoipcr::validate(skipping, rules = 18L),
+    expected = rule_skips_of)$value
   expect_named(r, shape)
   expect_equal(nrow(r), 0L)
   expect_identical(attr(r, "rules_skipped"), 18L)
-  r <- neoipcr::validate(skipping, rules = c(3L, 18L))
+  r <- capture_neoipcr_log_warns(
+    neoipcr::validate(skipping, rules = c(3L, 18L)),
+    expected = rule_skips_of)$value
   expect_identical(attr(r, "rules_skipped"), 18L)
   # A run in which every selected rule ran says so with an empty vector.
   expect_identical(attr(neoipcr::validate(ds, rules = 18L), "rules_skipped"),
@@ -421,8 +434,10 @@ test_that("validate returns the findings its exceptions exempted", {
   expect_equal(nrow(attr(unselected, "findings_exempted")), 0L)
   # An exempted finding moves from the result to the attribute, its context
   # with it, while another rule's finding on the same enrolment stays.
-  result <- neoipcr::validate(
-    ds, exceptions = tibble::tibble(rule_id = 3L, enrollment_key = 1L))
+  result <- capture_neoipcr_log_warns(
+    neoipcr::validate(
+      ds, exceptions = tibble::tibble(rule_id = 3L, enrollment_key = 1L)),
+    expected = rule_skips_of)$value
   expect_false(3L %in% result$rule_id)
   expect_true(25L %in% result$rule_id)
   exempted <- attr(result, "findings_exempted")
@@ -452,8 +467,11 @@ test_that("validate names the rules it ran and runs a skipped rule once", {
 test_that("validation_summary counts flagged and exempted records", {
   namespace <- readLines(system.file("NAMESPACE", package = "neoipcr"))
   expect_true("export(validation_summary)" %in% namespace)
-  result <- neoipcr::validate(
-    rule_3_flagged_ds(), exceptions = tibble::tibble(rule_id = 3L, enrollment_key = 1L))
+  result <- capture_neoipcr_log_warns(
+    neoipcr::validate(
+      rule_3_flagged_ds(),
+      exceptions = tibble::tibble(rule_id = 3L, enrollment_key = 1L)),
+    expected = rule_skips_of)$value
   summary <- neoipcr::validation_summary(result)
   expect_named(summary, c("rule_id", "record_kind", "n_flagged", "n_exempted"))
   rule_3 <- summary[summary$rule_id %in% 3L, ]
@@ -749,7 +767,8 @@ test_that("validate() hands no rule of the registry a cancelled stay or what is 
     rule
   })
   testthat::local_mocked_bindings(validation_rules = registry, .package = "neoipcr")
-  neoipcr::validate(held)
+  capture_neoipcr_log_warns(
+    neoipcr::validate(held), expected = rule_skips_of)
 
   expect_setequal(names(handed), as.character(neoipcr::validation_rule_ids()))
   # Every table that is keyed to a stay or an event, whatever it is called, holds

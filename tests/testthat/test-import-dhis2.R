@@ -1937,17 +1937,22 @@ test_that("import_dhis2 runs the open-enrolment rules on the active enrolments i
   m <- new_dhis2_mock(with_active(
     import_test_fixtures(patient_eligibility = TRUE), event_status = FALSE))
   httr2::local_mocked_responses(m$mock)
-  error <- expect_error(
-    import_dhis2(test_conn(), import_test_opts(
-      include_incomplete       = "enrollments",
-      include_invalid_patients = FALSE)),
-    class = "neoipcr_validation_rule_skipped")
+  error <- capture_neoipcr_log_warns(
+    expect_error(
+      import_dhis2(test_conn(), import_test_opts(
+        include_incomplete       = "enrollments",
+        include_invalid_patients = FALSE)),
+      class = "neoipcr_validation_rule_skipped"),
+    expected = rule_skip_pattern(43L))$value
   expect_match(conditionMessage(error), "Rule 43 did not run: the dataset lacks what it reads")
   # Without the pass the import succeeds, and a later pass names the rule.
   ds <- import_dhis2(test_conn(), import_test_opts(
     include_incomplete       = "enrollments",
     include_invalid_patients = TRUE))
-  expect_identical(attr(neoipcr::validate(ds, rules = 43L), "rules_skipped"), 43L)
+  skipped <- capture_neoipcr_log_warns(
+    neoipcr::validate(ds, rules = 43L),
+    expected = function(valid) rule_skips_of(valid))$value
+  expect_identical(attr(skipped, "rules_skipped"), 43L)
 })
 
 test_that("import_dhis2 reads the multiple-birth flag and the number of infants for its pass under either patient tier", {
@@ -5536,7 +5541,9 @@ test_that("validate() on a returned dataset that holds a cancelled stay reports 
   expect_equal(nrow(ds$enrollments), 2L)
   expect_equal(ds$validationResults$rule_id, 65L)
 
-  findings <- neoipcr::validate(ds)
+  findings <- capture_neoipcr_log_warns(
+    neoipcr::validate(ds),
+    expected = function(valid) rule_skips_of(valid))$value
   expect_equal(nrow(findings[findings$rule_id == 65L, ]), 1L)
 })
 
