@@ -240,28 +240,31 @@ test_that("the query trace keeps enrolment ids out under the Turkish setting", {
 })
 
 # The guard reads the sources only where they actually stand: the coverage run
-# executes the tests from the installed package, whose folder named R holds the
-# lazy-load database and no .R file, and a loop over it checks nothing. Only a
-# folder carrying the reviewed `log.R` counts as the sources.
+# executes the tests from inside the installed package, whose folder named R
+# holds the lazy-load database and no .R file, and a loop over it checks
+# nothing. A folder counts as the sources where it holds at least one .R file,
+# which the installed database folder never does and the sources always do.
 .locate_r_sources <- function(from) {
   for (up in list("..", file.path("..", ".."), file.path("..", "..", ".."))) {
     cand <- normalizePath(file.path(from, up, "R"), mustWork = FALSE)
-    if (file.exists(file.path(cand, "log.R"))) return(cand)
+    if (length(list.files(cand, pattern = "[.]R$")) > 0L) return(cand)
   }
   NULL
 }
 
-test_that("the guard accepts a source folder only where the reviewed file stands", {
+test_that("the guard accepts as sources only a folder that holds .R files", {
   root <- withr::local_tempdir()
   installed <- file.path(root, "installed", "testthat")
   dir.create(installed, recursive = TRUE)
-  dir.create(file.path(root, "installed", "R"))
-  writeLines("lazy-load database", file.path(root, "installed", "R", "neoipcr.rdb"))
+  db <- file.path(root, "installed", "R")
+  dir.create(db)
+  for (name in c("neoipcr", "neoipcr.rdb", "neoipcr.rdx", "sysdata.rdb", "sysdata.rdx"))
+    writeLines("lazy-load database", file.path(db, name))
   expect_null(.locate_r_sources(installed))
   source <- file.path(root, "source", "testthat")
   dir.create(source, recursive = TRUE)
   dir.create(file.path(root, "source", "R"))
-  file.create(file.path(root, "source", "R", "log.R"))
+  file.create(file.path(file.path(root, "source", "R"), "other.R"))
   expect_equal(.locate_r_sources(source),
                normalizePath(file.path(root, "source", "R"), mustWork = FALSE))
 })
@@ -277,12 +280,11 @@ test_that("the guard accepts a source folder only where the reviewed file stands
 test_that("R/ calls no locale-dependent case operation outside the fold helpers", {
   r_dir <- .locate_r_sources(normalizePath(getwd()))
   if (is.null(r_dir))
-    skip("no source folder holding the reviewed log.R stands beside the test directory")
+    skip("no folder of .R sources stands beside the test directory")
 
   # The enrolment-id sweep in R/log.R is the single reviewed exception to the
   # option rule: its pattern holds no letter i, so no setting's case rules can
-  # unmatch it, and the Turkish-setting test above drives it. This file is also
-  # the locator's marker above: moving the exception means moving the marker.
+  # unmatch it, and the Turkish-setting test above drives it.
   reviewed_option <- "log.R"
 
   flagged <- character()
