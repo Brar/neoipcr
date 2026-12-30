@@ -2783,6 +2783,9 @@ test_that("get_benchmark_data keeps a procedure group only the reference operate
     ssiData = make_test_ssi_data(
       41:60, infection_type = attrib_ssi_type(rep("1", 20L)),
       infection_present = rep(FALSE, 20L)))
+  # The reference calculation reads the countries and warns without them; the
+  # 20 patients and enrolments read country keys 1 to 20.
+  ref_ds$metadata$countries <- make_test_metadata_countries(20L)
   own <- calculate_department_data(own_ds, use_cache = FALSE)
   ref <- calculate_reference_data(ref_ds, use_cache = FALSE)
   benchmark <- get_benchmark_data(own = own, ref = ref)

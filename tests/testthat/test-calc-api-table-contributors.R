@@ -1173,8 +1173,9 @@ test_that("the contributors' marks blank the patients, whole rows included, and 
   # whole and there is no entry left to mark, while this fixture holds that cell
   # standing and the table arrives with its resistance-category entries. The
   # usage-table marks above stay on `make_calc_test_ds()`, which keeps that table.
-  ref_res <- calculate_reference_data(
-    repeat_departments(make_resistance_calc_test_ds()), use_cache = FALSE)
+  expect_warning(ref_res <- calculate_reference_data(
+    repeat_departments(make_resistance_calc_test_ds()), use_cache = FALSE),
+    "not in the NeoIPC infectious-agent list")
   abr <- "abr_infection_rate_table"
   multi <- withhold_cells(ref_res, slot, part = "n_patients", keys = c(table = abr))
   m <- which(multi[[slot]]$table == abr)
@@ -1917,8 +1918,9 @@ test_that("a withheld row carries to the entry its own row names, in every poole
   # `whole_goes` Total row and the token row, for both tables. The index of
   # this edition carries no contributors mark, which the line below pins, so
   # nothing in the run arrives blank and the carry it drives is the plain one.
-  ref_standing <- calculate_reference_data(
-    repeat_departments(make_resistance_calc_test_ds()), use_cache = FALSE)
+  expect_warning(ref_standing <- calculate_reference_data(
+    repeat_departments(make_resistance_calc_test_ds()), use_cache = FALSE),
+    "not in the NeoIPC infectious-agent list")
   expect_length(.contrib_blank_positions(ref_standing,
                                          ref_standing$table_contributors), 0L)
   run_carry_checks(

@@ -228,7 +228,9 @@ test_that("an admission form the eligibility filter takes out is no form without
   # not, and only the form that stores nothing leaves its answer blank.
   kept <- import_tier(opts(include_invalid_patients = TRUE), fixtures)
   expect_equal(nrow(kept$enrollments), 4L)
-  expect_equal(untyped_patients(neoipcr::validate(kept), kept), "PAT_EMPTY")
+  kept_findings <- capture_neoipcr_log_warns(
+    neoipcr::validate(kept), expected = rule_skips_of)$value
+  expect_equal(untyped_patients(kept_findings, kept), "PAT_EMPTY")
   filtered <- kept$events$enrollment_key[
     match(kept$filteredAdmissions$event_key, kept$events$event_key)]
   expect_setequal(
@@ -241,7 +243,9 @@ test_that("an admission form the eligibility filter takes out is no form without
   # and is one that lacks it.
   all_ages <- import_tier(
     opts(include_invalid_patients = TRUE, include_ineligible_patients = TRUE), fixtures)
-  expect_equal(untyped_patients(neoipcr::validate(all_ages), all_ages),
+  all_ages_findings <- capture_neoipcr_log_warns(
+    neoipcr::validate(all_ages), expected = rule_skips_of)$value
+  expect_equal(untyped_patients(all_ages_findings, all_ages),
                c("PAT_EMPTY", "PAT_LATE_UNTYPED"))
   expect_null(all_ages$filteredAdmissions)
 

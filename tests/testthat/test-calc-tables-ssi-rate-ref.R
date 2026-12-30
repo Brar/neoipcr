@@ -669,6 +669,9 @@ test_that("the no-interval rows print where they stand, and a thin row stands su
     ssiData = make_test_ssi_data(
       4:6, infection_type = attrib_ssi_type(c("1", "1", "1")),
       infection_present = rep(FALSE, 3L)))
+  # The reference calculation reads the countries and warns without them; the
+  # three patients and enrolments read country keys 1 to 3.
+  ds$metadata$countries <- make_test_metadata_countries(3L)
 
   reference <- get_ref_ssi_rate_table(ds, use_cache = FALSE)
   overall <- reference$row_kind == "overall"

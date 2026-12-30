@@ -3803,6 +3803,10 @@ make_unequal_operations_ds <- function(department = 1L, tripled = integer(),
       infection_present = rep(FALSE, length(ssi))))
   ds$patients$birth_weight <- rep(
     rep_len(as.integer(birth_weight), length(units)), each = 6L)
+  # The reference calculation reads the countries and warns without them; the
+  # patients and enrolments read country keys 1 to n, so the countries cover
+  # every key the join can meet.
+  ds$metadata$countries <- make_test_metadata_countries(n)
   ds
 }
 
@@ -4311,7 +4315,7 @@ make_ssi_department_ds <- function() {
 # patients in each of five, whose rows store the patients' effect.
 make_ssi_network_ds <- function(dept = rep(c(1L, 2L, 3L),
                                            times = c(8L, 6L, 6L))) {
-  make_test_ds(
+  ds <- make_test_ds(
     patients = make_test_patients(20, department_key = dept),
     enrollments = make_test_enrollments(20, department_key = dept),
     events = make_test_events(
@@ -4326,6 +4330,11 @@ make_ssi_network_ds <- function(dept = rep(c(1L, 2L, 3L),
     ssiData = make_test_ssi_data(
       41:60, infection_type = attrib_ssi_type(rep("1", 20L)),
       infection_present = rep(FALSE, 20L)))
+  # The reference calculation reads the countries and warns without them; the
+  # 20 patients and enrolments read country keys 1 to 20, so the countries
+  # cover every key the join can meet.
+  ds$metadata$countries <- make_test_metadata_countries(20L)
+  ds
 }
 make_ssi_five_department_network_ds <- function()
   make_ssi_network_ds(rep(1:5, each = 4L))

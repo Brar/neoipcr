@@ -205,8 +205,10 @@ test_that("rule 49 honours exceptions", {
 test_that("rule 49 skips without a warning when the infection rank or a counting item is absent", {
   ds <- infection_sequence_ds(c("2024-01-01", "2024-01-10"))
   ds$events$infection_rank <- NULL
-  expect_no_warning(result <- neoipcr:::validation_rule_49(ds, NULL))
-  expect_null(result)
+  captured <- capture_neoipcr_log_warns(
+    expect_no_warning(neoipcr:::validation_rule_49(ds, NULL)),
+    expected = rule_skip_pattern(49L))
+  expect_null(captured$value)
   for (drop in list(c("sepsisData", "no_pos_culture"), c("necData", "sec_bsi"),
                    c("pneumoniaData", "sec_bsi"),
                    c("pneumoniaData", "microbiological_test_result"),
@@ -214,8 +216,10 @@ test_that("rule 49 skips without a warning when the infection rank or a counting
                    c("infectiousAgentFindings", "pathogen_key"))) {
     ds <- infection_sequence_ds(c("2024-01-01", "2024-01-10"))
     ds[[drop[1]]][[drop[2]]] <- NULL
-    expect_no_warning(result <- neoipcr:::validation_rule_49(ds, NULL))
-    expect_null(result)
+    captured <- capture_neoipcr_log_warns(
+      expect_no_warning(neoipcr:::validation_rule_49(ds, NULL)),
+      expected = rule_skip_pattern(49L))
+    expect_null(captured$value)
   }
 })
 
@@ -358,17 +362,23 @@ test_that("rule 50 honours exceptions", {
 test_that("rule 50 skips without a warning when an association or a device count is absent", {
   ds <- device_ds(bsi = "1", cvc_days = 0L)
   ds$sepsisData$dev_ass <- NULL
-  expect_no_warning(result <- neoipcr:::validation_rule_50(ds, NULL))
-  expect_null(result)
+  captured <- capture_neoipcr_log_warns(
+    expect_no_warning(neoipcr:::validation_rule_50(ds, NULL)),
+    expected = rule_skip_pattern(50L))
+  expect_null(captured$value)
   ds <- device_ds(bsi = "1", cvc_days = 0L)
   ds$pneumoniaData$dev_ass <- NULL
-  expect_no_warning(result <- neoipcr:::validation_rule_50(ds, NULL))
-  expect_null(result)
+  captured <- capture_neoipcr_log_warns(
+    expect_no_warning(neoipcr:::validation_rule_50(ds, NULL)),
+    expected = rule_skip_pattern(50L))
+  expect_null(captured$value)
   for (col in c("cvc_days", "pvc_days", "niv_days", "inv_days")) {
     ds <- device_ds(bsi = "1", cvc_days = 0L)
     ds$surveillanceEndData[[col]] <- NULL
-    expect_no_warning(result <- neoipcr:::validation_rule_50(ds, NULL))
-    expect_null(result)
+    captured <- capture_neoipcr_log_warns(
+      expect_no_warning(neoipcr:::validation_rule_50(ds, NULL)),
+      expected = rule_skip_pattern(50L))
+    expect_null(captured$value)
   }
 })
 
@@ -492,13 +502,17 @@ test_that("rule 55 skips without a warning when an item or the findings' flag is
   for (slot in c("necData", "pneumoniaData", "ssiData")) {
     ds <- secondary_bsi_ds(nec = "1")
     ds[[slot]]$sec_bsi <- NULL
-    expect_no_warning(result <- neoipcr:::validation_rule_55(ds, NULL))
-    expect_null(result)
+    captured <- capture_neoipcr_log_warns(
+      expect_no_warning(neoipcr:::validation_rule_55(ds, NULL)),
+      expected = rule_skip_pattern(55L))
+    expect_null(captured$value)
   }
   for (col in c("secondary_bsi", "pathogen_key")) {
     ds <- secondary_bsi_ds(nec = "1")
     ds$infectiousAgentFindings[[col]] <- NULL
-    expect_no_warning(result <- neoipcr:::validation_rule_55(ds, NULL))
-    expect_null(result)
+    captured <- capture_neoipcr_log_warns(
+      expect_no_warning(neoipcr:::validation_rule_55(ds, NULL)),
+      expected = rule_skip_pattern(55L))
+    expect_null(captured$value)
   }
 })

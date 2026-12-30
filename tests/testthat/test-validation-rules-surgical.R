@@ -231,15 +231,19 @@ test_that("rule 19 honours exceptions", {
 test_that("rule 19 skips without a warning when the implant flag is absent", {
   ds <- rule_19_ds(35L)
   ds$surgeryData$implant <- NULL
-  expect_no_warning(result <- neoipcr:::validation_rule_19(ds, NULL))
-  expect_null(result)
+  captured <- capture_neoipcr_log_warns(
+    expect_no_warning(neoipcr:::validation_rule_19(ds, NULL)),
+    expected = rule_skip_pattern(19L))
+  expect_null(captured$value)
 })
 
 test_that("rule 19 skips without a warning when the infection type is absent", {
   ds <- rule_19_ds(35L)
   ds$ssiData$infection_type <- NULL
-  expect_no_warning(result <- neoipcr:::validation_rule_19(ds, NULL))
-  expect_null(result)
+  captured <- capture_neoipcr_log_warns(
+    expect_no_warning(neoipcr:::validation_rule_19(ds, NULL)),
+    expected = rule_skip_pattern(19L))
+  expect_null(captured$value)
 })
 
 # --- Rules 22-24: procedure codes that are not valid ICHI codes ---
@@ -291,13 +295,17 @@ for (entry in ichi_rules) {
     test_that(paste0("rule ", r, " skips without a warning when ", col, " is absent"), {
       ds <- with_code("NOT A CODE")
       ds$surgeryData[[col]] <- NULL
-      expect_no_warning(result <- f(ds, NULL))
-      expect_null(result)
+      captured <- capture_neoipcr_log_warns(
+        expect_no_warning(f(ds, NULL)),
+        expected = rule_skip_pattern(r))
+      expect_null(captured$value)
       # The procedure description travels in the context, so it is read too.
       ds <- with_code("NOT A CODE")
       ds$surgeryData$procedure_description <- NULL
-      expect_no_warning(result <- f(ds, NULL))
-      expect_null(result)
+      captured <- capture_neoipcr_log_warns(
+        expect_no_warning(f(ds, NULL)),
+        expected = rule_skip_pattern(r))
+      expect_null(captured$value)
     })
   })
 }
@@ -380,12 +388,16 @@ test_that("rule 66 honours exceptions", {
 test_that("rule 66 skips without a warning when the wound class or a code column is absent", {
   ds <- procedure_ds("KBF.LI.AA")
   ds$surgeryData$wound_class <- NULL
-  expect_no_warning(result <- neoipcr:::validation_rule_66(ds, NULL))
-  expect_null(result)
+  captured <- capture_neoipcr_log_warns(
+    expect_no_warning(neoipcr:::validation_rule_66(ds, NULL)),
+    expected = rule_skip_pattern(66L))
+  expect_null(captured$value)
   ds <- procedure_ds("KBF.LI.AA")
   ds$surgeryData$main_procedure_code <- NULL
-  expect_no_warning(result <- neoipcr:::validation_rule_66(ds, NULL))
-  expect_null(result)
+  captured <- capture_neoipcr_log_warns(
+    expect_no_warning(neoipcr:::validation_rule_66(ds, NULL)),
+    expected = rule_skip_pattern(66L))
+  expect_null(captured$value)
 })
 
 test_that("rule 67 detects a procedure an approach code alone places", {
@@ -449,8 +461,10 @@ test_that("rule 67 honours exceptions", {
 test_that("rule 67 skips without a warning when no code column is present", {
   ds <- procedure_ds("PAK.FA.AA")
   ds$surgeryData$main_procedure_code <- NULL
-  expect_no_warning(result <- neoipcr:::validation_rule_67(ds, NULL))
-  expect_null(result)
+  captured <- capture_neoipcr_log_warns(
+    expect_no_warning(neoipcr:::validation_rule_67(ds, NULL)),
+    expected = rule_skip_pattern(67L))
+  expect_null(captured$value)
 })
 
 test_that("rules 66 to 69 take a surgery form without the side codes", {
@@ -557,8 +571,10 @@ test_that("rule 68 honours exceptions", {
 test_that("rule 68 skips without a warning when no code column is present", {
   ds <- procedure_ds("KZZ.AD.AA")
   ds$surgeryData$main_procedure_code <- NULL
-  expect_no_warning(result <- neoipcr:::validation_rule_68(ds, NULL))
-  expect_null(result)
+  captured <- capture_neoipcr_log_warns(
+    expect_no_warning(neoipcr:::validation_rule_68(ds, NULL)),
+    expected = rule_skip_pattern(68L))
+  expect_null(captured$value)
 })
 
 test_that("rule 69 detects a percutaneous abdominal drain among the codes", {
@@ -597,12 +613,16 @@ test_that("rule 69 honours exceptions", {
 test_that("rule 69 skips without a warning when the description or a code column is absent", {
   ds <- procedure_ds("KMA.JB.AE")
   ds$surgeryData$procedure_description <- NULL
-  expect_no_warning(result <- neoipcr:::validation_rule_69(ds, NULL))
-  expect_null(result)
+  captured <- capture_neoipcr_log_warns(
+    expect_no_warning(neoipcr:::validation_rule_69(ds, NULL)),
+    expected = rule_skip_pattern(69L))
+  expect_null(captured$value)
   ds <- procedure_ds("KMA.JB.AE")
   ds$surgeryData$main_procedure_code <- NULL
-  expect_no_warning(result <- neoipcr:::validation_rule_69(ds, NULL))
-  expect_null(result)
+  captured <- capture_neoipcr_log_warns(
+    expect_no_warning(neoipcr:::validation_rule_69(ds, NULL)),
+    expected = rule_skip_pattern(69L))
+  expect_null(captured$value)
 })
 
 # --- Warnings 70 to 72: what the SSI attribution decides ---
@@ -697,7 +717,8 @@ test_that("warning 71 names each SSI its own procedures where two forms carry no
                 attrib_ssi(day = 80L)))
   ds$events$event_key[c(7L, 8L)] <- NA_integer_
   ds$ssiData$event_key[c(1L, 2L)] <- NA_integer_
-  result <- neoipcr:::validation_rule_71(ds, NULL)
+  expect_warning(
+    result <- neoipcr:::validation_rule_71(ds, NULL), "many-to-many")
   # Each keyless SSI form shows under both keyless event rows as well, as
   # the attribution itself reads the forms: four keyless findings stand
   # beside the keyed one. Each finding still names only the two procedures
@@ -853,12 +874,18 @@ test_that("warnings 70 to 72 skip without a warning when the attribution cannot 
   for (which in c("codes", "description", "revision", "present", "type",
                   "implant", "reason")) {
     ds <- drop(which)
-    expect_no_warning(r70 <- neoipcr:::validation_rule_70(ds, NULL))
-    expect_null(r70, info = which)
-    expect_no_warning(r71 <- neoipcr:::validation_rule_71(ds, NULL))
-    expect_null(r71, info = which)
-    expect_no_warning(r72 <- neoipcr:::validation_rule_72(ds, NULL))
-    expect_null(r72, info = which)
+    captured <- capture_neoipcr_log_warns(
+      expect_no_warning(neoipcr:::validation_rule_70(ds, NULL)),
+      expected = rule_skip_pattern(70L))
+    expect_null(captured$value, info = which)
+    captured <- capture_neoipcr_log_warns(
+      expect_no_warning(neoipcr:::validation_rule_71(ds, NULL)),
+      expected = rule_skip_pattern(71L))
+    expect_null(captured$value, info = which)
+    captured <- capture_neoipcr_log_warns(
+      expect_no_warning(neoipcr:::validation_rule_72(ds, NULL)),
+      expected = rule_skip_pattern(72L))
+    expect_null(captured$value, info = which)
   }
 })
 

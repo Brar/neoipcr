@@ -49,7 +49,8 @@ test_that("a test dataset carries both slots as an import that found nothing lea
 test_that("validate returns the finding shape whatever the dataset's options say about invalid patients", {
   ds <- make_populated_test_ds()
   ds$metadata$dataset_options$include_invalid_patients <- TRUE
-  expect_named(neoipcr::validate(ds), finding_cols)
+  expect_named(capture_neoipcr_log_warns(
+    neoipcr::validate(ds), expected = rule_skips_of)$value, finding_cols)
   expect_equal(
     ncol(neoipcr:::compile_schema(
       neoipcr:::validationResults_cols, ds$metadata$dataset_options)),

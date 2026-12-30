@@ -287,8 +287,10 @@ test_that("rule 75 skips without a warning when a judged column is absent", {
   for (answer in judged_answers) {
     ds <- answered_ds()
     ds[[form_tables[[substr(answer, 1L, 3L)]]]][[substring(answer, 5L)]] <- NULL
-    expect_no_warning(result <- neoipcr:::validation_rule_75(ds, NULL))
-    expect_null(result)
+    captured <- capture_neoipcr_log_warns(
+      expect_no_warning(neoipcr:::validation_rule_75(ds, NULL)),
+      expected = rule_skip_pattern(75L))
+    expect_null(captured$value, info = answer)
   }
 })
 

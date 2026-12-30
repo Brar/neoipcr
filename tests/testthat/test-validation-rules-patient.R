@@ -53,8 +53,10 @@ test_that("rule 56 skips without a warning when the flag or the number is absent
   for (col in c("multiple_birth", "siblings")) {
     ds <- multiple_birth_ds(c(TRUE, TRUE), c(1L, 2L))
     ds$patients[[col]] <- NULL
-    expect_no_warning(result <- neoipcr:::validation_rule_56(ds, NULL))
-    expect_null(result)
+    captured <- capture_neoipcr_log_warns(
+      expect_no_warning(neoipcr:::validation_rule_56(ds, NULL)),
+      expected = rule_skip_pattern(56L))
+    expect_null(captured$value)
   }
 })
 
@@ -120,8 +122,10 @@ test_that("rule 57 skips without a warning when the birth weight or the gestatio
   for (col in c("birth_weight", "total_gestation_days", "gest_age")) {
     ds <- eligibility_ds(c(NA, 1200L, 2500L), c(NA, 210L, 280L))
     ds$patients[[col]] <- NULL
-    expect_no_warning(result <- neoipcr:::validation_rule_57(ds, NULL))
-    expect_null(result)
+    captured <- capture_neoipcr_log_warns(
+      expect_no_warning(neoipcr:::validation_rule_57(ds, NULL)),
+      expected = rule_skip_pattern(57L))
+    expect_null(captured$value)
   }
 })
 
@@ -181,8 +185,10 @@ test_that("rule 58 honours exceptions", {
 test_that("rule 58 skips without a warning when the gestational-age text is absent", {
   ds <- gestational_age_text_ds(c("25 +4", "25+4"))
   ds$patients$gest_age <- NULL
-  expect_no_warning(result <- neoipcr:::validation_rule_58(ds, NULL))
-  expect_null(result)
+  captured <- capture_neoipcr_log_warns(
+    expect_no_warning(neoipcr:::validation_rule_58(ds, NULL)),
+    expected = rule_skip_pattern(58L))
+  expect_null(captured$value)
 })
 
 # --- Rule 73: the missing birth weight ---
@@ -260,8 +266,10 @@ test_that("rule 73 skips without a warning when a value it reads is absent", {
   for (col in c("birth_weight", "total_gestation_days", "gest_age")) {
     ds <- eligibility_ds(c(NA, 1200L, 2500L), c(210L, 210L, 280L))
     ds$patients[[col]] <- NULL
-    expect_no_warning(result <- neoipcr:::validation_rule_73(ds, NULL))
-    expect_null(result)
+    captured <- capture_neoipcr_log_warns(
+      expect_no_warning(neoipcr:::validation_rule_73(ds, NULL)),
+      expected = rule_skip_pattern(73L))
+    expect_null(captured$value)
   }
 })
 

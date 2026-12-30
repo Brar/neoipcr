@@ -60,8 +60,10 @@ test_that("rule 64 skips when the events lack the department pair", {
   for (col in c("event_department_key", "enrollment_department_key")) {
     without <- ds
     without$events[[col]] <- NULL
-    expect_no_warning(result <- neoipcr:::validation_rule_64(without, NULL))
-    expect_null(result)
+    captured <- capture_neoipcr_log_warns(
+      expect_no_warning(neoipcr:::validation_rule_64(without, NULL)),
+      expected = rule_skip_pattern(64L))
+    expect_null(captured$value)
   }
 })
 
@@ -149,8 +151,10 @@ test_that("rule 65 skips when the patients or the enrolments lack their departme
   for (table in c("patients", "enrollments")) {
     without <- ds
     without[[table]]$department_key <- NULL
-    expect_no_warning(result <- neoipcr:::validation_rule_65(without, NULL))
-    expect_null(result)
+    captured <- capture_neoipcr_log_warns(
+      expect_no_warning(neoipcr:::validation_rule_65(without, NULL)),
+      expected = rule_skip_pattern(65L))
+    expect_null(captured$value)
   }
 })
 

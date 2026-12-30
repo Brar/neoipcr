@@ -78,8 +78,10 @@ test_that("rule 18 honours exceptions", {
 test_that("rule 18 skips without a warning when patient_days is absent", {
   ds <- surveillance_end_ds(patient_days = 999L)
   ds$surveillanceEndData$patient_days <- NULL
-  expect_no_warning(result <- neoipcr:::validation_rule_18(ds, NULL))
-  expect_null(result)
+  captured <- capture_neoipcr_log_warns(
+    expect_no_warning(neoipcr:::validation_rule_18(ds, NULL)),
+    expected = rule_skip_pattern(18L))
+  expect_null(captured$value)
 })
 
 # --- Rule 21: substance days sum to less than the antibiotic days ---
@@ -125,12 +127,16 @@ test_that("rule 21 honours exceptions", {
 test_that("rule 21 skips without a warning when the substance days or the antibiotic days are absent", {
   ds <- surveillance_end_ds(ab_days = 5L, substance_days = c(2L, 2L))
   ds$substanceDays$days <- NULL
-  expect_no_warning(result <- neoipcr:::validation_rule_21(ds, NULL))
-  expect_null(result)
+  captured <- capture_neoipcr_log_warns(
+    expect_no_warning(neoipcr:::validation_rule_21(ds, NULL)),
+    expected = rule_skip_pattern(21L))
+  expect_null(captured$value)
   ds <- surveillance_end_ds(ab_days = 5L, substance_days = c(2L, 2L))
   ds$surveillanceEndData$ab_days <- NULL
-  expect_no_warning(result <- neoipcr:::validation_rule_21(ds, NULL))
-  expect_null(result)
+  captured <- capture_neoipcr_log_warns(
+    expect_no_warning(neoipcr:::validation_rule_21(ds, NULL)),
+    expected = rule_skip_pattern(21L))
+  expect_null(captured$value)
 })
 
 # --- Rule 51: a cumulative count above the patient days ---
@@ -201,8 +207,10 @@ test_that("rule 51 skips without a warning when the patient days or a count is a
   for (col in c("patient_days", "vs_days", "probiotic_days")) {
     ds <- counts_ds(cvc_days = 12L)
     ds$surveillanceEndData[[col]] <- NULL
-    expect_no_warning(result <- neoipcr:::validation_rule_51(ds, NULL))
-    expect_null(result)
+    captured <- capture_neoipcr_log_warns(
+      expect_no_warning(neoipcr:::validation_rule_51(ds, NULL)),
+      expected = rule_skip_pattern(51L))
+    expect_null(captured$value)
   }
 })
 
@@ -491,7 +499,9 @@ test_that("a pair the patient days prove a mistake goes to rule 63, not rule 54"
                            ab_days = NA_integer_)
   expect_equal(nrow(neoipcr:::validation_rule_63(ds, NULL)), 1L)
   expect_equal(nrow(neoipcr:::validation_rule_54(ds, NULL)), 0L)
-  findings <- neoipcr::validate(ds)
+  findings <- capture_neoipcr_log_warns(
+    neoipcr::validate(ds),
+    expected = rule_skips_of)$value
   expect_equal(nrow(findings[findings$rule_id == 63L, ]), 1L)
   expect_equal(nrow(findings[findings$rule_id == 54L, ]), 0L)
   expect_equal(nrow(findings[findings$rule_id == 62L, ]), 0L)
@@ -755,38 +765,50 @@ test_that("rule 63 judges without an antibiotic days column, which it never read
 })
 
 test_that("rules 52 to 54, 62, and 63 skip without a warning when a slot column or a bound is absent", {
-  slot_rules <- list(neoipcr:::validation_rule_52, neoipcr:::validation_rule_53,
-                     neoipcr:::validation_rule_54, neoipcr:::validation_rule_62,
-                     neoipcr:::validation_rule_63)
+  slot_rules <- list(`52` = neoipcr:::validation_rule_52,
+                     `53` = neoipcr:::validation_rule_53,
+                     `54` = neoipcr:::validation_rule_54,
+                     `62` = neoipcr:::validation_rule_62,
+                     `63` = neoipcr:::validation_rule_63)
   for (col in c("index", "substance_code", "days")) {
-    for (rule in slot_rules) {
+    for (id in names(slot_rules)) {
       ds <- substance_slots_ds(c("J01CA04", NA), c(3L, 2L))
       ds$substanceDays[[col]] <- NULL
-      expect_no_warning(result <- rule(ds, NULL))
-      expect_null(result)
+      captured <- capture_neoipcr_log_warns(
+        expect_no_warning(slot_rules[[id]](ds, NULL)),
+        expected = rule_skip_pattern(id))
+      expect_null(captured$value, info = paste(id, col))
     }
   }
   for (col in c("ab_days", "patient_days")) {
     ds <- substance_slots_ds("J01CA04", 5L, ab_days = 4L)
     ds$surveillanceEndData[[col]] <- NULL
-    expect_no_warning(result <- neoipcr:::validation_rule_53(ds, NULL))
-    expect_null(result)
+    captured <- capture_neoipcr_log_warns(
+      expect_no_warning(neoipcr:::validation_rule_53(ds, NULL)),
+      expected = rule_skip_pattern(53L))
+    expect_null(captured$value)
   }
   ds <- substance_slots_ds(c("J01CA04", "J01CA04"), c(3L, 4L), ab_days = 6L)
   ds$surveillanceEndData$ab_days <- NULL
-  expect_no_warning(result <- neoipcr:::validation_rule_62(ds, NULL))
-  expect_null(result)
+  captured <- capture_neoipcr_log_warns(
+    expect_no_warning(neoipcr:::validation_rule_62(ds, NULL)),
+    expected = rule_skip_pattern(62L))
+  expect_null(captured$value)
   # Rule 63's bound is the patient days: without that column it skips.
   ds <- substance_slots_ds(c("J01CA04", "J01CA04"), c(6L, 6L), ab_days = 6L)
   ds$surveillanceEndData$patient_days <- NULL
-  expect_no_warning(result <- neoipcr:::validation_rule_63(ds, NULL))
-  expect_null(result)
+  captured <- capture_neoipcr_log_warns(
+    expect_no_warning(neoipcr:::validation_rule_63(ds, NULL)),
+    expected = rule_skip_pattern(63L))
+  expect_null(captured$value)
   # The option set names the substances; without it the rules cannot.
-  for (rule in slot_rules) {
+  for (id in names(slot_rules)) {
     ds <- substance_slots_ds(c("J01CA04", NA), c(3L, 2L))
     ds$metadata$antimicrobialSubstances$displayName <- NULL
-    expect_no_warning(result <- rule(ds, NULL))
-    expect_null(result)
+    captured <- capture_neoipcr_log_warns(
+      expect_no_warning(slot_rules[[id]](ds, NULL)),
+      expected = rule_skip_pattern(id))
+    expect_null(captured$value, info = id)
   }
 })
 
@@ -864,7 +886,9 @@ test_that("rule 74 skips without a warning when a count is absent", {
   for (count in usage_counts) {
     ds <- counts_ds()
     ds$surveillanceEndData[[count]] <- NULL
-    expect_no_warning(result <- neoipcr:::validation_rule_74(ds, NULL))
-    expect_null(result)
+    captured <- capture_neoipcr_log_warns(
+      expect_no_warning(neoipcr:::validation_rule_74(ds, NULL)),
+      expected = rule_skip_pattern(74L))
+    expect_null(captured$value, info = count)
   }
 })

@@ -105,12 +105,17 @@ for (entry in dol_rules) {
     test_that(paste0("rule ", r, " skips without a warning when a day of life is absent"), {
       ds <- timing_ds(t, form = list(dol = 7L))
       ds[[event_type_slots[[t]]$slot]]$dol <- NULL
-      expect_no_warning(result <- f(ds, NULL))
-      expect_null(result)
+      captured <- capture_neoipcr_log_warns(
+        expect_no_warning(f(ds, NULL)),
+        expected = rule_skip_pattern(r))
+      expect_null(captured$value)
       # The admission form's day of life is read as well.
       ds <- timing_ds(t, form = list(dol = 7L))
       ds$admissionData$dol <- NULL
-      expect_null(f(ds, NULL))
+      captured <- capture_neoipcr_log_warns(
+        f(ds, NULL),
+        expected = rule_skip_pattern(r))
+      expect_null(captured$value)
     })
   })
 }
@@ -159,8 +164,10 @@ for (entry in los_rules) {
     test_that(paste0("rule ", r, " skips without a warning when the day of occurrence is absent"), {
       ds <- timing_ds(t, form = list(los = 9L))
       ds[[event_type_slots[[t]]$slot]]$los <- NULL
-      expect_no_warning(result <- f(ds, NULL))
-      expect_null(result)
+      captured <- capture_neoipcr_log_warns(
+        expect_no_warning(f(ds, NULL)),
+        expected = rule_skip_pattern(r))
+      expect_null(captured$value)
     })
   })
 }
@@ -345,11 +352,16 @@ for (entry in early_dol_rules) {
     test_that(paste0("rule ", r, " skips without a warning when the admission form lacks its type or day of life"), {
       ds <- timing_ds(t, form = list(dol = 9L), offset = 1L)
       ds$admissionData$type <- NULL
-      expect_no_warning(result <- f(ds, NULL))
-      expect_null(result)
+      captured <- capture_neoipcr_log_warns(
+        expect_no_warning(f(ds, NULL)),
+        expected = rule_skip_pattern(r))
+      expect_null(captured$value)
       ds <- timing_ds(t, form = list(dol = 9L), offset = 1L)
       ds$admissionData$dol <- NULL
-      expect_null(f(ds, NULL))
+      captured <- capture_neoipcr_log_warns(
+        f(ds, NULL),
+        expected = rule_skip_pattern(r))
+      expect_null(captured$value)
     })
 
     test_that(paste0("rule ", r, " runs without a day of life on the ", t, " form"), {
