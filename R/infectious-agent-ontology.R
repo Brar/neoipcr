@@ -1258,7 +1258,7 @@ infectious_agent_flag <- function(x)
   if (is.logical(x))
     return(x)
   if (is.character(x) && !is.na(x)) {
-    text <- tolower(trimws(x))
+    text <- .fold_identifier_lower(trimws(x))
     if (text == "true")
       return(TRUE)
     if (text == "false")

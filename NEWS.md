@@ -14,6 +14,16 @@ section above it for the next changes.
 
 # neoipcr (development version)
 
+* Case folding of DHIS2 codes, identifiers, and other fixed names no longer follows the machine's
+  letter-case setting. R's `tolower()` and `toupper()` follow the setting in force, and under a Turkish
+  setting they map `"I"` and `"i"` to the dotted and dotless forms, so every comparison of a folded code
+  silently dropped what it had folded: an import under `tr_TR.UTF-8` lost each of a patient's attributes at
+  the tracked-entity filter, and the detection-rate slot counts and the exception list went wrong in the
+  same way. The package now folds these names through its own ASCII-only helpers, so those comparisons
+  answer the same under every setting; a new test file drives the import, the calculations, and the
+  exception list under a Turkish setting, on any machine that has it, and guards `R/` against new calls of
+  the setting-dependent operations.
+
 # neoipcr 0.0.0.9009
 
 This version redefines the rates of the Partner and Reference Reports, builds the infectious-agent tables from the
