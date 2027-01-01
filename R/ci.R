@@ -162,154 +162,6 @@ wilson_ci_cols <- function(x, n, scale = 1, conf.level = 0.95) {
     purrr::list_rbind()
 }
 
-#' Two-level parametric bootstrap CI for the quartiles of department rates
-#'
-#' Computes confidence intervals for the departmental quartiles (Q1, Q2, Q3)
-#' of a surveillance metric. This is the only CI method in the package that
-#' uses simulation, because no closed-form solution exists for the two-layer
-#' uncertainty structure: within-department sampling noise and cross-department
-#' quantile estimation uncertainty. No table builder calls it: every reference
-#' table's quartiles take the order-statistic interval of §13.1.4.
-#'
-#' Uses Jeffreys non-informative priors to propagate parameter uncertainty even
-#' for zero-count departments. For Poisson rates, the prior is
-#' `Gamma(0.5, 0)`; for binomial proportions, `Beta(0.5, 0.5)`. This ensures
-#' honest uncertainty propagation where naive resampling from `Poisson(0)`
-#' would always return 0.
-#'
-#' @param events Integer vector. Observed event counts per department. Must be
-#'   non-negative.
-#' @param exposure Numeric vector. Denominators per department (patient-days,
-#'   device-days, total infections, etc.). Must be strictly positive. Same
-#'   length as `events`. Departments with zero denominators must be excluded
-#'   upstream.
-#' @param type Character. Rate type: `"poisson"` for count-over-exposure
-#'   densities, `"binomial"` for true proportions. Determines the resampling
-#'   distribution.
-#' @param multiplier Numeric. Scaling factor applied to bootstrap rates before
-#'   quantile computation. Default 1. Use 1000 for incidence densities, 100
-#'   for utilization densities.
-#' @param B Integer. Number of bootstrap iterations. Default 2000.
-#' @param conf.level Numeric. Confidence level. Default 0.95.
-#' @param seed Numeric or NULL. RNG seed for reproducibility. Default 42.
-#'   Set to NULL to skip seeding (non-deterministic).
-#'
-#' @returns A one-row tibble with six columns:
-#'   `q1_ci_lower`, `q1_ci_upper`, `q2_ci_lower`, `q2_ci_upper`,
-#'   `q3_ci_lower`, `q3_ci_upper`.
-#'
-#' @examples
-#' # Poisson: 6 departments with infection counts over patient-days
-#' bootstrap_quantile_ci(
-#'   events = c(5, 0, 12, 3, 8, 20),
-#'   exposure = c(1000, 800, 1200, 600, 900, 1500),
-#'   type = "poisson", multiplier = 1000)
-#'
-#' # Binomial: detection proportions
-#' bootstrap_quantile_ci(
-#'   events = c(15, 8, 22, 5, 18, 30),
-#'   exposure = c(20, 10, 25, 8, 20, 35),
-#'   type = "binomial", multiplier = 100)
-#'
-#' @export
-bootstrap_quantile_ci <- function(events, exposure,
-                                   type = c("poisson", "binomial"),
-                                   multiplier = 1,
-                                   B = 2000,
-                                   conf.level = 0.95,
-                                   seed = 42) {
-  type <- rlang::arg_match(type)
-  check_number_decimal(multiplier, min = .Machine$double.eps)
-  check_number_whole(B, min = 1)
-  check_number_decimal(conf.level, min = .Machine$double.eps, max = 1 - .Machine$double.eps)
-
-  if (length(events) != length(exposure)) {
-    rlang::abort(gettextf("%s and %s must have the same length.",
-                          "`events`", "`exposure`"))
-  }
-  if (!is.numeric(events) || any(stats::na.omit(events) != as.integer(stats::na.omit(events)))) {
-    rlang::abort(gettextf("%s must be a vector of whole numbers (%s allowed).",
-                          "`events`", "`NA`"))
-  }
-  if (!is.numeric(exposure)) {
-    rlang::abort(gettextf("%s must be a numeric vector (%s allowed).",
-                          "`exposure`", "`NA`"))
-  }
-
-  # Filter out NA pairs — departments without this metric are structurally
-  # absent, not zero-event observations
-  valid <- !is.na(events) & !is.na(exposure)
-  events <- events[valid]
-  exposure <- exposure[valid]
-
-  if (any(events < 0)) {
-    rlang::abort(gettextf("%s must be non-negative.", "`events`"))
-  }
-  if (any(exposure <= 0)) {
-    rlang::abort(gettextf("%s must be strictly positive.", "`exposure`"))
-  }
-  if (type == "binomial" && any(events > exposure)) {
-    rlang::abort(gettextf("%s must be <= %s for binomial type.",
-                          "`events`", "`exposure`"))
-  }
-  if (type == "binomial" && any(exposure != as.integer(exposure))) {
-    rlang::abort(c(
-      gettextf("%s must be whole numbers for binomial type.", "`exposure`"),
-      "i" = gettextf("%s is the trial count %s; non-integer values would be coerced by %s.",
-                     "`exposure`", "`n`", "`stats::rbinom()`")))
-  }
-
-  k <- length(events)
-  if (k < 2) {
-    return(tibble::tibble(
-      q1_ci_lower = NA_real_, q1_ci_upper = NA_real_,
-      q2_ci_lower = NA_real_, q2_ci_upper = NA_real_,
-      q3_ci_lower = NA_real_, q3_ci_upper = NA_real_))
-  }
-  alpha <- 1 - conf.level
-
-  # RNG isolation: save and restore .Random.seed
-  if (!is.null(seed)) {
-    if (exists(".Random.seed", envir = globalenv())) {
-      old_seed <- get(".Random.seed", envir = globalenv())
-      on.exit(assign(".Random.seed", old_seed, envir = globalenv()))
-    } else {
-      on.exit(rm(".Random.seed", envir = globalenv()))
-    }
-    set.seed(seed)
-  }
-
-  # Pre-allocate bootstrap quantile storage
-  boot_q <- matrix(NA_real_, nrow = B, ncol = 3)
-
-  for (b in seq_len(B)) {
-    if (type == "poisson") {
-      # Jeffreys posterior: λ ~ Gamma(events + 0.5, exposure)
-      lambda <- stats::rgamma(k, shape = events + 0.5, rate = exposure)
-      boot_events <- stats::rpois(k, lambda = lambda * exposure)
-      boot_rates <- boot_events / exposure * multiplier
-    } else {
-      # Jeffreys posterior: p ~ Beta(events + 0.5, exposure - events + 0.5)
-      p <- stats::rbeta(k,
-                        shape1 = events + 0.5,
-                        shape2 = exposure - events + 0.5)
-      boot_events <- stats::rbinom(k, size = exposure, prob = p)
-      boot_rates <- boot_events / exposure * multiplier
-    }
-    boot_q[b, ] <- stats::quantile(boot_rates, probs = c(0.25, 0.5, 0.75),
-                                    names = FALSE)
-  }
-
-  tibble::tibble(
-    q1_ci_lower = stats::quantile(boot_q[, 1], probs = alpha / 2, names = FALSE),
-    q1_ci_upper = stats::quantile(boot_q[, 1], probs = 1 - alpha / 2, names = FALSE),
-    q2_ci_lower = stats::quantile(boot_q[, 2], probs = alpha / 2, names = FALSE),
-    q2_ci_upper = stats::quantile(boot_q[, 2], probs = 1 - alpha / 2, names = FALSE),
-    q3_ci_lower = stats::quantile(boot_q[, 3], probs = alpha / 2, names = FALSE),
-    q3_ci_upper = stats::quantile(boot_q[, 3], probs = 1 - alpha / 2, names = FALSE)
-  )
-}
-
 # --- Intervals on effective counts -------------------------------------------
 #
 # The methods of the confidence intervals that account for the clustering of
@@ -336,7 +188,7 @@ bootstrap_quantile_ci <- function(events, exposure,
 #' @param events Numeric vector. Event counts per department. Non-negative,
 #'   `NA` allowed: a department missing this metric is structurally absent.
 #' @param exposure Numeric vector. Denominators per department, strictly
-#'   positive for the same reason as in [bootstrap_quantile_ci()].
+#'   positive: a department with a zero denominator is excluded upstream.
 #' @param multiplier Numeric scalar. Scaling factor for the rates.
 #' @param conf.level Numeric scalar. Confidence level. Default 0.95.
 #'
@@ -991,12 +843,9 @@ bootstrap_quantile_ci <- function(events, exposure,
 #' 16 independent events a count's relative standard error exceeds 25% - and
 #' marks a figure that has no interval - a pooled 0, a pooled share of 100%, a
 #' pooled figure from fewer than 5 departments, and a share whose days exceed
-#' its denominator - sparse whenever it passes that `no_interval`, except the
-#' mean days per exposed patient, which always print without an interval and
-#' instead take their flag from the effective number of the exposed patients
-#' (a `no_interval` they leave to their caller and do not pass here, except for
-#' a pooled mean of few departments, which is always sparse), so a mean
-#' over 16 effective exposed patients or more is not sparse. The
+#' its denominator - sparse whenever it passes that `no_interval`. The mean
+#' days per exposed patient pass the effective number of the exposed patients,
+#' so a mean over 16 of them or more is not sparse, however few its days. The
 #' degrees-of-freedom flag marks a figure whose own design effect, or a pooled
 #' interval, rests below 8 degrees of freedom. The few-patients flag marks a
 #' department's figure to which fewer than 9 patients contribute a positive
@@ -1097,6 +946,25 @@ bootstrap_quantile_ci <- function(events, exposure,
   base::pmax(as.numeric(x), minimum)
 }
 
+#' Cut an upper limit at the most that its measure can take
+#'
+#' The counterpart of [.cut_ci_lower()] for a measure whose forms set such a
+#' value, as the infectious agents per 100 confirmed infections, of which a form
+#' holds one per slot. The true value never lies above it, so the cut keeps
+#' every interval's coverage. An open limit stays `NA`.
+#'
+#' @param x Numeric vector. Upper limits, `NA` for open.
+#' @param maximum Numeric scalar. The most that the measure can take, `Inf` where
+#'   none is known.
+#'
+#' @returns A numeric vector.
+#'
+#' @noRd
+.cut_ci_upper <- function(x, maximum) {
+  check_number_decimal(maximum, min = 0)
+  base::pmin(as.numeric(x), maximum)
+}
+
 #' The minimum of a measure
 #'
 #' Measures in which every unit of the denominator holds at least 1 of the
@@ -1140,7 +1008,8 @@ bootstrap_quantile_ci <- function(events, exposure,
 #' carries no interval - a 0, a share that reaches or passes its whole, a
 #' pool of fewer than [reference_interval_minimum_departments] departments, a
 #' figure whose sums overflow or whose
-#' working variance leaves no design effect estimable - stores no limits and
+#' working variance leaves no design effect estimable, a row below the
+#' `minimum` of its table - stores no limits and
 #' is always flagged; a department's own 0 or full share keeps an interval
 #' over its fallback or network effect, while a department's share that
 #' passes its whole stores no limits as a pooled one does, since no printed
@@ -1176,6 +1045,20 @@ bootstrap_quantile_ci <- function(events, exposure,
 #'   its denominator where they are not the clusters' sums, as for a patient
 #'   with stays in 2 departments, who counts once in the row and in each
 #'   department's cluster.
+#' @param minimum `NULL`, or for a figure whose reference's intervals have a
+#'   minimum of their own the least number of contributing departments and the
+#'   least denominator of a row with an interval, the first 2 elements of a list
+#'   ([ssi_rate_interval_minimum], [.ssi_figure_minimum()]). Its element
+#'   `coarse_ratio`, `TRUE`, gives the upper limit of a ratio at most 2 digits
+#'   whatever its row ([.stored_limits()]).
+#' @param effective `NULL`, or the effective value the row's sparse flag tests
+#'   where it is not the one its interval rests on, as for the mean days per
+#'   exposed patient, flagged on their effective number of exposed patients:
+#'   `NA` where it has none.
+#' @param effect_per_limit Logical. Whether each limit takes the design effect
+#'   that it has there ([.pooled_limits()]), as every pooled figure's do and a
+#'   department's own mean days per exposed patient, whose patients differ the
+#'   more the longer the days.
 #' @param family `"binomial"` for a share of days, `"poisson"` for a
 #'   measure that counts days per denominator, as §13.1.4 gives them.
 #' @param basis `"count"` or `"denominator"`, required. The quantity §13.1.2
@@ -1198,7 +1081,10 @@ bootstrap_quantile_ci <- function(events, exposure,
                                family = c("poisson", "binomial"),
                                basis,
                                threshold = 16,
-                               totals = NULL) {
+                               totals = NULL,
+                               minimum = NULL,
+                               effective = NULL,
+                               effect_per_limit = role == "reference") {
   role <- rlang::arg_match(role)
   family <- rlang::arg_match(family)
   basis <- rlang::arg_match(basis, c("count", "denominator"))
@@ -1215,7 +1101,9 @@ bootstrap_quantile_ci <- function(events, exposure,
         counts_days = counts_days,
         effective_count_patients = effective_count_patients,
         counts_patients_once = counts_patients_once, family = family,
-        basis = basis, threshold = threshold, totals = totals),
+        basis = basis, threshold = threshold, totals = totals,
+        minimum = minimum, effective = effective,
+        effect_per_limit = effect_per_limit),
       .network_design_effect(
         y, w, cluster, network, family = family, over_days = over_days)))
   # A cluster of unknown denominator enters nothing. The count and the rate
@@ -1235,7 +1123,8 @@ bootstrap_quantile_ci <- function(events, exposure,
     # figure from, and the row says so rather than guessing over the rest.
     return(.wired_figure_row(role, n_contrib = n_contrib,
                              no_interval = TRUE, threshold = threshold,
-                             counts_patients_once = counts_patients_once))
+                             counts_patients_once = counts_patients_once,
+                             below_minimum = if (!is.null(minimum)) FALSE))
 
   de <- if (any(entered))
     .design_effect(y[entered], w[entered], family = family)
@@ -1274,19 +1163,26 @@ bootstrap_quantile_ci <- function(events, exposure,
     no_interval <- !ok || is_full || exceeds ||
       n_contrib < reference_interval_minimum_departments
   }
+  # The table's own minimum gives the reason wherever the departments are not
+  # too few for any reference's interval, which `few_departments` says.
+  below_minimum <- if (!is.null(minimum))
+    role == "reference" &&
+      n_contrib >= reference_interval_minimum_departments &&
+      (n_contrib < minimum[[1L]] || S < minimum[[2L]])
+  no_interval <- no_interval || isTRUE(below_minimum)
 
+  # The exact interval on effective counts. Clopper-Pearson's bounds stand
+  # inside the whole by construction, so no clip is needed, and a 0 or a full
+  # share rests on the fallback's effective days.
+  interval <- if (family == "binomial") .clopper_pearson_ci else .gamma_rate_ci
   if (no_interval) {
     lower <- NA_real_
     upper <- NA_real_
-  } else if (family == "binomial") {
-    # The exact Clopper-Pearson interval on an effective number of days: its
-    # bounds stand inside the whole by construction, so no clip is needed,
-    # and a 0 or a full share rests on the fallback's effective days.
-    ci <- .clopper_pearson_ci(Y / effect, S / effect, scale = multiplier)
-    lower <- ci$lower
-    upper <- ci$upper
   } else {
-    ci <- .gamma_rate_ci(Y / effect, S / effect, multiplier = multiplier)
+    ci <- if (effect_per_limit)
+      .pooled_limits(Y, S, effect, family, multiplier)
+    else
+      interval(Y / effect, S / effect, multiplier)
     lower <- ci$lower
     upper <- ci$upper
   }
@@ -1296,13 +1192,62 @@ bootstrap_quantile_ci <- function(events, exposure,
   # and is flagged. An "any other share" flags on its effective denominator,
   # which is what measures a proportion's precision; a 0 share keeps its
   # denominator's effect, so the flag rides the denominator and not the 0.
-  effective <- if (basis == "count") Y / effect else S / effect
+  if (is.null(effective))
+    effective <- if (basis == "count") Y / effect else S / effect
   .wired_figure_row(
     role, pooled = Y / S * multiplier, lower = lower, upper = upper,
     effective = effective, df = df, n_contrib = n_contrib,
     no_interval = no_interval, threshold = threshold,
     counts_patients_once = counts_patients_once,
-    is_share = family == "binomial" && basis == "denominator")
+    figure = if (family == "poisson") "ratio" else
+      if (basis == "denominator") "share" else "share_of_days",
+    below_minimum = below_minimum,
+    coarse_ratio = isTRUE(minimum$coarse_ratio))
+}
+
+#' The limits of a pooled figure, each with the design effect it has there
+#'
+#' The design effect of a pooled figure rests on the variance between the
+#' departments at the figure itself. Where the departments spread alike around
+#' any figure on the log scale, or on the logit scale for a share, that
+#' variance grows with the square of the rate, or of `p (1 - p)`, while the
+#' Poisson or binomial variance beneath it grows with the rate or `p (1 - p)`
+#' alone. So the part of the design effect above 1 grows with the rate or
+#' `p (1 - p)`, and an interval that keeps the effect of its figure at both
+#' limits ends too early on the side where it grows. Each limit is therefore
+#' calculated twice: on the design effect of the figure, and on the one that
+#' the design effect has at this first limit, where that is larger. The limit
+#' on the other side stands, so that none moves towards the figure.
+#'
+#' The part above 1 at most doubles. In a row of a few events the first limit
+#' lies several times above the figure, on few events rather than on a spread
+#' between departments; more than double would widen such an interval without
+#' it holding the true figure any more often.
+#'
+#' The effect enters whole, with its widening for the degrees of freedom, so
+#' that the limits rest on the counts and one number, whatever makes it up.
+#'
+#' @param Y,S Numeric scalars > 0. The figure's events and denominator, for a
+#'   share `Y < S`.
+#' @param effect Numeric scalar >= 1. The design effect of the figure.
+#' @param family `"poisson"` for a rate or ratio, `"binomial"` for a share.
+#' @param multiplier Numeric scalar. The scale of the limits.
+#'
+#' @returns A named list: `lower`, `upper`.
+#'
+#' @noRd
+.pooled_limits <- function(Y, S, effect, family, multiplier = 1) {
+  interval <- if (family == "binomial") .clopper_pearson_ci else .gamma_rate_ci
+  # The variance of one unit of the denominator that the design effect
+  # multiplies: a rate's own value, a share's p (1 - p).
+  unit <- function(x) if (family == "binomial") x * (1 - x) else x
+  at_figure <- interval(Y / effect, S / effect)
+  limit <- function(side) {
+    growth <- unit(at_figure[[side]]) / unit(Y / S)
+    there <- 1 + (effect - 1) * min(max(1, growth), 2)
+    interval(Y / there, S / there, multiplier)[[side]]
+  }
+  list(lower = limit("lower"), upper = limit("upper"))
 }
 
 #' The stored row of one wired figure
@@ -1313,9 +1258,8 @@ bootstrap_quantile_ci <- function(events, exposure,
 #' published edition may hold (§13.1.4, item 2): with fewer contributing
 #' departments than [reference_interval_minimum_departments], and with more
 #' at any finer precision, the interval or the numbers behind it give single
-#' departments' counts back, so its limits stand at 1 decimal or, for a share
-#' flagged sparse, in whole percents, rounded outwards
-#' ([.stored_lower_limit()], [.stored_upper_limit()]), neither the
+#' departments' counts back, so its limits stand at 1 decimal or coarser,
+#' rounded outwards ([.stored_limits()]), neither the
 #' effective value nor the degrees of freedom are stored, and
 #' `few_departments` tells a row the minimum leaves without an interval from
 #' one whose uncertainty the data cannot give. The flags are taken before
@@ -1332,14 +1276,13 @@ bootstrap_quantile_ci <- function(events, exposure,
 #' @param no_interval Logical scalar.
 #' @param threshold Numeric scalar. The sparse-data threshold.
 #' @param counts_patients_once Logical scalar, as in [.figure_flags()].
-#' @param without_interval_by_rule Logical scalar. Whether the measure prints
-#'   no interval whatever its data: its flags then rest on its numbers alone,
-#'   not on the interval it lacks, except in a reference's row of few
-#'   departments, whose flags are raised for the interval it lacks.
-#' @param is_share Logical scalar. Whether the figure is a share in percent
-#'   whose flag tests its effective denominator, no share of patient-days:
-#'   where it is flagged sparse, a reference stores its limits in whole
-#'   percents.
+#' @param figure,coarse_ratio As in [.stored_limits()]: `"share"` is a share in
+#'   percent whose flag tests its effective denominator, `"share_of_days"` one of
+#'   patient-days, whose flag tests its effective count.
+#' @param below_minimum Logical scalar for a figure whose reference's intervals
+#'   have a minimum of their own ([ssi_rate_interval_minimum]), and `NULL` for
+#'   any other: whether the row lies below it, which it then says in
+#'   `below_interval_minimum`.
 #'
 #' @returns A one-row tibble.
 #'
@@ -1348,33 +1291,29 @@ bootstrap_quantile_ci <- function(events, exposure,
                               upper = NA_real_, effective = NA_real_,
                               df = NA_real_, n_contrib, no_interval,
                               threshold = 16, counts_patients_once = FALSE,
-                              without_interval_by_rule = FALSE,
-                              is_share = FALSE) {
+                              figure = "ratio", below_minimum = NULL,
+                              coarse_ratio = FALSE) {
   own <- identical(role, "own")
-  # From few departments, a reference's flags speak of nothing but their number
-  # (§13.1.2): raised by the numbers of a measure without an interval by rule,
-  # they would tell how its values spread over the departments.
-  without_interval_by_rule <- without_interval_by_rule &&
-    (own || n_contrib >= reference_interval_minimum_departments)
   flags <- .figure_flags(
     effective_value = effective,
     # The flag on few degrees of freedom speaks of an interval, so a pooled
     # row the data or the minimum leaves without one does not carry it.
-    df = if (own || !no_interval || without_interval_by_rule) df,
+    df = if (own || !no_interval) df,
     n_patients = if (own) n_contrib else NULL,
     counts_patients_once = counts_patients_once,
-    no_interval = no_interval && !without_interval_by_rule,
+    no_interval = no_interval,
     threshold = threshold)
+  limits <- if (own) list(lower = lower, upper = upper) else
+    .stored_limits(lower, upper, figure, sparse = flags$sparse_data,
+                   n_departments = n_contrib, of_ssi = !is.null(below_minimum),
+                   coarse_ratio = coarse_ratio)
   tibble::new_tibble(c(
-    list(pooled = pooled,
-         ci_lower = if (own) lower else
-           .stored_lower_limit(lower, whole = is_share && flags$sparse_data),
-         ci_upper = if (own) upper else
-           .stored_upper_limit(upper, whole = is_share && flags$sparse_data)),
+    list(pooled = pooled, ci_lower = limits$lower, ci_upper = limits$upper),
     if (own) list(effective_value = as.numeric(effective), ci_df = df),
     list(no_interval = no_interval,
-         few_departments = !own && .few_departments(pooled, n_contrib),
-         sparse_data = flags$sparse_data,
+         few_departments = !own && .few_departments(pooled, n_contrib)),
+    if (!is.null(below_minimum)) list(below_interval_minimum = below_minimum),
+    list(sparse_data = flags$sparse_data,
          df_low = flags$df_low,
          few_patients = flags$few_patients,
          n_contributing_patients =
@@ -1384,11 +1323,25 @@ bootstrap_quantile_ci <- function(events, exposure,
 
 #' The least number of contributing departments a reference's interval needs
 #'
-#' From fewer, a pooled interval gives single departments' counts back to a
-#' reader who is one of the departments (§13.1.4, item 2).
+#' From fewer, none is given, so that single departments' counts stay protected
+#' (§13.1.4, item 2).
 #'
 #' @noRd
 reference_interval_minimum_departments <- 5L
+
+#' What a reference's interval over surgical site infections needs
+#'
+#' Each row of the table of their rate has an interval only from the departments
+#' and the procedures, over its own contributing ones; a figure of another table
+#' over surgical site infections alone, only where the overall rate has both and
+#' the figure's own denominator the infections ([.ssi_figure_minimum()]). Below
+#' them, an interval does not keep single departments' counts protected
+#' (§13.1.4, item 2). A reference dataset states them in its metadata, so that a
+#' report can name them.
+#'
+#' @noRd
+ssi_rate_interval_minimum <- list(
+  departments = 8L, procedures = 100L, infections = 20L)
 
 #' Whether a reference's row stands without an interval for its few departments
 #'
@@ -1416,35 +1369,85 @@ reference_interval_minimum_departments <- 5L
 
 #' The precision at which a reference stores an interval's limits
 #'
-#' The 1 decimal the reports print, since at a finer one the limits single out
-#' how a row's counts split over the departments (§13.1.4, items 1 and 2). They
-#' are rounded outwards, the lower one down and the upper one up, so that no
+#' The 1 decimal the reports print, so that single departments' counts stay
+#' protected (§13.1.4, items 1 and 2). They are rounded outwards, the lower one down and the upper one up, so that no
 #' interval is narrower than calculated or leaves its own figure out. The inner
 #' rounding keeps a product a binary fraction leaves a hair beside a tenth from
-#' being moved to the next one. A share whose row is flagged sparse has whole
-#' percents, since in so small a row 1 decimal still singles many splits out.
+#' being moved to the next one. [.stored_limits()] gives the precision of each
+#' figure.
 #'
 #' @param x Numeric vector.
-#' @param whole Logical scalar. Whether the limits stand in whole percents.
+#' @param precision `"decimal"` for 1 decimal, `"whole"` for whole percents, or
+#'   `"digits"` for 1 decimal below 10 and 2 digits from there on.
 #'
 #' @returns A numeric vector.
 #'
 #' @noRd
-.stored_lower_limit <- function(x, whole = FALSE) {
-  steps <- if (whole) 1 else 10
+.stored_lower_limit <- function(x, precision = "decimal") {
+  steps <- .limit_steps(x, precision)
   floor(round(x * steps, 6)) / steps
 }
-.stored_upper_limit <- function(x, whole = FALSE) {
-  steps <- if (whole) 1 else 10
+.stored_upper_limit <- function(x, precision = "decimal") {
+  steps <- .limit_steps(x, precision)
   ceiling(round(x * steps, 6)) / steps
 }
+# The steps to a unit at which each limit in `x` stands.
+.limit_steps <- function(x, precision)
+  switch(precision,
+         decimal = 10,
+         whole = 1,
+         digits = 10^base::pmin(1, 1 - floor(log10(x))))
+
+#' The limits of a pooled figure as a reference stores them
+#'
+#' Coarser the less a row rests on, so that single departments' counts stay
+#' protected (§13.1.4, item 2), and always rounded outwards:
+#'
+#' 1. a share whose flag tests its effective denominator has whole percents in a
+#'    row flagged sparse, and 1 decimal otherwise, as a share of patient-days
+#'    has throughout;
+#' 2. a rate or ratio has 1 decimal, but its upper limit at most 2 digits in a
+#'    row flagged sparse and from fewer than
+#'    [fine_upper_limit_minimum_departments] departments. Over surgical site
+#'    infections alone, the lower limit of a sparse row has them too.
+#'
+#' @param lower,upper Numeric scalars, `NA` without an interval.
+#' @param figure `"share"`, `"share_of_days"`, or `"ratio"`, a rate included.
+#' @param sparse Logical scalar. Whether the row is flagged sparse.
+#' @param n_departments Integer scalar. The contributing departments.
+#' @param of_ssi Logical scalar. Whether the figure is one over surgical site
+#'   infections alone.
+#' @param coarse_ratio Logical scalar. Whether the upper limit of a ratio has at
+#'   most 2 digits whatever its row.
+#'
+#' @returns A list of `lower` and `upper`.
+#'
+#' @noRd
+.stored_limits <- function(lower, upper,
+                           figure = c("share", "share_of_days", "ratio"),
+                           sparse, n_departments, of_ssi = FALSE,
+                           coarse_ratio = FALSE) {
+  figure <- rlang::arg_match(figure)
+  precision <- if (figure == "share" && sparse) c("whole", "whole") else
+    if (figure == "ratio") c(
+      if (sparse && of_ssi) "digits" else "decimal",
+      if (sparse || coarse_ratio ||
+            n_departments < fine_upper_limit_minimum_departments)
+        "digits" else "decimal")
+    else c("decimal", "decimal")
+  list(lower = .stored_lower_limit(lower, precision[[1L]]),
+       upper = .stored_upper_limit(upper, precision[[2L]]))
+}
+
+# The least number of contributing departments from which a reference stores the
+# upper limit of a rate or ratio at 1 decimal throughout.
+fine_upper_limit_minimum_departments <- 8L
 
 #' The precision at which a reference stores a design effect
 #'
 #' Up to the next 1 decimal, so that the interval a department takes it for is
-#' never too narrow: in full precision, an effect singles out how a small
-#' row's counts split over its patients in most cases (§13.1.4, item 4). The
-#' inner rounding keeps a product a binary fraction leaves a hair above a
+#' never too narrow and a small row's counts stay protected (§13.1.4, item 4).
+#' The inner rounding keeps a product a binary fraction leaves a hair above a
 #' tenth from being raised to the next one; an effect of 1 stays 1.
 #'
 #' @param x Numeric vector >= 1.
@@ -1461,9 +1464,8 @@ design_effect_minimum_events <- 12L
 
 #' Whether a row has the events that a stored design effect needs
 #'
-#' At least 12 of them, in at least 5 departments (§13.1.4, item 4). That an
-#' effect stands tells every reader so, whatever its value: of 5 events in at
-#' least 5 departments, each has exactly 1.
+#' At least 12 of them, in at least 5 departments (§13.1.4, item 4), so that the
+#' presence of an effect tells nothing of a single department's events.
 #'
 #' @param events Numeric vector. The row's events in each department, without
 #'   those that belong to none: a patient's with stays in several departments,
@@ -1478,9 +1480,9 @@ design_effect_minimum_events <- 12L
 
 #' Whether 1 department has more than half of a row's events
 #'
-#' An effect of such a row tells this department that the others are at least 4,
-#' and so, where they have 4 events, that each has 1. The reference stores it
-#' only where it tells their number anyway ([.settle_network_effects()]).
+#' The reference stores the effect of such a row only where it tells anyway that at
+#' least 5 departments have the events ([.settle_network_effects()]), so that the
+#' others' counts stay protected.
 #'
 #' @inheritParams .effect_has_events
 #'

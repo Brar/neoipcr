@@ -89,8 +89,10 @@ filter_dataset <- function(x, dataset_options, remove_orphans = TRUE)
 #' the calculations accept — as if those records had
 #' never been imported. It recounts `reconciliationSummary` from the
 #' `reconciliationLog` the import kept beside the public tables, so that slot
-#' counts only the records that remain; a dataset stored without that log keeps
-#' the summary as it came. It removes what a `status` or `deleted` column marks and
+#' counts only the records that remain, and likewise the exempted and warned
+#' records in the rows of `validationSummary` for all rules; a dataset stored
+#' without the content that a summary is counted from keeps it as it came. It
+#' removes what a `status` or `deleted` column marks and
 #' what the enrolment link tells: the
 #' import options and those columns are carried unchanged, so a table that came
 #' with one of them keeps it as it was, one that came without it gains none, and
@@ -107,8 +109,9 @@ filter_dataset <- function(x, dataset_options, remove_orphans = TRUE)
 #'   `include_deleted`, or `include_unenrolled_patients`.
 #' @returns A `neoipcr_ds` with every cancelled stay, every deleted record its
 #'   `deleted` column marks, every patient without a stay, and the records keyed
-#'   to them removed, on a fresh cache and, where the import left a
-#'   `reconciliationLog`, with `reconciliationSummary` recounted from it.
+#'   to them removed, on a fresh cache and, where the import left what they are
+#'   counted from, with `reconciliationSummary` and `validationSummary`
+#'   recounted.
 #' @export
 filter_for_calculation <- function(x) {
   check_neoipcr_ds(x)
@@ -141,6 +144,12 @@ filter_for_calculation <- function(x) {
   # remaining records still hold.
   if (!is.null(x$reconciliationLog))
     x$reconciliationSummary <- .reconciliation_summary(x$reconciliationLog, x)
+  # Likewise the rows of the validation summary for all rules, which count the
+  # exempted and warned records that are in the dataset: a patient without a
+  # stay, exempted from rule 1, has left it here.
+  if (!is.null(x$validationRemovals))
+    x$validationSummary <- .pass_summary(
+      x$validationResults, x$validationExempted, x$validationRemovals, x)
   new_cache(x)
 }
 
@@ -176,12 +185,41 @@ filter_for_calculation <- function(x) {
     x$enrollments <- x$enrollments |>
       dplyr::filter(!(.data$patient_key %in% deleted_patients))
   x$events <- .drop_deleted_rows(x$events)
+  .drop_records_without_stay(x)
+}
+
+# Drop every cancelled stay from a full-tier dataset, with the records keyed to
+# it, and every patient whose stays were all cancelled: the validation pass judges
+# no such stay, counts it as no other or earlier stay of its patient, and has
+# nothing to say of a patient held by such stays alone, who has an enrolment and so
+# is none of rule 1's. A dataset without the `status` of its enrolments holds
+# completed ones only and is returned as it came.
+.drop_cancelled_records <- function(x) {
+  if (!("status" %in% names(x$enrollments)))
+    return(x)
+  cancelled <- x$enrollments$status %in% "CANCELLED"
+  if (!any(cancelled))
+    return(x)
+  patients <- x$enrollments$patient_key[cancelled]
+  x$enrollments <- dplyr::filter(x$enrollments, !.env$cancelled)
+  without_stay <- setdiff(patients, x$enrollments$patient_key)
+  x$patients <- x$patients |>
+    dplyr::filter(!(.data$patient_key %in% .env$without_stay))
+  .drop_records_without_stay(x)
+}
+
+# The records of a full-tier dataset that follow the stays it still holds: its
+# events, the forms, notes, findings, and substance days keyed to these, the
+# unknown names keyed to a finding, the notes of the stays, and the SSI
+# attributions. No patient leaves here for losing every stay.
+.drop_records_without_stay <- function(x) {
   if ("enrollment_key" %in% names(x$events))
     x$events <- x$events |>
       dplyr::semi_join(x$enrollments, dplyr::join_by("enrollment_key"))
   for (slot in c("admissionData", "surveillanceEndData", "sepsisData",
                  "necData", "pneumoniaData", "surgeryData", "ssiData",
-                 "infectiousAgentFindings", "substanceDays", "eventNotes"))
+                 "infectiousAgentFindings", "substanceDays", "eventNotes",
+                 "filteredAdmissions"))
     if (slot %in% names(x) && "event_key" %in% names(x[[slot]]) &&
         "event_key" %in% names(x$events))
       x[[slot]] <- x[[slot]] |>
@@ -591,7 +629,8 @@ apply_postfilter <- function(x)
   event_child_tbls <- c(
     "admissionData", "surveillanceEndData", "sepsisData", "necData",
     "pneumoniaData", "surgeryData", "ssiData",
-    "infectiousAgentFindings", "substanceDays", "eventNotes")
+    "infectiousAgentFindings", "substanceDays", "eventNotes",
+    "filteredAdmissions")
   for (t in event_child_tbls) {
     if ("event_key" %in% names(x[[t]]) &&
         "event_key" %in% names(x$events))
@@ -819,7 +858,7 @@ apply_postfilter <- function(x)
     "admissionData", "surveillanceEndData", "sepsisData", "necData",
     "pneumoniaData", "surgeryData", "ssiData",
     "infectiousAgentFindings", "unknownPathogenNames", "substanceDays",
-    "eventNotes", "enrollment_notes", "ssiAttribution")
+    "eventNotes", "filteredAdmissions", "enrollment_notes", "ssiAttribution")
   md_tbls <- c("worldBankClasses", "countries", "hospitals", "departments")
 
   c(

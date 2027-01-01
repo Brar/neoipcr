@@ -55,15 +55,19 @@ test_that("rule 20 honours exceptions", {
 test_that("rule 20 skips without a warning when the unknown pathogen names are absent", {
   ds <- pathogen_ds(pathogen_key = 0L)
   ds$unknownPathogenNames <- NULL
-  expect_no_warning(result <- neoipcr:::validation_rule_20(ds, NULL))
-  expect_null(result)
+  captured <- capture_neoipcr_log_warns(
+    expect_no_warning(neoipcr:::validation_rule_20(ds, NULL)),
+    expected = rule_skip_pattern(20L))
+  expect_null(captured$value)
 })
 
 test_that("rule 20 skips without a warning when a findings column it reads is absent", {
   for (col in c("pathogen_key", "index", "secondary_bsi")) {
     ds <- pathogen_ds(pathogen_key = 0L)
     ds$infectiousAgentFindings[[col]] <- NULL
-    expect_no_warning(result <- neoipcr:::validation_rule_20(ds, NULL))
-    expect_null(result)
+    captured <- capture_neoipcr_log_warns(
+      expect_no_warning(neoipcr:::validation_rule_20(ds, NULL)),
+      expected = rule_skip_pattern(20L))
+    expect_null(captured$value)
   }
 })

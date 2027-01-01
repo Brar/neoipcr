@@ -54,23 +54,28 @@
 #'  warning flagged and the import kept — only an error removes a record, at
 #'  patient level or at infection level;
 #'  and one row per record kind, with `rule_id`
-#'  `NA`, counting the distinct records of that kind the findings concern:
-#'  every finding concerns its patient, a finding of an enrolment- or
-#'  event-level rule also concerns its enrolment, and a finding of an
-#'  event-level rule also concerns its event — only the `patients` and
-#'  `enrollments` totals count findings of the rules whose error removes a
-#'  patient, since a rule that flags an infection keeps the record and its
-#'  stays — so the `patients` row's
-#'  `n_removed` is the number of patients the pass removed. An exception
+#'  `NA`, which says for all rules together what became of the dataset. Its
+#'  `n_removed` counts all that the pass took out: the patients it removed,
+#'  every enrolment and event of theirs that the dataset would otherwise
+#'  hold, and the infections that a rule removes alone. An enrolment or event
+#'  that an error names counts even where it would have left by itself, such
+#'  as an enrolment without an admission form, so that this row is never
+#'  smaller than that of a rule. Its `n_exempted` and `n_warned` count a
+#'  finding while the record on which it was made is in the dataset, with its
+#'  enrolment and its patient; an infection exempted from a rule that would
+#'  have removed it alone counts as an event only.
+#'  `metadata$validation_summary_version` is 2 for these rows; a dataset
+#'  without it was imported while they counted the records that the findings
+#'  concern, in the dataset or not. An exception
 #'  keeps a record from the rule it names, not from the others: a record
-#'  exempted from one rule and flagged under another counts in `n_exempted`
-#'  for the one and in `n_removed` or `n_warned` for the other, and an error
-#'  removes it all the same. Nor does it keep a record from the
-#'  dataset's shape, which the summary does not describe: a patient without
-#'  an enrolment exempted under rule 1 is exempted in the summary and stays
+#'  exempted from one rule and flagged under another counts in the row of the
+#'  one as exempted and in the row of the other as removed or warned of, and an
+#'  error removes it all the same. Nor does it keep a record from the
+#'  dataset's shape, which the rules' rows do not describe: a patient without
+#'  an enrolment exempted under rule 1 is exempted in the rule's row and stays
 #'  only with `include_unenrolled_patients` (see [dhis2_dataset_options()]),
 #'  and an enrolment without an admission form exempted under rule 26 is
-#'  exempted in the summary and always leaves with the orphan removal that
+#'  exempted in the rule's row and always leaves with the orphan removal that
 #'  follows the pass, its patient with it when nothing else remains, since
 #'  the admission-form invariant stands aside only under
 #'  `include_invalid_patients = TRUE`, which runs no pass. Both slots are
@@ -100,7 +105,9 @@
 #'  the two summaries reads from: `validationExempted`, the findings the
 #'  exception list exempted, trimmed to `rule_id` and the three key columns
 #'  because a finding's context carries the malformed value the exception is
-#'  taken on; `editionClassValues`, the birth weight, total gestation days,
+#'  taken on; `validationRemovals`, the numbers of enrolments and of events
+#'  that the pass took out of the dataset, for each patient an error names;
+#'  `editionClassValues`, the birth weight, total gestation days,
 #'  and gestational-age text of every patient a finding names — the patients
 #'  the pass removed included, whom no public table holds — judged as the
 #'  pass judged them, the text alone standing for a patient whose stored
@@ -109,11 +116,18 @@
 #'  and keys, and to the records the returned dataset holds. The class values
 #'  hold only the columns the returned patients table carries, shadowing the
 #'  caller's selection rather than keeping an attribute the dataset dropped;
-#'  `assert_data_protection()` guards all
-#'  three slots against carrying more than these columns. Each is present
+#'  the import refuses to return a dataset in which one of
+#'  the four slots carries more than these columns. Each is present
 #'  exactly where the summary it feeds is populated; they ride on the raw
 #'  dataset, and the reference- and department-report datasets, which carry
 #'  the summaries, hold none of them.
+#'
+#'  `filteredAdmissions` names, by `event_key` alone, the admission events of
+#'  the dataset whose form the eligibility filter took out (see
+#'  `include_ineligible_patients` on [dhis2_dataset_options()]). Such an event
+#'  has no row in `admissionData`, like that of a completed form that stores no
+#'  value, and rule 75 of [validate()] flags only the second. The slot is
+#'  absent where the filter did not run.
 #'
 #'  A tracked-entity read the server silently cut off at its ceiling on one
 #'  unpaged read is refused, as `neoipcr_tracked_entity_limit_reached`, with
@@ -444,35 +458,8 @@ import_dhis2 <- function(
     te_enrl_reqs$enrollments <- get_enrollments_request(
       te_enrl_req, read_options, metadata$programId)
 
-  # Issue one parallel batch, trace each response (URL + status only) before
-  # the error check so a failed sibling request is still logged, and abort on
-  # any HTTP error with the response body. With on_error = "continue", failed
-  # requests come back as error objects (class httr2_error), not responses.
-  perform_batch <- function(reqs, endpoints) {
-    if (length(reqs) == 0L) return(list())
-    resps <- reqs |>
-      httr2::req_perform_parallel(progress = FALSE, on_error = "continue")
-    for (i in seq_along(resps)) log_dhis2_request(resps[[i]], endpoints[[i]])
-    for (i in seq_along(resps)) {
-      if (rlang::is_error(resps[[i]])) {
-        err <- resps[[i]]
-        resp <- err$resp
-        body <- tryCatch(
-          httr2::resp_body_string(resp),
-          error = \(e) conditionMessage(err))
-        status <- tryCatch(
-          httr2::resp_status(resp),
-          error = \(e) gettext("unknown"))
-        rlang::abort(gettextf(
-          "DHIS2 %s returned HTTP %s.\nResponse body:\n%s",
-          paste0("tracker/", endpoints[i]), status, body))
-      }
-    }
-    resps
-  }
-
-  parse_resp <- \(resp) {
-    tbl <- httr2::resp_body_json(resp) |>
+  parse_resp <- \(resp, endpoint) {
+    tbl <- .dhis2_json(resp, paste0("tracker/", endpoint)) |>
       tibble::tibble() |>
       tidyr::unnest_longer(1)
     if (nrow(tbl) == 0 || ncol(tbl) == 0)
@@ -486,24 +473,58 @@ import_dhis2 <- function(
     tbl
   }
 
+  # Issue one parallel batch and give the table of each answer. Each response
+  # is traced (URL + status only) before the error check so a failed sibling
+  # request is still logged, and any HTTP error aborts with the response body.
+  # With on_error = "continue", failed requests come back as error objects
+  # (class httr2_error), not responses.
+  perform_batch <- function(reqs, endpoints) {
+    if (length(reqs) == 0L) return(list())
+    resps <- reqs |>
+      httr2::req_perform_parallel(progress = FALSE, on_error = "continue")
+    for (i in seq_along(resps))
+      log_dhis2_request(resps[[i]], endpoints[[i]], req = reqs[[i]])
+    for (i in seq_along(resps)) {
+      if (rlang::is_error(resps[[i]])) {
+        err <- resps[[i]]
+        resp <- err$resp
+        body <- tryCatch(
+          httr2::resp_body_string(resp),
+          error = \(e) conditionMessage(err)) |>
+          .without_url_enrolments(err$request$url)
+        status <- tryCatch(
+          httr2::resp_status(resp),
+          error = \(e) gettext("unknown"))
+        rlang::abort(gettextf(
+          "DHIS2 %s returned HTTP %s.\nResponse body:\n%s",
+          paste0("tracker/", endpoints[i]), status, body))
+      }
+    }
+    lapply(seq_along(resps), \(i) parse_resp(resps[[i]], endpoints[[i]]))
+  }
+
   if (by_enrolments) {
     # The events cannot be asked for beside the patients and stays: they ride
-    # on the enrolments this first batch reads. `req_perform_parallel()`
-    # answers by position, so each response is taken where its endpoint
-    # stands in the request names.
-    resps <- perform_batch(te_enrl_reqs, names(te_enrl_reqs))
+    # on the enrolments this first batch reads. `perform_batch()` answers by
+    # position, so each table is taken where its endpoint stands in the
+    # request names, and a read that was not asked for stands in as its
+    # empty table.
+    answers <- perform_batch(te_enrl_reqs, names(te_enrl_reqs))
     req_names <- names(te_enrl_reqs)
     trackedEntities_raw <- if (need_patients)
-      parse_resp(resps[[match("trackedEntities", req_names)]])
+      answers[[match("trackedEntities", req_names)]]
     else
       tibble::tibble()
     enrollments_raw <- if (need_enrollments)
-      parse_resp(resps[[match("enrollments", req_names)]])
+      answers[[match("enrollments", req_names)]]
     else
       tibble::tibble()
 
     if (need_events) {
-      enrollment_uids <- unique(enrollments_raw$enrollment)
+      # An answer without any enrolment has no columns. It then leaves no chunk
+      # and so no event request, since one that names no enrolment would ask
+      # for every event the account reaches.
+      enrollment_uids <- as.character(unique(enrollments_raw[["enrollment"]]))
       chunks <- .enrolment_chunks(enrollment_uids)
       logger::log_debug(
         "DHIS2 tracker: issuing {length(chunks)} event requests over {length(enrollment_uids)} enrolment(s)",
@@ -514,7 +535,6 @@ import_dhis2 <- function(
         read_options, metadata$programId))
       events_raw <- perform_batch(
         event_reqs, rep("events", length(event_reqs))) |>
-        purrr::map(parse_resp) |>
         purrr::list_rbind()
     } else {
       events_raw <- tibble::tibble()
@@ -530,18 +550,17 @@ import_dhis2 <- function(
     logger::log_debug(
       "DHIS2 tracker: issuing {length(reqs)} requests ({length(reqs) - length(te_enrl_reqs)} event org-unit splits)",
       namespace = "neoipcr")
-    resps <- perform_batch(reqs, names(reqs))
+    answers <- perform_batch(reqs, names(reqs))
     req_names <- names(reqs)
     trackedEntities_raw <- if (need_patients)
-      parse_resp(resps[[match("trackedEntities", req_names)]])
+      answers[[match("trackedEntities", req_names)]]
     else
       tibble::tibble()
     enrollments_raw <- if (need_enrollments)
-      parse_resp(resps[[match("enrollments", req_names)]])
+      answers[[match("enrollments", req_names)]]
     else
       tibble::tibble()
-    events_raw <- resps[req_names == "events"] |>
-      purrr::map(parse_resp) |>
+    events_raw <- answers[req_names == "events"] |>
       purrr::list_rbind()
   }
 
@@ -675,17 +694,20 @@ import_dhis2 <- function(
   admissionData <- read_event_data(
     events_raw, metadata$.events_internal_map, metadata, dataset_options, "adm")
 
-  # A dataset below the full patient tier is shareable without the patient id,
-  # so the exception list it echoes back is the marker, not the patient ids the
-  # list holds: the schema reads those only to resolve the list to record keys,
-  # and neither the pseudonymized nor the no-patient tier returns those ids, so
-  # the options must not carry them back. Only the full tier keeps the list. The
-  # department filter is the caller's own input and echoes unchanged.
+  # An exception list names patients by their id and departments by their code.
+  # The import reads both to resolve the list, at every tier, but a dataset
+  # returns the ids at the full patient tier alone, whatever `patient_columns`
+  # selects, and the codes at the full department tier alone. So the options it
+  # carries keep the list only where both tiers are full, and the marker
+  # elsewhere: a code beside the pseudonymized key of its department would
+  # undo that tier. The department filter is the caller's own input and echoes
+  # unchanged.
   metadata$dataset_options <-
-    if (dataset_options$include_patient != "full")
-      serializable_dataset_options(dataset_options, keep_department_filter = TRUE)
-    else
+    if (dataset_options$include_patient == "full" &&
+        dataset_options$include_department == "full")
       dataset_options
+    else
+      serializable_dataset_options(dataset_options, keep_department_filter = TRUE)
 
   # The notes are matched to their enrolment on the DHIS2 enrolment id,
   # which the internal map always carries and the public enrolments only
@@ -763,8 +785,18 @@ import_dhis2 <- function(
       .reconciliation_log(reconciled$changes))
   }
 
-  admissionData <- admissionData |>
-    filter_admissions(dataset_options$include_ineligible_patients)
+  # The eligibility filter takes the form of a late admission out and leaves its
+  # event, which then looks like the event of a form that stores no value. The
+  # keys of these events stay beside the tables, so that rule 75, in the pass and
+  # in a later `validate()`, asks no team for an answer its form states.
+  filtered_admissions <- NULL
+  if (!isTRUE(dataset_options$include_ineligible_patients) &&
+      "event_key" %in% names(admissionData)) {
+    eligible <- filter_admissions(admissionData)
+    filtered_admissions <- tibble::tibble(
+      event_key = setdiff(admissionData$event_key, eligible$event_key))
+    admissionData <- eligible
+  }
 
   class(patients) <- c("neoipcr_pat", class(patients))
   class(enrollments) <- c("neoipcr_enr", class(enrollments))
@@ -819,6 +851,8 @@ import_dhis2 <- function(
       metadata = metadata,
       `.cache` = new.env(parent = emptyenv())),
     class = c("neoipcr_ds", "list"))
+  # Absent, and not empty, where the filter did not run.
+  r$filteredAdmissions <- filtered_admissions
 
   # The option-only preconditions of this pass were checked before the first
   # request; how many departments the import holds is known only now.
@@ -1085,21 +1119,20 @@ import_dhis2 <- function(
     warned <- v$rule_id %in% .warning_rule_ids()
     errors <- v[!warned, ]
     r$validationResults <- v
-    r$validationSummary <- .validation_summary(
-      errors, exempted, v[warned, ],
-      patient_rules = setdiff(validation_rule_ids(), .infection_removal_rules))
-    # What an edition's recount of these summaries reads from, kept beside
-    # the public tables: the exempted findings trimmed to rule and keys —
-    # their context carries the malformed value the exception is taken on,
-    # which is why they left the public findings — and the bound's class
-    # values of every patient a finding names, the patients about to be
-    # removed included, whom no public table will hold. The values are the
+    # What the validation summary and an edition's recount of it read from,
+    # kept beside the public tables: the exempted findings trimmed to rule and
+    # keys — their context carries the malformed value the exception is taken
+    # on, which is why they left the public findings — how many enrolments and
+    # events of each patient the pass takes out, whom no public table will
+    # hold, and the bound's class values of every patient a finding names, the
+    # patients about to be removed included. The values are the
     # ones this pass judged the records by: the reconciled ones, before the
     # schema narrowing below and before these removals; only the columns
     # the returned patients table keeps stand in the end, with that
     # narrowing.
     r$validationExempted <- exempted |>
       dplyr::select("rule_id", "patient_key", "enrollment_key", "event_key")
+    r$validationRemovals <- .validation_removals(narrow, errors)
     named_patients <- unique(c(v$patient_key, exempted$patient_key))
     class_values <- r$patients |>
       dplyr::filter(.data$patient_key %in% named_patients) |>
@@ -1203,6 +1236,13 @@ import_dhis2 <- function(
   r <- r |>
     apply_postfilter()
 
+  # The rows for all rules say what became of the dataset, so the summary is
+  # counted once the removals and the orphan removal have run.
+  r$metadata$validation_summary_version <- validation_summary_version
+  if (.validation_pass_runs(dataset_options))
+    r$validationSummary <- .pass_summary(
+      r$validationResults, r$validationExempted, r$validationRemovals, r)
+
   # The reconciliations count the records the dataset holds now, after the
   # reporting period, the filters, the pass and the orphan removal.
   if (.reconciliation_runs(dataset_options)) {
@@ -1223,7 +1263,6 @@ import_dhis2 <- function(
   # resolve_validation_exceptions (uses .departments_internal_map) and
   # apply_postfilter.
   # Hierarchy order: metadata → fact entities
-  r$metadata$.wb_country_map               <- NULL
   r$metadata$.orgUnitAttributes_internal_map <- NULL
   r$metadata$.trials_internal_map      <- NULL
   r$metadata$.countries_internal_map   <- NULL

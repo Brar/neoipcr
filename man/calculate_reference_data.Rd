@@ -81,7 +81,9 @@ reference data names neither the records a list exempted nor the
 departments it was built from. \code{validationSummary} is the dataset's
 validation summary (see \code{\link[=import_dhis2]{import_dhis2()}}), or, where a non-NULL \code{edition}
 narrowed the import, that part's own recount of it (see \code{edition}); a
-dataset without it is refused. \code{reconciliationSummary} is the dataset's
+dataset without it is refused. \code{metadata$validation_summary_version} is the
+import's number for what its rows for all rules count, absent for a dataset
+imported before there was one. \code{reconciliationSummary} is the dataset's
 reconciliation summary (see \code{\link[=import_dhis2]{import_dhis2()}}), the part's recount under an
 \code{edition} likewise, \code{NULL} for a dataset written before the summary
 existed; a summary of another shape is refused. \code{withheld} is the dataset's
@@ -95,7 +97,10 @@ these stays' patient-days; a figure that hides them stands at 1 decimal, over
 all of the table's patient-days, by which it can be a few tenths too low, and
 a 0 as it is (§13.1.6). The days of any
 ventilatory support, in the device-associated table as well, can be among
-these cells.
+these cells, and so are the Totals and the completeness of testing of a
+resistance category of whose infectious agents fewer than 3 departments found
+one (§13.8.2). An infectious agent that fewer than 3 departments found has no
+row; \code{metadata$infectious_agent_minimum_departments} gives this number.
 \code{table_contributors}
 counts who fed the figures of the pooled tables that the dataset holds (API
 design §13.1.6), without the patients where the report of a class or range
@@ -106,6 +111,11 @@ density tables of §13.8.5, the resistance-rate tables of §13.8.6, and the
 completeness table of §13.8.7 carries \code{abr} too, the resistance category,
 the completeness table's \code{row} holding the test condition; the measures are
 \code{n_departments} and \code{n_patients}, and no entry names a department.
+\code{n_patients_without_birth_weight} is the number of the patient records
+without a recorded birth weight, which no birth-weight class holds. A dataset
+over a class or range has no such slot, since beside its number of patient
+records it could give away the size of a withheld birth-weight figure (API
+design §13.2).
 }
 \details{
 The dataset must have been imported with \code{include_department},

@@ -186,14 +186,18 @@ test_that("rule 59 skips without a warning when an item it reads is absent", {
   for (col in c("no_pos_culture", "ab_treatment", bsi_signs, bsi_lab)) {
     ds <- sepsis_ds(list(culture_negative()))
     ds$sepsisData[[col]] <- NULL
-    expect_no_warning(result <- neoipcr:::validation_rule_59(ds, NULL))
-    expect_null(result, info = col)
+    captured <- capture_neoipcr_log_warns(
+      expect_no_warning(neoipcr:::validation_rule_59(ds, NULL)),
+      expected = rule_skip_pattern(59L))
+    expect_null(captured$value, info = col)
   }
   for (col in c("secondary_bsi", "index", "pathogen_key")) {
     ds <- sepsis_ds(list(culture_negative()))
     ds$infectiousAgentFindings[[col]] <- NULL
-    expect_no_warning(result <- neoipcr:::validation_rule_59(ds, NULL))
-    expect_null(result, info = col)
+    captured <- capture_neoipcr_log_warns(
+      expect_no_warning(neoipcr:::validation_rule_59(ds, NULL)),
+      expected = rule_skip_pattern(59L))
+    expect_null(captured$value, info = col)
   }
 })
 
@@ -318,8 +322,10 @@ test_that("rule 60 skips without a warning when a finding it counts is absent", 
   for (col in c(nec_imaging, nec_clinical, nec_surgical)) {
     ds <- nec_ds(list("vomiting"))
     ds$necData[[col]] <- NULL
-    expect_no_warning(result <- neoipcr:::validation_rule_60(ds, NULL))
-    expect_null(result, info = col)
+    captured <- capture_neoipcr_log_warns(
+      expect_no_warning(neoipcr:::validation_rule_60(ds, NULL)),
+      expected = rule_skip_pattern(60L))
+    expect_null(captured$value, info = col)
   }
 })
 
@@ -503,8 +509,10 @@ test_that("rule 61 skips without a warning when an item it reads is absent", {
   for (col in c("infection_type", ssi_items, ssi_organisms)) {
     ds <- ssi_ds(list(list(infection_type = "1")))
     ds$ssiData[[col]] <- NULL
-    expect_no_warning(result <- neoipcr:::validation_rule_61(ds, NULL))
-    expect_null(result, info = col)
+    captured <- capture_neoipcr_log_warns(
+      expect_no_warning(neoipcr:::validation_rule_61(ds, NULL)),
+      expected = rule_skip_pattern(61L))
+    expect_null(captured$value, info = col)
   }
 })
 

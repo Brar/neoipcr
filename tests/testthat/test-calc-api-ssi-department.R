@@ -284,6 +284,7 @@ test_that("a department row takes the effect the reference stored for its own ro
     ssiData = make_test_ssi_data(
       101:120, infection_type = attrib_ssi_type(rep("1", 20L)),
       infection_present = rep(FALSE, 20L)))
+  ref_ds$metadata$countries <- make_test_metadata_countries(30L)
   ref <- calculate_reference_data(ref_ds, use_cache = FALSE)
   ref_tbl <- ref$ssi_rate_table
   de_overall <- ref_tbl$design_effect[ref_tbl$row_kind == "overall"]
@@ -378,7 +379,10 @@ make_ssi_withheld_ref_ds <- function() {
   ssi_events <- data.frame(enroll = ssi_pat, patient = ssi_pat, type = "ssi",
                            at = base + 10L, dept = pat_dept[ssi_pat])
   ev <- rbind(neuro_events, abd_events, ssi_events)
-  make_test_ds(
+  # The reference calculation reads the countries and warns without them; the
+  # 11 patients and enrolments read country keys 1 to 11, so the countries
+  # cover every key the join can meet.
+  ds <- make_test_ds(
     patients = make_test_patients(11L, department_key = pat_dept),
     enrollments = make_test_enrollments(11L, department_key = pat_dept),
     events = make_test_events(
@@ -392,6 +396,8 @@ make_ssi_withheld_ref_ds <- function() {
     ssiData = make_test_ssi_data(
       ssi_key, infection_type = attrib_ssi_type(rep("1", length(ssi_pat))),
       infection_present = rep(FALSE, length(ssi_pat))))
+  ds$metadata$countries <- make_test_metadata_countries(11L)
+  ds
 }
 
 # The department behind one patient: two abdominal procedures and one SSI on a
@@ -725,7 +731,10 @@ test_that("a part-level mark on the reference row's design_effect withholds the 
 make_ssi_few_department_stratum_ds <- function() {
   dept <- c(rep(1:3, each = 4L), rep(4:7, each = 2L))
   ssi_pat <- rep(c(1L, 5L, 9L, 13L, 15L), times = c(3L, 3L, 3L, 2L, 2L))
-  make_test_ds(
+  # The reference calculation reads the countries and warns without them; the
+  # 20 patients and enrolments read country keys 1 to 20, so the countries
+  # cover every key the join can meet.
+  ds <- make_test_ds(
     patients = make_test_patients(20, department_key = dept),
     enrollments = make_test_enrollments(20, department_key = dept),
     events = make_test_events(
@@ -743,6 +752,8 @@ make_ssi_few_department_stratum_ds <- function() {
     ssiData = make_test_ssi_data(
       41:53, infection_type = attrib_ssi_type(rep(c("1", "2"), c(9L, 4L))),
       infection_present = rep(FALSE, 13L)))
+  ds$metadata$countries <- make_test_metadata_countries(20L)
+  ds
 }
 
 test_that("a department row whose reference row few departments carry takes the effect above it, never 1", {
@@ -787,7 +798,8 @@ test_that("a department row whose reference row few departments carry takes the 
 })
 
 test_that("a department row whose reference row has its SSIs from few departments takes the effect above it", {
-  # Seven departments operate, so that the depths have their intervals. The 9
+  # Seven departments operate, enough for the depths to store an effect, though
+  # not for an interval. The 9
   # superficial SSIs come from 3 of them and the 4 deep ones from 2, too few to
   # store how these cluster within patients. Of the organ/space SSIs there is
   # none, which leaves nothing to estimate and nothing to hold back.
@@ -801,7 +813,7 @@ test_that("a department row whose reference row has its SSIs from few department
   depth_ref <- depth_of(ref$ssi_rate_table)
   expect_equal(depth_ref$n_ssi, c(9L, 4L, 0L))
   expect_false(any(depth_ref$few_departments))
-  expect_identical(is.na(depth_ref$ci_upper), c(FALSE, FALSE, TRUE))
+  expect_true(all(depth_ref$below_interval_minimum))
   expect_true(all(is.na(depth_ref$design_effect)))
 
   # One patient with three procedures and one superficial SSI.

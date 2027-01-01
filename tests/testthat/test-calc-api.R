@@ -10,7 +10,8 @@ test_that("calculate_department_data produces neoipcr_rep_ds", {
   # All expected slots present
   expected_slots <- c(
     "metadata", "birth_weight_figure", "gestational_age_figure",
-    "n_departments", "n_patients", "n_enrollments", "n_patient_days",
+    "n_departments", "n_patients", "n_patients_without_birth_weight",
+    "n_enrollments", "n_patient_days",
     "n_infections", "n_patients_with_severe_infection",
     "n_surgical_departments",
     "n_surgical_procedures", "n_surgical_patients",
@@ -67,6 +68,123 @@ test_that("both calculation functions carry the count of patients with a severe 
   expect_equal(joined$n_ref, 2L)
 })
 
+# Thirteen departments of one patient record each: five of 24 to 27 weeks, of
+# whose records only two have a birth weight, five of 28 to 31 weeks, and three
+# from 32 weeks on.
+make_unrecorded_weights_ds <- function() {
+  ds <- make_row_test_ds(
+    1:13,
+    birth_weights = c(700L, 700L, rep(NA_integer_, 3L), rep(1200L, 5L),
+                      rep(1300L, 3L)),
+    gest_texts = rep(c("25+0", "30+0", "33+0"), c(5L, 5L, 3L)))
+  ds$patients$total_gestation_days <- rep(c(175L, 210L, 231L), c(5L, 5L, 3L))
+  ds
+}
+
+test_that("both calculation functions count the patient records without a recorded birth weight", {
+  # The second stay of a record without a birth weight counts it no second
+  # time.
+  ds <- make_unrecorded_weights_ds()
+  ds$enrollments <- dplyr::bind_rows(
+    ds$enrollments,
+    dplyr::mutate(ds$enrollments[3L, ], enrollment_key = 14L))
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  expect_identical(own$n_patients_without_birth_weight, 3L)
+  expect_identical(ref$n_patients_without_birth_weight, 3L)
+  expect_identical(ref$n_patients$total, 13L)
+  expect_identical(ref$n_enrollments$total, 14L)
+
+  # The count is a slot like the other counts: stamped, a plain number in the
+  # file, and joined in one row with a column per dataset.
+  for (dataset in list(own, ref)) {
+    expect_true("n_patients_without_birth_weight" %in%
+                  dataset$metadata$rate_definitions$table)
+    expect_identical(
+      jsonlite::fromJSON(as.character(write_json(dataset)))[[
+        "n_patients_without_birth_weight"]], 3L)
+  }
+  expect_identical(
+    get_benchmark_data(own = own, ref = ref)$n_patients_without_birth_weight,
+    tibble::tibble(n_own = 3L, n_ref = 3L))
+})
+
+test_that("the patient records with and without a birth weight add up to all of them", {
+  ds <- make_unrecorded_weights_ds()
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  marks <- ref$birth_weight_figure$location_parameters
+  expect_identical(ref$n_patients_without_birth_weight, marks$n_unrecorded)
+  expect_identical(ref$n_patients_without_birth_weight + marks$n,
+                   ref$n_patients$total)
+
+  ds$patients$birth_weight <- 1200L
+  expect_identical(
+    calculate_reference_data(
+      ds, use_cache = FALSE)$n_patients_without_birth_weight, 0L)
+})
+
+test_that("a dataset over a class or range has no count of the records without a birth weight", {
+  # In a birth-weight class the count would be 0 by construction. In the report
+  # over 24 to 27 weeks, which prints its 5 patient records and withholds its
+  # figure of birth weights for having 2 departments, it would give the number
+  # of the records in this figure.
+  slot <- "n_patients_without_birth_weight"
+  ds <- make_unrecorded_weights_ds()
+  options <- ds$metadata$dataset_options
+  options$gestational_age_from <- 24L
+  options$gestational_age_to <- 27L
+  bound <- neoipcr:::filter_dataset(ds, options)
+  bound$metadata$dataset_options <- options
+  ranged <- list(
+    range = calculate_reference_data(ds, edition = "24–27 weeks",
+                                     use_cache = FALSE),
+    class = calculate_reference_data(ds, edition = "1000–1499 g",
+                                     use_cache = FALSE),
+    department = calculate_department_data(bound, use_cache = FALSE))
+  for (run in names(ranged)) {
+    expect_false(slot %in% names(ranged[[run]]), label = run)
+    expect_false(slot %in% ranged[[run]]$metadata$rate_definitions$table,
+                 label = run)
+  }
+  benchmark <- get_benchmark_data(own = ranged$department, ref = ranged$range)
+  expect_null(benchmark[[slot]])
+
+  # The withheld figure takes both of its numbers along.
+  range <- ranged$range
+  expect_identical(range$n_patients$total, 5L)
+  marks <- list(
+    stored = range$birth_weight_figure$location_parameters,
+    written = jsonlite::fromJSON(as.character(
+      write_json(range)))$birth_weight_figure$location_parameters,
+    joined = dplyr::filter(benchmark$birth_weight_figure$location_parameters,
+                           .data$dataset == "ref"))
+  for (place in names(marks))
+    for (number in c("n", "n_unrecorded"))
+      expect_identical(as.integer(marks[[place]][[number]]), NA_integer_,
+                       label = paste(place, number))
+})
+
+test_that("a dataset stored without the count of the records without a birth weight joins none", {
+  # NEOIPC-PERMANENT(dataset-format): a dataset stored before the count existed
+  # says nothing of these records, which is no 0.
+  slot <- "n_patients_without_birth_weight"
+  ds <- make_unrecorded_weights_ds()
+  own <- calculate_department_data(ds, use_cache = FALSE)
+  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  before <- function(dataset) {
+    dataset[[slot]] <- NULL
+    dataset$metadata$rate_definitions <- dplyr::filter(
+      dataset$metadata$rate_definitions, .data$table != slot)
+    dataset
+  }
+  expect_no_warning(older_ref <- get_benchmark_data(own = own, ref = before(ref)))
+  expect_identical(older_ref[[slot]], tibble::tibble(n_own = 3L))
+  expect_no_warning(older_own <- get_benchmark_data(own = before(own), ref = ref))
+  expect_identical(older_own[[slot]], tibble::tibble(n_ref = 3L))
+  expect_identical(nrow(older_ref$not_comparable), 0L)
+  expect_null(get_benchmark_data(own = before(own), ref = before(ref))[[slot]])
+})
+
 test_that("the unknown-code warning reads a code the stored attribution carries", {
   # The infectious-agent tables fold a carried SSI's findings back in
   # (`.counted_infectious_agent_findings()`), so a carried code the bundled
@@ -106,37 +224,40 @@ test_that("the benchmark keeps the unclassified count NA on the rows other than 
   expect_true(all(is.na(joined$n_agent_unclassified_ref[joined$inf != "bsi"])))
 })
 
-test_that("the incidence-density table is stamped at rate definitions version 1", {
-  # The table's rate definitions stand at version 1; a later bump must be
-  # decided here. The fixture names code 999999, which the list lacks, so
-  # the calculation warns of it, as it must.
-  ds <- make_infection_kinds_test_ds()
-  own <- NULL
-  expect_warning(
-    own <- calculate_department_data(ds, use_cache = FALSE),
-    class = "neoipcr_unknown_infectious_agent_code")
-  expect_identical(own$metadata$rate_definitions$version[
-    own$metadata$rate_definitions$table == "incidence_density_rate_table"], 1L)
+test_that("every result table is stamped at the version of its rate definitions", {
+  # A later bump must be decided here.
+  own <- calculate_department_data(make_calc_test_ds(), use_cache = FALSE)
+  stamps <- own$metadata$rate_definitions
+  tables <- grep("_table$", stamps$table, value = TRUE)
+  expect_length(tables, 16L)
+  version <- stats::setNames(stamps$version, stamps$table)[tables]
+  expect_identical(version[["ssi_rate_table"]], 2L)
+  expect_true(all(version[tables != "ssi_rate_table"] == 1L))
 })
 
-test_that("both case-mix figures are stamped at rate definitions version 2", {
-  # The figures' definitions stand at version 2: the counts are in
-  # `location_parameters`, the reference dataset holds no `frequency` piece,
-  # and both curves stand on the mass of their grid points; a dataset
-  # calculated on either side of these must not join for a report to draw the
-  # two curves side by side. Any further change to the figures' definitions
-  # changes this test with it.
+test_that("both case-mix figures are stamped at rate definitions version 3", {
+  # The figures' definitions stand at version 3: the counts are in
+  # `location_parameters`, the reference's bars and curve are over the records
+  # between its trim points and those of the bins that a class or range keeps at
+  # its own bounds, and both curves stand on the mass of their grid points; a
+  # dataset calculated on either side of these must not join for a report to
+  # draw the two curves side by side. Any further change to the figures'
+  # definitions changes this test with it.
   ds <- make_calc_test_ds()
   own <- calculate_department_data(ds, use_cache = FALSE)
   for (figure in c("birth_weight_figure", "gestational_age_figure"))
     expect_identical(own$metadata$rate_definitions$version[
-      own$metadata$rate_definitions$table == figure], 2L, label = figure)
+      own$metadata$rate_definitions$table == figure], 3L, label = figure)
 })
 
 test_that("both calculation functions carry both versions of the table of the infectious agents detected", {
-  ds <- make_calc_test_ds()
+  ds <- make_sepsis_findings_test_ds(tibble::tibble(
+    form = 1:2, pathogen_key = c(1L, 503L)))
   own <- calculate_department_data(ds, use_cache = FALSE)
-  ref <- calculate_reference_data(ds, use_cache = FALSE)
+  # The reference shows what 3 departments found, here one that stands three
+  # times over. It withholds no overall SSI rate, with which its table over the
+  # full ontology would go (§13.10.4).
+  ref <- calculate_reference_data(repeat_departments(ds), use_cache = FALSE)
   for (calculated in list(own, ref)) {
     groups <- calculated$infectious_agent_detection_rate_per_agent_table
     ontology <- calculated$infectious_agent_detection_rate_per_agent_ontology_table
@@ -167,7 +288,8 @@ test_that("both calculation functions carry both versions of the resistance tabl
   ds <- make_resistance_calc_test_ds()
   expect_warning(own <- calculate_department_data(ds, use_cache = FALSE),
                  class = "neoipcr_unknown_infectious_agent_code")
-  expect_warning(ref <- calculate_reference_data(ds, use_cache = FALSE),
+  expect_warning(ref <- calculate_reference_data(repeat_departments(ds),
+                                                 use_cache = FALSE),
                  class = "neoipcr_unknown_infectious_agent_code")
   slots <- c("abr_infection_rate_table", "abr_infection_rate_ontology_table",
              "infectious_agent_resistance_rate_table",
@@ -182,12 +304,23 @@ test_that("both calculation functions carry both versions of the resistance tabl
                 own$abr_infection_rate_ontology_table$node_id)
   expect_false("organism_resistance_rate_table" %in% names(own))
 
+  # The department's infections with Acinetobacter baumannii recorded resistant to
+  # 3GCR count in the rows above it, though the list applies this category to no
+  # infectious agent of the order: the reference has no such rows, and their
+  # cells stay empty.
+  lacking <- list(
+    groups = c("oxygen_requirement|aerobic", "gram-negative-bacilli",
+               "non-fermenting-gram-negative-bacilli"),
+    ontology = "LPSN|order/pseudomonadales")
   benchmark <- get_benchmark_data(own = own, ref = ref)
   for (slot in slots) {
     joined <- benchmark[[slot]]
-    expect_equal(paste(joined$abr, joined$node_id),
-                 paste(own[[slot]]$abr, own[[slot]]$node_id))
-    expect_equal(joined$n_ref, ref[[slot]]$n)
+    key <- \(table) paste(table$abr, table$node_id)
+    expect_equal(key(joined), key(own[[slot]]))
+    expect_equal(joined$n_ref, ref[[slot]]$n[match(key(joined), key(ref[[slot]]))])
+    expect_setequal(
+      key(joined)[is.na(joined$n_ref)],
+      paste("3gcr", lacking[[if (grepl("ontology", slot)) "ontology" else "groups"]]))
     expect_equal(joined$pooled_own, own[[slot]]$pooled)
   }
 })
@@ -233,9 +366,11 @@ test_that("calculate_department_data usage_density_rate_table has expected struc
   expect_true("factor" %in% names(udr))
   expect_true("days" %in% names(udr))
   expect_true("rate" %in% names(udr))
-  # The table holds fourteen factors: cvc, pvc, vs, inv, niv, ab, a, w, r,
-  # nc, access_share, human_milk, probiotic, kangaroo_care.
-  expect_equal(nrow(udr), 14L)
+  expect_equal(
+    as.character(udr$factor),
+    c("cvc", "pvc", "vs", "inv", "niv", "ab", "a", "w", "r", "nc",
+      "access_share", "watch_share", "reserve_share", "human_milk", "probiotic",
+      "kangaroo_care"))
 })
 
 
@@ -309,11 +444,6 @@ test_that("the department's usage density table gives the Access share with its 
     ds, use_cache = FALSE)$usage_density_rate_table
   row <- udr[udr$factor == "access_share", ]
   expect_equal(nrow(row), 1L)
-  # The row stands after Not classified, beside the categories whose days
-  # it divides, as in the reference table.
-  expect_equal(
-    as.character(udr$factor)[udr$factor %in% c("nc", "access_share")],
-    c("nc", "access_share"))
   expect_equal(row$days, 20L)
   expect_equal(row$rate, 20)
   expect_equal(udr$days[udr$factor == "nc"], 40L)
@@ -343,6 +473,20 @@ test_that("the department's usage density table gives the Access share with its 
   expect_true(row$df_low)
   expect_true(row$sparse_data)
   expect_true(row$few_patients)
+
+  # The Watch share, 40 of the same 100 substance-days, by the same rule, and the
+  # Reserve share at 0.
+  watch <- udr[udr$factor == "watch_share", ]
+  expect_equal(watch$days, 40L)
+  expect_equal(watch$rate, 40)
+  watch_own <- neoipcr:::.design_effect(c(0, 0, 0, 0, 40), substance_days,
+                                        family = "binomial")
+  expect_true(neoipcr:::.df_below8(watch_own$df))
+  expect_equal(watch$effective_value,
+               sum(substance_days) / max(watch_own$effect, fallback))
+  reserve <- udr[udr$factor == "reserve_share", ]
+  expect_equal(reserve$days, 0L)
+  expect_equal(reserve$rate, 0)
 })
 
 test_that("the department's Access share shows 0 and 100 per cent with their Kish bounds and no substance-days without a rate", {
@@ -1325,7 +1469,7 @@ test_that("the benchmark's reference side carries the reference builder's own en
       reft[, c(key, engine_cols), drop = FALSE], by = key)
     expect_equal(nrow(m), nrow(bmt))
     # Non-vacuous: the builder stored a real flag on every row, and limits on
-    # one, but for the mean days, which have none.
+    # one.
     expect_false(anyNA(m$no_interval))
     expect_true(any(!is.na(m$ci_lower)))
     for (col in engine_cols) {
@@ -1467,5 +1611,20 @@ test_that("the unwithheld route still runs on a range-bound import", {
   expect_identical(twin$metadata$edition_withholding, "unwithheld")
   expect_true(is.data.frame(twin$usage_density_rate_table))
   expect_null(twin$ssi_rate_table)
+  expect_false("n_patients_without_birth_weight" %in% names(twin))
 })
 
+test_that("get_countries_with_wb_class names the countries of the stays' departments", {
+  # The list is built on the enrolments' own country and World Bank-class
+  # keys, which must therefore name the units of the stay's department; in
+  # the clustered fixture's metadata there is one country and one class
+  # per department. The gapped department set is the case that catches a
+  # key built on the row number: it would name the skipped department, in
+  # which no stay lies, and miss the department a stay actually lies in.
+  ds <- make_clustered_calc_test_ds(tibble::tibble(
+    patient_key = c(1L, 2L), department_key = c(1L, 3L),
+    patient_days = c(5L, 7L)))
+  res <- neoipcr:::get_countries_with_wb_class(ds)
+  expect_equal(as.character(res$name), c("Country 1", "Country 3"))
+  expect_equal(as.character(res$wb_class), c("L", "UM"))
+})

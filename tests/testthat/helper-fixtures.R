@@ -2137,7 +2137,10 @@ make_resistance_calc_test_ds <- function() {
 # pneumonias tested positive, and two SSIs, superficial and deep, whose forms
 # answer the follow-up for a secondary BSI and name an infectious agent. Some
 # findings hold a resistance category, so every table the withholding of the
-# SSI cell reaches holds a figure to withhold.
+# SSI cell reaches holds a figure to withhold. Here and in the fixtures below,
+# each department stands three times over, so that a reference shows every
+# infectious agent that one of them found (§13.8.2); what is said of the forms
+# is said of one of the three.
 make_ssi_cascade_calc_ds <- function() {
   forms <- tibble::tibble(
     event_type_key = c("bsi", "bsi", "bsi", "bsi", "nec", "nec",
@@ -2157,7 +2160,8 @@ make_ssi_cascade_calc_ds <- function() {
     `3gcr` = c("yes", "no", "no", "yes", "not_tested", NA,
                "no", "yes", "yes", "no"),
     mrsa = c(NA, NA, "yes", NA, NA, NA, NA, NA, "yes", NA))
-  make_infection_calc_test_ds(forms, findings, patient_days = c(100L, 120L))
+  repeat_departments(
+    make_infection_calc_test_ds(forms, findings, patient_days = c(100L, 120L)))
 }
 
 # The SSI cascade fixture with the edition's two Gram-positive infectious
@@ -2195,7 +2199,8 @@ make_ssi_cascade_ssi_agent_calc_ds <- function() {
     `3gcr` = c("yes", "no", "no", "yes", "not_tested", NA,
                "no", "yes", "yes", "no"),
     mrsa = c(NA, NA, NA, NA, NA, NA, NA, NA, "yes", NA))
-  make_infection_calc_test_ds(forms, findings, patient_days = c(100L, 120L))
+  repeat_departments(
+    make_infection_calc_test_ds(forms, findings, patient_days = c(100L, 120L)))
 }
 
 # The SSI-only cascade fixture with the second SSI grown by
@@ -2226,7 +2231,8 @@ make_ssi_cascade_ssi_agent_alt_calc_ds <- function() {
     `3gcr` = c("yes", "no", "no", "yes", "not_tested", NA,
                "no", "yes", "yes", "no"),
     mrsa = c(NA, NA, NA, NA, NA, NA, NA, NA, "yes", NA))
-  make_infection_calc_test_ds(forms, findings, patient_days = c(100L, 120L))
+  repeat_departments(
+    make_infection_calc_test_ds(forms, findings, patient_days = c(100L, 120L)))
 }
 
 # The SSI cascade fixture with both SSIs grown by an infectious agent the other
@@ -2256,7 +2262,8 @@ make_ssi_cascade_shared_agent_calc_ds <- function() {
     `3gcr` = c("yes", "no", "no", "yes", "not_tested", NA,
                "no", "yes", "yes", "no"),
     mrsa = rep(NA_character_, 10))
-  make_infection_calc_test_ds(forms, findings, patient_days = c(100L, 120L))
+  repeat_departments(
+    make_infection_calc_test_ds(forms, findings, patient_days = c(100L, 120L)))
 }
 
 # The SSI cascade fixture without any SSI: the eight non-SSI forms of the
@@ -2281,7 +2288,8 @@ make_ssi_cascade_no_ssi_calc_ds <- function() {
                      390L, 390L),
     `3gcr` = c("yes", "no", "no", "yes", "not_tested", NA, "no", "yes"),
     mrsa = rep(NA_character_, 8))
-  make_infection_calc_test_ds(forms, findings, patient_days = c(100L, 120L))
+  repeat_departments(
+    make_infection_calc_test_ds(forms, findings, patient_days = c(100L, 120L)))
 }
 
 # The SSI cascade fixture with the mrsa detections standing on SSI detections
@@ -2313,7 +2321,8 @@ make_ssi_cascade_kept_agent_calc_ds <- function() {
     `3gcr` = c("yes", "no", "no", "yes", "not_tested", NA,
                "no", "yes", "yes", "no"),
     mrsa = c(NA, NA, "no", NA, NA, NA, NA, NA, "yes", "yes"))
-  make_infection_calc_test_ds(forms, findings, patient_days = c(100L, 120L))
+  repeat_departments(
+    make_infection_calc_test_ds(forms, findings, patient_days = c(100L, 120L)))
 }
 
 # The SSI cascade fixture with the Gram-positive sepsis of the SSI-only variant
@@ -2352,7 +2361,8 @@ make_ssi_cascade_hap_nec_calc_ds <- function() {
     `3gcr` = c("yes", "no", "no", "yes", "not_tested", NA,
                "no", "yes", "yes", "no"),
     mrsa = c(NA, NA, NA, NA, NA, NA, "yes", NA, "yes", NA))
-  make_infection_calc_test_ds(forms, findings, patient_days = c(100L, 120L))
+  repeat_departments(
+    make_infection_calc_test_ds(forms, findings, patient_days = c(100L, 120L)))
 }
 
 # The SSI cascade fixture with the infectious agent of its first SSI replaced
@@ -2366,7 +2376,8 @@ make_ssi_cascade_hap_nec_calc_ds <- function() {
 # stands higher for *K. pneumoniae* here than in the base edition. With the
 # overall SSI cell withheld, every rate the tables could order by is blanked;
 # the row order is what the two editions may not print differently.
-make_ssi_cascade_ssi_swap_calc_ds <- function() {
+# `ssi_agents` names other infectious agents for the two SSIs.
+make_ssi_cascade_ssi_swap_calc_ds <- function(ssi_agents = c(390L, 1807L)) {
   forms <- tibble::tibble(
     event_type_key = c("bsi", "bsi", "bsi", "bsi", "nec", "nec",
                        "hap", "hap", "ssi", "ssi"),
@@ -2381,11 +2392,12 @@ make_ssi_cascade_ssi_swap_calc_ds <- function() {
   findings <- tibble::tibble(
     form = 1:10,
     pathogen_key = c(1807L, 810L, 934L, 934L, 2345L, 1865L,
-                     390L, 390L, 390L, 1807L),
+                     390L, 390L, ssi_agents),
     `3gcr` = c("yes", "no", "no", "yes", "not_tested", NA,
                "no", "yes", "yes", "no"),
     mrsa = c(NA, NA, "yes", NA, NA, NA, NA, NA, NA, NA))
-  make_infection_calc_test_ds(forms, findings, patient_days = c(100L, 120L))
+  repeat_departments(
+    make_infection_calc_test_ds(forms, findings, patient_days = c(100L, 120L)))
 }
 
 # The cascade fixture's findings with two changes to their BSI: the first
@@ -2417,7 +2429,8 @@ make_ssi_cascade_bsi_swap_calc_ds <- function() {
     `3gcr` = c("yes", "no", "no", "yes", "not_tested", NA,
                "no", "yes", "yes", "no"),
     mrsa = c(NA, NA, NA, "yes", NA, NA, NA, NA, "yes", NA))
-  make_infection_calc_test_ds(forms, findings, patient_days = c(100L, 120L))
+  repeat_departments(
+    make_infection_calc_test_ds(forms, findings, patient_days = c(100L, 120L)))
 }
 
 # The cascade's base edition with a third department: a superficial SSI of
@@ -2447,8 +2460,9 @@ make_ssi_cascade_contrib_calc_ds <- function() {
     `3gcr` = c("yes", "no", "no", "yes", "not_tested", NA,
                "no", "yes", "yes", "no", NA),
     mrsa = c(NA, NA, "yes", NA, NA, NA, NA, NA, "yes", NA, NA))
-  make_infection_calc_test_ds(forms, findings,
-                              patient_days = c(100L, 120L, 90L))
+  repeat_departments(
+    make_infection_calc_test_ds(forms, findings,
+                                patient_days = c(100L, 120L, 90L)))
 }
 
 # The contributors edition with the third department's SSI grown: the same
@@ -2480,8 +2494,9 @@ make_ssi_cascade_contrib_grown_calc_ds <- function() {
     `3gcr` = c("yes", "no", "no", "yes", "not_tested", NA,
                "no", "yes", "yes", "no", "no"),
     mrsa = c(NA, NA, "yes", NA, NA, NA, NA, NA, "yes", NA, NA))
-  make_infection_calc_test_ds(forms, findings,
-                              patient_days = c(100L, 120L, 90L))
+  repeat_departments(
+    make_infection_calc_test_ds(forms, findings,
+                                patient_days = c(100L, 120L, 90L)))
 }
 
 # The cascade's whole-entry pair: the edition without the SSI holds one BSI of
@@ -2509,7 +2524,8 @@ make_ssi_cascade_type_pair_calc_ds <- function() {
     pathogen_key = c(1807L, 390L),
     `3gcr` = c("no", "no"),
     mrsa = c(NA_character_, NA_character_))
-  make_infection_calc_test_ds(forms, findings, patient_days = c(100L, 120L))
+  repeat_departments(
+    make_infection_calc_test_ds(forms, findings, patient_days = c(100L, 120L)))
 }
 
 # The whole-entry pair's edition with the third department's SSI: the BSI and
@@ -2534,8 +2550,9 @@ make_ssi_cascade_type_pair_ssi_calc_ds <- function() {
     pathogen_key = c(1807L, 390L, 1958L),
     `3gcr` = c("no", "no", "no"),
     mrsa = c(NA_character_, NA_character_, NA_character_))
-  make_infection_calc_test_ds(forms, findings,
-                              patient_days = c(100L, 120L, 90L))
+  repeat_departments(
+    make_infection_calc_test_ds(forms, findings,
+                                patient_days = c(100L, 120L, 90L)))
 }
 
 # The SSI cascade fixture with the *Shigella* rows of the full ontology: the
@@ -2571,7 +2588,8 @@ make_ssi_cascade_residual_calc_ds <- function() {
     `3gcr` = c("yes", "no", "no", "yes", "not_tested", NA,
                "no", "yes", "yes", "no"),
     mrsa = c(NA, NA, "yes", NA, NA, NA, NA, NA, "yes", NA))
-  make_infection_calc_test_ds(forms, findings, patient_days = c(100L, 120L))
+  repeat_departments(
+    make_infection_calc_test_ds(forms, findings, patient_days = c(100L, 120L)))
 }
 
 # A sepsis per form of `findings` (columns `form`, numbered from 1,
@@ -2592,6 +2610,11 @@ make_sepsis_findings_test_ds <- function(findings, department_key = 1L,
     findings = findings,
     patient_days = rep_len(as.integer(patient_days), max(department_key)))
 }
+
+# The same with each department three times over, so that a reference shows every
+# infectious agent that one of them found (§13.8.2).
+make_sepsis_reference_test_ds <- function(...)
+  repeat_departments(make_sepsis_findings_test_ds(...))
 
 # Departments' risk time: departments 1 to `n_dep`, each with one patient,
 # one enrolment, and its admission and surveillance-end forms, its stay of
@@ -3594,15 +3617,22 @@ make_clustered_calc_test_ds <- function(stays, forms = NULL, findings = NULL,
   adm_keys <- seq_len(n_stays)
   end_keys <- n_stays + adm_keys
   inf_keys <- 2L * n_stays + seq_len(n_forms)
+  # Each row's hierarchy keys name the unit of that row's own department,
+  # so the department vector stands in for all four; a plain key name
+  # reaches both event legs, as it already does for the department key.
+  dep_leg <- c(stays$department_key, stays$department_key,
+               forms$department_key)
   events <- make_test_events(
-    n               = 2L * n_stays + n_forms,
-    enrollment_keys = c(adm_keys, adm_keys, forms$stay),
-    patient_keys    = c(stays$patient_key, stays$patient_key,
-                        stays$patient_key[forms$stay]),
-    event_type_keys = c(rep("adm", n_stays), rep("end", n_stays),
-                        forms$event_type_key),
-    department_key  = c(stays$department_key, stays$department_key,
-                        forms$department_key))
+    n                    = 2L * n_stays + n_forms,
+    enrollment_keys      = c(adm_keys, adm_keys, forms$stay),
+    patient_keys         = c(stays$patient_key, stays$patient_key,
+                             stays$patient_key[forms$stay]),
+    event_type_keys      = c(rep("adm", n_stays), rep("end", n_stays),
+                             forms$event_type_key),
+    department_key       = dep_leg,
+    hospital_key         = dep_leg,
+    country_key          = dep_leg,
+    world_bank_class_key = dep_leg)
 
   # A stored value replaces the builder's default in the builder's type, so
   # that a code stays a factor level as the reader leaves it.
@@ -3646,12 +3676,15 @@ make_clustered_calc_test_ds <- function(stays, forms = NULL, findings = NULL,
 
   make_test_ds(
     metadata                = md,
-    patients                = make_test_patients(n_pat,
-                                                 department_key = pat_dep),
+    patients                = make_test_patients(
+      n_pat, department_key = pat_dep,
+      country_key = pat_dep, world_bank_class_key = pat_dep),
     enrollments             = make_test_enrollments(
       n_stays, patient_keys = stays$patient_key,
       department_key = stays$department_key,
-      country_key = stays$department_key),
+      hospital_key = stays$department_key,
+      country_key = stays$department_key,
+      world_bank_class_key = stays$department_key),
     events                  = events,
     admissionData           = make_test_admission_data(adm_keys),
     surveillanceEndData     = do.call(
@@ -3770,6 +3803,10 @@ make_unequal_operations_ds <- function(department = 1L, tripled = integer(),
       infection_present = rep(FALSE, length(ssi))))
   ds$patients$birth_weight <- rep(
     rep_len(as.integer(birth_weight), length(units)), each = 6L)
+  # The reference calculation reads the countries and warns without them; the
+  # patients and enrolments read country keys 1 to n, so the countries cover
+  # every key the join can meet.
+  ds$metadata$countries <- make_test_metadata_countries(n)
   ds
 }
 
@@ -4007,11 +4044,20 @@ make_test_ds <- function(
   # edition refuses.
   validation_exempted <- if (ncol(validation_results) == 0L) NULL else
     validation_results[, c("rule_id", "patient_key", "enrollment_key", "event_key")]
+  validation_removals <- if (ncol(validation_results) == 0L) NULL else
+    tibble::tibble(patient_key = integer(), n_enrollments = integer(),
+                   n_events = integer())
   edition_class_values <- if (ncol(validation_results) == 0L) NULL else
     tibble::tibble(patient_key = integer(), birth_weight = integer(),
                    total_gestation_days = integer(), gest_age = character())
   reconciliation_log <- if (neoipcr:::.reconciliation_runs(metadata$dataset_options))
     neoipcr:::.reconciliation_log() else NULL
+  # The events whose admission form the eligibility filter took out, as an import
+  # that filtered none leaves them.
+  filtered_admissions <- if (
+    !isTRUE(metadata$dataset_options$include_ineligible_patients) &&
+      !identical(metadata$dataset_options$include_event, "no"))
+    tibble::tibble(event_key = integer()) else NULL
 
   # Empty tibbles with correct column names so rules can select columns
   # even when no data rows exist.
@@ -4026,10 +4072,12 @@ make_test_ds <- function(
       validationSummary     = validation_summary,
       reconciliationSummary = reconciliation_summary,
       validationExempted    = validation_exempted,
+      validationRemovals    = validation_removals,
       editionClassValues    = edition_class_values,
       reconciliationLog     = reconciliation_log,
       metadata              = structure(metadata, class = c("neoipcr_metadata", class(metadata))),
       .cache                = new.env(parent = emptyenv())))
+  base$filteredAdmissions <- filtered_admissions
 
   overrides <- list(...)
   for (nm in names(overrides))
@@ -4267,7 +4315,7 @@ make_ssi_department_ds <- function() {
 # patients in each of five, whose rows store the patients' effect.
 make_ssi_network_ds <- function(dept = rep(c(1L, 2L, 3L),
                                            times = c(8L, 6L, 6L))) {
-  make_test_ds(
+  ds <- make_test_ds(
     patients = make_test_patients(20, department_key = dept),
     enrollments = make_test_enrollments(20, department_key = dept),
     events = make_test_events(
@@ -4282,6 +4330,11 @@ make_ssi_network_ds <- function(dept = rep(c(1L, 2L, 3L),
     ssiData = make_test_ssi_data(
       41:60, infection_type = attrib_ssi_type(rep("1", 20L)),
       infection_present = rep(FALSE, 20L)))
+  # The reference calculation reads the countries and warns without them; the
+  # 20 patients and enrolments read country keys 1 to 20, so the countries
+  # cover every key the join can meet.
+  ds$metadata$countries <- make_test_metadata_countries(20L)
+  ds
 }
 make_ssi_five_department_network_ds <- function()
   make_ssi_network_ds(rep(1:5, each = 4L))
@@ -4361,6 +4414,23 @@ make_reference_surgery_ds <- function(n_dep) {
   ds
 }
 
+# `ds` with the data elements of the forms' slots for infectious agents in its
+# metadata, as an import has them: 3 for a primary sepsis/BSI, 3 for the
+# secondary BSI of a NEC, and 3 of each kind for a pneumonia and an SSI. A slot's
+# resistance and name are data elements of their own and no slots, and a data
+# element that stands twice is one slot.
+with_agent_slots <- function(ds) {
+  slots <- c(paste0(c("BSI", "HAP", "SSI"), "_PATHOGEN"),
+             paste0(c("HAP", "NEC", "SSI"), "_SEC_BSI_PATHOGEN"))
+  codes <- c(paste0("NEOIPC_", rep(slots, each = 3L), "_", 1:3),
+             "NEOIPC_BSI_PATHOGEN_1_MRSA", "NEOIPC_SSI_PATHOGEN_2_NAME",
+             "NEOIPC_BSI_DEV_ASS")
+  ds$metadata$dataElements <- tibble::tibble(
+    dataElement = as.character(seq_along(codes)), code = codes)[
+      c(seq_along(codes), 1L), ]
+  neoipcr:::new_cache(ds)
+}
+
 # The 16 tables with a pooled interval that `calculate`, one of the two
 # calculations, makes on `n_dep` departments: those on operations from
 # `make_reference_surgery_ds()`, the others from `make_reference_interval_ds()`.
@@ -4392,7 +4462,7 @@ make_pool_ds <- function() {
 }
 
 # The pool of make_pool_ds() over five departments, enough for the pooled row
-# to have an interval and store its design effect: the same procedures per
+# to store its design effect: the same procedures per
 # group, of which the pooled abdominal and inguinal ones fall 5, 3, 3, 3, and 2
 # to the departments. Two patients of department 1 and one of each other
 # department have two SSIs, so that the pool's 12 come from all five.

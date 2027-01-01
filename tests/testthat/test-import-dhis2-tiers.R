@@ -189,7 +189,7 @@ test_that("a validated pseudonymized import holds nothing its unvalidated twin l
   # findings' context and the attribution's dates and form answers, which the
   # pseudonymized tier returns on the events and the forms.
   filled <- c("validationResults", "validationSummary", "validationExempted",
-              "editionClassValues", "ssiAttribution")
+              "validationRemovals", "editionClassValues", "ssiAttribution")
   expect_setequal(setdiff(names(validated), filled), setdiff(names(unvalidated), filled))
   for (slot in setdiff(names(validated), c(filled, "metadata", ".cache"))) {
     # The summary counts the records each dataset holds.
@@ -410,7 +410,8 @@ test_that("every context field of a rule is returned, withheld, or derived from 
     ab_substance_days = "days", substance_days = "days", days_other = "days",
     device = "dev_ass",
     device_days = c("cvc_days", "pvc_days", "niv_days", "inv_days"),
-    count = "patient_days", organisms = c("pathogen_key", "secondary_bsi"),
+    count = "patient_days", item = c("dev_ass", "sec_bsi"),
+    organisms = c("pathogen_key", "secondary_bsi"),
     findings = c("temperature", "wbc"),
     imaging_count = "pneumatosis_intestinalis_img",
     clinical_count = "abdominal_distension",
@@ -517,6 +518,138 @@ test_that("an import returns the enrolments and events at the tier asked for, ea
   }
 })
 
+test_that("the returned options keep an exception list only where the dataset itself returns what the list names", {
+  # The list names a patient by the id and a department by its code. The import
+  # applies it at every tier, and either value stands in the returned dataset
+  # at its own full tier alone.
+  fixtures <- tier_fixtures(.tier_defective_stays())
+  figures <- network_import("full")$validationSummary
+  for (patient in c("full", "pseudo")) for (department in c("full", "pseudo")) {
+    label <- paste("patients", patient, "and departments", department)
+    ds <- import_tier(
+      tier_opts(patient, include_department = department), fixtures)
+    expect_identical(
+      ds$metadata$dataset_options$include_invalid_patients,
+      if (patient == "full" && department == "full") tier_exceptions()
+      else "exception_list_applied",
+      label = label)
+    expect_identical(
+      c("PAT_R20X", "DEPT_02") %in% held_values(ds),
+      c(patient, department) == "full", label = label)
+    expect_identical(ds$validationSummary, figures, label = label)
+  }
+})
+
+test_that("a filtered import of departments without any stay returns a dataset without stays", {
+  # A filtered import asks for the events of the enrolments it read. Without
+  # an enrolment it asks for none: a request that names none would be answered
+  # with the events of every department the account reaches.
+  fixtures <- tier_fixtures(list())
+  import <- function(tier, validated, ...) {
+    m <- new_dhis2_mock(fixtures)
+    ds <- httr2::with_mocked_responses(m$mock, import_dhis2(
+      dhis2_connection_options(session_id = "test", hostname = "dhis2.example.org"),
+      tier_opts(tier, include_invalid_patients = !validated, ...)))
+    list(ds = ds, event_requests = sum(grepl("/tracker/events", m$urls(), fixed = TRUE)))
+  }
+  columns <- function(ds) lapply(ds[vapply(ds, is.data.frame, logical(1))], names)
+  for (tier in c("full", "pseudo")) for (validated in c(TRUE, FALSE)) {
+    label <- paste(tier, if (validated) "with" else "without", "the pass")
+    expect_no_warning(
+      filtered <- import(tier, validated, department_filter = "DEPT_02"))
+    expect_identical(filtered$event_requests, 0L, label = label)
+    ds <- filtered$ds
+    expect_identical(
+      c(nrow(ds$patients), nrow(ds$enrollments), nrow(ds$events)),
+      c(0L, 0L, 0L), label = label)
+    # Its tables have the columns of an unfiltered import that finds no stay.
+    expect_identical(columns(ds), columns(import(tier, validated)$ds), label = label)
+    own <- calculate_department_data(ds, use_cache = FALSE)
+    expect_identical(as.integer(own$n_patients$total), 0L, label = label)
+    expect_no_error(get_benchmark_data(own = own))
+  }
+})
+
+test_that("the error of a refused event request names no enrolment, even where the answer repeats the address", {
+  # As it was sent, encoded once more, escaped as JSON escapes it, and each of
+  # them cut off within an id.
+  encode <- \(url) utils::URLencode(url, reserved = TRUE, repeated = TRUE)
+  repeated <- list(
+    sent    = \(url) url,
+    encoded = encode,
+    twice   = \(url) encode(encode(url)),
+    escaped = \(url) gsub("&", "\\u0026", gsub("=", "\\u003d", url, fixed = TRUE),
+                          fixed = TRUE))
+  for (form in names(repeated)) for (cut_off in c(FALSE, TRUE)) {
+    label <- paste("the address", form, if (cut_off) "and cut off")
+    fixtures <- tier_fixtures()
+    fixtures$events <- function(req) {
+      address <- repeated[[form]](req$url)
+      if (cut_off)
+        address <- substr(address, 1L, max(gregexpr("ENR_", address, fixed = TRUE)[[1]]) + 4L)
+      paste("Refused:", address)
+    }
+    m <- new_dhis2_mock(fixtures, status = list(events = 400L))
+    refusal <- conditionMessage(expect_error(
+      httr2::with_mocked_responses(m$mock, import_dhis2(
+        dhis2_connection_options(session_id = "test", hostname = "dhis2.example.org"),
+        tier_opts("full", department_filter = "DEPT_02"))),
+      "tracker/events returned HTTP 400"))
+    expect_true(any(grepl("enrollments=ENR_", m$urls(), fixed = TRUE)))
+    # The answer itself is still shown.
+    expect_match(refusal, "Refused:", fixed = TRUE, label = label)
+    expect_no_match(refusal, "ENR_", fixed = TRUE, label = label)
+  }
+})
+
+test_that("the error of an answer that cannot be read quotes nothing of it", {
+  # The parser's own error quotes the text around the fault. A login or proxy
+  # page can answer in the server's place, and an answer can be empty.
+  reads <- c(metadata = "metadata", organisationUnits = "organisationUnits",
+             trackedEntities = "tracker/trackedEntities",
+             enrollments = "tracker/enrollments", events = "tracker/events")
+  # What each answer holds of a person, a department, or a record.
+  held <- c(metadata = "neoipc_user", organisationUnits = "DEPT_01",
+            trackedEntities = "PAT_S01", enrollments = "ENR_S01", events = "EVT_S01_1")
+  for (read in names(reads)) {
+    fixtures <- tier_fixtures()
+    if (read == "metadata")
+      fixtures$metadata <- sub("^\\{", '{"users":[{"username":"neoipc_user"}],', fixtures$metadata)
+    at <- regexpr(held[[read]], fixtures[[read]], fixed = TRUE)
+    expect_gt(at, 0L)
+    cut_off <- substr(fixtures[[read]], 1L, at + nchar(held[[read]]) + 1L)
+    m <- new_dhis2_mock(fixtures)
+    # Import with the answer to `read` replaced by `body` of the type `type`.
+    refusal <- function(body, type) {
+      answered <- function(req) {
+        resp <- m$mock(req)
+        if (endsWith(httr2::url_parse(req$url)$path, reads[[read]])) {
+          resp$body <- charToRaw(body)
+          resp$headers[["Content-Type"]] <- type
+        }
+        resp
+      }
+      cnd <- expect_error(httr2::with_mocked_responses(answered, import_dhis2(
+        dhis2_connection_options(session_id = "test", hostname = "dhis2.example.org"),
+        tier_opts("full"))))
+      expect_null(cnd$parent)
+      expect_no_match(paste(format(cnd), collapse = "\n"), held[[read]], fixed = TRUE)
+      conditionMessage(cnd)
+    }
+    said <- \(what) sprintf(paste("DHIS2 %s returned", what), reads[[read]])
+    # The number of bytes tells an answer that was cut off from a wrong one.
+    expect_match(refusal(cut_off, "application/json"),
+                 said(paste0("a JSON response that does not parse (HTTP 200, ",
+                             nchar(cut_off, "bytes"), " bytes).")),
+                 fixed = TRUE)
+    expect_match(refusal(paste0("<html>", held[[read]], "</html>"), "text/html;charset=UTF-8"),
+                 said("a response that is not JSON (HTTP 200, content type text/html)."),
+                 fixed = TRUE)
+    expect_match(refusal("", "application/json"), said("an empty response (HTTP 200)."),
+                 fixed = TRUE)
+  }
+})
+
 test_that("validate() asks for the full tiers on a dataset a validated pseudonymized import returned", {
   # The pass judged on the full records; the dataset no longer carries what a
   # second one would read.
@@ -536,11 +669,184 @@ test_that("a pseudonymized import that asks for the open enrolments alone is tol
   enrolments$enrollments[[1L]]$status <- "ACTIVE"
   fixtures$enrollments <- as.character(jsonlite::toJSON(
     enrolments, auto_unbox = TRUE, null = "null"))
-  cnd <- expect_error(
-    import_tier(tier_opts("pseudo", include_incomplete = "enrollments"), fixtures),
-    class = "neoipcr_validation_rule_skipped")
+  cnd <- capture_neoipcr_log_warns(
+    expect_error(
+      import_tier(tier_opts("pseudo", include_incomplete = "enrollments"), fixtures),
+      class = "neoipcr_validation_rule_skipped"),
+    expected = rule_skip_pattern(43L))$value
   expect_match(conditionMessage(cnd), "include_incomplete", fixed = TRUE)
   expect_no_match(conditionMessage(cnd), "full", fixed = TRUE)
+})
+
+# An import of `fixtures` at the pseudonymized tiers but for the organisation
+# units.
+import_units <- function(fixtures, country, class, hospital, ...)
+  import_tier(dhis2_dataset_options(
+    include_department = "pseudo", include_patient = "pseudo",
+    include_enrollment = "pseudo", include_event = "pseudo",
+    include_country = country, include_world_bank_class = class,
+    include_hospital = hospital, ...), fixtures)
+
+# The numbers of stays of the departments that each unit named by `key` holds.
+held_by <- function(ds, key) {
+  departments <- split(ds$enrollments, ds$enrollments$department_key)
+  unit <- vapply(departments, \(d) unique(d[[key]]), 1L)
+  held <- lapply(split(vapply(departments, nrow, 1L), unit),
+                 \(stays) sort(unname(stays)))
+  unname(held[order(vapply(held, sum, 1L))])
+}
+
+test_that("an import runs under every mix of the tiers of the organisation units, and places each stay alike", {
+  # What the requests ask for changes with these tiers, and the mocked server
+  # answers with nothing else. Two departments of each of two countries, each in a
+  # hospital of its own: in Switzerland, of the class H here, with 1 and 2 stays,
+  # and in Germany, of the class UM here, with 3 and 4, so that the numbers tell
+  # the units apart where the dataset holds random keys alone.
+  fixtures <- tier_fixtures(.tier_sound_stays()[c(1L, 5:6, 13:15, 17:20)])
+  tiers <- c("no", "pseudo", "full")
+  # The stays by what the dataset calls their unit, where it names it.
+  stays_of <- function(ds, key, table, name) {
+    unit <- match(ds$enrollments[[key]], ds$metadata[[table]][[key]])
+    c(table(as.character(ds$metadata[[table]][[name]][unit])))
+  }
+  mixes <- expand.grid(country = tiers, class = tiers, hospital = tiers,
+                       stringsAsFactors = FALSE)
+  for (i in seq_len(nrow(mixes))) {
+    mix <- mixes[i, ]
+    label <- paste(names(mix), mix, collapse = ", ")
+    ds <- expect_no_error(
+      import_units(fixtures, mix$country, mix$class, mix$hospital))
+    expect_equal(nrow(ds$enrollments), 10L, label = label)
+    held <- c(department_key = TRUE, hospital_key = mix$hospital != "no",
+              country_key = mix$country != "no",
+              world_bank_class_key = mix$class != "no")
+    expect_setequal(intersect(names(held), names(ds$enrollments)), names(held)[held])
+    for (key in names(held)[held])
+      expect_equal(
+        held_by(ds, key),
+        if (key %in% c("department_key", "hospital_key")) list(1L, 2L, 3L, 4L)
+          else list(1:2, 3:4),
+        label = paste(label, key))
+    if (mix$hospital == "full")
+      expect_equal(stays_of(ds, "hospital_key", "hospitals", "code"),
+                   c(OU_H1 = 1L, OU_H2 = 2L, OU_H4 = 3L, OU_H5 = 4L), label = label)
+    if (mix$country == "full")
+      expect_equal(stays_of(ds, "country_key", "countries", "code"),
+                   c(CH = 3L, DE = 7L), label = label)
+    if (mix$class == "full")
+      expect_equal(
+        stays_of(ds, "world_bank_class_key", "worldBankClasses", "class"),
+        c(H = 3L, UM = 7L), label = label)
+  }
+})
+
+test_that("an import refuses countries that are missing or that stand in two World Bank classes, at every tier", {
+  # What the request asks for decides whether the error can name the country, so
+  # each mix of the tiers imports on its own.
+  fixtures <- tier_fixtures(.tier_sound_stays()[c(1L, 13L)])
+  changed <- function(change) {
+    metadata <- change(jsonlite::fromJSON(fixtures$metadata, simplifyVector = FALSE))
+    utils::modifyList(fixtures, list(metadata = as.character(jsonlite::toJSON(
+      metadata, auto_unbox = TRUE, null = "null"))))
+  }
+  without_countries <- changed(\(metadata) {
+    metadata$organisationUnitGroups <- Filter(
+      \(group) group$code != "COUNTRY", metadata$organisationUnitGroups)
+    metadata
+  })
+  # Germany stands in the class H beside its own, UM.
+  in_two_classes <- changed(\(metadata) {
+    classes <- metadata$organisationUnitGroupSets[[1L]]$organisationUnitGroups
+    classes[[1L]]$organisationUnits <- c(
+      classes[[1L]]$organisationUnits, classes[[2L]]$organisationUnits)
+    metadata$organisationUnitGroupSets[[1L]]$organisationUnitGroups <- classes
+    metadata
+  })
+  tiers <- c("no", "pseudo", "full")
+  mixes <- expand.grid(country = tiers, class = tiers, filter = c(FALSE, TRUE),
+                       stringsAsFactors = FALSE)
+  for (i in seq_len(nrow(mixes))) {
+    mix <- mixes[i, ]
+    label <- paste(names(mix), mix, collapse = ", ")
+    import <- function(fixtures)
+      if (mix$filter)
+        import_units(fixtures, mix$country, mix$class, "full", country_filter = "DE")
+      else
+        import_units(fixtures, mix$country, mix$class, "full")
+    if (mix$country == "no" && mix$class == "no" && !mix$filter)
+      expect_no_error(import(without_countries))
+    else
+      expect_error(import(without_countries), label = label,
+                   class = "neoipcr_metadata_countries_missing")
+    if (mix$class == "no")
+      expect_no_error(import(in_two_classes))
+    else
+      expect_error(
+        import(in_two_classes), label = label,
+        "DE stands in 2 groups: WORLD_BANK_CLASS_H_FY_2025, WORLD_BANK_CLASS_UM_FY_2025.",
+        fixed = TRUE, class = "neoipcr_metadata_double_world_bank_class")
+  }
+})
+
+test_that("the countries' codes that an import with a World Bank class reads stand in neither the dataset nor the log", {
+  log <- withr::local_tempfile()
+  threshold <- logger::log_threshold(namespace = "neoipcr")
+  withr::defer({
+    logger::log_threshold(threshold, namespace = "neoipcr")
+    logger::log_appender(logger::appender_console, namespace = "neoipcr")
+  })
+  logger::log_threshold(logger::TRACE, namespace = "neoipcr")
+  logger::log_appender(logger::appender_file(log), namespace = "neoipcr")
+
+  fixtures <- tier_fixtures(.tier_sound_stays()[c(1L, 13L)])
+  codes <- c("CH", "DE")
+  for (class in c("pseudo", "full")) for (country in c("no", "pseudo")) {
+    ds <- import_units(fixtures, country, class, "full")
+    expect_equal(nrow(ds$enrollments), 2L)
+    expect_false(any(codes %in% held_values(ds)), label = paste(country, class))
+  }
+  # The dataset that names the countries holds them, so the search finds them.
+  # The log names a request by its encoded address.
+  logged <- vapply(readLines(log), utils::URLdecode, character(1))
+  expect_true(all(codes %in% held_values(import_units(fixtures, "full", "full", "full"))))
+  # The log names the fields that the import asks for, and no code.
+  expect_true(any(grepl("organisationUnits[id,code]", logged, fixed = TRUE)))
+  expect_false(any(grepl(paste0("\\b(", paste(codes, collapse = "|"), ")\\b"), logged)))
+})
+
+test_that("a country filter keeps a test unit of another country, which then has neither a country nor a World Bank class", {
+  # A department of Switzerland with 1 stay, a test unit there with 2, and one
+  # department of Germany with 3.
+  fixtures <- tier_fixtures(.tier_sound_stays()[c(1L, 9:10, 13:15)])
+  metadata <- jsonlite::fromJSON(fixtures$metadata, simplifyVector = FALSE)
+  metadata$organisationUnitGroups <- c(metadata$organisationUnitGroups, list(list(
+    code = "TEST_UNITS", organisationUnits = list(list(id = "OU_D3")))))
+  fixtures$metadata <- as.character(jsonlite::toJSON(
+    metadata, auto_unbox = TRUE, null = "null"))
+  for (country in c("no", "pseudo", "full")) {
+    ds <- expect_no_error(import_units(
+      fixtures, country, "full", "full", country_filter = "DE"))
+    expect_equal(held_by(ds, "department_key"), list(3L), label = country)
+
+    ds <- expect_no_error(import_units(
+      fixtures, country, "full", "full", country_filter = "DE",
+      include_test_data = TRUE))
+    stays <- ds$enrollments
+    expect_equal(held_by(ds, "department_key"), list(2L, 3L), label = country)
+    expect_equal(sum(stays$isTest), 2L, label = country)
+    # The hospitals' own table says the same of their class or country as the
+    # stays.
+    hospitals <- ds$metadata$hospitals
+    of_stay <- match(stays$hospital_key, hospitals$hospital_key)
+    for (key in c("world_bank_class_key", if (country != "no") "country_key")) {
+      expect_identical(is.na(stays[[key]]), stays$isTest, label = paste(country, key))
+      if (key %in% names(hospitals))
+        expect_identical(hospitals[[key]][of_stay], stays[[key]],
+                         label = paste(country, key, "of the hospitals"))
+    }
+    expect_true((if (country == "no") "world_bank_class_key" else "country_key") %in%
+                  names(hospitals))
+  }
 })
 
 test_that("make_pseudo_calc_test_ds() has the shape a validated pseudonymized import returns", {

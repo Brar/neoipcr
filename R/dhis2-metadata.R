@@ -56,7 +56,7 @@ get_metadata <- function(d2_req_base, user_info, dataset_options)
   }
 
   metadata <- read_metadata(
-    httr2::resp_body_json(resps[[1]]), dataset_options)
+    .dhis2_json(resps[[1]], "metadata"), dataset_options)
 
   # Each answer is checked against the capture unit its own request named
   # before the answers combine, so an answer outside its scope names the
@@ -66,8 +66,8 @@ get_metadata <- function(d2_req_base, user_info, dataset_options)
   answers <- list()
   department_paths <- character()
   for (i in seq_along(capture_roots)) {
-    units <- httr2::resp_body_json(resps[[i + 1L]])$organisationUnits %||%
-      list()
+    units <- .dhis2_json(
+      resps[[i + 1L]], "organisationUnits")$organisationUnits %||% list()
     .assert_org_units_within_capture_unit(
       units, capture_roots[[i]], rlang::names2(capture_roots)[[i]])
     for (unit in units)
@@ -123,6 +123,34 @@ get_metadata <- function(d2_req_base, user_info, dataset_options)
     parent = resp)
 }
 
+# The parsed JSON body of `resp`, the answer to a read of `endpoint`. A body
+# that does not parse is refused without the parser's own error, which quotes
+# the text around the fault and so what the body holds of patients, records,
+# or accounts: neither the message nor a parent condition gives it. The
+# number of bytes tells an answer that was cut off from a wrong one.
+.dhis2_json <- function(resp, endpoint)
+{
+  status <- httr2::resp_status(resp)
+  if (!httr2::resp_has_body(resp))
+    rlang::abort(
+      gettextf("DHIS2 %s returned an empty response (HTTP %d).", endpoint, status),
+      call = NULL)
+  # A login or proxy page that answers in the server's place comes here.
+  tryCatch(
+    httr2::resp_check_content_type(
+      resp, valid_types = "application/json", valid_suffix = "json"),
+    error = \(cnd) rlang::abort(
+      gettextf("DHIS2 %s returned a response that is not JSON (HTTP %d, content type %s).",
+               endpoint, status, httr2::resp_content_type(resp)),
+      call = NULL))
+  tryCatch(
+    httr2::resp_body_json(resp),
+    error = \(cnd) rlang::abort(
+      gettextf("DHIS2 %s returned a JSON response that does not parse (HTTP %d, %d bytes).",
+               endpoint, status, length(httr2::resp_body_raw(resp))),
+      call = NULL))
+}
+
 # The units of the capture units' subtrees flagged by the `IsTestunit`
 # custom attribute, as org-unit ids: flagged units of any level, since a
 # flagged hospital marks the departments beneath it (the propagation along
@@ -168,7 +196,8 @@ get_test_unit_attribute_ids <- function(req_base, definitions_map, capture_roots
         resp, "organisationUnits",
         gettextf("the %s test-unit lookup for capture unit %s", "IsTestunit",
                  root))
-    units <- httr2::resp_body_json(resp)$organisationUnits %||% list()
+    units <- .dhis2_json(resp, "organisationUnits")$organisationUnits %||%
+      list()
     .assert_org_units_within_capture_unit(units, root, root_names[[i]])
     flagged <- union(flagged, read_test_unit_attribute_ids(
       list(organisationUnits = units)))
@@ -213,11 +242,14 @@ get_metadata_request <- function(req_base, user_info, dataset_options)
       req <- req |>
         httr2::req_url_query(
           `organisationUnitGroups:fields` = "code,organisationUnits[id,name,code,displayName,displayShortName,displayDescription]")
-    else if(length(dataset_options$country_filter) > 0)
+    # The country's code serves the filter, and names a country that stands in
+    # two World Bank classes in the error about it.
+    else if(length(dataset_options$country_filter) > 0 ||
+            dataset_options$include_world_bank_class != "no")
       req <- req |>
         httr2::req_url_query(
           `organisationUnitGroups:fields` = "code,organisationUnits[id,code]")
-    else # include_country == "pseudo", or include_world_bank_class != "no"
+    else # include_country == "pseudo" alone
       req <- req |>
         httr2::req_url_query(
           `organisationUnitGroups:fields` = "code,organisationUnits[id]")
@@ -386,37 +418,17 @@ assemble_metadata <- function(metadata, user_info, dataset_options)
       !is.null(metadata$.countries_internal_map) &&
       "country" %in% names(metadata$hospitals))
   {
+    # Without countries in the dataset, the hospitals hold the World Bank class
+    # themselves, from the same map that gives it to the departments.
     metadata$hospitals <- metadata$hospitals |>
       dplyr::left_join(
         metadata$.countries_internal_map |>
-          dplyr::select("country", "country_key"),
+          dplyr::select(tidyselect::any_of(c(
+            "country", "country_key",
+            if (dataset_options$include_country == "no")
+              "world_bank_class_key"))),
         dplyr::join_by("country")) |>
       dplyr::select(!"country")
-  }
-
-  # Hospitals WB-class inheritance: under `include_country = "no"` +
-  # `include_world_bank_class != "no"`, countries is 0×0 so it can't
-  # relay `world_bank_class_key`. The inheritance rule makes hospitals
-  # carry the key directly; populate it from the raw WB-class →
-  # country-id membership map held in `.wb_country_map`, joined through
-  # the hospitals internal map's `country` column.
-  if (dataset_options$include_world_bank_class != "no" &&
-      dataset_options$include_country == "no" &&
-      !is.null(metadata$.wb_country_map) &&
-      !is.null(metadata$.hospitals_internal_map) &&
-      "country" %in% names(metadata$.hospitals_internal_map))
-  {
-    wb_country_lookup <- metadata$.wb_country_map |>
-      tidyr::unnest_longer("organisationUnits") |>
-      tidyr::hoist("organisationUnits", country = list(1L)) |>
-      dplyr::select("country", "world_bank_class_key")
-
-    wb_hospital_lookup <- metadata$.hospitals_internal_map |>
-      dplyr::left_join(wb_country_lookup, dplyr::join_by("country")) |>
-      dplyr::select("hospital_key", "world_bank_class_key")
-
-    metadata$hospitals <- metadata$hospitals |>
-      dplyr::left_join(wb_hospital_lookup, dplyr::join_by("hospital_key"))
   }
 
   # Narrow `metadata$hospitals` from the reader's `processed` tibble to
@@ -464,36 +476,24 @@ assemble_metadata <- function(metadata, user_info, dataset_options)
   # `read_organisationUnits_departments` already joined hospital_key
   # from .hospitals_internal_map (even under include_hospital = "no"),
   # so hospital_key is available here pre-finalize. The relay walks
-  # hospital → country → WB class via the internal hospital map (which
-  # carries the raw `country` id) and the countries tibble.
+  # hospital → country → WB class via the two internal maps, which hold the
+  # raw `country` id: metadata$countries is already finalized without it, and
+  # is 0×0 where the dataset takes the WB class without the country.
   if ("hospital_key" %in% names(metadata$departments) &&
+      !is.null(metadata$.countries_internal_map) &&
       !is.null(metadata$.hospitals_internal_map) &&
       "country" %in% names(metadata$.hospitals_internal_map))
-  {
-    # Build hospital_key → country_key relay via the raw country id.
-    # metadata$countries is already finalized (scratch "country"
-    # stripped), so the raw DHIS2 id lives on .countries_internal_map.
-    if (!is.null(metadata$.countries_internal_map) &&
-        "country_key" %in% names(metadata$.countries_internal_map)) {
-      metadata$departments <- metadata$departments |>
-        dplyr::left_join(
-          metadata$.hospitals_internal_map |>
-            dplyr::select("hospital_key", "country") |>
-            dplyr::inner_join(
-              metadata$.countries_internal_map |>
-                dplyr::select("country_key", "country"),
-              dplyr::join_by("country")) |>
-            dplyr::select("hospital_key", "country_key"),
-          dplyr::join_by("hospital_key"))
-    }
-
-    if ("world_bank_class_key" %in% names(metadata$countries))
-      metadata$departments <- metadata$departments |>
-        dplyr::left_join(
-          metadata$countries |>
-            dplyr::select("country_key", "world_bank_class_key"),
-          dplyr::join_by("country_key"))
-  }
+    metadata$departments <- metadata$departments |>
+      dplyr::left_join(
+        metadata$.hospitals_internal_map |>
+          dplyr::select("hospital_key", "country") |>
+          dplyr::inner_join(
+            metadata$.countries_internal_map |>
+              dplyr::select(tidyselect::any_of(
+                c("country_key", "country", "world_bank_class_key"))),
+            dplyr::join_by("country")) |>
+          dplyr::select(!"country"),
+        dplyr::join_by("hospital_key"))
 
   # Snapshot the full hierarchy lookup before finalize_to_schema strips
   # columns gated by the public schema. After the pre-join above,
@@ -703,14 +703,6 @@ read_metadata <- function(metadata, dataset_options)
   ret <- c(ret, list(
     orgUnitAttributes = orgUnitAttributes_result$public,
     .orgUnitAttributes_internal_map = orgUnitAttributes_result$internal_map))
-  # `.wb_country_map` is the raw WB-class → country-id membership
-  # lookup. Threaded through so `assemble_metadata()` can populate
-  # `world_bank_class_key` on hospitals under the inheritance case
-  # (`include_country = "no"` + `include_world_bank_class != "no"`)
-  # where the countries tibble is empty and can't serve as a join
-  # relay. Stripped at `import_dhis2()` exit.
-  if (!is.null(wb_country_map))
-    ret <- c(ret, list(.wb_country_map = wb_country_map))
 
   ret
 }

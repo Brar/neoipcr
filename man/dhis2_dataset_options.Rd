@@ -97,7 +97,9 @@ whole completed week: \code{31} keeps 31+0 through 31+6.}
 departments are located in to include into the dataset.}
 
 \item{department_filter}{NeoIPC department codes of the departments to
-include into the dataset.}
+include into the dataset. The returned dataset names them in its options
+(\code{metadata$dataset_options}) at every department tier, \code{"pseudo"}
+included.}
 
 \item{trial_filter}{Codes of the NeoIPC trials whose departments to
 include into the dataset: a department stays when it takes part in at
@@ -274,7 +276,9 @@ flag lookup stops at the capture unit's subtree. The marker answers a
 record's own unit, and a unit in neither source reads \code{FALSE}: also a
 department that
 the attribute alone flags outside those capture units, which a record read
-through the account's wider search scope can name.}
+through the account's wider search scope can name. A test department of a
+country that \code{country_filter} leaves out stays in as well, with neither a
+country nor a World Bank class.}
 
 \item{include_ineligible_patients}{Include data from patients that don't meet
 the NeoIPC core case eligibility criteria into the dataset. The validation
@@ -352,7 +356,10 @@ returned dataset carries that id only at the full patient tier and the
 department codes only at the full department tier, so resolving the same
 list on it with \code{\link[=resolve_validation_exceptions]{resolve_validation_exceptions()}} needs
 \code{include_patient = "full"}, and \code{include_department = "full"} when more
-than one department was imported. The import itself resolves a list at
+than one department was imported. For the same reason, the options of the
+returned dataset (\code{metadata$dataset_options}) keep the list only where both
+tiers are \code{"full"}, and hold \code{"exception_list_applied"} in its place
+elsewhere. The import itself resolves a list at
 every tier its validation pass runs at, since it reads for the pass what
 the list matches on; an import that keeps every patient unvalidated
 (\code{include_invalid_patients = TRUE}) runs no pass and resolves no list. An
@@ -394,11 +401,11 @@ runs no pass.}
 \item{include_cancelled_enrollments}{Include the enrolments the team
 cancelled, \code{CANCELLED}, and their events, into the dataset. A cancelled
 stay is close to a deleted one, so the import leaves it out by default.
-Where the import's validation pass runs it judges no cancelled stay
-whatever this option names, and a calculation refuses a dataset that still
-carries one with a \code{neoipcr_unmet_import_options} error, so this option
-serves the callers that read the cancelled stay itself rather than
-calculate over it.}
+Neither the import's validation pass nor \code{\link[=validate]{validate()}} on the dataset judges
+a cancelled stay or builds on one, whatever this option names, and a
+calculation refuses a dataset that still carries one with a
+\code{neoipcr_unmet_import_options} error, so this option serves the callers
+that read the cancelled stay itself rather than judge or calculate over it.}
 
 \item{include_notes}{Include notes into the dataset. Possible values are
 "enrollments" and "events"}
@@ -429,10 +436,11 @@ the client assigns, unless the import read an earlier enrolment of the
 patient, whether or not a reporting period keeps it: the admission's
 type is then what is wrong, which validation rule 47 reports where the
 dataset holds both enrolments. An admission form without a type, to
-which the client assigns day 1 as well, is left as stored: under the
-default options one stored above day 120 is then dropped by the
-admission filter (see \code{include_ineligible_patients}) with no finding,
-since no validation rule checks a missing admission type;
+which the client assigns day 1 as well, is left as stored, and
+validation rule 75 warns of the missing type; under the default options
+one stored above day 120 is dropped before by the admission filter (see
+\code{include_ineligible_patients}), with no finding, since the filter runs
+ahead of the pass;
 \item on an enrolment reconciliation 1 repaired, the day of life of an
 infection or procedure form that the client derived from the stored
 admission value, or that is missing, is derived again from day 1;

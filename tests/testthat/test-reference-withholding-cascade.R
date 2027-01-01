@@ -324,6 +324,80 @@ test_that("the floor counts only departments with a stay that ended", {
     closed, neoipcr:::.reference_editions[["500–999 g"]]))
 })
 
+test_that("a stay without a department counts as none towards the floor", {
+  five <- make_row_test_ds(1:5, birth_weights = rep(700L, 5))
+  four <- without_department(five, 5L)
+  for (bounds in list(NULL, neoipcr:::.reference_editions[["500–999 g"]])) {
+    expect_true(neoipcr:::.edition_is_published(five, bounds))
+    expect_false(neoipcr:::.edition_is_published(four, bounds))
+  }
+})
+
+test_that("a stay without a department stands as none in the rules that withhold", {
+  # In each case department 7 is the third that a rule needs. Known, it lets
+  # both reports print; as stays without a department, it does not, and the
+  # smaller report, 500–999 g, withholds.
+  prints <- c("500–999 g" = FALSE, "1000–1499 g" = FALSE)
+  withholds <- c("500–999 g" = TRUE, "1000–1499 g" = FALSE)
+  expect_third_department <- function(x, decide) {
+    expect_identical(decide(x), prints)
+    expect_identical(decide(without_department(x, 7L)), withholds)
+  }
+
+  # The counts: the rest holds departments 1, 2, and 7.
+  expect_third_department(
+    make_row_test_ds(c(1:5, 1:6, 1L, 2L, 7L),
+                     c(rep(700L, 5), rep(1200L, 6), rep(300L, 3))),
+    \(x) neoipcr:::.counts_withheld_decisions(x, "birth_weight"))
+
+  # A figure: of the 6 departments of 500–999 g, 1, 2, and 7 record a
+  # gestational age.
+  within_part <- c(1:5, 7L, 1:6, 1:3)
+  weights <- c(rep(700L, 6), rep(1200L, 6), rep(300L, 3))
+  figure <- make_row_test_ds(within_part, weights)
+  figure$patients$total_gestation_days[3:5] <- NA_integer_
+  figure$patients$gest_age[3:5] <- NA_character_
+  expect_third_department(
+    figure,
+    \(x) neoipcr:::.figure_withheld_decisions(
+      x, "birth_weight", "gestational_age", prints))
+
+  # A row over patient-days, and a device: there, 1, 2, and 7 hold the days.
+  held <- c(5L, 5L, 0L, 0L, 0L, 5L, rep(5L, 9))
+  expect_third_department(
+    make_row_test_ds(within_part, weights, days = held),
+    \(x) neoipcr:::.row_withheld_decisions(
+      x, "birth_weight", "patient_days", prints))
+  device <- make_row_test_ds(within_part, weights,
+                             end_data_overrides = list(cvc_days = held))
+  for (answer in c("whole", "exposure"))
+    expect_third_department(
+      device,
+      \(x) neoipcr:::.unit_withheld_decisions(
+        x, "birth_weight", "cvc", prints)[[answer]])
+})
+
+test_that("a rest whose days no known department holds draws a further report in", {
+  # The rest's only days are those of the stays without a department: they show
+  # that it holds some, and no department that could stand for them.
+  departments <- c(1:5, 1:6, 1:3, 7L)
+  weights <- c(rep(700L, 5), rep(1200L, 6), rep(300L, 4))
+  held <- c(rep(5L, 11), 0L, 0L, 0L, 5L)
+  prints <- c("500–999 g" = FALSE, "1000–1499 g" = FALSE)
+  withholds <- c("500–999 g" = TRUE, "1000–1499 g" = FALSE)
+  row <- without_department(
+    make_row_test_ds(departments, weights, days = held), 7L)
+  expect_identical(
+    neoipcr:::.row_withheld_decisions(
+      row, "birth_weight", "patient_days", prints), withholds)
+  device <- without_department(
+    make_row_test_ds(departments, weights,
+                     end_data_overrides = list(cvc_days = held)), 7L)
+  expect_identical(
+    neoipcr:::.unit_withheld_decisions(
+      device, "birth_weight", "cvc", prints)$whole, withholds)
+})
+
 # The counts' joint rule of API-DESIGN.md §13.11.2: the overall report's
 # counts less the printed parts' give back the parts that do not print them,
 # the rest always among them, and with an empty rest a withheld report's, so
@@ -547,6 +621,69 @@ test_that("withheld counts carry both case-mix figures with them", {
   decisions <- neoipcr:::.figure_withheld_decisions(
     x, "birth_weight", "birth_weight", counts)
   expect_equal(unname(as.logical(decisions)), c(FALSE, TRUE))
+})
+
+# Thirteen departments of one patient each, 1 to 5 in 500–999 g, 6 to 10 in
+# 1000–1499 g, and 11 to 13, which `rest` keeps, outside both classes. `operations`
+# names the department of each surgical procedure.
+make_operating_classes_ds <- function(operations, rest = TRUE) {
+  departments <- if (rest) 1:13 else 1:10
+  x <- make_clustered_calc_test_ds(
+    tibble::tibble(patient_key = departments, department_key = departments,
+                   patient_days = 20L),
+    forms = tibble::tibble(event_type_key = "pro", stay = operations))
+  x$surgeryData <- make_test_surgery_data(
+    x$events$event_key[x$events$event_type_key == "pro"],
+    main_procedure_code = rep("PAM.MK.AA", length(operations)))
+  x$patients$birth_weight <-
+    rep(c(700L, 1200L, 300L), c(5L, 5L, 3L))[x$patients$patient_key]
+  x
+}
+
+test_that("a report withholds its surgical totals where few departments operate in it or in the parts that print none", {
+  withheld <- function(operations, counts = c(FALSE, FALSE)) {
+    names(counts) <- c("500–999 g", "1000–1499 g")
+    unname(as.logical(neoipcr:::.surgical_withheld_decisions(
+      make_operating_classes_ds(operations), "birth_weight", counts)))
+  }
+  # Every department operates.
+  expect_identical(withheld(1:13), c(FALSE, FALSE))
+  # Two of the first class, whose totals the rest's 3 departments join.
+  expect_identical(withheld(c(1:2, 6:13)), c(TRUE, FALSE))
+  # The same without an operation in the rest: the other class joins them.
+  expect_identical(withheld(c(1:2, 6:10)), c(TRUE, TRUE))
+  # One department of the rest: the class with fewer operations joins it.
+  expect_identical(withheld(c(1:5, 6:10, 10L, 11L)), c(TRUE, FALSE))
+  expect_identical(withheld(c(1:5, 5L, 6:10, 11L)), c(FALSE, TRUE))
+  # No operation in the rest shows no department's.
+  expect_identical(withheld(1:10), c(FALSE, FALSE))
+  # A class without an operation has nothing to withhold and joins no other.
+  expect_identical(withheld(c(6:10, 11L)), c(FALSE, TRUE))
+  # The totals leave with the overview's counts.
+  expect_identical(withheld(1:13, counts = c(TRUE, FALSE)), c(TRUE, FALSE))
+})
+
+test_that("a class report marks its surgical totals by the joint rule and with its counts, and its unwithheld twin keeps them", {
+  totals <- c("n_surgical_departments", "n_surgical_patients",
+              "n_surgical_procedures")
+  overview <- c("n_patients", "n_enrollments", "n_patient_days")
+  marked <- function(ds)
+    intersect(c(overview, totals), as.character(ds$withheld$table))
+  # One department outside the classes operates, so 1 class withholds its totals.
+  x <- make_operating_classes_ds(c(1:5, 6:10, 10L, 11L))
+  ref <- calculate_reference_data(x, edition = "500–999 g", use_cache = FALSE)
+  expect_identical(marked(ref), totals)
+  expect_true(is.na(ref$n_surgical_departments))
+  twin <- calculate_unwithheld_reference_data(x, edition = "500–999 g",
+                                              use_cache = FALSE)
+  expect_identical(marked(twin), character())
+  expect_equal(as.integer(twin$n_surgical_departments), 5L)
+  expect_equal(twin$n_surgical_procedures$total, 5L)
+  # Without a patient outside the classes, 1 class withholds its counts.
+  ref <- calculate_reference_data(
+    make_operating_classes_ds(c(1:5, 6:10, 10L), rest = FALSE),
+    edition = "500–999 g", use_cache = FALSE)
+  expect_identical(marked(ref), c(overview, totals))
 })
 
 test_that("a report prints a figure only from 3 departments of its records", {
