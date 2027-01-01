@@ -14,15 +14,13 @@ section above it for the next changes.
 
 # neoipcr (development version)
 
-* Case folding of DHIS2 codes, identifiers, and other fixed names no longer follows the machine's
-  letter-case setting. R's `tolower()` and `toupper()` follow the setting in force, and under a Turkish
-  setting they map `"I"` and `"i"` to the dotted and dotless forms, so every comparison of a folded code
-  silently dropped what it had folded: an import under `tr_TR.UTF-8` lost each of a patient's attributes at
-  the tracked-entity filter, and the detection-rate slot counts and the exception list went wrong in the
-  same way. The package now folds these names through its own ASCII-only helpers, so those comparisons
-  answer the same under every setting; a new test file drives the import, the calculations, and the
-  exception list under a Turkish setting, on any machine that has it, and guards `R/` against new calls of
-  the setting-dependent operations.
+* DHIS2 codes, identifiers, and other fixed names are now folded between letter cases by ASCII-only
+  rules, so they compare the same under every letter-case setting. R's case functions follow the setting
+  in force, and under a Turkish setting they map `"I"` to the dotless `"ı"` and `"i"` to the dotted `"İ"`,
+  while these names hold the plain ASCII letters alone. Under such a setting an import could stop with an
+  error or lose a patient's attributes, an exception list holding BSI or SSI codes was refused, and the
+  upper limit of a confidence interval could go missing. Anyone who imported or recalculated a dataset
+  under a Turkish setting should do it again.
 
 # neoipcr 0.0.0.9009
 

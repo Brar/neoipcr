@@ -269,45 +269,66 @@ test_that("the guard accepts as sources only a folder that holds .R files", {
                normalizePath(file.path(root, "source", "R"), mustWork = FALSE))
 })
 
-# The guard: R/ calls none of the base functions whose case rules follow the
-# session's setting, and carries the pattern option `ignore.case = TRUE` on no
-# line but the one reviewed. It reads the sources through R's own parser, never
-# a regex over their text. The fold helpers build their tables with `chartr()`,
-# so no place in R/ has a reason to call these four.
+# The guard: R/ hands none of the base functions whose case rules follow the
+# session's setting to any caller, written value or not — neither the call
+# `tolower(x)` nor the name passed as an argument, `vapply(x, tolower, ...)`,
+# because the harm rides on the function, not on the brackets. It carries the
+# pattern option `ignore.case` on no line with any written value but FALSE,
+# and no pattern the regex engine folds case for through an inline `(?i)`.
+# It reads the sources through R's own parser, never a regex over their text.
+# The fold helpers build their tables with `chartr()`, and the ontology file
+# folds its one flag the same way within itself, so no place in R/ has a
+# reason to hand over these four names.
 # `stringr::str_to_lower()` and `str_to_upper()` are deliberately absent from
 # the list: their `locale` argument decides the case rules and defaults to
 # "en", not the session's setting.
-test_that("R/ calls no locale-dependent case operation outside the fold helpers", {
-  r_dir <- .locate_r_sources(normalizePath(getwd()))
-  if (is.null(r_dir))
-    skip("no folder of .R sources stands beside the test directory")
-
-  # The enrolment-id sweep in R/log.R is the single reviewed exception to the
-  # option rule: its pattern holds no letter i, so no setting's case rules can
-  # unmatch it, and the Turkish-setting test above drives it.
-  reviewed_option <- "log.R"
-
+# What the scan cannot see, three things: 1, an argument given by its place
+# rather than by name, at a call or in a body that forwards what its formal
+# default holds (`grepl("bsi", x, TRUE)`); 2, a function or a value assembled
+# at run time (`get("tolower")`); and 3, an inline fold written with a string
+# escape (`"(?\\x69)"`), whose parse row holds the escape, not the `(?i)` the
+# engine will read. The scan keeps the shapes it can read in the parse honest;
+# the three stay a reader's judgment.
+.scan_locale_case_calls <- function(r_dir, reviewed_option = "log.R") {
+  case_ops <- c("tolower", "toupper", "casefold", "toTitleCase")
   flagged <- character()
   reviewed <- character()
   for (file in sort(list.files(r_dir, pattern = "[.]R$", full.names = TRUE))) {
     name <- basename(file)
-    exprs <- parse(file, keep.source = TRUE)
-    pd <- utils::getParseData(exprs)
+    pd <- utils::getParseData(parse(file, keep.source = TRUE))
     if (nrow(pd) == 0L) next
 
-    # The base functions called bare or through a namespace: R's parser marks
-    # the symbol of a call, in both shapes, SYMBOL_FUNCTION_CALL, and marks
-    # nothing that is not called that way.
-    called <- pd[pd$token == "SYMBOL_FUNCTION_CALL" &
-                   pd$text %in% c("tolower", "toupper", "casefold", "toTitleCase"), ]
-    for (i in seq_len(nrow(called)))
-      flagged <- c(flagged, sprintf("%s:%d: %s()", name,
-                                    called$line1[i], called$text[i]))
+    # The four names as symbols: called with brackets (SYMBOL_FUNCTION_CALL,
+    # bare or through `::`), and handed over as plain values (SYMBOL), which
+    # is what `vapply(x, tolower, ...)` and `dplyr::across("code", tolower)`
+    # look like in the parse. Only a member selected by `$` stands out:
+    # `x$tolower` names a column, not the base function. The parser gives
+    # such a symbol no parent of its own — under the enclosing expr, whose
+    # direct children are the selected expression, the '$' token, and the
+    # symbol, only a symbol that follows a '$' token among them, by line and
+    # column, is the member; the selection can also break the line, `x$` at
+    # one line and the member at the next. A name after `@` needs no rule:
+    # the parser reads it as a SLOT token, never a SYMBOL, so it is not in
+    # what this filter selects. A symbol the fold does reach never sits at
+    # the member's place: in the chain `tolower(x)$y`, the fold's `tolower`
+    # stands under the call's expr, one level below the '$'.
+    named <- pd[(pd$token == "SYMBOL_FUNCTION_CALL" | pd$token == "SYMBOL") &
+                  pd$text %in% case_ops, ]
+    for (i in seq_len(nrow(named))) {
+      kids <- pd[pd$parent == named$parent[i], ]
+      before <- (kids$line1 < named$line1[i]) |
+        (kids$line1 == named$line1[i] & kids$col1 < named$col1[i])
+      if (any(kids$token == "'$'" & before))
+        next
+      flagged <- c(flagged, sprintf("%s:%d: %s", name, named$line1[i],
+                                    named$text[i]))
+    }
 
-    # The option `ignore.case = TRUE` written as a literal argument: under the
+    # The option `ignore.case` written as a literal argument: under the
     # SYMBOL_SUB `ignore.case` stand an EQ_SUB `'='` and then the expression
-    # holding the NUM_CONST `TRUE`. `ignore.case = FALSE` passes, and a
-    # computed value is not the literal the rule names.
+    # holding the value. Only the single literal FALSE passes: TRUE, T, F, a
+    # quoted word, or a computed value all decide the fold somewhere the
+    # reader cannot see, and each is refused.
     sub <- pd[pd$token == "SYMBOL_SUB" & pd$text == "ignore.case", ]
     for (i in seq_len(nrow(sub))) {
       kids <- pd[pd$parent == sub$parent[i], ]
@@ -315,23 +336,148 @@ test_that("R/ calls no locale-dependent case operation outside the fold helpers"
       if (length(at) != 1L || at + 2L > nrow(kids)) next
       if (kids$token[at + 1L] != "EQ_SUB" || kids$token[at + 2L] != "expr")
         next
-      is_true <- any(pd$parent == kids$id[at + 2L] &
-                       pd$token == "NUM_CONST" & pd$text == "TRUE")
-      if (!is_true)
-        next
-      hit <- sprintf("%s:%d: ignore.case = TRUE", name, sub$line1[i])
-      if (name == reviewed_option)
+      value <- pd[pd$parent == kids$id[at + 2L], ]
+      is_false <- nrow(value) == 1L && value$token == "NUM_CONST" &&
+        value$text == "FALSE"
+      if (is_false) next
+      written <- if (nrow(value) == 1L) value$text else "<computed>"
+      hit <- sprintf("%s:%d: ignore.case = %s", name, sub$line1[i], written)
+      if (name == reviewed_option && nrow(value) == 1L &&
+          value$token == "NUM_CONST" && value$text == "TRUE")
         reviewed <- c(reviewed, hit)
       else
         flagged <- c(flagged, hit)
     }
+
+    # The same option as a formal default, `f <- function(ignore.case = TRUE)`:
+    # the parser reads a formal through SYMBOL_FORMALS and EQ_FORMALS, and a
+    # default set here is handed to every match the body runs, so the rule is
+    # the option's, with FALSE alone accepted.
+    formal <- pd[pd$token == "SYMBOL_FORMALS" & pd$text == "ignore.case", ]
+    for (i in seq_len(nrow(formal))) {
+      kids <- pd[pd$parent == formal$parent[i], ]
+      at <- which(kids$id == formal$id[i])
+      if (length(at) != 1L || at + 2L > nrow(kids)) next
+      if (kids$token[at + 1L] != "EQ_FORMALS" ||
+          kids$token[at + 2L] != "expr")
+        next
+      value <- pd[pd$parent == kids$id[at + 2L], ]
+      if (nrow(value) == 1L && value$token == "NUM_CONST" &&
+          value$text == "FALSE")
+        next
+      written <- if (nrow(value) == 1L) value$text else "<computed>"
+      flagged <- c(flagged, sprintf("%s:%d: ignore.case = %s (formal default)",
+                                    name, formal$line1[i], written))
+    }
+
+    # An inline `(?i)` in a string literal makes the engine fold the case of
+    # the pattern at match time, wherever the pattern comes from.
+    str <- pd[pd$token == "STR_CONST" &
+                grepl("(?i)", pd$text, fixed = TRUE), ]
+    for (i in seq_len(nrow(str)))
+      flagged <- c(flagged, sprintf("%s:%d: (?i) in a pattern", name,
+                                    str$line1[i]))
   }
+  list(flagged = flagged, reviewed = reviewed)
+}
+
+# The shapes above are what the scan of R/ must catch before R/ gains one; the
+# fixtures hand them to the scan as files, exactly as the sources carry them.
+# Each fixture stands in a named folder of the test's own temporary directory,
+# so no fixture sees another's lines; the folder is written where the test
+# body runs, not from a helper, because a withr local made in a helper is
+# cleaned up when the helper returns.
+test_that("the scan catches a case operation named as a value, an unwritten option, and an inline (?i)", {
+  root <- withr::local_tempdir()
+  fixture <- function(name, lines) {
+    d <- file.path(root, name)
+    dir.create(d)
+    # LF pinned, as everywhere in this repository: R's text connection would
+    # write CRLF on Windows.
+    writeLines(lines, file.path(d, "fixture.R"), sep = "\n", useBytes = TRUE)
+    d
+  }
+
+  bare <- c("vapply(x, tolower, character(1))",
+            "dplyr::across(\"code\", tolower)",
+            "dplyr::rename_with(x, base::tolower)",
+            "vapply(x, toupper, character(1))",
+            "purrr::map(x, casefold)",
+            "tools::toTitleCase")
+  out <- .scan_locale_case_calls(fixture("empty", character()))
+  expect_length(out$flagged, 0L)
+  for (i in seq_along(bare)) {
+    hit <- .scan_locale_case_calls(fixture(sprintf("bare%02d", i), bare[i]))
+    expect_equal(length(hit$flagged), 1L, info = bare[i])
+    expect_match(hit$flagged[1], "(tolower|toupper|casefold|toTitleCase)$",
+                 info = bare[i])
+  }
+
+  # An option carried without being written and a pattern folded inline:
+  # `ignore.case = T` sets the same case-insensitive match as TRUE through R's
+  # abbreviation of TRUE; `(?i)` hands it to the regex engine itself.
+  expect_length(.scan_locale_case_calls(fixture("option", c(
+    "grepl(\"bsi\", x, ignore.case = T)",
+    "dplyr::select(x, !tidyselect::contains(\"At\", ignore.case = T))")))$flagged, 2L)
+  expect_length(.scan_locale_case_calls(fixture(
+    "inline", "grepl(\"(?i)bsi\", x, perl = TRUE)"))$flagged, 1L)
+
+  # Only the single literal FALSE passes the option rule, as the reviewed
+  # sources carry it at R/dhis2-trackedEntities.R.
+  expect_length(.scan_locale_case_calls(fixture(
+    "false", "tidyselect::contains(\"At\", ignore.case = FALSE)"))$flagged, 0L)
+
+  # The blind spot the header names: an `ignore.case` given by its place is no
+  # `ignore.case` in the parse, and no scan of a static parse could read it as
+  # one. This asserts the limit so that it stays a known one, not a surprise.
+  expect_length(.scan_locale_case_calls(fixture(
+    "positional", "grepl(\"bsi\", x, TRUE)"))$flagged, 0L)
+
+  # A selection by `$` names a member, not the base function; a name after
+  # `@` parses as a SLOT and is out of the filter's reach by itself. The
+  # selection may break the line, so the member's place is read by line and
+  # column, not by column alone.
+  expect_length(.scan_locale_case_calls(fixture("member", c(
+    "x$tolower",
+    "environmentToFrame(e)$tolower",
+    "methods::slot(obj, \"tolower\")")))$flagged, 0L)
+  expect_length(.scan_locale_case_calls(fixture("member_break", c(
+    "x$", "tolower")))$flagged, 0L)
+
+  # The option as a formal default decides the fold for every match the body
+  # runs, so the rule is the option's: FALSE alone passes.
+  expect_length(.scan_locale_case_calls(fixture(
+    "formal", "f <- function(ignore.case = TRUE) NULL"))$flagged, 1L)
+  expect_length(.scan_locale_case_calls(fixture(
+    "formal_false", "f <- function(ignore.case = FALSE) NULL"))$flagged, 0L)
+
+  # A name assigned at package scope shadows the base function for every
+  # later hand-over and call in the package, so it counts as a hand-over of
+  # the name even though nothing calls it.
+  expect_length(.scan_locale_case_calls(fixture(
+    "rebind", "tolower <- 42"))$flagged, 1L)
+
+  # Clean sources — the fold's own shape — hand over nothing.
+  expect_length(.scan_locale_case_calls(fixture("clean", c(
+    ".fold <- function(x) chartr(\"A-Z\", \"a-z\", x)",
+    "grepl(\"bsi\", x)")))$flagged, 0L)
+})
+
+test_that("R/ hands no locale-dependent case operation to any caller", {
+  r_dir <- .locate_r_sources(normalizePath(getwd()))
+  if (is.null(r_dir))
+    skip("no folder of .R sources stands beside the test directory")
+
+  # The enrolment-id sweep in R/log.R is the single reviewed exception to the
+  # option rule: its pattern holds no letter i, so no setting's case rules can
+  # unmatch it, and the Turkish-setting test above drives it.
+  out <- .scan_locale_case_calls(r_dir, "log.R")
 
   # The reviewed exception must actually be there, exactly once, as the parser
   # reads it: if the line changes its spelling or goes, the exception must not
   # linger as a silent licence, and a second site must not join it unnoticed.
-  expect_length(reviewed, 1L)
+  expect_length(out$reviewed, 1L)
 
-  expect_equal(flagged, character(),
-               info = paste(flagged, collapse = "\n"))
+  expect_equal(out$flagged, character(),
+               info = paste(out$flagged, collapse = "\n"))
 })
