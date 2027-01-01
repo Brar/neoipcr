@@ -28,8 +28,8 @@ section above it for the next changes.
   hospital therefore leave an import with `include_test_data = FALSE` that
   stayed before, and carry `isTest = TRUE` with `include_test_data = TRUE`.
   A unit flagged above the account's capture units is still only detected
-  through `TEST_UNITS` membership, as every flag lookup stops at the capture
-  unit's subtree.
+  through `TEST_UNITS` membership, as the `IsTestunit` lookup answers only
+  units within the capture units' subtrees.
 
 # neoipcr 0.0.0.9009
 

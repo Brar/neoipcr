@@ -93,10 +93,11 @@ get_metadata <- function(d2_req_base, user_info, dataset_options)
   # department counts as a test unit when its own id or any uid on its
   # path — every one of its ancestors, and its own id, which the path
   # carries — stands among the `TEST_UNITS` members and the flagged ids.
-  # Every flag lookup and both record reads stop at the capture unit's
-  # subtree, so a unit flagged above that root is only detected through
-  # `TEST_UNITS` membership, whose group answer carries members of every
-  # level whatever their place in the hierarchy.
+  # The path-scoped org-unit reads — the department read and the
+  # `IsTestunit` follow-up — stop at the capture unit's subtree, so a unit
+  # flagged above that root enters only through `TEST_UNITS` membership,
+  # whose group answer carries members of every level whatever their place
+  # in the hierarchy.
   test_ids <- metadata$testUnitIds
   metadata$testUnitIds <- union(test_ids, names(department_paths)[
     vapply(strsplit(unname(department_paths), "/", fixed = TRUE),
@@ -335,8 +336,9 @@ assemble_metadata <- function(metadata, user_info, dataset_options)
 
   # Test-unit detection draws on two sources, both reduced to org-unit ids by
   # `get_metadata()`: membership in the TEST_UNITS org-unit group of the whole
-  # instance and the `IsTestunit` attribute value of the departments within the
-  # account's capture units.
+  # instance, and the `IsTestunit` attribute flag on units of any level within
+  # the account's capture units, which reaches departments through their
+  # paths.
   if(dataset_options$include_test_data)
     metadata$departments <- metadata$departments |>
       dplyr::mutate(isTest = .data$orgUnit %in% metadata$testUnitIds)
@@ -446,14 +448,15 @@ assemble_metadata <- function(metadata, user_info, dataset_options)
     finalize_to_schema(hospitals_cols, dataset_options, scratch = "country")
   assert_schema(metadata$hospitals, hospitals_cols, dataset_options)
 
-  # Hospital attribute values, for callers that opted in: resolved against the
-  # full definitions for the hospitals that survived the department pruning
-  # above. A hospital's `IsTestunit` value is dropped like the department's —
-  # the flag lives in `isTest` only — and it is this read's copy that is not
-  # consulted: the flag follows the follow-up request's answer and the path
-  # propagation in `get_metadata()`, so it is identical across option sets. Without the opt-in nothing
-  # is resolved, so a malformed value is only ever reported to a caller who
-  # receives the values.
+  # Hospital attribute values, for callers that opted in: resolved against
+  # the full definitions for the hospitals that survived the department
+  # pruning above. A hospital's `IsTestunit` value is dropped like the
+  # department's — the flag lives in `isTest` only — and it is this read's
+  # copy that is not consulted: the flag follows the follow-up request's
+  # answer and the path propagation in `get_metadata()`, so it is identical
+  # across option sets. Without the opt-in nothing is resolved, so a
+  # malformed value is only ever reported to a caller who receives the
+  # values.
   metadata$hospitalAttributeValues <-
     if (.attr_entity_on(dataset_options, "hospitals", "include_hospital"))
       resolve_organisationUnit_attribute_values(
