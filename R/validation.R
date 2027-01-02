@@ -358,9 +358,9 @@ validation_rules <- list(
   list(id = 71L, level = "event", event_types = "ssi", severity = "warning",
        context = c("procedure_description", "procedure_code"),
        fun = validation_rule_71),
-   list(id = 72L, level = "event", event_types = "ssi", severity = "warning",
-        context = c("procedure_description", "procedure_code", "reason"),
-        fun = validation_rule_72),
+  list(id = 72L, level = "event", event_types = "ssi", severity = "warning",
+       context = c("procedure_description", "procedure_code", "reason"),
+       fun = validation_rule_72),
   list(id = 73L, level = "patient", severity = "warning", context = character(),
        fun = validation_rule_73),
   list(id = 74L, level = "enrollment", event_types = "end", severity = "warning",
@@ -1362,18 +1362,21 @@ validation_summary_version <- 2L
 #' `reason`, one context row per holding procedure). The `reason` says
 #' which of these leaves the infection without a procedure: 1 `voided`,
 #' 2 `ungrouped`, 3 `revision_closed_window`, 4 `procedure_on_death_date`,
-#' 5 `puncture`; where several fit one infection the lower number stands,
-#' since a repair of that reason's procedure also answers the higher
-#' numbers: it voided the attribution, its codes would let it take the
-#' infection, a revision closed the window, the infection belongs with
-#' the surgery the date of death records, or nothing but punctures hold
-#' it. The procedure the reason is about — the most recent that fits,
-#' save that of `puncture`, which is the earliest — leads the finding's
-#' context rows, and the revision that closed a window travels into them
-#' from outside the holding forms when its own window reaches the
-#' infection no longer. A validation summary stored by an earlier version
-#' carries the two procedure fields without the `reason`, the holding
-#' forms oldest first. The SSI recorded as
+#' 5 `puncture`: an attribution was voided, its codes would have let a
+#' holding form take the infection, a revision closed the window, the
+#' infection belongs with the surgery the date of death records, where
+#' the infection is dated after the death the mark "present at surgery"
+#' changes nothing and the infection's own date is the other thing to
+#' check, or nothing but punctures hold it. Where several fit one
+#' infection the lowest number of the five that holds stands: it names
+#' what to look at first, and a repair of that procedure can bring the
+#' finding back under another reason. The procedure the reason is about —
+#' the most recent that fits, one off the date of death before one on it,
+#' the lower key on one date — leads the finding's context rows, and the
+#' revision that closed a window travels into them from outside the
+#' holding forms when its own window reaches the infection no longer.
+#' Findings stored by an earlier version carry the two procedure fields
+#' without the `reason`, the holding forms oldest first. The SSI recorded as
 #' present at the surgery on the date of death leaves with the procedure
 #' placed there, and none of the three asks; where only a puncture stands on
 #' that date, no pair forms: the infection is attributed to the most recent

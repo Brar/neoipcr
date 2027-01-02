@@ -1000,8 +1000,9 @@ test_that("warning 72 decides one reason where several hold for one infection", 
 
 test_that("warning 72 names one witness where several forms answer it alike", {
   # Where several forms on one date answer the reason, the lower event key
-  # leads; the puncture witness is the earliest holder, its date over its
-  # key. Each fixture here fails if the selection picks the other form.
+  # leads; where their dates differ, the most recent witness leads, one off
+  # the date of death before one on it. Each fixture here fails if the
+  # selection picks the other form.
   # Two ungrouped forms on one date hold the SSI: the lower key leads.
   result <- neoipcr:::validation_rule_72(attrib_ds(
     procedures = list(attrib_procedure(day = 12L, main = "ZZZ.ZZ.ZZ",
@@ -1029,8 +1030,8 @@ test_that("warning 72 names one witness where several forms answer it alike", {
   expect_equal(nrow(result), 1L)
   expect_equal(result$context[[1]]$reason[[1]], "revision_closed_window")
   expect_equal(result$context[[1]]$procedure_description[[1]], "First revision")
-  # Two punctures hold the SSI, and the earlier day stands second in the
-  # forms: the earlier date leads, the key of its form not with it.
+  # Two punctures hold the SSI, and the later day stands second in the
+  # forms: the most recent date leads, the key of its form not with it.
   result <- neoipcr:::validation_rule_72(attrib_ds(
     procedures = list(attrib_procedure(day = 6L, main = "PAK.JB.AE",
                                        description = "Later drain"),
@@ -1040,7 +1041,7 @@ test_that("warning 72 names one witness where several forms answer it alike", {
   expect_equal(nrow(result), 1L)
   expect_equal(result$context[[1]]$reason[[1]], "puncture")
   expect_equal(result$context[[1]]$procedure_description,
-               c("Earlier drain", "Later drain"))
+               c("Later drain", "Earlier drain"))
   # The surgery on the day of death stands beside another on that date: of
   # the placed forms there, the lower key leads.
   result <- neoipcr:::validation_rule_72(attrib_ds(
@@ -1053,6 +1054,89 @@ test_that("warning 72 names one witness where several forms answer it alike", {
   expect_equal(result$context[[1]]$reason[[1]], "procedure_on_death_date")
   expect_equal(result$context[[1]]$procedure_description,
                c("First death-day surgery", "Second death-day surgery"))
+})
+
+test_that("warning 72's witness selection stands where one form could stand instead", {
+  # Each fixture pins one of the witness choices: 1 the lower key among the
+  # voiders of one date, 2 the most recent ungrouped form, 3 the most recent
+  # of the revisions that closed the window, and 4 and 5 the most recent
+  # puncture, one off the date of death before one on it. Undoing a choice
+  # turns its fixture red; 4 and 5 fail if the code names an earlier
+  # puncture or one on the date of death.
+  # 1. The surgery of day 0 stands voided by two ungrouped forms of one
+  # date: the lower key leads.
+  result <- neoipcr:::validation_rule_72(attrib_ds(
+    procedures = list(attrib_procedure(day = 0L, description = "Surgery"),
+                      attrib_procedure(day = 12L, main = "ZZZ.ZZ.ZZ",
+                                       description = "First voider"),
+                      attrib_procedure(day = 12L, main = "ZZZ.ZZ.ZZ",
+                                       description = "Second voider")),
+    ssis = list(attrib_ssi(day = 15L))), NULL)
+  expect_equal(nrow(result), 1L)
+  expect_equal(result$context[[1]]$reason[[1]], "voided")
+  expect_equal(result$context[[1]]$procedure_description,
+               c("First voider", "Surgery", "Second voider"))
+  # 2. Two ungrouped forms hold the SSI with no surgery and no revision
+  # among them: codes entered into the most recent one let it take the
+  # infection, while a repaired earlier one would stand voided again.
+  result <- neoipcr:::validation_rule_72(attrib_ds(
+    procedures = list(attrib_procedure(day = 8L, main = "ZZZ.ZZ.ZZ",
+                                       description = "Earlier ungrouped"),
+                      attrib_procedure(day = 12L, main = "ZZZ.ZZ.ZZ",
+                                       description = "Later ungrouped")),
+    ssis = list(attrib_ssi(day = 15L))), NULL)
+  expect_equal(nrow(result), 1L)
+  expect_equal(result$context[[1]]$reason[[1]], "ungrouped")
+  expect_equal(result$context[[1]]$procedure_description,
+               c("Later ungrouped", "Earlier ungrouped"))
+  # 3. Two revisions close the implant surgery's window, on day 20 and on
+  # day 40, and the deep infection of day 80 stands over their own windows:
+  # of the closing revisions the most recent leads.
+  result <- neoipcr:::validation_rule_72(attrib_ds(
+    procedures = list(attrib_procedure(day = 10L, implant = TRUE,
+                                       description = "Implant surgery"),
+                      attrib_procedure(day = 20L, revision = TRUE,
+                                       description = "First closing revision"),
+                      attrib_procedure(day = 40L, revision = TRUE,
+                                       description = "Second closing revision")),
+    ssis = list(attrib_ssi(day = 80L, type = "2"))), NULL)
+  expect_equal(nrow(result), 1L)
+  expect_equal(result$context[[1]]$reason[[1]], "revision_closed_window")
+  expect_equal(result$context[[1]]$procedure_description,
+               c("Second closing revision", "Implant surgery"))
+  # 4. Three punctures hold the SSI, the last one on the date of death: the
+  # most recent puncture off that date leads, before the earlier one and
+  # before the one standing on the date of death.
+  result <- neoipcr:::validation_rule_72(attrib_ds(
+    procedures = list(attrib_procedure(day = 15L, main = "PAK.JB.AE",
+                                       description = "Drain of day 15"),
+                      attrib_procedure(day = 20L, main = "PAK.JB.AE",
+                                       description = "Drain of day 20"),
+                      attrib_procedure(day = 40L, main = "PAK.JB.AE",
+                                       description = "Drain on the death date")),
+    ssis = list(attrib_ssi(day = 40L)), death = 40L), NULL)
+  expect_equal(nrow(result), 1L)
+  expect_equal(result$context[[1]]$reason[[1]], "puncture")
+  expect_equal(result$context[[1]]$procedure_description,
+               c("Drain of day 20", "Drain of day 15",
+                 "Drain on the death date"))
+  # 5. A puncture with an implant on day 0 and a puncture on day 20 hold
+  # the deep infection of day 40; the revision on day 5 misses it with
+  # its own 30-day window: entering an operation on day 20 clears the
+  # finding, so that puncture leads.
+  result <- neoipcr:::validation_rule_72(attrib_ds(
+    procedures = list(attrib_procedure(day = 0L, main = "PAK.JB.AE",
+                                       implant = TRUE,
+                                       description = "Puncture with implant"),
+                      attrib_procedure(day = 5L, revision = TRUE,
+                                       description = "Revision"),
+                      attrib_procedure(day = 20L, main = "PAK.JB.AE",
+                                       description = "Later puncture")),
+    ssis = list(attrib_ssi(day = 40L, type = "2"))), NULL)
+  expect_equal(nrow(result), 1L)
+  expect_equal(result$context[[1]]$reason[[1]], "puncture")
+  expect_equal(result$context[[1]]$procedure_description,
+               c("Later puncture", "Puncture with implant"))
 })
 
 test_that("warnings 70 to 72 honour exceptions", {

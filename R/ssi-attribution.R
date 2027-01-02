@@ -95,19 +95,22 @@
 # - `reason` and `reason_key`: on the row warning 72 reports — held,
 #   without an eligible procedure, not the death-date pair — the reason the
 #   infection stands without one, and `reason_key` the form that reason is
-#   about: `voided` (decision 7 undid the attribution; of the voiders, the
-#   most recent), `ungrouped` (a holding form off the date of death that no
-#   later revision ends carries codes no group takes, or none; of these,
-#   the most recent), `revision_closed_window` (a revision ended the window
-#   of every operation form holding the infection; the most recent revision
-#   that ended the most recent of those forms), `procedure_on_death_date`
-#   (a placed form on the date of death holds the infection, which is not
-#   recorded present at its surgery; the lowest key of those forms), and
-#   `puncture` (every holding form is one; the earliest holder). Of the
-#   five the first that holds names the row, ordered so that a repair of
-#   the reason's form also answers every later reason; where two forms on
-#   one date answer the same reason, a repair of the named form leaves the
-#   finding to the other. Every other row carries `NA`.
+#   about: 1 `voided` (decision 7 undid the attribution; of the voiders,
+#   the most recent), 2 `ungrouped` (a holding form off the date of death
+#   that no later revision ends carries codes no group takes, or none; of
+#   these, the most recent), 3 `revision_closed_window` (a revision ended
+#   the window of every operation form holding the infection; the most
+#   recent revision that ended the most recent of those forms),
+#   4 `procedure_on_death_date` (a placed form on the date of death holds
+#   the infection, which is not recorded present at its surgery; the
+#   lowest key of those forms), and 5 `puncture` (every holding form is
+#   one; of these the most recent, a puncture off the date of death
+#   before one on it). Of the five the lowest number that holds names the
+#   row: the reason says what to look at first, and a
+#   repair of its form can bring the finding back under another reason,
+#   among them a second form on one date answering the same reason, which
+#   the repair of the named form leaves standing. Every other row carries
+#   `NA`.
 #
 # Where the dataset's option tier left out a column a decision reads, the
 # decision that needs it cannot be made: windows stand on the implant flag
@@ -311,12 +314,13 @@
     }
   }
   eligible <- !is.na(attributed_key) && !voided && !death_taken
-  # Warning 72's reason and the form it is about: of the five, the first
-  # that holds names the row — the order answers a reader who can repair
-  # the record, for a repair of the reason's form also clears every later
-  # reason, but not a second same-date form answering the same reason.
-  # A held form is a
-  # puncture, a form no group takes, or a surgery; a held surgery off the
+  # Warning 72's reason and the form it is about: of the five branches
+  # below, the first that holds names the row — the order answers a
+  # reader who can repair the record with what to look at first; a repair
+  # can bring the finding back under another reason, a second same-date
+  # form answering the same reason among them.
+  # A held form is a puncture, a form no group takes, or a surgery; a
+  # held surgery off the
   # date of death that no revision ended would have taken the SSI through
   # the holder test above, so a held form that stands unclosed is always
   # one no group takes.
@@ -373,8 +377,15 @@
           reason <- "procedure_on_death_date"
           reason_key <- min(pro$event_key[death_placed])
         } else {
+          # Of the holding punctures the most recent, one off the date of
+          # death before one on it: entering an operation on the named
+          # form's date is what clears the finding, and the repair to look
+          # at is not the surgery of the death.
           reason <- "puncture"
-          reason_key <- pro$event_key[[naive_idx[[1]]]]
+          reason_key <- pro$event_key[[naive_idx[[order(
+            pro$on_death_date[naive_idx],
+            -as.integer(pro$procedure_date[naive_idx]),
+            pro$event_key[naive_idx])[[1]]]]]]
         }
       }
     }
